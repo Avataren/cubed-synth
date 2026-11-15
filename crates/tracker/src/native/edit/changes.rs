@@ -32,7 +32,10 @@ pub struct Changes {
     pub channels: bool,
     /// Pattern names.
     pub names: bool,
-    /// Slots whose name, volume or patch changed (the slot's number, 1-based).
+    /// Slots whose name, volume or patch changed, or whose `uses` (the cells
+    /// that name it, as `instruments()` shows it) changed because a cell began
+    /// or stopped naming it (the slot's number, 1-based). A pattern that was
+    /// swapped whole sets `layout` instead: re-read `instruments()` then too.
     pub instruments: Vec<usize>,
     /// A slot was filled or cleared.
     pub instrument_list: bool,
@@ -81,6 +84,13 @@ impl Changes {
         if !self.instruments.contains(&number) {
             self.instruments.push(number);
             self.instruments.sort_unstable();
+        }
+    }
+
+    /// A cell began or stopped naming slot `n` (1-130): its `uses` changed.
+    pub(crate) fn uses(&mut self, n: Option<u16>) {
+        if let Some(n) = n {
+            self.instrument(n as usize);
         }
     }
 

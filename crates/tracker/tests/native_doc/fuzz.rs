@@ -20,6 +20,10 @@ pub struct Options {
     /// closes) undo it and redo it: undo must give the song back as it was
     /// before and redo as it was after, to the text of every patch.
     pub step_undo: bool,
+    /// After every edit, undo and redo: the slots 1..=this whose `uses` (the cells
+    /// naming them) changed must be in `Changes.instruments` (or the layout
+    /// changed). 0: not checked (it reads every slot's uses after every op).
+    pub uses_slots: usize,
 }
 
 pub struct Stats {
@@ -71,8 +75,29 @@ fn filled_slots(d: &NativeDoc) -> Vec<usize> {
         .collect()
 }
 
+/// A patch whose `metadata.id` is an id the song already has: a slot's (also one whose patch is
+/// not in the file), an orphan's, another slot's; or a fresh one.
+pub fn patch_with_song_id(d: &NativeDoc, rng: &mut Rng) -> String {
+    let m = d.model();
+    let mut ids: Vec<String> = m.patches.iter().map(|(k, _)| k.clone()).collect();
+    ids.extend(
+        m.slots
+            .iter()
+            .filter_map(|s| s.patch_id.clone())
+            .filter(|id| !id.is_empty()),
+    );
+    let id = if ids.is_empty() || rng.chance(20) {
+        "an-id-the-song-lacks".to_owned()
+    } else {
+        ids[rng.below(ids.len())].clone()
+    };
+    let mut v: Value = serde_json::from_str(&patch("fz")).unwrap();
+    v["metadata"]["id"] = json!(id);
+    v.to_string()
+}
+
 /// One random op as JSON (it may well be refused).
-fn random_op(d: &NativeDoc, rng: &mut Rng, patch_percent: usize, rich: bool) -> Value {
+pub fn random_op(d: &NativeDoc, rng: &mut Rng, patch_percent: usize, rich: bool) -> Value {
     let p = pick_pattern(d, rng);
     let rows = rows_of(d, p);
     let tracks = d.tracks();
@@ -111,7 +136,7 @@ fn random_op(d: &NativeDoc, rng: &mut Rng, patch_percent: usize, rich: bool) -> 
                 json!({"op": "patch_op", "instrument": n, "patch_edit": {"op": "set_macro", "index": rng.below(4), "value": rng.below(100) as f64 / 100.0}})
             }
             (2, _) => {
-                json!({"op": "set_instrument", "instrument": n, "volume": rng.below(250) as f64 / 100.0})
+                json!({"op": "set_instrument", "instrument": n, "volume": rng.below(250) as f64 / 100.0, "group": group})
             }
             (4, _) => {
                 let q = ["history", "wavetable_presets", "nope", "sample_info"][rng.below(4)];
@@ -136,10 +161,10 @@ fn random_op(d: &NativeDoc, rng: &mut Rng, patch_percent: usize, rich: bool) -> 
                 json!({"op": "patch_op", "instrument": n, "patch_edit": {"op": "set_voices", "count": 1 + rng.below(8)}})
             }
             (10, _) => {
-                json!({"op": "set_instrument", "instrument": n, "name": format!("n{}", rng.below(50)), "volume": rng.below(250) as f64 / 100.0})
+                json!({"op": "set_instrument", "instrument": n, "name": format!("n{}", rng.below(50)), "volume": rng.below(250) as f64 / 100.0, "group": group})
             }
             _ => {
-                json!({"op": "set_instrument", "instrument": n, "name": format!("n{}", rng.below(50))})
+                json!({"op": "set_instrument", "instrument": n, "name": format!("n{}", rng.below(50)), "group": group})
             }
         };
     }
@@ -229,11 +254,29 @@ fn random_op(d: &NativeDoc, rng: &mut Rng, patch_percent: usize, rich: bool) -> 
             2 => json!({"op": "set_speed", "speed": 1 + rng.below(31)}),
             _ => json!({"op": "set_tempo", "tempo": 32 + rng.below(224)}),
         },
-        29 => json!({"op": "add_instrument", "name": format!("i{}", rng.below(9))}),
+        29 => {
+            if rng.chance(40) {
+                json!({"op": "add_instrument", "name": format!("i{}", rng.below(9)), "patch_json": patch_with_song_id(d, rng)})
+            } else {
+                json!({"op": "add_instrument", "name": format!("i{}", rng.below(9))})
+            }
+        }
         30 => json!({"op": "clear_instrument", "instrument": 1 + rng.below(6)}),
         31 => json!({"op": "copy_instrument", "from": 1 + rng.below(6)}),
         32 => {
-            json!({"op": "set_instrument", "instrument": 1 + rng.below(6), "patch_json": patch("fz")})
+            let group = if rng.chance(50) {
+                json!("drag")
+            } else {
+                Value::Null
+            };
+            // Half of them carry an id the song already has: another slot's, an orphan's, or the
+            // one a slot names whose patch is not in the file.
+            let text = if rng.chance(50) {
+                patch_with_song_id(d, rng)
+            } else {
+                patch("fz")
+            };
+            json!({"op": "set_instrument", "instrument": 1 + rng.below(6), "patch_json": text, "group": group})
         }
         33 => {
             let mut ops = Vec::new();
@@ -252,6 +295,38 @@ fn random_op(d: &NativeDoc, rng: &mut Rng, patch_percent: usize, rich: bool) -> 
         _ => {
             json!({"op": "set_cell", "pattern": p, "row": row, "channel": ch, "cell": [0, 0, 0, 0, 0, 0, 0]})
         }
+    }
+}
+
+/// How many cells name each of the slots 1..=`slots`.
+fn uses_of_slots(d: &NativeDoc, slots: usize) -> Vec<u64> {
+    (1..=slots)
+        .map(|n| {
+            // A file whose slots are not numbered 1.. may not have slot n.
+            d.instrument(n)
+                .map_or(0, |v| v["uses"].as_u64().unwrap_or(0))
+        })
+        .collect()
+}
+
+/// What an edit reports is what it did: an edit that changed nothing leaves nothing as the last
+/// change, and every slot whose uses changed is named (or the layout changed: a pattern swapped
+/// whole says that, not which slots).
+fn check_reported(d: &NativeDoc, op: &Value, revision: u64, uses_before: &[u64], slots: usize) {
+    let c = d.last_changes();
+    if d.revision() == revision {
+        assert!(
+            c.is_empty(),
+            "{op}: nothing changed but the last change is {c:?}"
+        );
+    }
+    let uses_after = uses_of_slots(d, slots);
+    for (i, (b, a)) in uses_before.iter().zip(&uses_after).enumerate() {
+        assert!(
+            b == a || c.layout || c.instruments.contains(&(i + 1)),
+            "{op}: the uses of instrument {} went {b} -> {a} and the change says {c:?}",
+            i + 1
+        );
     }
 }
 
@@ -309,6 +384,7 @@ pub fn session(d: &mut NativeDoc, rng: &mut Rng, steps: usize, o: &Options) -> S
         let revision = d.revision();
         let steps_before = d.info()["undo_steps"].as_u64().unwrap();
         let before = (o.deep_refusals || o.step_undo).then(|| d.song());
+        let uses_before = uses_of_slots(d, o.uses_slots);
         match d.apply(&op) {
             Err(e) => {
                 stats.refused += 1;
@@ -362,6 +438,7 @@ pub fn session(d: &mut NativeDoc, rng: &mut Rng, steps: usize, o: &Options) -> S
                     _ => {}
                 }
                 if name != "patch_query" {
+                    check_reported(d, &op, revision, &uses_before, o.uses_slots);
                     if apply_live(&mut program, d) {
                         stats.live += 1;
                     } else {
@@ -468,7 +545,7 @@ pub fn finish(d: &mut NativeDoc, start: &NativeSong, start_bytes: &[u8], label: 
     );
 }
 
-fn seeded_song(rng: &mut Rng) -> NativeDoc {
+pub fn seeded_song(rng: &mut Rng) -> NativeDoc {
     let mut d = NativeDoc::new(&NewSong {
         tracks: 1 + rng.below(8),
         rows: 8 + rng.below(57),
@@ -494,6 +571,21 @@ fn seeded_song(rng: &mut Rng) -> NativeDoc {
         let _ = d.apply(&json!({"op": "set_cell", "pattern": p, "row": r, "channel": t, "cell": random_cell(rng, 2)}));
     }
     d.clear_history();
+    if rng.chance(50) {
+        // What a file from elsewhere has: a patch no slot names (an orphan) and a slot
+        // that names a patch the file does not hold (it plays nothing).
+        let mut song = d.song();
+        let text: Arc<str> = Arc::from(patch("orphan"));
+        song.patches.insert(0, ("orphan-patch".to_owned(), text));
+        let lost = &mut song.slots[5];
+        lost.patch_id = Some("a-patch-the-file-lacks".to_owned());
+        lost.patch_name = "Lost".to_owned();
+        lost.instrument_name = "Lost".to_owned();
+        lost.source = Some("song".to_owned());
+        lost.instrument_type = Some("synth".to_owned());
+        lost.instrument_format = Some("native".to_owned());
+        d = NativeDoc::from_song(song).unwrap();
+    }
     d
 }
 
@@ -531,6 +623,7 @@ fn random_sessions_keep_every_invariant() {
                 deep_refusals: true,
                 rich: true,
                 step_undo: true,
+                uses_slots: 12,
             },
         );
         finish(&mut d, &start, &start_bytes, &format!("seed {seed}"));
@@ -550,4 +643,257 @@ fn random_sessions_keep_every_invariant() {
         seeds < 120 || (total.0 > 3000 && total.2 > 1000 && total.3 > 500),
         "{total:?}: the menu reaches every kind of edit"
     );
+}
+
+// ---------------------------------------------------------------------------
+// A walk through the undo stack: the song a step left behind is the song undo
+// and redo give back, and an edit joins the step before it only when it is of
+// the same group.
+
+/// The group of an op that makes (or joins) a step of its own: the slot and the key.
+type Drag = Option<(usize, String)>;
+
+fn walk_op(d: &NativeDoc, rng: &mut Rng) -> (Value, Drag) {
+    let n = 1 + rng.below(3);
+    let group = match rng.below(3) {
+        0 => Value::Null,
+        1 => json!("a"),
+        _ => json!("b"),
+    };
+    let drag = group.as_str().map(|k| (n, k.to_owned()));
+    let osc = d.instrument(n).ok().and_then(|i| {
+        i["nodes"]
+            .as_array()?
+            .iter()
+            .find(|x| x["type"] == "oscillator")
+            .and_then(|x| x["id"].as_str().map(str::to_owned))
+    });
+    // The volumes come from a small set, so that edits that change nothing are common.
+    let volume = [0.5, 1.0, 0.3][rng.below(3)];
+    match rng.below(14) {
+        0..=2 => match osc {
+            Some(osc) => (
+                json!({"op": "patch_op", "instrument": n, "group": group,
+                "patch_edit": {"op": "set_param", "id": osc, "key": "gain", "value": rng.below(100) as f64 / 100.0}}),
+                drag,
+            ),
+            None => (json!({"op": "add_instrument", "name": "w"}), None),
+        },
+        3..=5 => (
+            json!({"op": "set_instrument", "instrument": n, "volume": volume, "group": group}),
+            drag,
+        ),
+        6 => {
+            let name = ["x", "y"][rng.below(2)];
+            (
+                json!({"op": "set_instrument", "instrument": n, "name": name, "group": group}),
+                drag,
+            )
+        }
+        7 => (
+            json!({"op": "set_instrument", "instrument": n, "patch_json": patch(&format!("p{}", rng.below(3))), "group": group}),
+            drag,
+        ),
+        8 => (json!({"op": "clear_instrument", "instrument": n}), None),
+        9 => (json!({"op": "copy_instrument", "from": n}), None),
+        10 => (
+            json!({"op": "set_cell", "pattern": 0, "row": rng.below(8), "channel": rng.below(2), "note": 60 + rng.below(4), "instrument": rng.below(4)}),
+            None,
+        ),
+        11 => {
+            let ops: Vec<Value> = (0..2).map(|_| walk_op(d, rng).0).collect();
+            (json!({"op": "batch", "ops": ops}), None)
+        }
+        12 => (
+            json!({"op": "patch_query", "instrument": n, "question": {"query": "history"}}),
+            None,
+        ),
+        _ => (
+            json!({"op": "patch_op", "instrument": n, "patch_edit": {"op": "add_node", "type": "lfo"}}),
+            None,
+        ),
+    }
+}
+
+fn walk(seed: u64, steps: usize, fixture: Option<&str>) -> Result<(), String> {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15u64 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
+    let mut d = match fixture {
+        Some(name) => NativeDoc::from_bytes(&bytes_of(&[&format!("{name}.cmod")])).unwrap(),
+        None => {
+            let mut d = doc();
+            for i in 1..=3 {
+                ok(
+                    &mut d,
+                    json!({"op": "add_instrument", "name": format!("i{i}")}),
+                );
+            }
+            d
+        }
+    };
+    d.clear_history();
+    d.set_history_limits(1_000_000, usize::MAX);
+    // The song after each step; `at` is the one the document is at.
+    let mut states = vec![d.song()];
+    let mut at = 0usize;
+    // The group of the step the next edit may join.
+    let mut active: Drag = None;
+    let mut open = 0usize;
+    let mut log: Vec<String> = Vec::new();
+    let fail = |log: &[String], what: &str| format!("seed {seed}: {what}\n  {}", log.join("\n  "));
+    for _ in 0..steps {
+        let r = rng.below(100);
+        let steps_before = d.info()["undo_steps"].as_u64().unwrap();
+        let revision = d.revision();
+        let song = d.song();
+        if r < 10 && open == 0 && d.can_undo() {
+            log.push("undo".into());
+            d.undo().unwrap();
+            at -= 1;
+            active = None;
+            if d.song() != states[at] {
+                return Err(fail(
+                    &log,
+                    &format!(
+                        "undo is not the state the step left: {}",
+                        first_difference(&d.song(), &states[at])
+                    ),
+                ));
+            }
+            continue;
+        }
+        if r < 16 && open == 0 && d.can_redo() {
+            log.push("redo".into());
+            d.redo().unwrap();
+            at += 1;
+            active = None;
+            if d.song() != states[at] {
+                return Err(fail(&log, "redo is not the state the step left"));
+            }
+            continue;
+        }
+        if r < 22 {
+            if open > 0 && rng.chance(60) {
+                log.push("end_group".into());
+                d.end_group();
+                open -= 1;
+                if open == 0 {
+                    let now = d.info()["undo_steps"].as_u64().unwrap();
+                    if now == steps_before + 1 {
+                        states.truncate(at + 1);
+                        states.push(d.song());
+                        at += 1;
+                        active = None;
+                    } else if now != steps_before || d.song() != states[at] {
+                        return Err(fail(&log, "a group made no step but changed the song"));
+                    }
+                }
+            } else if open < 2 {
+                log.push("begin_group".into());
+                d.begin_group();
+                open += 1;
+            }
+            continue;
+        }
+        let (op, drag) = walk_op(&d, &mut rng);
+        let mut shown = op.to_string();
+        shown.truncate(150);
+        log.push(shown);
+        match d.apply(&op) {
+            Err(_) => {
+                if d.revision() != revision || d.song() != song {
+                    return Err(fail(&log, "a refused op changed the song"));
+                }
+            }
+            Ok(_) if open > 0 => {}
+            Ok(_) => {
+                let now = d.info()["undo_steps"].as_u64().unwrap();
+                let changed = d.song() != song;
+                if now == steps_before + 1 {
+                    states.truncate(at + 1);
+                    states.push(d.song());
+                    at += 1;
+                    active = drag;
+                } else if now == steps_before && changed {
+                    // A join: only into the step of the same group.
+                    if drag.is_none() || active != drag {
+                        return Err(fail(&log, &format!("the edit joined the step before it without being of its group: {active:?}, {drag:?}")));
+                    }
+                    states[at] = d.song();
+                } else if now == steps_before {
+                    // (A patch op counts a revision even when it sets the value the
+                    // parameter has: it cannot tell without comparing the patch.)
+                    if d.revision() != revision && op["op"] != "patch_op" {
+                        return Err(fail(
+                            &log,
+                            "an edit that changed nothing counted a revision",
+                        ));
+                    }
+                } else {
+                    return Err(fail(&log, "one op made two steps"));
+                }
+            }
+        }
+    }
+    if open > 0 {
+        let before = d.info()["undo_steps"].as_u64().unwrap();
+        while open > 0 {
+            d.end_group();
+            open -= 1;
+        }
+        if d.info()["undo_steps"].as_u64().unwrap() == before + 1 {
+            states.truncate(at + 1);
+            states.push(d.song());
+            at += 1;
+        }
+    }
+    // Undo everything: every state in turn, then redo the same way.
+    while d.can_undo() {
+        d.undo().unwrap();
+        at -= 1;
+        if d.song() != states[at] {
+            return Err(fail(
+                &log,
+                "the final walk back does not pass through the states",
+            ));
+        }
+    }
+    if at != 0 {
+        return Err(fail(&log, &format!("{at} steps are missing from the log")));
+    }
+    while d.can_redo() {
+        d.redo().unwrap();
+        at += 1;
+        if d.song() != states[at] {
+            return Err(fail(
+                &log,
+                "the final walk forward does not pass through the states",
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn undo_and_redo_pass_through_the_states_the_steps_left() {
+    let seeds = env_number("CUBED_WALK_SEEDS", 150);
+    let steps = env_number("CUBED_WALK_STEPS", 60) as usize;
+    let failures: Vec<String> = (1..=seeds)
+        .filter_map(|seed| walk(seed, steps, None).err())
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} of {seeds} walks failed, the first:\n{}",
+        failures.len(),
+        failures[0]
+    );
+    // Songs whose slots share a patch id or name one that is not there.
+    let names = songs();
+    for name in ["n42_two_instruments_global", "n76_norm_slots"] {
+        assert!(names.iter().any(|n| n == name), "{name} is a fixture");
+        for seed in 1..=env_number("CUBED_WALK_FIXTURE_SEEDS", 20) {
+            if let Err(e) = walk(seed, steps, Some(name)) {
+                panic!("{name}: {e}");
+            }
+        }
+    }
 }

@@ -21,7 +21,9 @@ use std::sync::Arc;
 
 use super::changes::Changes;
 use super::NativeDoc;
-use crate::native::{Interpolation, NativeEntry, NativePattern, NativeSlot, NativeSong, Number};
+use crate::native::{
+    parse_instrument, Interpolation, NativeEntry, NativePattern, NativeSlot, NativeSong, Number,
+};
 
 /// The song-wide fields.
 #[derive(Clone, Debug)]
@@ -54,9 +56,10 @@ pub(crate) struct SequenceState {
 /// returns the change that undoes that.
 #[derive(Clone, Debug)]
 pub(crate) enum Change {
-    /// The entry at `pos` of a track, swapped for another. `other_row` is the
-    /// row of the entry the change put in place (set by `apply`, so that the
-    /// changed cells can be named without looking at positions that later
+    /// The entry at `pos` of a track, swapped for another. `other_row` and
+    /// `other_inst` are the row and the instrument of the entry the change put
+    /// in place (set by `apply`, so that the changed cells and the slots whose
+    /// uses changed can be named without looking at positions that later
     /// changes moved).
     EntrySet {
         pattern: usize,
@@ -64,6 +67,7 @@ pub(crate) enum Change {
         pos: usize,
         entry: Box<NativeEntry>,
         other_row: Option<u32>,
+        other_inst: Option<u16>,
     },
     EntryInsert {
         pattern: usize,
@@ -71,12 +75,14 @@ pub(crate) enum Change {
         pos: usize,
         entry: Box<NativeEntry>,
     },
-    /// `row` is the row of the entry that is gone (set by `apply` of an insert).
+    /// `row` and `inst` are the row and the instrument of the entry that is
+    /// gone (set by `apply` of an insert).
     EntryRemove {
         pattern: usize,
         track: usize,
         pos: usize,
         row: Option<u32>,
+        inst: Option<u16>,
     },
     /// A track's ranges (`None`: the file has no list).
     Interps {
@@ -140,6 +146,19 @@ fn pattern_bytes(p: &NativePattern) -> usize {
             .sum::<usize>()
 }
 
+/// The slot (1-130) an entry's instrument column names.
+fn slot_named(e: &NativeEntry) -> Option<u16> {
+    e.instrument
+        .as_deref()
+        .and_then(parse_instrument)
+        .filter(|&n| n >= 1)
+}
+
+/// Whether `c` swaps slot `index` (and, when `with_text`, carries a patch's text).
+fn swaps_slot(c: &Change, index: usize, with_text: bool) -> bool {
+    matches!(c, Change::Slot { index: i, text, .. } if *i == index && (!with_text || text.is_some()))
+}
+
 fn filled_id(slot: &NativeSlot) -> Option<&str> {
     slot.patch_id.as_deref().filter(|id| !id.is_empty())
 }
@@ -157,6 +176,7 @@ impl Change {
                 ..
             } => {
                 let put_row = entry.row_index();
+                let put_inst = slot_named(&entry);
                 let t = doc.track_mut(pattern, track);
                 let old = std::mem::replace(&mut t.entries[pos], *entry);
                 Change::EntrySet {
@@ -165,6 +185,7 @@ impl Change {
                     pos,
                     entry: Box::new(old),
                     other_row: put_row,
+                    other_inst: put_inst,
                 }
             }
             Change::EntryInsert {
@@ -174,12 +195,14 @@ impl Change {
                 entry,
             } => {
                 let row = entry.row_index();
+                let inst = slot_named(&entry);
                 doc.track_mut(pattern, track).entries.insert(pos, *entry);
                 Change::EntryRemove {
                     pattern,
                     track,
                     pos,
                     row,
+                    inst,
                 }
             }
             Change::EntryRemove {
@@ -339,6 +362,7 @@ impl Change {
                 track,
                 entry,
                 other_row,
+                other_inst,
                 ..
             } => {
                 for row in [row_of(entry), other_row.map(|r| r as usize)]
@@ -347,6 +371,12 @@ impl Change {
                 {
                     out.pattern_rows(*pattern, row, row);
                     out.cell(*pattern, row, *track);
+                }
+                // The cell names another slot (or none) than it did: both change their uses.
+                let named = slot_named(entry);
+                if named != *other_inst {
+                    out.uses(named);
+                    out.uses(*other_inst);
                 }
             }
             Change::EntryInsert {
@@ -359,17 +389,20 @@ impl Change {
                     out.pattern_rows(*pattern, row, row);
                     out.cell(*pattern, row, *track);
                 }
+                out.uses(slot_named(entry));
             }
             Change::EntryRemove {
                 pattern,
                 track,
                 row,
+                inst,
                 ..
             } => {
                 if let Some(row) = row.map(|r| r as usize) {
                     out.pattern_rows(*pattern, row, row);
                     out.cell(*pattern, row, *track);
                 }
+                out.uses(*inst);
             }
             Change::Interps { pattern, track, .. } => out.interpolation(*pattern, *track),
             Change::PatternRows { index, .. } => {
@@ -504,7 +537,50 @@ impl History {
         self.trim();
     }
 
-    fn trim(&mut self) {
+    /// Adds what an edit that joins the step before it recorded (`changes`, in
+    /// the order made) to the newest undo step: undo runs them first. The
+    /// step is one drag, and undo of it has to bring back what the drag began
+    /// with, nothing in between, so a swap of a slot is added only when the
+    /// step does not already put that slot back as it was before the drag:
+    /// one that carries a patch's text (an earlier swap that replaced or took
+    /// the patch away) puts back the slot and the text, whatever came after,
+    /// so no later swap of the slot is kept (a drag of many applies stays two
+    /// patches big at most, not as many as it has applies); one without
+    /// text (a volume, a name) leaves the patch as it is, so a swap that
+    /// carries text is kept after it, and a text-less one is not. The caller
+    /// has checked that there is a step to join ([`can_undo`](Self::can_undo)).
+    pub fn join_newest(&mut self, changes: Vec<Change>) {
+        let Some(top) = self.undo.back_mut() else {
+            debug_assert!(false, "an edit joined a step that is not there");
+            return;
+        };
+        if changes.is_empty() {
+            return;
+        }
+        let mut added = 0;
+        for c in changes {
+            if let Change::Slot { index, text, .. } = &c {
+                // A swap that carries text is covered by one that carries text, one
+                // without by any swap of the slot.
+                if top
+                    .changes
+                    .iter()
+                    .any(|k| swaps_slot(k, *index, text.is_some()))
+                {
+                    continue;
+                }
+            }
+            added += c.bytes();
+            top.changes.push(c);
+        }
+        top.bytes += added;
+        self.bytes += added;
+        // An edit ends the redo line, whatever it adds to the step.
+        self.redo.clear();
+        self.trim();
+    }
+
+    pub(crate) fn trim(&mut self) {
         while self.undo.len() > 1
             && (self.undo.len() > self.max_steps || self.bytes > self.max_bytes)
         {

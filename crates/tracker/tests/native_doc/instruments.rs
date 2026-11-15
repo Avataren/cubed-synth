@@ -1045,3 +1045,514 @@ fn generated_patch_ids_count_only_their_own_numbers() {
     assert_eq!(patch_id(&d, 4), "patch_studio_10");
     assert_eq!(d.song().orphan_patch_ids().len(), 3, "the orphans are kept");
 }
+
+#[test]
+fn patch_bytes_follow_the_patch_being_edited() {
+    let mut d = doc();
+    ok(&mut d, json!({"op": "add_instrument", "name": "a"}));
+    ok(&mut d, json!({"op": "add_instrument", "name": "b"}));
+    for _ in 0..4 {
+        ok(
+            &mut d,
+            json!({"op": "patch_op", "instrument": 1, "patch_edit": {"op": "add_node", "type": "lfo"}}),
+        );
+        // Asked before anything wrote the edited patch out: the size is the one
+        // the next snapshot has, not the one the song had before the edit.
+        let shown = d.instrument(1).unwrap()["patch_bytes"].as_u64().unwrap();
+        let listed = d.instruments()["instruments"][0]["patch_bytes"]
+            .as_u64()
+            .unwrap();
+        let all = d.info()["patch_bytes"].as_u64().unwrap();
+        let song = d.song();
+        let real = song
+            .patch(song.slots[0].patch_id.as_deref().unwrap())
+            .unwrap()
+            .len() as u64;
+        let total: u64 = song.patches.iter().map(|(_, t)| t.len() as u64).sum();
+        assert_eq!(shown, real, "instrument(n)");
+        assert_eq!(listed, real, "instruments()");
+        assert_eq!(all, total, "info()");
+        assert_eq!(d.patch_json(1).unwrap().len() as u64, real);
+    }
+    // The first edit after a clean read: the other order of the calls.
+    ok(
+        &mut d,
+        json!({"op": "patch_op", "instrument": 1, "patch_edit": {"op": "add_node", "type": "lfo"}}),
+    );
+    let all = d.info()["patch_bytes"].as_u64().unwrap();
+    let shown = d.instrument(1).unwrap()["patch_bytes"].as_u64().unwrap();
+    assert_eq!(shown, d.patch_json(1).unwrap().len() as u64);
+    assert_eq!(
+        all,
+        d.song()
+            .patches
+            .iter()
+            .map(|(_, t)| t.len() as u64)
+            .sum::<u64>()
+    );
+}
+
+#[test]
+fn a_patch_op_that_no_one_hears_is_not_a_patch_change() {
+    let mut d = doc();
+    ok(&mut d, json!({"op": "add_instrument", "name": "a"}));
+    let osc = node_of(&d, 1, "oscillator");
+    let op = |edit: Value| json!({"op": "patch_op", "instrument": 1, "patch_edit": edit});
+    // What changes the sound is a patch change (a rebuild of a playing song).
+    for edit in [
+        json!({"op": "add_node", "type": "lfo"}),
+        json!({"op": "set_voices", "count": 3}),
+    ] {
+        let r = ok(&mut d, op(edit.clone()));
+        assert_eq!(r["changed"]["patches"], json!([1]), "{edit}");
+        assert!(d.live_edits().is_none(), "{edit}");
+    }
+    // A node's place on the canvas, the patch's name and a node's name are heard by no one:
+    // the instrument is reported, the song is not built again.
+    for edit in [
+        json!({"op": "set_editor", "editor": {"nodes": {"x": {"x": 5, "y": 6}}}}),
+        json!({"op": "set_name", "name": "Renamed"}),
+        json!({"op": "rename_node", "id": osc, "name": "Saw"}),
+    ] {
+        let r = ok(&mut d, op(edit.clone()));
+        assert!(r["changed"].get("patches").is_none(), "{edit}: {r}");
+        assert_eq!(r["changed"]["instruments"], json!([1]), "{edit}");
+        assert_eq!(d.live_edits(), Some(Vec::new()), "{edit}");
+    }
+    assert_eq!(d.instrument(1).unwrap()["patch_name"], "Renamed");
+    // A connection that is not there is not removed.
+    let r = ok(
+        &mut d,
+        op(
+            json!({"op": "disconnect", "from": osc, "from_port": "AudioOutput0", "to": osc, "to_port": "GainMod"}),
+        ),
+    );
+    assert_eq!(r["removed"], false);
+    assert!(r["changed"].get("patches").is_none(), "{r}");
+    assert_eq!(d.live_edits(), Some(Vec::new()));
+    // Undo of such an edit is a plain history move.
+    ok(&mut d, json!({"op": "undo"}));
+}
+
+// ---------------------------------------------------------------------------
+// A patch from outside is never a panic (the third review): `metadata` of any
+// JSON type, an id that is a huge number, a `group` inside the patch edit.
+
+/// A patch whose `metadata` is `meta` (`None`: the key is missing), as text.
+fn patch_with_metadata(meta: Option<Value>) -> String {
+    let mut v = PatchDoc::new("Odd").into_value();
+    match meta {
+        Some(m) => v["metadata"] = m,
+        None => {
+            v.as_object_mut().unwrap().remove("metadata");
+        }
+    }
+    v.to_string()
+}
+
+fn odd_metadata() -> Vec<Option<Value>> {
+    vec![
+        Some(json!(5)),
+        Some(json!(2.5)),
+        Some(json!("x")),
+        Some(json!([1])),
+        Some(json!([])),
+        Some(json!(true)),
+        Some(json!(false)),
+        Some(Value::Null),
+        None,
+        Some(json!({})),
+        Some(json!({"id": 5, "name": 7})),
+    ]
+}
+
+/// A song whose slot 1 holds `text` as it stands in the file (no `PatchDoc`
+/// has seen it), with slot 2 naming the same patch when `shared`.
+fn doc_holding_raw_patch(text: &str, shared: bool) -> NativeDoc {
+    let mut d = doc();
+    ok(&mut d, json!({"op": "add_instrument", "name": "a"}));
+    let mut song = d.song();
+    let id = song.slots[0].patch_id.clone().unwrap();
+    for (k, t) in song.patches.iter_mut() {
+        if *k == id {
+            *t = Arc::from(text);
+        }
+    }
+    if shared {
+        song.slots[1] = song.slots[0].clone();
+        song.slots[1].slot = 2;
+    }
+    NativeDoc::from_song(song).unwrap()
+}
+
+/// What a patch put into a slot must satisfy: it parses, its id is the slot's,
+/// the song is valid and writes and reads back.
+fn assert_sound_patch(d: &NativeDoc, n: usize, what: &str) {
+    let id = patch_id(d, n);
+    let patch = PatchDoc::from_json(&text_of(d, n)).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert_eq!(
+        patch.value()["metadata"]["id"].as_str(),
+        Some(id.as_str()),
+        "{what}: the text carries the slot's id"
+    );
+    assert!(d.validate().is_empty(), "{what}: {:?}", d.validate());
+    let back = NativeDoc::from_bytes(&d.to_bytes().unwrap()).unwrap();
+    assert_eq!(back.song(), d.song(), "{what}: the file reads back");
+}
+
+#[test]
+fn a_patch_whose_metadata_is_not_an_object_is_taken_not_a_panic() {
+    for meta in odd_metadata() {
+        let text = patch_with_metadata(meta.clone());
+        let what = format!("metadata {meta:?}");
+        // set_instrument into an empty slot, and again into a filled one.
+        let mut d = doc();
+        ok(
+            &mut d,
+            json!({"op": "set_instrument", "instrument": 1, "patch_json": text}),
+        );
+        assert_sound_patch(&d, 1, &format!("set_instrument, {what}"));
+        ok(
+            &mut d,
+            json!({"op": "set_instrument", "instrument": 1, "patch_json": text}),
+        );
+        assert_sound_patch(&d, 1, &format!("set_instrument again, {what}"));
+        // add_instrument, twice (the second one's id is taken).
+        let mut d = doc();
+        ok(&mut d, json!({"op": "add_instrument", "patch_json": text}));
+        ok(&mut d, json!({"op": "add_instrument", "patch_json": text}));
+        assert_sound_patch(&d, 1, &format!("add_instrument, {what}"));
+        assert_sound_patch(&d, 2, &format!("add_instrument 2, {what}"));
+        assert_ne!(patch_id(&d, 1), patch_id(&d, 2), "{what}");
+        // The edit is one undo step and undo is exact.
+        let start = doc().song();
+        ok(&mut d, json!({"op": "undo"}));
+        ok(&mut d, json!({"op": "undo"}));
+        assert_eq!(d.song(), start, "{what}");
+    }
+}
+
+#[test]
+fn a_stored_patch_whose_metadata_is_not_an_object_can_be_copied_and_unshared() {
+    for meta in odd_metadata() {
+        let text = patch_with_metadata(meta.clone());
+        let what = format!("metadata {meta:?}");
+        // copy_instrument makes the copy's own id.
+        let mut d = doc_holding_raw_patch(&text, false);
+        let r = ok(&mut d, json!({"op": "copy_instrument", "from": 1}));
+        assert_eq!(r["instrument"], 2, "{what}");
+        assert_sound_patch(&d, 2, &format!("copy, {what}"));
+        // Two slots share the patch (a file can): an edit of the second parts them.
+        let mut d = doc_holding_raw_patch(&text, true);
+        let start = d.song();
+        let osc = node_of(&d, 2, "oscillator");
+        ok(
+            &mut d,
+            json!({"op": "patch_op", "instrument": 2, "patch_edit": {"op": "set_param", "id": osc, "key": "gain", "value": 0.25}}),
+        );
+        assert_ne!(patch_id(&d, 1), patch_id(&d, 2), "{what}");
+        assert_sound_patch(&d, 2, &format!("un-shared, {what}"));
+        ok(&mut d, json!({"op": "undo"}));
+        assert_eq!(d.song(), start, "{what}");
+    }
+}
+
+#[test]
+fn a_patch_id_that_is_a_huge_number_is_not_an_overflow() {
+    // `patch_studio_<n>` ids count; one at the top of u64 must not overflow the next.
+    let with_id = |id: &str| {
+        let mut v = PatchDoc::new("x").into_value();
+        v["metadata"]["id"] = json!(id);
+        PatchDoc::from_value(v).unwrap().to_json()
+    };
+    for id in [
+        "patch_studio_18446744073709551615",
+        "patch_studio_18446744073709551614",
+        "patch_studio_999999999999999999",
+        "patch_studio_99999999999999999999999",
+    ] {
+        let p = with_id(id);
+        let mut d = doc();
+        ok(&mut d, json!({"op": "add_instrument", "patch_json": p}));
+        ok(&mut d, json!({"op": "add_instrument", "patch_json": p}));
+        ok(&mut d, json!({"op": "add_instrument"}));
+        ok(&mut d, json!({"op": "copy_instrument", "from": 1, "to": 9}));
+        let ids: Vec<String> = [1, 2, 3, 9].iter().map(|&n| patch_id(&d, n)).collect();
+        let mut unique = ids.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), 4, "{id}: {ids:?}");
+        assert_eq!(ids[0], id, "the first keeps its own id");
+        assert!(d.validate().is_empty(), "{id}: {:?}", d.validate());
+    }
+    // The same through a dangling slot id and an orphan of a loaded file.
+    let mut d = doc();
+    ok(&mut d, json!({"op": "add_instrument"}));
+    let mut song = d.song();
+    song.patches.push((
+        "patch_studio_18446744073709551615".into(),
+        Arc::from(patch("Orphan")),
+    ));
+    let mut d = NativeDoc::from_song(song).unwrap();
+    ok(&mut d, json!({"op": "add_instrument"}));
+    assert!(patch_id(&d, 2).starts_with("patch_studio_"));
+    assert_ne!(patch_id(&d, 2), "patch_studio_18446744073709551615");
+}
+
+#[test]
+fn a_group_inside_the_patch_edit_groups_like_the_outer_one() {
+    // The patch edit is a PatchDoc operation, and PatchDoc takes `group` inside
+    // the operation: a caller that does the same must not lose the grouping.
+    let mut d = doc();
+    ok(&mut d, json!({"op": "add_instrument", "name": "a"}));
+    d.clear_history();
+    let osc = node_of(&d, 1, "oscillator");
+    let start = d.song();
+    let steps = |d: &NativeDoc| d.info()["undo_steps"].as_u64().unwrap();
+    for i in 0..20 {
+        ok(
+            &mut d,
+            json!({"op": "patch_op", "instrument": 1,
+            "patch_edit": {"op": "set_param", "id": osc, "key": "gain", "value": i as f64 / 40.0, "group": "drag"}}),
+        );
+    }
+    assert_eq!(steps(&d), 1, "twenty moves of a drag are one step");
+    // The outer one wins when both are given; another key is another step.
+    ok(
+        &mut d,
+        json!({"op": "patch_op", "instrument": 1, "group": "other",
+        "patch_edit": {"op": "set_param", "id": osc, "key": "gain", "value": 0.9, "group": "drag"}}),
+    );
+    assert_eq!(steps(&d), 2);
+    // The typed method does the same.
+    let mut d2 = doc();
+    ok(&mut d2, json!({"op": "add_instrument", "name": "a"}));
+    d2.clear_history();
+    let osc2 = node_of(&d2, 1, "oscillator");
+    for i in 0..5 {
+        d2.patch_op(
+            1,
+            &json!({"op": "set_param", "id": osc2, "key": "gain", "value": i as f64 / 10.0, "group": "drag"}),
+            None,
+        )
+        .unwrap();
+    }
+    assert_eq!(steps(&d2), 1);
+    ok(&mut d2, json!({"op": "undo"}));
+    assert!(!d2.can_undo());
+    // And undo of the first doc gives the whole drag back.
+    ok(&mut d, json!({"op": "undo"}));
+    ok(&mut d, json!({"op": "undo"}));
+    assert_eq!(d.song(), start);
+}
+
+// ---------------------------------------------------------------------------
+// `uses` of an instrument is the cells that name it: an edit that changes it
+// says so in `Changes.instruments` (the third review).
+
+fn uses_of(d: &NativeDoc, n: usize) -> u64 {
+    d.instrument(n).unwrap()["uses"].as_u64().unwrap()
+}
+
+fn reported(d: &NativeDoc) -> Vec<usize> {
+    d.last_changes().instruments.clone()
+}
+
+#[test]
+fn a_cell_that_names_or_leaves_a_slot_reports_the_slot() {
+    let mut d = doc();
+    for _ in 0..3 {
+        ok(&mut d, json!({"op": "add_instrument"}));
+    }
+    d.clear_history();
+    // A cell naming a slot: its uses grew.
+    set(&mut d, 0, 0, 0, [60, 2, 0, 0, 0, 0, 0]);
+    assert_eq!(uses_of(&d, 2), 1);
+    assert_eq!(reported(&d), [2]);
+    let r = ok(
+        &mut d,
+        json!({"op": "set_cell", "pattern": 0, "row": 1, "channel": 0, "cell": [62, 3, 0, 0, 0, 0, 0]}),
+    );
+    assert_eq!(r["changed"]["instruments"], json!([3]));
+    // Another note on the same instrument: its uses did not change, nothing to say.
+    ok(
+        &mut d,
+        json!({"op": "set_cell", "pattern": 0, "row": 0, "channel": 0, "note": 64}),
+    );
+    assert!(reported(&d).is_empty(), "{:?}", d.last_changes());
+    // The instrument of a cell changes: both slots.
+    ok(
+        &mut d,
+        json!({"op": "set_cell", "pattern": 0, "row": 0, "channel": 0, "instrument": 3}),
+    );
+    assert_eq!(reported(&d), [2, 3]);
+    assert_eq!((uses_of(&d, 2), uses_of(&d, 3)), (0, 2));
+    // Clearing the cell, a range, a paste, a row shift: each says what it left or named.
+    ok(
+        &mut d,
+        json!({"op": "clear_range", "pattern": 0, "row0": 0, "row1": 1, "channel0": 0, "channel1": 0, "columns": ["instrument"]}),
+    );
+    assert_eq!(reported(&d), [3]);
+    assert_eq!(uses_of(&d, 3), 0);
+    let clip = d
+        .copy_range(Region {
+            pattern: 0,
+            row0: 0,
+            row1: 1,
+            channel0: 0,
+            channel1: 0,
+        })
+        .unwrap();
+    assert_eq!(clip.cells.len(), 2);
+    set(&mut d, 0, 5, 1, [60, 1, 0, 0, 0, 0, 0]);
+    ok(
+        &mut d,
+        json!({"op": "delete_row", "pattern": 0, "row": 5, "count": 1}),
+    );
+    assert_eq!(reported(&d), [1], "the cell that was deleted");
+    // Undo and redo report the same slots as the edit they take back.
+    ok(&mut d, json!({"op": "undo"}));
+    assert_eq!(reported(&d), [1]);
+    assert_eq!(uses_of(&d, 1), 1);
+    ok(&mut d, json!({"op": "redo"}));
+    assert_eq!(reported(&d), [1]);
+    assert_eq!(uses_of(&d, 1), 0);
+    // A text that is not a slot (a number past 130) names none.
+    ok(
+        &mut d,
+        json!({"op": "set_cell", "pattern": 0, "row": 9, "channel": 0, "text": {"instrument": "131", "note": "C-4"}}),
+    );
+    assert!(reported(&d).is_empty(), "{:?}", d.last_changes());
+}
+
+// ---------------------------------------------------------------------------
+// Reads keep no decoded patch behind
+
+fn decoded(d: &NativeDoc) -> u64 {
+    d.info()["decoded_patches"].as_u64().unwrap()
+}
+
+/// Every question of `questions` asked of every instrument of `d` and of a copy of the song
+/// read from its bytes: the answers must be the same (a decoded patch kept for a read must not
+/// outlive the text it was made from).
+fn answers_match_a_fresh_read(d: &NativeDoc, questions: &[Value]) {
+    let fresh = NativeDoc::from_bytes(&d.to_bytes().unwrap()).unwrap();
+    for n in 1..=6 {
+        for q in questions {
+            let (a, b) = (d.patch_query(n, q), fresh.patch_query(n, q));
+            assert_eq!(a, b, "instrument {n}: {q}");
+        }
+    }
+}
+
+#[test]
+fn reading_many_patches_keeps_at_most_one_decoded() {
+    let mut d = doc();
+    for name in ["a", "b", "c", "d", "e", "f"] {
+        ok(&mut d, json!({"op": "add_instrument", "name": name}));
+    }
+    assert_eq!(decoded(&d), 0, "nothing is decoded before a read");
+    let revision = d.revision();
+    let mut questions = Vec::new();
+    for n in 1..=6 {
+        let osc = node_of(&d, n, "oscillator");
+        questions.push(json!({"query": "wavetable_info", "node": osc}));
+        questions.push(json!({"query": "sample_info", "node": osc}));
+    }
+    questions.push(json!({"query": "history"}));
+    for n in 1..=6 {
+        for q in &questions {
+            let _ = d.patch_query(n, q);
+        }
+        ok(
+            &mut d,
+            json!({"op": "patch_query", "instrument": n, "question": {"query": "history"}}),
+        );
+        assert!(
+            decoded(&d) <= 1,
+            "after reading instrument {n}: {}",
+            decoded(&d)
+        );
+    }
+    answers_match_a_fresh_read(&d, &questions);
+    // The same slot asked again: the answer is the same and still nothing piles up.
+    let q = &questions[0];
+    assert_eq!(d.patch_query(6, q), d.patch_query(6, q));
+    assert!(decoded(&d) <= 1);
+    // Reading changes nothing.
+    assert_eq!(d.revision(), revision);
+}
+
+#[test]
+fn a_read_after_an_edit_sees_the_edit_and_the_patch_being_edited_is_one_more() {
+    let mut d = doc();
+    for name in ["a", "b", "c"] {
+        ok(&mut d, json!({"op": "add_instrument", "name": name}));
+    }
+    let osc = |d: &NativeDoc, n| node_of(d, n, "oscillator");
+    let mut questions = Vec::new();
+    for n in 1..=3 {
+        let o = osc(&d, n);
+        questions.push(json!({"query": "wavetable_info", "node": o}));
+    }
+    for n in 1..=3 {
+        for q in &questions {
+            let _ = d.patch_query(n, q);
+        }
+    }
+    answers_match_a_fresh_read(&d, &questions);
+    // Another patch into slot 2 right after it was read: the old text must not be answered from.
+    let _ = d.patch_query(2, &questions[1]);
+    ok(
+        &mut d,
+        json!({"op": "set_instrument", "instrument": 2, "patch_json": patch("other")}),
+    );
+    let mut now = questions.clone();
+    now.push(json!({"query": "wavetable_info", "node": osc(&d, 2)}));
+    let fresh = NativeDoc::from_bytes(&d.to_bytes().unwrap()).unwrap();
+    let new_node = now.last().unwrap();
+    assert_eq!(d.patch_query(2, new_node), fresh.patch_query(2, new_node));
+    assert_ne!(
+        d.patch_query(2, new_node),
+        d.patch_query(2, &questions[1]),
+        "the question the new patch answers differs from the old patch's"
+    );
+    answers_match_a_fresh_read(&d, &now);
+    // Undo and redo too: read the slot, change it back, read it again.
+    let _ = d.patch_query(2, new_node);
+    ok(&mut d, json!({"op": "undo"}));
+    let fresh = NativeDoc::from_bytes(&d.to_bytes().unwrap()).unwrap();
+    assert_eq!(d.patch_query(2, new_node), fresh.patch_query(2, new_node));
+    assert_eq!(
+        d.patch_query(2, &questions[1]),
+        fresh.patch_query(2, &questions[1])
+    );
+    answers_match_a_fresh_read(&d, &now);
+    let _ = d.patch_query(2, &questions[1]);
+    ok(&mut d, json!({"op": "redo"}));
+    let fresh = NativeDoc::from_bytes(&d.to_bytes().unwrap()).unwrap();
+    assert_eq!(d.patch_query(2, new_node), fresh.patch_query(2, new_node));
+    answers_match_a_fresh_read(&d, &now);
+    // The patch being edited is held decoded (that is the edit's working copy), and the reads
+    // add at most one: the one that was read last, never the one now being edited.
+    let o = osc(&d, 1);
+    let _ = d.patch_query(1, &now[0]);
+    ok(
+        &mut d,
+        json!({"op": "patch_op", "instrument": 1, "patch_edit": {"op": "set_param", "id": o, "key": "gain", "value": 0.3}}),
+    );
+    assert_eq!(
+        decoded(&d),
+        1,
+        "the read copy of the patch now edited is let go"
+    );
+    for n in 1..=3 {
+        let _ = d.patch_query(n, &now[0]);
+    }
+    assert_eq!(
+        decoded(&d),
+        2,
+        "the working copy of 1 and the read copy of 3"
+    );
+    answers_match_a_fresh_read(&d, &now);
+}

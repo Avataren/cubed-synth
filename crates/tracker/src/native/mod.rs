@@ -46,8 +46,9 @@ pub use cmod::{
 pub use live::{pack, unpack, LiveCell, PackedCell};
 pub use model::{
     Extras, InterpKind, Interpolation, NativeEntry, NativePattern, NativeSlot, NativeSong,
-    NativeTrack, Number, Value, DEFAULT_PATTERN_ROWS, DEFAULT_SPEED, DEFAULT_TRACK_COLORS,
-    FILE_VERSION, MAX_INITIAL_SPEED, MAX_PATTERN_ROWS, MIN_PATTERN_ROWS, SLOT_COUNT,
+    NativeTrack, Number, SharedExtras, Value, DEFAULT_PATTERN_ROWS, DEFAULT_SPEED,
+    DEFAULT_TRACK_COLORS, FILE_VERSION, MAX_INITIAL_SPEED, MAX_PATTERN_ROWS, MIN_PATTERN_ROWS,
+    SLOT_COUNT,
 };
 pub use patch::PatchInfo;
 pub use player::{

@@ -54,7 +54,7 @@ in a browser AudioWorklet and in a native audio callback.
   param2`, each column kept as the DAW's text so an `M.5` survives), `apply(json)` with the operations of the module
   family's `ModuleDoc` (cells, ranges, rows, clips, patterns, tracks, order list, header) plus the DAW's interpolation
   gesture (`toggle_interpolation`), instruments (130 slots, `PatchDoc` edits through `patch_op`, one undo step per
-  `group`ed drag, a patch never copied by a snapshot or an undo step), undo and redo as an inverse-change log that puts
+  `group`ed drag, a patch, and a file's unknown keys (`SharedExtras`), never copied by a snapshot or an undo step), undo and redo as an inverse-change log that puts
   every entry back where it was (an edit and its undo leave the file byte for byte as it was), and `live_edits()`: the
   cells (`LiveCell`), parameters, macros and slot volumes a playing song takes without being built again. Needs
   `cubed-dsp` (`PatchDoc`, `ParamEdit`).

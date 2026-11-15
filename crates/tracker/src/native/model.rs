@@ -28,6 +28,7 @@
 //! that is not why: leniency and no buffering are.)
 
 use std::fmt;
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -60,6 +61,55 @@ pub const DEFAULT_TRACK_COLORS: [&str; 8] = [
 /// Keys the model does not know, at any level, as `serde_json` holds them
 /// (sorted by name when written).
 pub type Extras = Map<String, Value>;
+
+/// The unknown keys of an object the editor never looks inside (the file, `data`,
+/// `currentSong`, a slot): shared behind an `Arc`, so that a copy of the song (a snapshot for a
+/// player or a writer) points at them instead of copying what may be a large value, and
+/// copy-on-write when one copy changes them. It dereferences to the map.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SharedExtras(Arc<Extras>);
+
+impl SharedExtras {
+    /// No unknown keys.
+    pub fn new() -> SharedExtras {
+        SharedExtras::default()
+    }
+
+    /// Whether both are the very same allocation (a copy that was not changed).
+    pub fn ptr_eq(&self, other: &SharedExtras) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Deref for SharedExtras {
+    type Target = Extras;
+
+    fn deref(&self) -> &Extras {
+        &self.0
+    }
+}
+
+impl DerefMut for SharedExtras {
+    /// Copies the map first when another song shares it.
+    fn deref_mut(&mut self) -> &mut Extras {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<Extras> for SharedExtras {
+    fn from(map: Extras) -> SharedExtras {
+        SharedExtras(Arc::new(map))
+    }
+}
+
+impl<'a> IntoIterator for &'a SharedExtras {
+    type Item = (&'a String, &'a Value);
+    type IntoIter = serde_json::map::Iter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
 
 /// A native synth song.
 #[derive(Clone, Debug, PartialEq)]
@@ -102,11 +152,11 @@ pub struct NativeSong {
     /// on its next save, [`WriteMode::DawCanonical`](super::WriteMode) too.
     pub patches: Vec<(String, Arc<str>)>,
     /// Unknown keys of the file object (beside `version` and `data`).
-    pub file_extras: Extras,
+    pub file_extras: SharedExtras,
     /// Unknown keys of `data` (the DAW drops these on re-save).
-    pub data_extras: Extras,
+    pub data_extras: SharedExtras,
     /// Unknown keys of `data.currentSong` (the DAW drops these too).
-    pub song_extras: Extras,
+    pub song_extras: SharedExtras,
 }
 
 /// A pattern: tracks of entries.
@@ -205,7 +255,7 @@ pub struct NativeSlot {
     /// The slot's mixer volume, 0..=2, as the file spells it; absent = 1.
     pub volume: Option<Number>,
     /// `oplData`, `ahxData`, `xmInstrument`, `modVolume`, anything else.
-    pub extras: Extras,
+    pub extras: SharedExtras,
 }
 
 // ----------------------------------------------------------------- helpers
@@ -776,7 +826,7 @@ impl NativeSlot {
             instrument_type: None,
             instrument_format: None,
             volume: None,
-            extras: Extras::new(),
+            extras: SharedExtras::new(),
         }
     }
 
@@ -1058,9 +1108,9 @@ impl NativeSong {
             active_instrument_id: None,
             current_instrument_page: Number::from(0),
             patches: Vec::new(),
-            file_extras: Extras::new(),
-            data_extras: Extras::new(),
-            song_extras: Extras::new(),
+            file_extras: SharedExtras::new(),
+            data_extras: SharedExtras::new(),
+            song_extras: SharedExtras::new(),
         };
         song.normalize();
         song

@@ -4,7 +4,8 @@
 //! text), `cells`, `patterns`, `instruments`, `history`, `groups` (open groups,
 //! batches and rollback), `live`, `lossless`,
 //! `ramps` (the DAW's interpolation gesture), `limits`, `fixtures` (the
-//! committed songs and, env-gated, real ones) and `fuzz`.
+//! committed songs and, env-gated, real ones), `fuzz` and `hostile` (ids that collide, rows near
+//! `u32::MAX`, a model of odd values, what an edit reports).
 
 #![allow(dead_code)]
 
@@ -14,12 +15,12 @@ use std::sync::Arc;
 use cubed_dsp::live::{ParamEdit, PATCH, PATCH_GAIN, PATCH_MACRO0};
 use cubed_dsp::patch_edit::PatchDoc;
 use cubed_tracker::native::edit::{
-    CellUpdate, Changes, ClearMask, Clip, LiveEdit, NativeDoc, NewSong, Numbers, PasteMode, Region,
-    TextCols,
+    CellUpdate, Changes, ClearMask, Clip, ClipCell, LiveEdit, NativeDoc, NewSong, Numbers,
+    PasteMode, Region, TextCols,
 };
 use cubed_tracker::native::{
     peek_cmod, read_cmod, to_json, write_cmod, InterpKind, Interpolation, LiveCell, NativeEntry,
-    NativePattern, NativeProgram, NativeSong, WriteMode,
+    NativeNote, NativePattern, NativeProgram, NativeSong, WriteMode,
 };
 use serde_json::{json, Value};
 
@@ -33,6 +34,8 @@ mod fuzz;
 mod groups;
 #[path = "native_doc/history.rs"]
 mod history;
+#[path = "native_doc/hostile.rs"]
+mod hostile;
 #[path = "native_doc/instruments.rs"]
 mod instruments;
 #[path = "native_doc/limits.rs"]
@@ -64,11 +67,17 @@ fn ok(d: &mut NativeDoc, op: Value) -> Value {
 fn err(d: &mut NativeDoc, op: Value) -> String {
     let before = d.revision();
     let song = d.song();
+    let last = d.last_changes().clone();
     let e = d
         .apply(&op)
         .expect_err(&format!("{op} should have been refused"));
     assert_eq!(d.revision(), before, "a refused op changes nothing: {op}");
     assert_eq!(d.song(), song, "a refused op changes nothing: {op}");
+    assert_eq!(
+        d.last_changes(),
+        &last,
+        "a refused op leaves what the last edit changed: {op}"
+    );
     e
 }
 

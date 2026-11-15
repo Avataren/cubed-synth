@@ -277,6 +277,75 @@ fn new_entries_go_in_row_order_and_extras_survive_an_edit() {
 }
 
 #[test]
+fn an_entry_whose_effect_is_its_raw_bytes_is_not_empty() {
+    // Converted by another tool: the effect is `effectCommand`/`effectParam`, the
+    // text columns hold the note only. It still plays C20 (SetVolume) with the
+    // note gone.
+    let build = || {
+        let mut song = NativeSong::empty();
+        let mut p = (*song.patterns[0]).clone();
+        let mut e = NativeEntry::new(2);
+        e.note = Some("C-4".into());
+        e.extras.insert("effectCommand".into(), json!(12));
+        e.extras.insert("effectParam".into(), json!(32));
+        p.tracks[0].entries.push(e);
+        let mut late = NativeEntry::new(20);
+        late.extras.insert("effectCommand".into(), json!(12));
+        late.extras.insert("effectParam".into(), json!(16));
+        p.tracks[1].entries.push(late);
+        song.patterns[0] = Arc::new(p);
+        NativeDoc::from_song(song).unwrap()
+    };
+    let mut d = build();
+    let played = d.model().patterns[0].tracks[0].entries[0].cell();
+    assert!(played.columns[0].is_some(), "the raw effect is read");
+    ok(
+        &mut d,
+        json!({"op": "clear_range", "pattern": 0, "row0": 0, "row1": 5, "channel0": 0, "channel1": 0, "columns": ["note"]}),
+    );
+    let entries = &d.model().patterns[0].tracks[0].entries;
+    assert_eq!(entries.len(), 1, "the effect that played is not dropped");
+    assert_eq!(entries[0].cell().columns, played.columns);
+    assert_eq!(entries[0].cell().note, NativeNote::None);
+    // Clearing the effect column clears the raw bytes with it, and then it is empty.
+    ok(
+        &mut d,
+        json!({"op": "clear_range", "pattern": 0, "row0": 0, "row1": 5, "channel0": 0, "channel1": 0, "columns": ["effect"]}),
+    );
+    assert!(d.model().patterns[0].tracks[0].entries.is_empty());
+    // A row that would be cut off, and a track that would go, hold data.
+    let mut d = build();
+    let e = err(
+        &mut d,
+        json!({"op": "set_pattern_rows", "pattern": 0, "rows": 16}),
+    );
+    assert!(e.contains("row 20"), "{e}");
+    let e = err(&mut d, json!({"op": "set_channels", "count": 1}));
+    assert!(e.contains("track 1"), "{e}");
+    ok(
+        &mut d,
+        json!({"op": "set_pattern_rows", "pattern": 0, "rows": 16, "force": true}),
+    );
+    ok(&mut d, json!({"op": "undo"}));
+    assert_eq!(d.model().patterns[0].rows, 64);
+    // Raw bytes that say nothing (command 0) are no content.
+    let mut song = NativeSong::empty();
+    let mut p = (*song.patterns[0]).clone();
+    let mut e = NativeEntry::new(3);
+    e.note = Some("D-4".into());
+    e.extras.insert("effectCommand".into(), json!(0));
+    e.extras.insert("effectParam".into(), json!(0));
+    p.tracks[0].entries.push(e);
+    song.patterns[0] = Arc::new(p);
+    let mut d = NativeDoc::from_song(song).unwrap();
+    ok(
+        &mut d,
+        json!({"op": "clear_range", "pattern": 0, "row0": 0, "row1": 5, "channel0": 0, "channel1": 0, "columns": ["note"]}),
+    );
+    assert!(d.model().patterns[0].tracks[0].entries.is_empty());
+}
+
+#[test]
 fn clear_range_clears_the_columns_named() {
     let mut d = doc();
     for r in 0..4 {
@@ -670,4 +739,117 @@ fn a_hand_built_clip_that_is_short_is_refused_not_a_panic() {
     };
     d.paste(0, 0, 0, &whole, PasteMode::Overwrite).unwrap();
     assert_eq!(d.cell_numbers(0, 0, 1).unwrap()[0], 60);
+}
+
+// ---------------------------------------------------------------------------
+// No-ops are no changes (the third review): writing nothing to a track a short
+// pattern lacks does not pad it, and an edit that changes nothing says so.
+
+/// Pattern 0 has 3 tracks, pattern 1 has 5: the song has 5 and pattern 0 is short.
+fn short_song() -> NativeDoc {
+    let mut song = NativeSong::empty();
+    song.patterns[0] = Arc::new(NativePattern::new("first", "First", 16, 3));
+    song.patterns
+        .push(Arc::new(NativePattern::new("second", "Second", 16, 5)));
+    NativeDoc::from_song(song).unwrap()
+}
+
+/// What an edit that changes nothing leaves: the revision, the log, the
+/// song, and what the last change says.
+fn assert_no_change(d: &mut NativeDoc, op: Value) {
+    let (rev, steps, song) = (d.revision(), d.info()["undo_steps"].clone(), d.song());
+    let r = ok(d, op.clone());
+    assert_eq!(d.revision(), rev, "{op}: no revision");
+    assert_eq!(d.info()["undo_steps"], steps, "{op}: no step");
+    assert_eq!(d.song(), song, "{op}: the song is as it was");
+    assert!(d.last_changes().is_empty(), "{op}: {:?}", d.last_changes());
+    assert_eq!(d.live_edits(), Some(Vec::new()), "{op}");
+    assert!(
+        r["changed"].as_object().is_none_or(|c| c.is_empty()),
+        "{op}: {r}"
+    );
+}
+
+#[test]
+fn an_empty_cell_written_to_a_track_a_short_pattern_lacks_changes_nothing() {
+    let mut d = short_song();
+    assert_eq!(d.tracks(), 5);
+    assert_eq!(d.model().patterns[0].tracks.len(), 3);
+    // Clearing a cell of a track the pattern does not have: nothing to clear.
+    assert_no_change(
+        &mut d,
+        json!({"op": "set_cell", "pattern": 0, "row": 1, "channel": 4, "cell": [0, 0, 0, 0, 0, 0, 0]}),
+    );
+    assert_no_change(
+        &mut d,
+        json!({"op": "set_cell", "pattern": 0, "row": 1, "channel": 4, "note": 0}),
+    );
+    assert_no_change(
+        &mut d,
+        json!({"op": "set_cell", "pattern": 0, "row": 1, "channel": 3, "text": {"note": ""}}),
+    );
+    assert_eq!(d.model().patterns[0].tracks.len(), 3, "not padded");
+    // A paste of empty cells and a mix of nothing leave it alone too.
+    let empty = Clip {
+        rows: 2,
+        channels: 2,
+        cells: vec![
+            ClipCell {
+                numbers: [0; 7],
+                text: None,
+            };
+            4
+        ],
+    };
+    for mode in ["overwrite", "mix"] {
+        assert_no_change(
+            &mut d,
+            json!({"op": "paste", "pattern": 0, "row": 0, "channel": 3, "cells": empty.to_json(), "mode": mode}),
+        );
+    }
+    assert_eq!(d.model().patterns[0].tracks.len(), 3, "not padded");
+    assert!(!d.can_undo());
+    // A write that has something to say still pads it, and undo takes it back.
+    set(&mut d, 0, 1, 4, [60, 1, 0, 0, 0, 0, 0]);
+    assert_eq!(d.model().patterns[0].tracks.len(), 5);
+    assert!(d.last_changes().layout);
+    ok(&mut d, json!({"op": "undo"}));
+    assert_eq!(d.model().patterns[0].tracks.len(), 3);
+}
+
+#[test]
+fn every_edit_that_changes_nothing_says_so() {
+    let mut d = doc();
+    set(&mut d, 0, 1, 0, [60, 1, 0, 0, 0, 0, 0]);
+    d.clear_history();
+    // The edit before reported a cell: a no-op after it must not leave it as the last change.
+    assert_eq!(d.last_changes().cells.len(), 1);
+    assert_eq!(d.live_edits().map(|v| v.len()), Some(1));
+    for op in [
+        json!({"op": "set_pattern_rows", "pattern": 0, "rows": 64}),
+        json!({"op": "set_pattern_rows", "pattern": 0, "rows": 64, "force": true}),
+        json!({"op": "set_cell", "pattern": 0, "row": 1, "channel": 0, "note": 60}),
+        json!({"op": "set_title", "title": "Untitled song"}),
+        json!({"op": "set_tempo", "tempo": 120}),
+        json!({"op": "set_channels", "count": 8}),
+    ] {
+        // Put a real change in front of it each time.
+        set(&mut d, 0, 2, 0, [62, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(d.last_changes().cells.len(), 1);
+        d.clear_history();
+        assert_no_change(&mut d, op);
+        assert!(!d.can_undo());
+        ok(
+            &mut d,
+            json!({"op": "set_cell", "pattern": 0, "row": 2, "channel": 0, "cell": [0, 0, 0, 0, 0, 0, 0]}),
+        );
+    }
+    // The same inside a batch: only the outermost edit says what the last change was.
+    set(&mut d, 0, 2, 0, [62, 1, 0, 0, 0, 0, 0]);
+    let last = d.last_changes().clone();
+    ok(
+        &mut d,
+        json!({"op": "batch", "ops": [{"op": "set_pattern_rows", "pattern": 0, "rows": 64}]}),
+    );
+    assert!(d.last_changes().is_empty(), "{last:?}");
 }

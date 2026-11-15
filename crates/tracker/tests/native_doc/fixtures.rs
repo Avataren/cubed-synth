@@ -148,6 +148,7 @@ fn the_synthetic_songs_survive_random_sessions() {
                 deep_refusals: true,
                 rich: true,
                 step_undo: true,
+                uses_slots: 8,
             },
         );
         fuzz::finish(&mut d, &start, &start_bytes, name);
@@ -266,6 +267,7 @@ fn real_daw_songs_take_random_edits_and_undo_to_the_byte() {
                 deep_refusals: false,
                 rich: true,
                 step_undo: false,
+                uses_slots: 0,
             },
         );
         ops += s.ok + s.refused;
@@ -403,6 +405,7 @@ fn write_files_for_the_daw_check() {
                     deep_refusals: false,
                     rich: true,
                     step_undo: false,
+                    uses_slots: 0,
                 },
             );
             write(&format!("real_{stem}_edited"), &d);

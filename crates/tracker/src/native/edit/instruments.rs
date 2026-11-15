@@ -37,6 +37,18 @@ pub(crate) struct PatchWork {
     pub cover: Option<Cover>,
 }
 
+/// A patch decoded for a read (`patch_query`): ONE at most, whatever was read, so that asking
+/// several questions of a patch parses it once but reading every patch of a song of large
+/// patches one after the other does not keep them all decoded. It is valid while the slot's
+/// text is the very `Arc` it was decoded from (every edit, undo and redo of the patch puts
+/// another text there).
+#[derive(Debug)]
+pub(crate) struct Queried {
+    pub index: usize,
+    pub text: Arc<str>,
+    pub doc: PatchDoc,
+}
+
 /// A position in the log of the step being made (`History::open`), taken in
 /// the step `step`: the change the patch edits made since the document was
 /// opened are undone by (a slot swap that holds the patch's text, or that
@@ -49,7 +61,8 @@ pub(crate) struct Cover {
     pub pos: usize,
 }
 
-/// The last patch edit that carried a `group`, to join the next one to it.
+/// The last instrument edit (a patch op or a `set_instrument`) that carried a
+/// `group` and changed something, to join the next one to it.
 #[derive(Clone, Debug)]
 pub(crate) struct PatchGroup {
     pub slot: usize,
@@ -137,10 +150,13 @@ fn filled_id(slot: &NativeSlot) -> Option<&str> {
 
 /// The `n` of a patch id `patch_studio_<n>`, the ids this layer makes. Other
 /// ids (a patch brings its own: `patch_<32 hex digits>` ends in digits too)
-/// do not count, so the ids made here are the same every time.
+/// do not count, so the ids made here are the same every time. A number of
+/// more than 18 digits is not one this layer made (a file or a patch can say
+/// anything, `patch_studio_18446744073709551615` too) and does not count:
+/// the next number cannot overflow.
 fn studio_number(id: &str) -> Option<u64> {
     id.strip_prefix(STUDIO_ID_PREFIX)
-        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .filter(|n| (1..=18).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|n| n.parse().ok())
 }
 
@@ -156,10 +172,18 @@ pub(crate) fn short(v: f32) -> f64 {
     format!("{v}").parse().unwrap_or(v as f64)
 }
 
-/// A patch's JSON with `metadata.id` replaced.
+/// A patch's JSON with `metadata.id` replaced. Total: a patch from outside may
+/// carry a `metadata` that is no object (`PatchDoc` accepts one, and indexing a
+/// number or a string with a key panics), which gets the plain metadata
+/// `PatchDoc` itself would make for a patch that has none.
 fn with_id(doc: PatchDoc, id: &str) -> Res<PatchDoc> {
     let mut value = doc.into_value();
-    value["metadata"]["id"] = json!(id);
+    match value.get_mut("metadata").and_then(Value::as_object_mut) {
+        Some(meta) => {
+            meta.insert("id".into(), json!(id));
+        }
+        None => value["metadata"] = json!({"id": id, "name": "Patch", "version": 1}),
+    }
     PatchDoc::from_value(value)
 }
 
@@ -280,6 +304,12 @@ impl NativeDoc {
                 cover: None,
             },
         );
+        // The working document answers reads of this slot from now on: the read copy of it
+        // would only be a second decoded patch.
+        let mut queried = self.queried.borrow_mut();
+        if queried.as_ref().is_some_and(|q| q.index == index) {
+            *queried = None;
+        }
         Ok(())
     }
 
@@ -335,11 +365,41 @@ impl NativeDoc {
 
     /// A question about an instrument's patch (`PatchDoc::query`: sample
     /// peaks, wavetable previews, ...). Reads only: nothing is rebuilt.
+    ///
+    /// A patch that is being edited answers from its working document. Any other is decoded
+    /// for the question and kept (one decoded copy at most, replaced by the next patch
+    /// read), not opened as a working document: reading many large patches one
+    /// after the other leaves at most one decoded behind.
     pub fn patch_query(&self, n: usize, question: &Value) -> Res<Value> {
         let index = self.filled_slot(n)?;
-        self.ensure_work(index)?;
-        let work = self.work.borrow();
-        work[&index].doc.query(question)
+        if let Some(w) = self.work.borrow().get(&index) {
+            return w.doc.query(question);
+        }
+        let text = self
+            .slot_text(index)
+            .ok_or_else(|| format!("instrument {n} has no patch"))?;
+        let mut queried = self.queried.borrow_mut();
+        if !queried
+            .as_ref()
+            .is_some_and(|q| q.index == index && Arc::ptr_eq(&q.text, text))
+        {
+            let doc = PatchDoc::from_json(text).map_err(|e| format!("instrument {n}: {e}"))?;
+            *queried = Some(Queried {
+                index,
+                text: text.clone(),
+                doc,
+            });
+        }
+        queried.as_ref().map_or_else(
+            || Err(format!("instrument {n} has no patch")),
+            |q| q.doc.query(question),
+        )
+    }
+
+    /// How many patches are held decoded: the working documents (the patches being
+    /// edited) and the one a read keeps.
+    pub(crate) fn decoded_patches(&self) -> usize {
+        self.work.borrow().len() + usize::from(self.queried.borrow().is_some())
     }
 
     /// The summary of a slot's patch, cached while its text is the same `Arc`.
@@ -361,8 +421,38 @@ impl NativeDoc {
         Some(s)
     }
 
+    /// The size of the patch in slot `index` as the next snapshot writes it: a
+    /// patch being edited is written out here (once: it is cached until the
+    /// next edit), not measured as the stale text the song still holds.
+    fn patch_len(&self, index: usize) -> Option<usize> {
+        let stale = self.slot_text(index)?;
+        Some(
+            match self.work.borrow_mut().get_mut(&index).filter(|w| w.dirty) {
+                Some(w) => w
+                    .frozen
+                    .get_or_insert_with(|| Arc::from(w.doc.to_json()))
+                    .len(),
+                None => stale.len(),
+            },
+        )
+    }
+
+    /// The size of all the song's patches as a snapshot writes them.
     pub(crate) fn patch_bytes(&self) -> usize {
-        self.song.patches.iter().map(|(_, t)| t.len()).sum()
+        let dirty: Vec<usize> = self
+            .work
+            .borrow()
+            .iter()
+            .filter(|(_, w)| w.dirty)
+            .map(|(&index, _)| index)
+            .collect();
+        let mut total: usize = self.song.patches.iter().map(|(_, t)| t.len()).sum();
+        for index in dirty {
+            if let (Some(stale), Some(now)) = (self.slot_text(index), self.patch_len(index)) {
+                total = total.saturating_sub(stale.len()).saturating_add(now);
+            }
+        }
+        total
     }
 
     // ----- reads ------------------------------------------------------------------------------
@@ -410,12 +500,7 @@ impl NativeDoc {
             v["empty"] = json!(!slot.is_filled());
             return v;
         };
-        v["patch_bytes"] = json!(self
-            .work
-            .borrow()
-            .get(&index)
-            .and_then(|w| w.frozen.as_ref().filter(|_| w.dirty).map(|t| t.len()))
-            .unwrap_or(text.len()));
+        v["patch_bytes"] = json!(self.patch_len(index).unwrap_or(text.len()));
         if let Some(s) = self.summary(index) {
             v["gain"] = json!(s.gain);
             v["voices"] = json!(s.voices);
@@ -621,7 +706,8 @@ impl NativeDoc {
     }
 
     /// Whether the patch id `id` may be put into slot `index`: no other slot
-    /// has it and the song has no patch of that name unless this slot's own.
+    /// has it, and the song has no patch of that name unless it is this slot's
+    /// own patch (one a slot names that the song does not hold is no patch).
     fn id_free_for(&self, index: usize, id: &str) -> bool {
         if id.is_empty() {
             return false;
@@ -633,11 +719,12 @@ impl NativeDoc {
             .iter()
             .enumerate()
             .any(|(i, s)| i != index && s.patch_id.as_deref() == Some(id));
-        if own {
-            !elsewhere
-        } else {
-            !elsewhere && !self.song.patches.iter().any(|(k, _)| k == id)
-        }
+        let held = self.song.patches.iter().any(|(k, _)| k == id);
+        // The slot's own id is the patch's only when the song holds a text under it: a slot
+        // whose `patchId` names nothing is silent, and a text put under that name would stay
+        // in the file when the edit is undone (the undo of an insert cannot know it was one).
+        // That slot takes a fresh id like any slot that meets an id it cannot have.
+        !elsewhere && held == own
     }
 
     /// Fills slot `index` with a patch: the slot's fields as this layer
@@ -719,9 +806,10 @@ impl NativeDoc {
         }
     }
 
-    /// Whether `group` continues the last grouped instrument edit of `index`.
+    /// Whether `group` continues the last grouped instrument edit of `index`:
+    /// nothing was done since, and the step that edit made is the newest one.
     fn joins(&self, index: usize, group: Option<&str>) -> bool {
-        self.history.depth == 0
+        self.history.can_undo()
             && group.is_some_and(|key| {
                 self.group
                     .as_ref()
@@ -730,7 +818,12 @@ impl NativeDoc {
     }
 
     /// Remembers a grouped edit so the next one with the same key joins it.
-    fn remember_group(&mut self, index: usize, group: Option<&str>) {
+    /// An edit that changed nothing (the revision is still `before`) made no
+    /// step and is no part of any group: what was remembered stays.
+    fn remember_group(&mut self, index: usize, group: Option<&str>, before: u64) {
+        if self.revision == before {
+            return;
+        }
         self.group = match group {
             Some(key) if self.history.depth == 0 => Some(PatchGroup {
                 slot: index,
@@ -803,24 +896,29 @@ impl NativeDoc {
             }
             Ok(warnings)
         };
+        let before = self.revision;
         let (warnings, changes) = if join {
             self.joined(run)?
         } else {
             self.edit(run)?
         };
-        self.remember_group(index, group);
+        self.remember_group(index, group, before);
         Ok((self.instrument_result(index, warnings), changes))
     }
 
-    /// Runs an edit that joins the step before it: what it records is applied
-    /// but not kept (the earlier step's undo already puts back what this one
-    /// overwrote).
+    /// Runs an edit that joins the step before it (the newest one on the log,
+    /// which [`joins`](Self::joins) has checked is there): what the edit
+    /// records goes to the end of that step, so that undo puts back what this
+    /// edit overwrote and then what the step did. It counts a revision only if
+    /// something changed.
     fn joined<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<(T, Changes)> {
         self.history.depth += 1;
         let mark = self.history.open.len();
         let side = std::mem::take(&mut self.side);
+        let outer_bump = std::mem::replace(&mut self.bump, false);
         let result = f(self);
         let inner = std::mem::replace(&mut self.side, side);
+        let bump = std::mem::replace(&mut self.bump, outer_bump);
         self.history.depth -= 1;
         let value = match result {
             Ok(v) => v,
@@ -838,13 +936,12 @@ impl NativeDoc {
         for c in &kept {
             c.touch(self, &mut changes);
         }
-        self.revision_bump(&changes);
-        Ok((value, changes))
-    }
-
-    fn revision_bump(&mut self, changes: &Changes) {
-        self.revision += 1;
+        if bump || !kept.is_empty() {
+            self.revision += 1;
+        }
         self.last = changes.clone();
+        self.history.join_newest(kept);
+        Ok((value, changes))
     }
 
     /// Fills the lowest empty slot with a patch (a plain one-oscillator voice
@@ -958,13 +1055,16 @@ impl NativeDoc {
     /// `group` after another (a knob drag) are one undo step. The result is the
     /// operation's own (`id`, `value`, `edit`, ...). `set_instrument_gain` is
     /// refused: a song ignores a patch's `instrumentGain` (the level is the
-    /// slot's volume).
+    /// slot's volume). The group is `group`, else the `group` the operation
+    /// itself carries (`PatchDoc`'s own convention), so a drag that names it
+    /// either way is one step.
     pub fn patch_op(
         &mut self,
         n: usize,
         edit: &Value,
         group: Option<&str>,
     ) -> Res<(Value, Changes)> {
+        let group = group.or_else(|| edit.get("group").and_then(Value::as_str));
         let index = self.filled_slot(n)?;
         let name = edit
             .get("op")
@@ -993,12 +1093,13 @@ impl NativeDoc {
             }
             d.run_patch_op(index, number, &name, edit)
         };
+        let before = self.revision;
         let (result, changes) = if join {
             self.joined(run)?
         } else {
             self.edit(run)?
         };
-        self.remember_group(index, group);
+        self.remember_group(index, group, before);
         Ok((result, changes))
     }
 
@@ -1105,23 +1206,25 @@ impl NativeDoc {
             "set_param" | "set_macro" => result.get("edit").and_then(param_edit),
             _ => None,
         };
+        // What is heard: a parameter or macro move is a live edit, a patch that
+        // changed is built again, and what no one hears (the canvas, a name, a
+        // connection that was not there) only says the instrument changed.
+        let heard = !matches!(name, "set_editor" | "set_name" | "rename_node")
+            && result.get("removed").and_then(Value::as_bool) != Some(false);
         match live {
             Some(e) => self.side.param(number, e),
-            None => self.side.patch(number),
+            None if heard => self.side.patch(number),
+            None => {}
         }
         self.side.instrument(number);
         self.bump = true;
         if let Some(patch_name) = new_name {
-            let mut slot = self.song.slots[index].clone();
-            if slot.patch_name != patch_name {
-                slot.patch_name = patch_name;
-                // The slot change freezes the working patch first, so nothing is lost.
-                self.change(Change::Slot {
-                    index,
-                    slot: Box::new(slot),
-                    text: None,
-                });
-            }
+            // The patch's name is the slot's `patchName` too. No change of its own:
+            // every patch edit runs under a swap of the slot recorded before it (see
+            // `Cover`, and a joined edit's step), which holds the slot as it was, and
+            // a change here would freeze and close the working copy of a patch that
+            // is only being renamed.
+            self.song.slots[index].patch_name = patch_name;
         }
         Ok(result)
     }

@@ -432,13 +432,13 @@ fn finish(file: RawFile) -> Result<NativeSong, String> {
 
     let mut song = NativeSong::empty();
     song.version = version;
-    song.file_extras = file.extras;
+    song.file_extras = file.extras.into();
 
     // currentSong
     song.title = "Untitled song".to_owned();
     song.author = "Unknown".to_owned();
     song.bpm = Number::from(120);
-    song.song_extras = Extras::new();
+    song.song_extras = Default::default();
     if let Value::Object(meta) = data.current_song {
         for (k, v) in meta {
             match (k.as_str(), v) {
@@ -517,7 +517,7 @@ fn finish(file: RawFile) -> Result<NativeSong, String> {
         None => Vec::new(),
     };
     song.patches = data.patches;
-    song.data_extras = data.extras;
+    song.data_extras = data.extras.into();
 
     song.normalize();
     song.check_synth_only()?;

@@ -206,3 +206,54 @@ fn every_edit_kind_undoes_to_the_exact_song_and_redoes_to_the_exact_result() {
         assert_eq!(d.revision(), rev + 3);
     }
 }
+
+#[test]
+fn lowering_the_limits_trims_the_log_at_once() {
+    let mut d = doc();
+    for r in 0..10 {
+        set(&mut d, 0, r, 0, [60, 1, 0, 0, 0, 0, 0]);
+    }
+    assert_eq!(d.info()["undo_steps"], 10);
+    // The steps: the log shrinks when the limit does, not at the next edit.
+    d.set_history_limits(2, usize::MAX);
+    assert_eq!(d.info()["undo_steps"], 2, "steps trimmed at once");
+    let kept = d.song();
+    d.undo().unwrap();
+    d.undo().unwrap();
+    assert!(!d.can_undo(), "two steps could be undone, no more");
+    d.redo().unwrap();
+    d.redo().unwrap();
+    assert!(d.song() == kept);
+    // The bytes: a budget of nothing keeps the newest step and frees the rest.
+    d.set_history_limits(1000, usize::MAX);
+    for r in 10..20 {
+        set(&mut d, 0, r, 0, [62, 1, 0, 0, 0, 0, 0]);
+    }
+    let before = d.info()["history_bytes"].as_u64().unwrap();
+    assert!(before > 0 && d.info()["undo_steps"].as_u64().unwrap() > 10);
+    d.set_history_limits(1000, 0);
+    assert_eq!(d.info()["undo_steps"], 1, "the newest step always stays");
+    assert!(d.info()["history_bytes"].as_u64().unwrap() < before);
+    // Raising the limits again brings nothing back, and the log still works.
+    d.set_history_limits(1000, usize::MAX);
+    assert_eq!(d.info()["undo_steps"], 1);
+    d.undo().unwrap();
+    assert!(cell(&d, 0, 19, 0)[0] == 0 && cell(&d, 0, 18, 0)[0] == 62);
+}
+
+#[test]
+fn lowering_the_limits_inside_a_group_keeps_the_group() {
+    let mut d = doc();
+    for r in 0..5 {
+        set(&mut d, 0, r, 0, [60, 1, 0, 0, 0, 0, 0]);
+    }
+    d.begin_group();
+    set(&mut d, 0, 6, 0, [64, 1, 0, 0, 0, 0, 0]);
+    d.set_history_limits(1, 0);
+    assert_eq!(d.info()["undo_steps"], 1);
+    set(&mut d, 0, 7, 0, [65, 1, 0, 0, 0, 0, 0]);
+    d.end_group();
+    d.undo().unwrap();
+    assert_eq!(cell(&d, 0, 6, 0)[0], 0, "the group is one step");
+    assert_eq!(cell(&d, 0, 7, 0)[0], 0);
+}

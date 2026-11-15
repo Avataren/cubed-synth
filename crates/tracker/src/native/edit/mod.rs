@@ -76,7 +76,7 @@ pub use view::{
 };
 
 use history::{Change, History};
-use instruments::{PatchGroup, PatchWork, Summary};
+use instruments::{PatchGroup, PatchWork, Queried, Summary};
 
 /// The most patterns (and order entries) a song may have: the mixer's probe
 /// carries a position in 12 bits.
@@ -124,6 +124,8 @@ pub struct NativeDoc {
     /// What `instruments()` shows of a patch, by slot index, valid while the
     /// slot's patch text is the very `Arc` it was made from.
     pub(crate) summaries: RefCell<BTreeMap<usize, (Arc<str>, Arc<Summary>)>>,
+    /// The patch a read decoded (at most one: see [`Queried`]).
+    pub(crate) queried: RefCell<Option<Queried>>,
     pub(crate) history: History,
     revision: u64,
     /// What the last edit, undo or redo changed.
@@ -140,7 +142,7 @@ pub struct NativeDoc {
     /// Where the outermost running `edit` began in the open step's log: a
     /// refused batch is undone back to here (meaningful while `nesting > 0`).
     pub(crate) edit_mark: usize,
-    /// The last `group`ed patch edit, to join the next one to it.
+    /// The last `group`ed instrument edit that changed something, to join the next one to it.
     pub(crate) group: Option<PatchGroup>,
 }
 
@@ -208,6 +210,7 @@ impl NativeDoc {
             song,
             work: RefCell::default(),
             summaries: RefCell::default(),
+            queried: RefCell::new(None),
             history: History::new(),
             revision: 0,
             last: Changes::default(),
@@ -252,9 +255,11 @@ impl NativeDoc {
     }
 
     /// A frozen copy of the song for a player or a writer: the patch being
-    /// edited is written into it. A pattern is an `Arc` and a patch an
-    /// `Arc<str>`, so this copies pointers, not megabytes (an edited patch is
-    /// serialised once per edit, however often this is called).
+    /// edited is written into it. A pattern is an `Arc`, a patch an `Arc<str>`
+    /// and the unknown keys of the file (of the file object, `data`,
+    /// `currentSong` and each slot) are shared too, so this copies pointers,
+    /// not megabytes (an edited patch is serialised once per edit, however
+    /// often this is called).
     pub fn song(&self) -> NativeSong {
         let mut song = self.song.clone();
         self.overlay_frozen(&mut song);
@@ -293,6 +298,13 @@ impl NativeDoc {
     /// ranges, speed and tempo), touched more than [`MAX_CELLS`] cells, or
     /// wrote a cell whose text a live cell cannot carry (an `M.5`, a note
     /// past 127, junk): open the edited song and swap it in.
+    ///
+    /// What this layer cannot know is what the host built: a live `Cell` may
+    /// name a filled slot that the playing song has no engine for (a song
+    /// builds engines only for the slots its cells named when it was opened,
+    /// plus the host's warm slots). [`Changes::instruments`] names the slots a
+    /// cell began to name; the host checks those against what it built and
+    /// opens the edited song when one is missing.
     pub fn live_edits_of(&self, c: &Changes) -> Option<Vec<LiveEdit>> {
         if c.layout
             || c.orders
@@ -415,6 +427,7 @@ impl NativeDoc {
                 "patch_voices": [1, 8],
             },
             "patch_bytes": self.patch_bytes(),
+            "decoded_patches": self.decoded_patches(),
             "playable": self.refusal(),
             "revision": self.revision,
             "can_undo": self.can_undo(),
@@ -479,6 +492,8 @@ impl NativeDoc {
     pub fn set_history_limits(&mut self, steps: usize, bytes: usize) {
         self.history.max_steps = steps.max(1);
         self.history.max_bytes = bytes;
+        // A host that lowers the budget (a memory warning) wants the memory back now.
+        self.history.trim();
     }
 
     /// Forgets all undo and redo steps (after a save, say).
@@ -563,7 +578,11 @@ impl NativeDoc {
                 // The enclosing edit reports these too.
                 self.side.merge(&inner_side);
                 self.bump |= inner_bump;
-                self.last = changes.clone();
+                // Only the outermost edit says what the last change was: an inner
+                // one of a batch that is refused later did not happen.
+                if self.nesting == 1 {
+                    self.last = changes.clone();
+                }
                 Ok((v, changes))
             }
             Err(e) => {

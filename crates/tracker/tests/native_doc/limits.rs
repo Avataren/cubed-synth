@@ -28,6 +28,7 @@ fn info_has_the_shape_the_hosts_read() {
         "pattern_rows",
         "limits",
         "patch_bytes",
+        "decoded_patches",
         "playable",
         "revision",
         "can_undo",
@@ -153,6 +154,48 @@ fn a_clone_of_the_song_shares_what_it_does_not_change() {
         Arc::ptr_eq(&b.patterns[0], &e.patterns[0]),
         "a new pattern does not copy the others"
     );
+}
+
+#[test]
+fn a_snapshot_shares_the_unknown_keys_of_the_file_it_holds() {
+    // A file can carry a large unknown key (kept so that a save loses nothing): a snapshot
+    // for a player or a writer must not copy it every time (E10: pointers, not megabytes).
+    let blob = || Value::String("x".repeat(2 << 20));
+    let mut song = NativeSong::empty();
+    song.file_extras.insert("fileBlob".into(), blob());
+    song.data_extras.insert("dataBlob".into(), blob());
+    song.song_extras.insert("songBlob".into(), blob());
+    song.slots[0].extras.insert("slotBlob".into(), blob());
+    let mut d = NativeDoc::from_song(song).unwrap();
+    let a = d.song();
+    let b = d.song();
+    assert!(a.file_extras.ptr_eq(&b.file_extras));
+    assert!(a.data_extras.ptr_eq(&b.data_extras));
+    assert!(a.song_extras.ptr_eq(&b.song_extras));
+    for (x, y) in a.slots.iter().zip(&b.slots) {
+        assert!(x.extras.ptr_eq(&y.extras), "slot {}", x.slot);
+    }
+    // Edits of something else (a cell, a title, a patch) share them with the first snapshot.
+    set(&mut d, 0, 0, 0, [60, 1, 0, 0, 0, 0, 0]);
+    ok(&mut d, json!({"op": "set_title", "title": "t"}));
+    ok(&mut d, json!({"op": "add_instrument", "name": "x"}));
+    let c = d.song();
+    assert!(a.data_extras.ptr_eq(&c.data_extras));
+    assert!(a.slots[0].extras.ptr_eq(&c.slots[0].extras));
+    // A change in a copy leaves the others as they were (copy on write), and a song that is
+    // written and read back has the same keys.
+    let mut changed = a.clone();
+    changed.data_extras.insert("more".into(), json!(1));
+    changed.slots[0].extras.remove("slotBlob");
+    assert!(!changed.data_extras.ptr_eq(&a.data_extras));
+    assert!(!a.data_extras.contains_key("more"));
+    assert!(a.slots[0].extras.contains_key("slotBlob"));
+    assert!(d.song().data_extras.get("more").is_none());
+    let back = NativeDoc::from_bytes(&d.to_bytes().unwrap())
+        .unwrap()
+        .song();
+    assert_eq!(back.data_extras["dataBlob"], blob());
+    assert_eq!(back.slots[0].extras["slotBlob"], blob());
 }
 
 #[test]

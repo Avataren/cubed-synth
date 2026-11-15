@@ -249,7 +249,7 @@ impl NativeDoc {
     /// "patch_id", "warnings", "volume"}`, `clear_instrument`,
     /// `remove_instrument` (`force`), `copy_instrument` (`from`, `to`),
     /// `patch_op` (`instrument`, `patch_edit`: a `PatchDoc` operation,
-    /// `group`).
+    /// `group`; a `group` inside `patch_edit` counts when there is none outside).
     ///
     /// History: `begin_group`, `end_group`, `undo`, `redo` (each returns
     /// `{"changed"}`), and `{"op": "batch", "ops": [...]}`, which runs the

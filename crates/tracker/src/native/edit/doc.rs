@@ -27,11 +27,14 @@ use crate::native::{
     Number, ParsedEffect, MAX_PATTERN_ROWS, MAX_TRACKS,
 };
 
-/// The text columns of an entry hold something a player reads.
+/// The entry holds something a player reads: a text column that is not blank,
+/// or raw effect bytes (`effectCommand`, from a file another tool converted)
+/// that say an effect.
 fn has_content(e: &NativeEntry) -> bool {
     [&e.note, &e.instrument, &e.volume, &e.macro_, &e.macro2]
         .iter()
         .any(|c| c.as_deref().is_some_and(|s| !s.trim().is_empty()))
+        || (e.extras.contains_key("effectCommand") && e.cell().columns[0].is_some())
 }
 
 /// `Number(value)` of a JSON value the way JavaScript reads a row.
@@ -133,13 +136,15 @@ fn shifted_ranges(
             out.push(r.clone());
             continue;
         };
+        // A row in a file can be anything up to u32::MAX: the sums saturate (a row that is
+        // past the end of the pattern after the shift is dropped or cut below either way).
         let (s2, e2) = if insert {
             (
-                if s >= row { s + count } else { s },
-                if e >= row { e + count } else { e },
+                if s >= row { s.saturating_add(count) } else { s },
+                if e >= row { e.saturating_add(count) } else { e },
             )
         } else {
-            let after = row + count;
+            let after = row.saturating_add(count);
             let map = |p: u32| {
                 if p >= after {
                     p - count
@@ -230,6 +235,11 @@ impl NativeDoc {
     /// at the place the winning (last) entry held, or, for a cell that had
     /// none, in row order.
     fn put_cell(&mut self, pattern: usize, track: usize, row: u32, new: Option<NativeEntry>) {
+        // A pattern with fewer tracks than the song's most reads as empty there: an
+        // empty cell written to a track it lacks is nothing to write, so nothing is padded.
+        if new.is_none() && track >= self.song.patterns[pattern].tracks.len() {
+            return;
+        }
         self.ensure_track(pattern, track);
         let positions: Vec<usize> = self.song.patterns[pattern].tracks[track]
             .entries
@@ -249,6 +259,7 @@ impl NativeDoc {
                         track,
                         pos,
                         row: None,
+                        inst: None,
                     });
                 }
                 self.change(Change::EntrySet {
@@ -257,6 +268,7 @@ impl NativeDoc {
                     pos: last - earlier.len(),
                     entry: Box::new(e),
                     other_row: None,
+                    other_inst: None,
                 });
             }
             (Some(_), None) => {
@@ -266,6 +278,7 @@ impl NativeDoc {
                         track,
                         pos,
                         row: None,
+                        inst: None,
                     });
                 }
             }
@@ -490,8 +503,8 @@ impl NativeDoc {
                         continue;
                     };
                     let moved = if insert {
-                        (er + k < total).then_some(er + k)
-                    } else if er < row + k {
+                        er.checked_add(k).filter(|&nr| nr < total)
+                    } else if er < row.saturating_add(k) {
                         None
                     } else {
                         Some(er - k)
@@ -516,6 +529,7 @@ impl NativeDoc {
                         pos,
                         entry: Box::new(entry),
                         other_row: None,
+                        other_inst: None,
                     });
                 }
                 for pos in removals.into_iter().rev() {
@@ -524,6 +538,7 @@ impl NativeDoc {
                         track: ch,
                         pos,
                         row: None,
+                        inst: None,
                     });
                 }
                 if let Some(list) = ranges {
@@ -571,7 +586,7 @@ impl NativeDoc {
                 if instrument.is_some_and(|i| i != n[1]) {
                     continue;
                 }
-                let moved = midi + semitones;
+                let moved = midi.saturating_add(semitones);
                 let moved = if (0..=127).contains(&moved) {
                     moved
                 } else if clamp {
@@ -741,7 +756,10 @@ impl NativeDoc {
         }
         let old = p.rows as usize;
         if rows == old {
-            return Ok(Changes::default());
+            // Nothing to change, but the edit still runs: what the last change was is now
+            // "nothing" (a host that reads `live_edits()` after an edit must not see the
+            // edit before this one).
+            return self.edit(|_| Ok(())).map(|((), changes)| changes);
         }
         let new_rows = rows as u32;
         if rows < old && !force {
@@ -782,7 +800,7 @@ impl NativeDoc {
                                 changed = true;
                             } else if e >= new_rows {
                                 changed = true;
-                                if s + 1 < new_rows {
+                                if s.saturating_add(1) < new_rows {
                                     let mut cut = r.clone();
                                     cut.end_row = Some(Number::from(new_rows - 1));
                                     out.push(cut);
@@ -799,6 +817,7 @@ impl NativeDoc {
                             track: t,
                             pos,
                             row: None,
+                            inst: None,
                         });
                     }
                     if let Some(list) = ranges {
