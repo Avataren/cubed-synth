@@ -10,7 +10,7 @@
 //   {type: 'commands', bytes: ArrayBuffer}  cubed_mixer::wire commands
 //   {type: 'clip', id, sampleRate, left: Float32Array, right?: Float32Array}
 //   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native synth song, a .cmod), bytes: ArrayBuffer,
-//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?}  prepares source
+//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, extraSlots?}  prepares source
 //    slot `source` for a PlaySource command; separation (0-1) is a module's stereo width; sidModel
 //    (0 the song's own, 1 6581, 2 8580) and sidRevision (0 the default 6581, R3; 1 gt, 2 r2, 3 r3, 4 r4,
 //    5 r4ar) the chip a SID song or PSID tune plays on (kept for the songs after, until a message
@@ -26,6 +26,10 @@
 //    cells use (about 20 ms an engine for a plain patch in wasm, half a second for a song with big
 //    wavetable patches; the cubed-synth README has the numbers), a stall of the render callback as
 //    long as the build, so send it before it is needed and not while something that matters plays.
+//    `extraSlots` (a native song only: an array of 1-based instrument slots, 1-130) builds an engine for
+//    each of those slots as well as for the instruments the cells use, so a note of an instrument no cell
+//    names can be previewed (`SongControl::PreviewOn`); without it that preview is silent. It is used by
+//    this message only; a preview of a slot the song was not built with needs a new 'song' message.
 //   {type: 'effect', bus, slot, kind (EffectKind index; -1 empties the slot),
 //    params: Float32Array}  the effect's parameters in the order of
 //    `EffectKind::params()`, as many as cw_effect_param_count() (52 since the equaliser,
@@ -178,6 +182,14 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         // The chip SID songs play on (a wasm built before the choice has no export).
         if (x.cw_prepare_chip && (typeof message.sidModel === 'number' || typeof message.sidRevision === 'number')) {
           x.cw_prepare_chip((message.sidModel ?? 0) >>> 0, (message.sidRevision ?? 0) >>> 0);
+        }
+        // A native song also builds an engine for each of these instrument slots (1-based), which no cell
+        // of the song names, so a note of that instrument can be previewed (a wasm built before the export
+        // has none, and the preview of such an instrument stays silent).
+        if (message.format === 6 && x.cw_prepare_extra_slot && Array.isArray(message.extraSlots)) {
+          for (const slot of message.extraSlots) {
+            if (typeof slot === 'number') x.cw_prepare_extra_slot(slot >>> 0);
+          }
         }
         // The formats that can be put under live control: AHX/HVL, A2M, SID, MOD, S3M, XM and the native synth song (all of them).
         const module = message.format <= 6;

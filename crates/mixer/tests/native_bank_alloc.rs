@@ -190,6 +190,8 @@ fn the_audio_path_allocates_nothing_after_the_build() {
     let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
     let mut head = 0u64;
     let mut notes = 0;
+    // The loudest sample each of the 8 tracks' scopes held over the run.
+    let mut scope_peaks = [0.0f32; 8];
     let (_, calls) = calls_in(|| {
         for block in 0..1500u64 {
             // A few commands a block, all of the kinds there are, a little ahead.
@@ -280,6 +282,11 @@ fn the_audio_path_allocates_nothing_after_the_build() {
             bank.for_each_capture(|_, s| {
                 assert!(s.len() == BLOCK);
             });
+            for (t, loudest) in scope_peaks.iter_mut().enumerate() {
+                let scope = bank.track_scope(t);
+                assert_eq!(scope.len(), BLOCK);
+                *loudest = scope.iter().fold(*loudest, |m, x| m.max(x.abs()));
+            }
             assert!(bank.track_peaks().iter().all(|p| p.is_finite()));
             let _ = (bank.preview_active(), bank.lane_overflows());
             head += BLOCK as u64;
@@ -290,6 +297,10 @@ fn the_audio_path_allocates_nothing_after_the_build() {
         }
     });
     assert!(notes > 1000);
+    assert!(
+        scope_peaks.iter().all(|&p| p > 0.01 && p.is_finite()),
+        "every track's scope carried sound: {scope_peaks:?}"
+    );
     assert_eq!(calls, NONE, "{calls:?} in 1500 blocks of {notes} commands");
 }
 

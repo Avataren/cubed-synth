@@ -270,6 +270,9 @@ fn a_playing_song_is_driven_without_a_single_allocation_or_free() {
     let play = encoded(SongControl::Play);
     let (mut left, mut right) = ([0.0f32; 128], [0.0f32; 128]);
     let mut levels = [0.0f32; 40];
+    // The loudest each of the 8 channels' scopes showed (read every block, `Scopes(true)` is the
+    // first control of the cycle).
+    let mut scope_peaks = [0.0f32; 8];
     // From the very first block: the engines' lazy paths were taken when the song was built.
     let ((blocks, peak), calls) = calls_in(|| {
         apply(source.as_mut(), &play);
@@ -283,7 +286,10 @@ fn a_playing_song_is_driven_without_a_single_allocation_or_free() {
             let status = reader.status();
             reader.levels(&mut levels);
             let mut scope = [0.0f32; 64];
-            reader.scope(0, &mut scope);
+            for (channel, loudest) in scope_peaks.iter_mut().enumerate() {
+                let got = reader.scope(channel, &mut scope);
+                *loudest = scope[..got].iter().fold(*loudest, |m, s| m.max(s.abs()));
+            }
             assert!(status.frames > 0);
             peak = left.iter().chain(&right).fold(peak, |m, s| m.max(s.abs()));
         }
@@ -291,6 +297,11 @@ fn a_playing_song_is_driven_without_a_single_allocation_or_free() {
     });
     assert_eq!(blocks, 3_000);
     assert!(peak > 0.05, "the song sounded: {peak}");
+    // The scopes were on the whole time, and every track (all 8 play notes) showed its sound.
+    assert!(
+        scope_peaks.iter().all(|&p| p > 0.01 && p.is_finite()),
+        "channel scopes: {scope_peaks:?}"
+    );
     assert_eq!(calls, (0, 0), "allocations and frees over {blocks} blocks");
 }
 

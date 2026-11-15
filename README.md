@@ -496,8 +496,9 @@ with `'commands'`. A native song (format 6) also takes wire tag 33 and is **buil
 synth engine per instrument its cells use, which is a stall of the render callback as long as the build (about 20 ms an engine in wasm
 for a plain patch, half a second for a song with big wavetable patches: see "On the web" under "Native synth tracker"), so send it before
 it is needed and not while something that matters plays. It builds with `NativeBuild::default()`: the instruments the cells use, equal
-temperament (the DAW's old pitch model, `daw_pitch`, and the engines of instruments no cell names, `extra_slots`, are not reachable
-from the message). The worklet posts, about 60 times a second (init's `songHz`) and only for the followed
+temperament (the DAW's old pitch model, `daw_pitch`, is not reachable from the message), plus the message's `extraSlots` (an array of 1-based
+instrument slots, 1 to 130): an engine for each instrument no cell names, so a note of it can be previewed (`cw_prepare_extra_slot(slot)`, called once
+for each slot before `cw_prepare_module` / `cw_prepare_song`, which takes the list: it is for that one build). The worklet posts, about 60 times a second (init's `songHz`) and only for the followed
 songs that moved:
 
 - `{type: 'songpos', frame, sources: Uint32Array, status: Uint32Array, levels: Float32Array, voices:
@@ -546,7 +547,7 @@ holds the song as bytes needs nothing per format:
 | AHX, HVL (`.ahx`, `.hvl`) | `open_ahx(song, ..)` (a `cubed_ahx::format::Song` the host holds), `open_controlled_song(SongFormat::Ahx, bytes, ..)` | everything above except scopes; see below |
 | SID (`.asid`) | `open_sid(song, ..)` (a `cubed_sid::song::SidSong` the host holds), `open_controlled_song(SongFormat::Sid, bytes, ..)` | everything above; see below |
 | PSID, RSID (`.sid`) | `open_psid_at(bytes, rate, subsong, seconds, stopped)`; `open_controlled_song(SongFormat::Sid, bytes, ..)` and `open_controlled_song_at(.., start)` tell a `.sid` from a `.asid` by its magic | play-only: play, stop, mute and solo by voice, position in seconds, levels, scopes; see below |
-| Native synth song (`.cmod`, the DAW's tracker) | `open_native(song, ..)` (a `cubed_tracker::native::NativeSong` the host holds), `open_native_with(song, .., &NativeBuild)`, `open_native_bytes(bytes, .., &NativeBuild)`, `open_controlled_song(SongFormat::Native, bytes, ..)` (the default build) | everything above except scopes (not wired yet), plus `SetPatchParam`; see below |
+| Native synth song (`.cmod`, the DAW's tracker) | `open_native(song, ..)` (a `cubed_tracker::native::NativeSong` the host holds), `open_native_with(song, .., &NativeBuild)`, `open_native_bytes(bytes, .., &NativeBuild)`, `open_controlled_song(SongFormat::Native, bytes, ..)` (the default build) | everything above, scopes included (one per track), plus `SetPatchParam`; see below |
 
 **Adlib.** The channels are the song's tracks. `Play`/`Stop`, `Seek` (the song replays silently to the row: a far row costs
 a few thousand ticks of register writes on the audio thread, no allocation), `Loop`, `Mute`/`Solo` and their masks map
@@ -641,7 +642,23 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
 
 * **Channels** are the song's tracks, at most 32: a song with more plays the first 32 (`native_warnings(&song)` and `NativeSongPlayer::warnings()` say
   so; the mixer has no other way to report it). `levels` are each track's loudest voice in the last block (after the voice's gain, the slot volume
-  and the mute fade, before the engine's effects, falling 24 dB a second; a muted track reads 0), then the preview's. Scopes are not wired yet.
+  and the mute fade, before the engine's effects, falling 24 dB a second; a muted track reads 0), then the preview's.
+* **Scopes** (`SongControl::Scopes(true)`, read through the probe as every format's are: `reader.scope(track, ..)`, the worklet's `'songscope'`,
+  the engine's `song:scope`): one per **track**, 512 frames, mono. A track's scope is the mix of the voices that play for it,
+  `(l + r) / 2` of each after its level, the slot volume, the mute fade and the song's volume (`Gxx`), **before the instrument's effects**
+  (which act on all of an instrument's voices together, so a track has no share of a reverb; and the engine's output limiter, on in every
+  patch, looks 1.5 ms ahead, so a scope is 72 frames ahead of the same sound in the mix at 48 kHz), summed over every instrument's engine.
+  Tested: the tracks' scopes summed are the mix to 1e-6 (patches with no compressor, below the limiter), the audio is the same bits with
+  the scopes on or off (all 76 fixture songs), nothing allocates (`native_song_alloc`, `native_bank_alloc`, rt-check `no_alloc`
+  and `worklet_songs`, with the scope data asserted non-zero), and they cost 0.1 points of real time on a 16-track, 6-engine song. A voice
+  belongs to **the track whose note it is sounding, from that note's first frame** (the bank's own `Voice::track`, which changes at the note's frame,
+  in the middle of a block if need be): when the pool **steals** a held voice the old track's scope ends at the steal, and the old note's release,
+  which the gate pulse lets sound for a moment, is on the new track; a track that frees its voice first (its key-off, or the 5 ms gate-low before
+  a retrigger) keeps that release on its own scope until the new note's frame. The DAW's **stale-owner quirk** (the pool keeps `owner[track]` of
+  the track a voice was stolen from, so that track's next note or key-off releases the voice while it plays another's note, reproduced on purpose)
+  moves no sound between scopes: the release shows on the track that has the voice. A sleeping engine adds silence (a track whose engine sleeps is
+  flat); the preview has no scope; frames rendered before the scopes were switched on read flat. The player keeps four blocks of each track
+  (`scope` returns at most 384 frames: the newest ones ending where the audio is).
 * **Position.** The sequencer runs about 20 ms ahead of the audio and the bank places each event on its sample; `status()` is read from a log of the
   rows it started, at the frame the audio is at, so it is the row being heard (`order`, `pattern` = the pattern's index, `row`, `tick` 0, `speed`,
   `tempo` = the bpm, `rows` = rows started, repeats included). **Stop** rewinds to that row (not to the row the sequencer has reached), so `Play`
@@ -656,7 +673,8 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   it back.
 * **Preview.** `PreviewOn { instrument, note, velocity, duration }` plays on a voice of its own on that instrument's engine (a note is MIDI, 69 is A4
   at 440 Hz; `duration` frames, 0 holds until `PreviewOff`), over a stopped or a playing song and whatever is muted. An instrument with no engine
-  (no cell names it and the build was not asked for it) is ignored: the host adds the slot to `NativeBuild::extra_slots` and rebuilds.
+  (no cell names it and the build was not asked for it) is ignored: the host adds the slot to `NativeBuild::extra_slots` (on the web: the
+  `'song'` message's `extraSlots`) and rebuilds.
 * **Live and rebuild.** Live, allocating nothing (decoded from the wire on the audio thread): `SetCell` (`pattern` is the pattern's index, `channel`
   the track; the packing is `cubed_tracker::native::pack`, in the `SongCell` docs; a cell the song reaches after the edit plays as edited, one
   inside the 20 ms look-ahead as it was; a song whose order list is longer than `LIVE_CELL_MAX_ORDER_ROWS` = 262,144 rows, every row of every
@@ -693,6 +711,51 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   and the native songs of `worklet_songs`, from the very first block, in debug and release builds). Build on the audio thread only while nothing important plays; an
   editor that rebuilds on every structural edit should debounce (30 ms) and rebuild while the song is stopped. A build sliced over render
   quanta, one engine a quantum, would cap the stall at the heaviest engine (the swap of a synth does that: `cw_swap_begin`, `cw_warm_step`); it is not done.
+
+* **What it costs** (release, a Ryzen 9 5950X, `nice`d; `cargo run --release -p cubed-mixer --features songs --example native_bench -- [--seconds N]
+  [--scopes] [--synthetic] <dir|file.cmod ...>` renders each song in a process of its own, 128-frame blocks as a callback asks for them, and prints the
+  table below; `CUBED_DAW_CMODS` names the folder when none is given). A block is 2.667 ms of audio at 48 kHz.
+
+  | 20 s of each song | tracks | engines | build ms | RSS MB (build) | % of real time | worst block, % of 2.667 ms | peak | clipped samples |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|
+  | the user's 16 songs (15 native, 14 with notes; `demo-sid.cmod` is a SID song and is refused) | 1 to 10 | 0 to 6 | 0 to 115 (mean 28) | 0 to 95 (mean 25) | 1.1 to 22.0 (mean 7.4 of the 14) | 4 to 55 | 0.7 to 2.6 | 0 to 122,058 |
+  | merchant (Harp, E. Piano, Orchestral hit) | 8 | 3 | 98 | 85 | 22.0 | 53 | 0.83 | 0 |
+  | test1 (6 engines, two wavetables) | 10 | 6 | 115 | 95 | 17.4 | 55 | 2.58 | 86,115 |
+  | the worklet's demo (16 tracks, 6 engines) | 16 | 6 | 38 | 33 | 18.3 | 51 | 1.51 | 1,512 |
+  | the DAW's six instruments, 16 tracks, a note every other row | 16 | 6 | 39 | 33 | 23.5 | 56 | 3.34 | 479,227 |
+  | **worst case:** six 8-voice pads with chorus and reverb, 16 tracks | 16 | 6 | 42 | 35 | 28.1 | 55 | 3.19 | 462,526 |
+  | **worst case:** one 8-voice pad with reverb | 16 | 1 | 7 | 6.5 | 5.8 | 18 | 0.88 | 0 |
+  | **worst case:** 32 tracks on 32 one-voice engines, a note every row at 255 bpm, speed 3 | 32 | 32 | 169 | 164 | 34.6 | 91 | 15.9 | 1,587,757 |
+
+  No block of any song ran over its budget. The synthetic songs are written in `crates/mixer/tests/common/native_songs.rs` (shared by the example and
+  by `tests/native_budget.rs`, which holds them to limits in a release build: a 16-track, 6-engine song under **50 %** of real time, 32 engines under
+  **70 %** and built in under **1 s**; a debug build only checks they sound). The scopes add 0.1 points to a 16-track, 6-engine song (23.3 to 23.4 %).
+  *Memory* is about **5 MB an engine** (heap), of which 4.4 MB is the patch's effect chain: every engine builds all 8 effects of a patch that names none (plate
+  impulse response and its FFT partitions, a 2 s delay line, reverb buffers) though almost all are off. **Building them lazily is not done**: switching an
+  effect on while a song plays (`SetPatchParam` reaches every node) would allocate megabytes on the audio thread, or the edit would have to be refused
+  and turned into a rebuild; the saving (4.4 MB an engine, 20 to 25 % of a build) does not pay for either. The first wavetable patch of a process adds
+  its tables to the memory (about 42 MB for a 2.7 MB patch), the next engines of the same data share them.
+  *Build policy, confirmed:* an engine is built for each instrument a cell names (plus `extra_slots`); `NativeBuild::build_unused_slots` stays `false`.
+  The user's songs use 0 to 6 of their filled slots and building them all would add an engine only to buggypads and test12 (+7 ms and +5 ms,
+  +6.5 and +5.6 MB), but a song that fills the Studio's 22 starter patches costs 140 ms and 112 MB (216 ms and 134 MB at 9 voices), the 52 patches of the
+  factory bank 750 to 900 ms and 780 to 830 MB, and 32 engines are already 164 MB: the preview of an unused slot is one rebuild (`extra_slots`; on the
+  web `extraSlots`), cheaper than every rebuild paying for every filled slot.
+  *The engine's sleep rule* (`render_block`): an engine sleeps only with **no gate high** and its output under 1e-5 for its whole tail (the longest
+  release plus effect memory of its patch, and 4 blocks). A rule on silence alone, which would also let an engine sleep with a gate held, was measured and
+  **not adopted**: on the 15 songs and the synthetic worst cases it saved at most 0.8 points of real time (34.6 to 34.0 %, 28.1 to 27.3 %, 16.1 to 15.8 %) and it changed
+  the audio of 2 of the 20 (vepsebol and the demo), and it cuts any sound that starts without a command after a silence longer than the tail:
+  an LFO that opens the voice half a second after the note (`a_held_note_keeps_its_engine_awake...` in `native_bank_audio.rs`), a drum that decayed
+  to nothing with its key still down and sounds again at the next command, and anything the engine times by itself (an arpeggiator, a slow envelope).
+  The engine's clock stands still while it sleeps, so a cut note is not late, it is gone.
+  *Levels* (`native_bench --levels <bank.json | library folder>`: one A-4 held for a second on the Synth tab's path, `SynthSource` at velocity 1 and 0,
+  and on a one-instrument bank at the slot volume `instrumentGain` gives it): the DAW's 8 patches, the Studio's 22 starter patches and the 52 factory
+  patches (many are the same patches; they all have an `instrumentGain` of 1) are within **-0.9 and +0.9 dB** of the Synth tab in peak and within 0.7 dB at the same velocity
+  (the song path never feeds a patch a velocity: the DAW's note-on sets only the voice's gain), so there is no double-applied or missing gain; the voice
+  before the effects is far louder than what leaves them (SawBass1 8.3 against 1.3: the compressor at -12 dB and the limiter at -0.5 dB that every patch
+  has on its output), as in the DAW. A song's master is the sum of its engines, **no limiter**: the user's songs peak at 0.66 to 2.58 and 11 of the
+  15 have samples over 1.0 (test1 4.5 % of its samples, test2 6.4 %), where the DAW's own post-fx rack puts a limiter (ceiling -1.5 dB) on the master; the mixer's
+  `EffectKind::Limiter` insert on the music bus does the same for a game. The 76 fixture songs peak at 1.46 (median) and up to 2.39: they play patches at full level
+  to prove the DAW's behaviour, not to be mixed.
 
 **Adding a song format** (the next one is one more of these):
 
@@ -1408,6 +1471,9 @@ cargo bench -p cubed-dsp --bench patch_render
 cargo run --release -p cubed-dsp --example native_cost  # build time, memory and render cost of every patch as a song
                                                      # instrument: --starter FILE (the Studio's bank), --library DIR,
                                                      # --songs DIR (default CUBED_DAW_CMODS, else ~/Downloads); markdown out
+cargo run --release -p cubed-mixer --features songs --example native_bench -- --synthetic [--seconds 20] [dir|file.cmod ...]  # a song's cost: build, RSS, block times, levels
+cargo run --release -p cubed-mixer --features songs --example native_bench -- --levels <bank.json | library folder>  # a patch on the Synth tab against the bank
+cargo test --release -p cubed-mixer --features songs --test native_budget  # the limits above (a debug build only checks the songs play)
 cargo bench -p cubed-tracker --bench module_render   # CUBED_MODULES=<dir> adds yours
 cargo test -p cubed-tracker --test native_cmod      # the .cmod: CUBED_DAW_CMODS=<dir> (walked recursively) adds your songs,
                                                      # CUBED_CMOD_OUT=<dir> writes Rust-made files for the DAW check
@@ -1431,7 +1497,7 @@ cargo test -p cubed-mixer --features songs --test native_song_alloc --test nativ
 cargo test -p cubed-rt-check --test no_alloc native             # the voice bank and the song as a mixer voice, from the first block;
                                                      # WGPU_CUBE_LIBRARY=<asset library> also plays its 52 factory patches through the bank
 cargo test -p cubed-rt-check --test worklet_songs               # every song format through the worklet's exports, native songs included
-python3 -I crates/worklet/test/fixtures/make_native_demo.py     # rewrites native_demo.cmod (16 tracks, 6 instruments), byte for byte
+python3 -I crates/worklet/test/fixtures/make_native_demo.py     # rewrites native_demo.cmod (16 tracks, 6 instruments) and native_cold.cmod (a 7th no cell names), byte for byte
 
 # The worklet in a real browser (headless Brave or Chromium):
 cargo build -p cubed-worklet --target wasm32-unknown-unknown --release

@@ -1198,8 +1198,10 @@ fn mixer_native_song_control() {
     let per_control = BLOCKS_PER_SECOND / 4;
     let mut sounded = 0.0f32;
     let mut moved = 0u32;
+    // The loudest sample each channel's scope held (every channel is read every block).
+    let mut scoped = [0.0f32; 16];
     let events = allocations_during(|| {
-        for (i, bytes) in encoded.iter().enumerate() {
+        for bytes in &encoded {
             for command in wire::decode(bytes) {
                 mixer.apply(command.unwrap());
             }
@@ -1208,7 +1210,10 @@ fn mixer_native_song_control() {
                 mixer.drain_events(|_| {});
                 moved = moved.max(reader.status().rows);
                 reader.levels(&mut levels);
-                reader.scope(i % 16, &mut ring);
+                for (channel, loudest) in scoped.iter_mut().enumerate() {
+                    let got = reader.scope(channel, &mut ring);
+                    *loudest = ring[..got].iter().fold(*loudest, |m, x| m.max(x.abs()));
+                }
                 sounded = sounded.max(levels.iter().cloned().fold(0.0, f32::max));
             }
         }
@@ -1216,6 +1221,17 @@ fn mixer_native_song_control() {
     assert_eq!(events, 0, "{events} allocations or frees");
     assert!(sounded > 0.0, "the song sounded");
     assert!(moved > 20, "the song played rows: {moved}");
+    // The scopes carry the song's sound now (they read 0 before the voice taps were wired): most
+    // of the demo's 16 tracks sounded under the steering, and no scope holds a stray sample.
+    let heard = scoped.iter().filter(|&&p| p > 1e-3).count();
+    assert!(
+        heard >= 10,
+        "channels with a scope: {heard} of 16: {scoped:?}"
+    );
+    assert!(
+        scoped.iter().all(|p| p.is_finite() && *p < 8.0),
+        "{scoped:?}"
+    );
     assert!(reader.alive() && mixer.is_playing(voice));
 }
 
@@ -1224,6 +1240,8 @@ struct Driven {
     peak: f32,
     notes: u32,
     steals: u32,
+    /// The loudest sample any of the 16 tracks' scopes held.
+    scope_peak: f32,
 }
 
 /// Drives a voice bank whose instruments are the slots 1 to `instruments`, for `blocks` blocks from its very first
@@ -1259,9 +1277,11 @@ fn drive_native_bank(
         peak: 0.0,
         notes: 0,
         steals: 0,
+        scope_peak: 0.0,
     };
     for block in 0..blocks {
         let head = (block * BLOCK) as u64;
+        let mut scope_peak = driven.scope_peak;
         let events = allocations_during(|| {
             let until = at(head, 3 * BLOCK as u64);
             for slot in 1..=instruments {
@@ -1348,6 +1368,11 @@ fn drive_native_bank(
             }
             bank.render_block(head, &mut left, &mut right);
             bank.for_each_capture(|_, frames| assert_eq!(frames.len(), BLOCK));
+            for track in 0..16 {
+                let scope = bank.track_scope(track);
+                assert_eq!(scope.len(), BLOCK);
+                scope_peak = scope.iter().fold(scope_peak, |m, x| m.max(x.abs()));
+            }
             let _ = (
                 bank.track_peaks(),
                 bank.preview_peak(),
@@ -1366,8 +1391,14 @@ fn drive_native_bank(
             .iter()
             .chain(&right)
             .fold(driven.peak, |m, s| m.max(s.abs()));
+        driven.scope_peak = scope_peak;
     }
     assert_eq!(bank.lane_overflows(), 0, "no lane overflowed");
+    assert!(
+        driven.scope_peak > 0.01 && driven.scope_peak.is_finite(),
+        "the tracks' scopes carried sound: {}",
+        driven.scope_peak
+    );
     driven
 }
 

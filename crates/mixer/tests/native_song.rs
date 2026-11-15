@@ -177,6 +177,11 @@ fn song_of(patches: &[Value], patterns: Vec<NativePattern>, bpm: u32, speed: u32
 /// voices) plays on track 0, instrument 2 (a saw) on track 1; tracks 2 and 3 are empty. A row
 /// is 6000 frames, the song 3 seconds.
 fn base_song() -> NativeSong {
+    base_song_of(click_patch(4, 0.002), patch(2, 1))
+}
+
+/// [`base_song`] with other patches in slots 1 and 2.
+fn base_song_of(first: Value, second: Value) -> NativeSong {
     let mut a = NativePattern::new("pattern-1", "A", 16, 4);
     for (row, note) in [(0, "C-4"), (4, "E-4"), (8, "G-4"), (12, "C-5")] {
         put(&mut a, 0, row, note, "01", "80");
@@ -186,7 +191,7 @@ fn base_song() -> NativeSong {
     let mut b = NativePattern::new("pattern-2", "B", 8, 4);
     put(&mut b, 0, 0, "A-3", "01", "80");
     put(&mut b, 1, 4, "D-3", "02", "80");
-    song_of(&[click_patch(4, 0.002), patch(2, 1)], vec![a, b], 120, 6)
+    song_of(&[first, second], vec![a, b], 120, 6)
 }
 
 /// One pattern of `rows` rows and 2 tracks with a click instrument in slot 1 and nothing written.
@@ -1799,7 +1804,6 @@ fn controls_for_other_formats_are_ignored() {
             model: 1,
             revision: 0,
         },
-        SongControl::Scopes(true),
         SongControl::SetInstrument(Default::default()),
     ] {
         rig.control(control);
@@ -1807,7 +1811,7 @@ fn controls_for_other_formats_are_ignored() {
     rig.run(0.2);
     let s = rig.reader.status();
     assert!(s.playing, "{s:?}");
-    // The scopes are not wired yet: they read empty.
+    // None of them switched the scopes on (`Scopes` is the adapter's own control, and is tested apart).
     let mut scope = [0.0f32; 64];
     assert_eq!(rig.reader.scope(0, &mut scope), 0);
 }
@@ -1992,6 +1996,351 @@ fn every_song_of_the_fixtures_survives_being_steered_at_random() {
     assert_eq!(played, names.len());
     println!("{heard} of {played} fixture songs sounded");
     assert!(heard >= 40, "{heard} of {played} sounded");
+}
+
+// ---- scopes ------------------------------------------------------------------
+
+/// The frames the engines' output limiter looks ahead (1.5 ms; every patch has one on): the mix
+/// is this much later than the voices a scope is made of.
+const LIMITER_LAG: usize = 72;
+
+/// A patch with its compressor off. Without a `compressors` entry the chain a patch gets has one on
+/// at -12 dB, and with the limiter that is the DAW's master dynamics; a scope is made before the
+/// effects, so it only equals the mix when there is none.
+fn uncompressed(mut p: Value) -> Value {
+    p["synthState"]["compressors"] = json!({"10005": {
+        "id": "10005", "active": false, "thresholdDb": -12.0, "ratio": 4.0,
+        "attackMs": 10.0, "releaseMs": 80.0, "makeupGainDb": 3.0, "mix": 0.5,
+    }});
+    p
+}
+
+fn player_of(song: NativeSong, stopped: bool) -> NativeSongPlayer {
+    NativeSongPlayer::new(
+        song,
+        RATE,
+        SongOptions::default(),
+        stopped,
+        &NativeBuild::default(),
+    )
+    .unwrap()
+}
+
+/// What a player rendered in chunks of the given sizes (cycled): the mix as `(l + r) / 2`, and
+/// each channel's scope frames as `scope` handed them out after each chunk.
+struct Played {
+    mix: Vec<f32>,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    scopes: Vec<Vec<f32>>,
+}
+
+fn play_chunks(
+    player: &mut NativeSongPlayer,
+    frames: usize,
+    sizes: &[usize],
+    mut each: impl FnMut(&mut NativeSongPlayer, usize),
+) -> Played {
+    let channels = player.channels();
+    let mut played = Played {
+        mix: Vec::new(),
+        left: Vec::new(),
+        right: Vec::new(),
+        scopes: vec![Vec::new(); channels],
+    };
+    let (mut l, mut r) = ([0.0f32; 256], [0.0f32; 256]);
+    let mut out = [0.0f32; 256];
+    let mut i = 0;
+    while played.mix.len() < frames {
+        let k = sizes[i % sizes.len()];
+        i += 1;
+        player.render(&mut l[..k], &mut r[..k]);
+        played.left.extend_from_slice(&l[..k]);
+        played.right.extend_from_slice(&r[..k]);
+        played
+            .mix
+            .extend(l[..k].iter().zip(&r[..k]).map(|(a, b)| (a + b) * 0.5));
+        for (c, scope) in played.scopes.iter_mut().enumerate() {
+            let got = player.scope(c, &mut out[..k]);
+            scope.extend_from_slice(&out[..got]);
+            // A channel that gave fewer frames (scopes off) keeps the streams the same length.
+            scope.resize(played.mix.len(), 0.0);
+        }
+        each(player, i);
+    }
+    played
+}
+
+#[test]
+fn a_scope_is_what_the_track_made_in_the_chunk_rendered_and_the_tracks_add_up_to_the_mix() {
+    // Odd chunk sizes, so a chunk begins and ends in the middle of the player's 128-frame
+    // blocks: the frames `scope` returns must be the ones `render` handed out, in order, so
+    // that the tracks' scopes summed are the mix (a limiter's lookahead later; both
+    // instruments have no compressor and play under the limiter's threshold).
+    let song = base_song_of(
+        uncompressed(click_patch(4, 0.002)),
+        uncompressed(patch(2, 1)),
+    );
+    let mut player = player_of(song, true);
+    player.set_scopes(true);
+    player.control(SongControl::Play);
+    let sizes = [1, 7, 100, 128, 255, 256, 33, 129, 64, 200];
+    let p = play_chunks(&mut player, at(3.4), &sizes, |_, _| {});
+    assert!(peak(&p.mix) > 0.05, "the song sounded");
+    let sum = |i: usize| p.scopes.iter().map(|s| s[i]).sum::<f32>();
+    let error = (0..p.mix.len() - LIMITER_LAG)
+        .map(|i| (sum(i) - p.mix[i + LIMITER_LAG]).abs())
+        .fold(0.0, f32::max);
+    assert!(
+        error <= 1e-6,
+        "the tracks' scopes summed against the mix: {error} (mix peak {})",
+        peak(&p.mix)
+    );
+    // Track 0 (a click sine) and 1 (a saw) have a scope of their own; 2 and 3 have no notes.
+    assert!(rms(&p.scopes[0]) > 0.02, "{}", rms(&p.scopes[0]));
+    assert!(rms(&p.scopes[1]) > 0.01, "{}", rms(&p.scopes[1]));
+    assert_eq!(peak(&p.scopes[2]), 0.0);
+    assert_eq!(peak(&p.scopes[3]), 0.0);
+    // A chunk is at most what the player keeps (the ring less the staged block): a longer one
+    // is cut to the newest frames.
+    let mut long = [0.0f32; 1000];
+    assert_eq!(player.scope(0, &mut long), 384);
+    assert_eq!(player.scope(4, &mut long), 0, "no such channel");
+}
+
+#[test]
+fn a_track_is_silent_in_its_scope_when_it_is_muted_or_has_nothing_to_play() {
+    let mut player = player_of(base_song(), true);
+    player.set_scopes(true);
+    player.control(SongControl::Play);
+    // Mute track 0 at the start: its notes are silent from their first sample.
+    player.control(SongControl::Mute {
+        channel: 0,
+        on: true,
+    });
+    let p = play_chunks(&mut player, at(3.0), &[128], |_, _| {});
+    assert_eq!(peak(&p.scopes[0]), 0.0, "muted");
+    assert!(rms(&p.scopes[1]) > 0.01, "the saw plays on");
+    // Unmuted, it plays, and a solo on track 1 silences it again.
+    player.control(SongControl::Mute {
+        channel: 0,
+        on: false,
+    });
+    player.control(SongControl::Seek { order: 0, row: 0 });
+    let p = play_chunks(&mut player, at(1.0), &[128], |_, _| {});
+    assert!(rms(&p.scopes[0]) > 0.02, "heard again");
+    player.control(SongControl::Solo {
+        channel: 1,
+        on: true,
+    });
+    play_chunks(&mut player, at(0.1), &[128], |_, _| {});
+    let p = play_chunks(&mut player, at(2.0), &[128], |_, _| {});
+    assert_eq!(peak(&p.scopes[0]), 0.0, "left out by a solo");
+    assert!(rms(&p.scopes[1]) > 0.01);
+}
+
+#[test]
+fn scopes_on_or_off_the_audio_is_the_same_bits() {
+    // Steered the same way: seeks, a mute, a preview, a patch edit, a live cell, a stop and a play.
+    let drive = |scopes: bool| {
+        let mut player = player_of(base_song(), true);
+        if scopes {
+            player.set_scopes(true);
+        }
+        player.control(SongControl::Play);
+        let sizes = [128, 100, 17, 256];
+        let p = play_chunks(&mut player, at(6.0), &sizes, |player, i| match i {
+            40 => player.control(SongControl::PreviewOn {
+                instrument: 2,
+                note: 60,
+                velocity: 0.9,
+                duration: 3_000,
+            }),
+            90 => player.control(SongControl::Mute {
+                channel: 1,
+                on: true,
+            }),
+            140 => player.control(live_cell(
+                0,
+                4,
+                0,
+                LiveCell {
+                    note: 70,
+                    instrument: 1,
+                    volume: Some(0x70),
+                    effect: 0,
+                    param: 0,
+                    effect2: 0,
+                    param2: 0,
+                },
+            )),
+            200 => player.control(SongControl::SetPatchParam {
+                instrument: 1,
+                edit: ParamEdit::gain(0.4),
+            }),
+            260 => player.control(SongControl::Seek { order: 1, row: 2 }),
+            330 => {
+                player.control(SongControl::Stop);
+                player.control(SongControl::Play);
+            }
+            _ => {}
+        });
+        (p.left, p.right)
+    };
+    let (off_l, off_r) = drive(false);
+    let (on_l, on_r) = drive(true);
+    assert!(peak(&off_l) > 0.05);
+    let bits = |x: &[f32]| x.iter().map(|s| s.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&off_l), bits(&on_l));
+    assert_eq!(bits(&off_r), bits(&on_r));
+}
+
+#[test]
+fn a_scope_that_is_off_reads_nothing_and_one_that_is_switched_on_starts_flat() {
+    let mut player = player_of(base_song(), true);
+    player.control(SongControl::Play);
+    let mut out = [1.0f32; 64];
+    assert_eq!(player.scope(0, &mut out), 0, "off: nothing");
+    assert_eq!(out[0], 1.0, "and the buffer is not touched");
+    let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+    // 0.5 s in, with a note sounding: in the middle of a block, switch the scopes on.
+    for _ in 0..375 {
+        player.render(&mut l, &mut r);
+    }
+    player.render(&mut l[..40], &mut r[..40]);
+    assert!(peak(&l[..40]) > 0.0, "a note sounds");
+    player.set_scopes(true);
+    player.render(&mut l[..20], &mut r[..20]);
+    assert_eq!(player.scope(0, &mut out[..20]), 20);
+    assert_eq!(
+        peak(&out[..20]),
+        0.0,
+        "the staged block was rendered before: flat, not stale"
+    );
+    for _ in 0..4 {
+        player.render(&mut l, &mut r);
+    }
+    assert_eq!(player.scope(0, &mut out), 64);
+    assert!(peak(&out) > 0.0, "the next blocks are in");
+    player.set_scopes(false);
+    assert_eq!(player.scope(0, &mut out), 0, "off again");
+    // (The staged block holds 4 more frames of the 128 after the chunks so far.)
+    player.set_scopes(true);
+    player.render(&mut l[..3], &mut r[..3]);
+    assert_eq!(player.scope(0, &mut out[..3]), 3);
+    assert_eq!(
+        peak(&out[..3]),
+        0.0,
+        "and on again: nothing kept from before"
+    );
+}
+
+#[test]
+fn the_probe_hands_a_native_songs_scopes_to_a_reader() {
+    // Through the mixer, as a host reads them: `Scopes(true)` over the wire, then each channel's
+    // ring. Silent channels read flat, the sounding ones do not, a muted one goes flat.
+    let mut rig = rig(base_song(), true);
+    assert!(!rig.reader.scopes_enabled());
+    let mut ring = [1.0f32; 512];
+    assert_eq!(
+        rig.reader.scope(0, &mut ring),
+        0,
+        "nothing before the scopes are on"
+    );
+    rig.control_by_wire(SongControl::Scopes(true));
+    rig.control(SongControl::Play);
+    let mut loudest = [0.0f32; 4];
+    for _ in 0..30 {
+        rig.run(0.1);
+        for (c, loudest) in loudest.iter_mut().enumerate() {
+            let got = rig.reader.scope(c, &mut ring);
+            assert!(got > 0 && got <= 512);
+            assert!(ring[..got].iter().all(|x| x.is_finite()));
+            *loudest = loudest.max(peak(&ring[..got]));
+        }
+    }
+    assert!(rig.reader.scopes_enabled());
+    assert!(loudest[0] > 0.05 && loudest[1] > 0.02, "{loudest:?}");
+    assert_eq!(loudest[2] + loudest[3], 0.0, "{loudest:?}");
+    assert_eq!(rig.reader.scope(4, &mut ring), 0, "no such channel");
+    // Ring positions advance with the audio.
+    let before = rig.reader.scope_position(0);
+    rig.run(0.1);
+    assert_eq!(rig.reader.scope_position(0), before + 37 * BLOCK as u64);
+    // A muted track's ring goes flat within a few blocks, and the others play on.
+    rig.control(SongControl::Mute {
+        channel: 0,
+        on: true,
+    });
+    rig.run(0.05);
+    let mut after = 0.0f32;
+    for _ in 0..20 {
+        rig.run(0.1);
+        let got = rig.reader.scope(0, &mut ring);
+        after = after.max(peak(&ring[..got]));
+    }
+    assert_eq!(after, 0.0);
+    rig.control_by_wire(SongControl::Scopes(false));
+    rig.run(0.1);
+    let at = rig.reader.scope_position(0);
+    rig.run(0.2);
+    assert_eq!(
+        rig.reader.scope_position(0),
+        at,
+        "off: the ring does not move"
+    );
+}
+
+#[test]
+fn every_fixture_song_has_scopes_that_change_no_bit_of_its_audio() {
+    let mut names: Vec<String> = std::fs::read_dir(fixtures())
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with('n') && n.ends_with(".cmod"))
+        .collect();
+    names.sort();
+    assert!(names.len() >= 70);
+    // Every song in a release build; a debug build (the dsp runs slowly there) takes every third.
+    let step = if cfg!(debug_assertions) { 3 } else { 1 };
+    let names: Vec<String> = names.into_iter().step_by(step).collect();
+    let mut scoped = 0;
+    for name in &names {
+        let drive = |on: bool| {
+            let song = read_cmod(&fixture(name)).unwrap();
+            let mut player = player_of(song, true);
+            player.set_scopes(on);
+            player.control(SongControl::Play);
+            play_chunks(&mut player, at(1.0), &[128, 77, 256], |_, _| {})
+        };
+        let off = drive(false);
+        let on = drive(true);
+        let bits = |x: &[f32]| x.iter().map(|s| s.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&off.left), bits(&on.left), "{name}");
+        assert_eq!(bits(&off.right), bits(&on.right), "{name}");
+        assert!(
+            on.scopes.iter().flatten().all(|x| x.is_finite()),
+            "{name}: a scope sample is not a number"
+        );
+        assert!(
+            off.scopes.iter().flatten().all(|&x| x == 0.0),
+            "{name}: scopes off read flat"
+        );
+        // A scope never hears what the song does not: a song with silent audio has silent scopes.
+        let scope_peak = on.scopes.iter().map(|s| peak(s)).fold(0.0, f32::max);
+        if peak(&on.mix) == 0.0 {
+            assert_eq!(scope_peak, 0.0, "{name}");
+        }
+        scoped += (scope_peak > 1e-3) as usize;
+    }
+    println!(
+        "{scoped} of {} fixture songs have a scope that sounds",
+        names.len()
+    );
+    assert!(
+        scoped * 10 >= names.len() * 8,
+        "{scoped} of {}",
+        names.len()
+    );
 }
 
 // ---- the user's own songs ---------------------------------------------------

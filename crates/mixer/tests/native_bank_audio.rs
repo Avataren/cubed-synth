@@ -1251,6 +1251,359 @@ fn an_engine_that_is_asleep_costs_no_sound_and_keeps_its_level_at_zero() {
 }
 
 // ============================================================================
+// Scopes: what each track sounds, from the voices that play for it
+// ============================================================================
+
+/// What the bank's tracks sounded over `frames` frames (a multiple of 128): every track's scope
+/// (`tracks` of them) and the mix's mono `(l + r) / 2`.
+fn scoped(rig: &mut Rig, frames: usize, tracks: usize) -> (Vec<Vec<f32>>, Vec<f32>) {
+    let mut scopes = vec![Vec::new(); tracks];
+    let mut mix = Vec::new();
+    let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+    for _ in 0..frames / BLOCK {
+        rig.bank.render_block(rig.head, &mut l, &mut r);
+        rig.head += BLOCK as u64;
+        mix.extend(l.iter().zip(&r).map(|(a, b)| (a + b) * 0.5));
+        for (t, scope) in scopes.iter_mut().enumerate() {
+            let block = rig.bank.track_scope(t);
+            assert_eq!(block.len(), BLOCK, "track {t}");
+            scope.extend_from_slice(block);
+        }
+    }
+    (scopes, mix)
+}
+
+/// The frames the engine's output limiter looks ahead (1.5 ms: the DAW's master chain has one on
+/// in every patch), so the mix is this much later than the voices a scope is made of.
+const LIMITER_LAG: usize = 72;
+
+/// A patch with its compressor switched off: the chain a patch gets when it says nothing has one
+/// on at -12 dB (with the limiter, the DAW's master dynamics), which a scope, made before the
+/// effects, does not show.
+fn uncompressed(mut p: Value) -> Value {
+    p["synthState"]["compressors"] = json!({"10005": {
+        "id": "10005", "active": false, "thresholdDb": -12.0, "ratio": 4.0,
+        "attackMs": 10.0, "releaseMs": 80.0, "makeupGainDb": 3.0, "mix": 0.5,
+    }});
+    p
+}
+
+/// The most the tracks' scopes, summed, differ from the mix a limiter's lookahead later: the
+/// patches under test have no compressor and play below the limiter's threshold, so what is
+/// left of the effects is that delay.
+fn sum_error(scopes: &[Vec<f32>], mix: &[f32]) -> f32 {
+    sum_error_outside(scopes, mix, 0..0)
+}
+
+/// [`sum_error`] without the frames in `skip`: the song's volume is applied to the mix after
+/// the limiter and to a scope before it, so they differ for a lookahead around a step of it.
+fn sum_error_outside(scopes: &[Vec<f32>], mix: &[f32], skip: std::ops::Range<usize>) -> f32 {
+    (0..mix.len() - LIMITER_LAG)
+        .filter(|i| !skip.contains(i))
+        .map(|i| (scopes.iter().map(|s| s[i]).sum::<f32>() - mix[i + LIMITER_LAG]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_scope_is_empty_until_the_capture_is_on_and_flat_for_a_track_that_has_not_sounded() {
+    let mut rig = Rig::new(&[slot(1, &click_patch(2), 1.0)]);
+    assert!(rig.bank.track_scope(0).is_empty());
+    rig.note(1, 0, 0.0, 440.0, 127);
+    rig.render(BLOCK * 20);
+    assert!(rig.bank.track_scope(0).is_empty(), "off: nothing is kept");
+    rig.bank.set_capture(true);
+    assert_eq!(rig.bank.track_scope(0), &[0.0; BLOCK], "on, before a block");
+    let (scopes, _) = scoped(&mut rig, BLOCK * 20, 3);
+    assert!(peak(&scopes[0]) > 0.05, "track 0 sounds");
+    assert_eq!(peak(&scopes[1]), 0.0, "track 1 never played");
+    assert_eq!(peak(&scopes[2]), 0.0);
+    assert!(rig.bank.track_scope(32).is_empty(), "no such track");
+    rig.bank.set_capture(false);
+    assert!(rig.bank.track_scope(0).is_empty(), "off again");
+    rig.bank.set_capture(true);
+    assert_eq!(peak(rig.bank.track_scope(0)), 0.0, "and on: no stale block");
+}
+
+#[test]
+fn the_tracks_scopes_add_up_to_the_mix() {
+    // Three tracks on two instruments, a song volume change in the middle, one track ending
+    // while the others play: with no effect on the patches the mix is the voices, so the
+    // scopes, summed, are the mix (the audio is stereo in the mix and mono in a scope, the
+    // plain patch is centred).
+    let mut rig = Rig::new(&[
+        slot(1, &uncompressed(patch(3, 0)), 0.5),
+        slot(2, &uncompressed(click_patch(2)), 1.0),
+    ]);
+    rig.bank.set_capture(true);
+    rig.note(1, 0, 0.0, 220.0, 100);
+    rig.note(1, 1, 0.05, 330.0, 90);
+    rig.note(2, 2, 0.1, 660.0, 127);
+    rig.off(1, 1, 0.3);
+    rig.bank.global_volume(0, 0.4, 0.5);
+    rig.note(2, 2, 0.5, 880.0, 127);
+    let (scopes, mix) = scoped(&mut rig, at(1.0) / BLOCK * BLOCK, 3);
+    assert!(peak(&mix) > 0.1);
+    for (t, scope) in scopes.iter().enumerate() {
+        assert!(rms(scope) > 0.01, "track {t} sounds");
+    }
+    let step = at(0.4);
+    let error = sum_error_outside(&scopes, &mix, step - LIMITER_LAG..step + LIMITER_LAG);
+    assert!(
+        error <= 1e-6 * peak(&mix).max(1.0),
+        "scopes summed against the mix: {error} (peak {})",
+        peak(&mix)
+    );
+    // The song volume is in the scopes as in the mix: the loud part before 0.4 s against the
+    // quiet part after.
+    let loud = rms(&scopes[0][at(0.2)..at(0.38)]);
+    let quiet = rms(&scopes[0][at(0.5)..at(0.98)]);
+    assert!((quiet / loud - 0.5).abs() < 0.1, "{quiet} {loud}");
+}
+
+#[test]
+fn a_scope_leaves_the_audio_as_it_was() {
+    let run = |capture: bool| {
+        let mut rig = Rig::new(&[slot(1, &delay_patch(), 1.0), slot(2, &patch(2, 1), 0.7)]);
+        rig.bank.set_capture(capture);
+        rig.note(1, 0, 0.0, 440.0, 127);
+        rig.note(2, 1, 0.1, 330.0, 90);
+        rig.note(1, 2, 0.15, 550.0, 100);
+        rig.note(2, 1, 0.3, 250.0, 70);
+        rig.off(1, 0, 0.4);
+        rig.bank.set_audible(!2);
+        rig.bank.global_volume(0, 0.6, 0.4);
+        rig.render_until(1.5)
+    };
+    let (l, r) = run(false);
+    let (cl, cr) = run(true);
+    assert!(peak(&l) > 0.1);
+    assert_eq!(bits(&l), bits(&cl));
+    assert_eq!(bits(&r), bits(&cr));
+}
+
+#[test]
+fn a_muted_track_is_flat_from_its_first_sample_and_the_others_play_on() {
+    let mut rig = Rig::new(&[slot(1, &uncompressed(click_patch(2)), 1.0)]);
+    rig.bank.set_capture(true);
+    rig.bank.set_audible(!1);
+    rig.note(1, 0, 0.0, 440.0, 127);
+    rig.note(1, 1, 0.0, 660.0, 127);
+    let (scopes, mix) = scoped(&mut rig, BLOCK * 40, 2);
+    assert_eq!(peak(&scopes[0]), 0.0, "muted from the first sample");
+    assert!(rms(&scopes[1]) > 0.1);
+    assert!(sum_error(&scopes, &mix) < 1e-6);
+    // Unmuting brings it back through the fade (64 samples), and muting again ends it.
+    rig.bank.set_audible(u32::MAX);
+    let (scopes, _) = scoped(&mut rig, BLOCK * 10, 2);
+    assert!(rms(&scopes[0]) > 0.1, "heard again where it is");
+    rig.bank.set_audible(!1);
+    scoped(&mut rig, BLOCK, 2);
+    let (scopes, _) = scoped(&mut rig, BLOCK * 4, 2);
+    assert_eq!(peak(&scopes[0]), 0.0);
+}
+
+#[test]
+fn a_voice_that_changes_track_in_the_middle_of_a_block_changes_scope_at_that_frame() {
+    // One voice. Track 0 holds it, track 1 takes it at a frame inside a block (a held steal:
+    // the gate pulses, down at the note and up 5 ms later, so the old note's 2 ms release
+    // is heard after the note's frame, and belongs to the voice's new track).
+    let mut rig = Rig::new(&[slot(1, &uncompressed(click_patch(1)), 1.0)]);
+    rig.bank.set_capture(true);
+    rig.note(1, 0, 0.0, 440.0, 127);
+    let note = 5_000 + 37; // inside the block 39 (4,992..5,120)
+    rig.note(1, 1, note as f64 / RATE as f64, 550.0, 127);
+    let (scopes, mix) = scoped(&mut rig, BLOCK * 80, 2);
+    assert!(sum_error(&scopes, &mix) < 1e-6);
+    let before = &scopes[0][..note];
+    assert!(
+        rms(&before[before.len() - 500..]) > 0.1,
+        "track 0 sounds up to the note"
+    );
+    assert!(
+        scopes[0][note..].iter().all(|&x| x == 0.0),
+        "and nothing of it from the note's frame"
+    );
+    assert!(
+        scopes[1][..note].iter().all(|&x| x == 0.0),
+        "track 1 nothing before"
+    );
+    assert!(
+        rms(&scopes[1][note + 600..note + 2000]) > 0.1,
+        "track 1 sounds after its note (and the gate's 5 ms gap)"
+    );
+    // The same note started with the gate-low lead ahead (the old track's key-off before):
+    // the old note's release before the new note stays on the old track.
+    let mut rig = Rig::new(&[slot(1, &uncompressed(click_patch(1)), 1.0)]);
+    rig.bank.set_capture(true);
+    rig.note(1, 0, 0.0, 440.0, 127);
+    rig.off(1, 0, 4_900.0 / RATE as f64);
+    rig.note(1, 1, note as f64 / RATE as f64, 550.0, 127);
+    let (scopes, mix) = scoped(&mut rig, BLOCK * 80, 2);
+    assert!(sum_error(&scopes, &mix) < 1e-6);
+    assert!(
+        rms(&scopes[0][4_900..4_900 + 90]) > 0.01,
+        "the release of the old note is on the old track"
+    );
+    assert!(scopes[0][note..].iter().all(|&x| x == 0.0));
+    assert!(scopes[1][..note].iter().all(|&x| x == 0.0));
+    assert!(rms(&scopes[1][note + 200..note + 2000]) > 0.1);
+}
+
+#[test]
+fn a_stolen_voices_sound_is_the_new_tracks_and_the_stale_owner_moves_none_of_it() {
+    // The stale-owner quirk (see `a_stolen_voice_keeps_its_old_track_as_owner...`): track 0
+    // still owns the voice track 2 plays on, and its key-off releases it. The voice's release
+    // is on track 2's scope, and track 0's stays flat.
+    let mut rig = Rig::new(&[slot(1, &uncompressed(patch(1, 0)), 1.0)]);
+    rig.bank.set_capture(true);
+    rig.note(1, 0, 0.0, 440.0, 127);
+    rig.note(1, 1, 0.1, 550.0, 127);
+    rig.note(1, 2, 0.2, 660.0, 127);
+    rig.off(1, 0, 0.4);
+    assert_eq!(
+        rig.bank.owner_of(0),
+        None,
+        "the key-off consumed the stale owner"
+    );
+    let (scopes, mix) = scoped(&mut rig, at(0.7) / BLOCK * BLOCK, 3);
+    assert!(sum_error(&scopes, &mix) < 1e-6);
+    let at_ms = |s: f64| at(s);
+    assert!(rms(&scopes[0][at_ms(0.02)..at_ms(0.09)]) > 0.05);
+    assert!(rms(&scopes[1][at_ms(0.12)..at_ms(0.19)]) > 0.05);
+    assert!(rms(&scopes[2][at_ms(0.22)..at_ms(0.39)]) > 0.05);
+    assert!(
+        rms(&scopes[2][at_ms(0.4)..at_ms(0.5)]) > 0.0 && peak(&scopes[2][at_ms(0.4)..]) > 0.01,
+        "the release that track 0's key-off caused is track 2's tail"
+    );
+    assert_eq!(
+        peak(&scopes[0][at_ms(0.11)..]),
+        0.0,
+        "track 0 was cut at the steal"
+    );
+    assert_eq!(peak(&scopes[1][at_ms(0.21)..]), 0.0);
+}
+
+#[test]
+fn a_sleeping_engine_adds_silence_and_a_scope_is_made_before_the_effects() {
+    let mut rig = Rig::new(&[
+        slot(1, &uncompressed(delay_patch()), 1.0),
+        slot(2, &uncompressed(click_patch(1)), 1.0),
+    ]);
+    rig.bank.set_capture(true);
+    rig.note(1, 0, 0.0, 440.0, 127);
+    rig.off(1, 0, 0.02);
+    // The echo at 0.3 s is in the mix and not in the track's scope: it is made by the delay
+    // after the voices are summed.
+    let (scopes, mix) = scoped(&mut rig, at(0.7) / BLOCK * BLOCK, 2);
+    assert!(
+        peak(&scopes[0][at(0.1)..]) == 0.0,
+        "the voice is silent after 0.1 s"
+    );
+    assert!(
+        peak(&mix[at(0.3)..at(0.36)]) > 0.01,
+        "the echo is in the mix"
+    );
+    // Long after, engine 1 sleeps; engine 2 starts a note: only track 1 has a scope.
+    scoped(&mut rig, at(8.0) / BLOCK * BLOCK, 2);
+    assert!(!rig.bank.is_awake(1));
+    rig.note(2, 1, 8.8, 330.0, 127);
+    let (scopes, mix) = scoped(&mut rig, at(0.5) / BLOCK * BLOCK, 2);
+    assert_eq!(peak(&scopes[0]), 0.0, "the sleeping engine's track is flat");
+    assert!(rms(&scopes[1]) > 0.1);
+    assert!(sum_error(&scopes, &mix) < 1e-6);
+    // And a block in which every engine sleeps reads flat, not stale.
+    rig.off(2, 1, 9.0);
+    scoped(&mut rig, at(5.0) / BLOCK * BLOCK, 2);
+    assert!(!rig.bank.is_awake(1) && !rig.bank.is_awake(2));
+    let (scopes, _) = scoped(&mut rig, BLOCK * 3, 2);
+    assert_eq!(peak(&scopes[0]) + peak(&scopes[1]), 0.0);
+}
+
+#[test]
+fn the_scope_of_a_preview_is_not_a_track_and_the_tracks_keep_their_own() {
+    let mut rig = Rig::new(&[slot(1, &click_patch(2), 1.0)]);
+    rig.bank.set_capture(true);
+    assert!(rig.bank.preview_on(0, 1, 69, 1.0, 0));
+    rig.note(1, 3, 0.0, 330.0, 127);
+    let (scopes, mix) = scoped(&mut rig, BLOCK * 30, 4);
+    assert!(rms(&scopes[3]) > 0.1);
+    assert_eq!(peak(&scopes[0]) + peak(&scopes[1]) + peak(&scopes[2]), 0.0);
+    // The mix has the preview too: louder than the track's own scope.
+    assert!(
+        rms(&mix) > rms(&scopes[3]) * 1.2,
+        "{} {}",
+        rms(&mix),
+        rms(&scopes[3])
+    );
+}
+
+// ============================================================================
+// The sleep rule: an engine with a gate high never sleeps
+// ============================================================================
+
+const LFO: &str = "00000000-0000-4000-8000-000000000009";
+
+/// A patch whose level is also a square LFO at 1 Hz that starts in its low half: silent for the first
+/// half second of a note, with the gate high and no command to come, then 0.5 s of sound, and so on.
+fn tremolo_patch() -> Value {
+    let mut p = patch(1, 0);
+    let voice = &mut p["synthState"]["layout"]["canonicalVoice"];
+    voice["nodes"]["lfo"] = json!([{"id": LFO, "type": "lfo", "name": "LFO"}]);
+    voice["connections"]
+        .as_array_mut()
+        .unwrap()
+        .push(connection(LFO, MIXER, 17, 1.0, 0));
+    p["synthState"]["lfos"] = json!({LFO: {
+        "id": LFO, "frequency": 1.0, "phaseOffset": 0.5, "waveform": 2, "useAbsolute": false,
+        "useNormalized": true, "triggerMode": 0, "gain": 1.0, "active": true,
+        "loopMode": 0, "loopStart": 0.0, "loopEnd": 1.0,
+    }});
+    p
+}
+
+#[test]
+fn a_held_note_keeps_its_engine_awake_so_a_decayed_drum_and_an_lfo_that_starts_late_are_never_cut()
+{
+    // P11 measured the rule that lets an engine sleep while a gate is high and its output is silent for
+    // a whole tail: it saved at most 0.8 points of real time on the 15 real songs and the worst cases,
+    // and it changed the audio of 2 of 20 of them. So the rule stays conservative: an engine sleeps only
+    // with no gate and a quiet tail. Two cases it protects, which a rule on silence alone would cut:
+    //
+    // A drum that decayed to nothing with its gate held: silent, awake, and asleep after the key-off.
+    let mut rig = Rig::new(&[slot(1, &drum_patch(1), 1.0)]);
+    rig.note(1, 0, 0.0, 220.0, 127);
+    let (l, _) = rig.render_until(4.0);
+    assert!(peak(&l[..at(0.05)]) > 0.05, "the hit");
+    assert_eq!(peak(&l[at(0.5)..]), 0.0, "decayed to nothing");
+    assert!(rig.bank.is_awake(1), "the gate is still high: awake");
+    rig.off(1, 0, 4.1);
+    rig.render_until(8.0);
+    assert!(
+        !rig.bank.is_awake(1),
+        "released and quiet for its tail: asleep"
+    );
+
+    // An LFO that keeps the voice silent for longer than the engine's whole tail with the gate high and
+    // nothing to tell it otherwise, then lets it through: it must not be put to sleep (it would never
+    // wake: its LFO would stand still).
+    let mut rig = Rig::new(&[slot(1, &tremolo_patch(), 1.0)]);
+    let tail = rig.bank.tail_blocks(1).unwrap() as usize * BLOCK;
+    rig.note(1, 0, 0.0, 220.0, 127);
+    let (l, _) = rig.render_until(2.4);
+    let quiet = l.iter().position(|x| x.abs() >= 1e-5).unwrap_or(l.len());
+    assert!(
+        quiet > tail,
+        "the voice is silent for {quiet} frames, longer than the engine's tail of {tail}: a rule on silence alone would put it to sleep"
+    );
+    assert!(rig.bank.is_awake(1), "and it never did");
+    assert!(
+        rms(&l[at(0.6)..at(0.9)]) > 0.05,
+        "the LFO's high half is heard"
+    );
+    assert!(rms(&l[at(1.6)..at(1.9)]) > 0.05, "and again a second later");
+}
+
+// ============================================================================
 // Determinism
 // ============================================================================
 

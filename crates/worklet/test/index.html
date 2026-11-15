@@ -581,10 +581,12 @@ async function nativeControlled() {
   const context = new AudioContext({ sampleRate: RATE });
   const replies = [];
   const positions = [];
+  const scopes = [];
   let telemetry = null;
   let repliedAt = 0;
   const { node, ready } = await mixerNode(context, (m) => {
     if (m.type === 'song') { if (!replies.length) repliedAt = performance.now(); replies.push(m); }
+    else if (m.type === 'songscope') scopes.push(m);
     else if (m.type === 'telemetry') telemetry = m;
     else if (m.type === 'songpos') for (let i = 0; i < m.sources.length; i++) positions.push({ at: performance.now(), ...decodeSong(m, i) });
   });
@@ -627,7 +629,7 @@ async function nativeControlled() {
   // Volumes up, a live cell, a macro and a preview: it sounds.
   const mark = positions.length;
   const cellPeriod = 0x37 | (0x34 << 8) | 0x8000;     // second effect '4', param 0x37, the volume column in use
-  send(...volumes(1), cellCommand(5, 1, 9, 2, 64, 2, 0x4d, 0x20, cellPeriod, 0x90),
+  send(songCommand(5, SONG.scopes, 0, 1), ...volumes(1), cellCommand(5, 1, 9, 2, 64, 2, 0x4d, 0x20, cellPeriod, 0x90),
     patchParamCommand(5, 3, 0, 1, 0.4), patchParamCommand(5, 5, 77, 3, 0.5),   // a macro; a node that is not there
     songCommand(5, SONG.previewOn, 2, 60, 0, 1, 0));
   const loud = await waitFor((p) => loudestOf(p) > 0.001, 3000, mark);
@@ -636,6 +638,11 @@ async function nativeControlled() {
   const rows = [...new Set(during.map((p) => p.row))];
   const tracks = first ? first.channels : 0;
   const previewed = during.some((p) => p.preview && p.levels[tracks] > 0);
+  // The channel scopes: the voices' own sound, one ring of 512 frames for each of the 16 tracks.
+  const lastScope = scopes[scopes.length - 1];
+  const scopeOk = !!lastScope && lastScope.frames === 512 && lastScope.sources[0] === 2 && lastScope.channels[0] === 16
+    && lastScope.data.length === 16 * 512 && lastScope.written[0] > 512 && lastScope.data.some((s) => Math.abs(s) > 0.01)
+    && lastScope.data.every((s) => Number.isFinite(s));
   send(songCommand(5, SONG.previewOff), songCommand(5, SONG.stop));
   const stopped = await waitFor((p) => !p.playing && !p.preview, 3000, positions.length);
   send(stop(5, 0));
@@ -653,10 +660,63 @@ async function nativeControlled() {
     openedOk, built: buildMs > 0 && buildMs < 10000,
     first: !!first && !first.playing && first.order === 0 && first.row === 0 && first.channels === 16 && first.alive && first.speed === 6,
     seeked: !!seeked, silentAtVolumeZero: quietRows >= 3 && quietest < 0.002,
-    loud: !!loud, moved: rows.length >= 3 && during.some((p) => p.playing && p.order === 1),
+    loud: !!loud, scopes: scopeOk, moved: rows.length >= 3 && during.some((p) => p.playing && p.order === 1),
     previewed, stopped: !!stopped, gone: !!gone,
     wireAccepted: !!telemetry && telemetry.badBatches === 0 && telemetry.rejected === 0,
   };
+  results.ok = Object.values(results.checks).every(Boolean);
+  return results;
+}
+
+// The cold preview: native_cold.cmod is the demo with a seventh instrument no cell names. Its song builds an engine
+// for the instruments its cells use, so a preview of slot 7 is silent; the 'song' message's `extraSlots: [7]` builds one
+// for it, and the preview is heard.
+async function nativeColdPreview() {
+  const file = await (await fetch('fixtures/native_cold.cmod')).arrayBuffer();
+  const context = new AudioContext({ sampleRate: RATE });
+  const replies = [];
+  const positions = [];
+  const { node, ready } = await mixerNode(context, (m) => {
+    if (m.type === 'song') replies.push(m);
+    else if (m.type === 'songpos') for (let i = 0; i < m.sources.length; i++) positions.push({ at: performance.now(), ...decodeSong(m, i) });
+  });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (predicate, ms = 3000, from = 0) => {
+    const start = performance.now();
+    while (performance.now() - start < ms) {
+      const found = positions.slice(from).find(predicate);
+      if (found) return found;
+      await sleep(15);
+    }
+    return null;
+  };
+  const send = (...parts) => {
+    const b = new Uint8Array(parts.flatMap((p) => [...p]));
+    node.port.postMessage({ type: 'commands', bytes: b.buffer }, [b.buffer]);
+  };
+  await ready;
+  // Source 2 without the slot, source 4 with it (and with a slot that is not one, which is ignored): the same
+  // song, two voices.
+  node.port.postMessage({ type: 'song', source: 2, format: 6, bytes: file.slice(0), subsong: 0, looped: true, stopped: true });
+  node.port.postMessage({ type: 'song', source: 4, format: 6, bytes: file.slice(0), subsong: 0, looped: true, stopped: true, extraSlots: [7, 7, 0, 999] });
+  send(setBus(2, 0), playSource(5, 2, 2), playSource(6, 4, 2));
+  const first = await waitFor((p) => p.source === 4);
+  await sleep(300);
+  const opened = replies.length === 2 && replies.every((r) => r.ok);
+  const tracks = first ? first.channels : 0;
+  const markCold = positions.length;
+  send(songCommand(5, SONG.previewOn, 7, 57, 0, 1, 0));
+  await sleep(700);
+  const coldSilent = Math.max(0, ...positions.slice(markCold).filter((p) => p.source === 2).map((p) => p.levels[tracks]));
+  const coldPreview = positions.slice(markCold).some((p) => p.source === 2 && p.preview);
+  const markWarm = positions.length;
+  send(songCommand(6, SONG.previewOn, 7, 57, 0, 1, 0));
+  const warm = await waitFor((p) => p.source === 4 && p.preview && p.levels[tracks] > 0.01, 3000, markWarm);
+  send(songCommand(5, SONG.previewOff), songCommand(6, SONG.previewOff), stop(5, 0), stop(6, 0));
+  await sleep(100);
+  await context.close();
+  const results = { opened, tracks, coldSilent, warm: warm && warm.levels[tracks] };
+  results.checks = { opened, coldSilent: coldSilent < 0.002, coldNotPreviewing: !coldPreview, warmHeard: !!warm };
   results.ok = Object.values(results.checks).every(Boolean);
   return results;
 }
@@ -932,11 +992,12 @@ async function run() {
   const sid = await sidControlled();
   const psid = await psidControlled();
   const native = await nativeControlled();
+  const cold = await nativeColdPreview();
   const equaliser = await eq();
   return {
     ok: clips.ok && songs.ok && modules.ok && synths.ok && synthEdits.ok && tapped.ok && swapped.ok
-      && bigSwapped.ok && controlled.ok && adlib.ok && ahx.ok && sid.ok && psid.ok && native.ok && equaliser.ok,
-    clips, songs, modules, synths, synthEdits, tapped, swapped, bigSwapped, controlled, adlib, ahx, sid, psid, native, equaliser,
+      && bigSwapped.ok && controlled.ok && adlib.ok && ahx.ok && sid.ok && psid.ok && native.ok && cold.ok && equaliser.ok,
+    clips, songs, modules, synths, synthEdits, tapped, swapped, bigSwapped, controlled, adlib, ahx, sid, psid, native, cold, equaliser,
   };
 }
 

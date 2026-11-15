@@ -54,9 +54,10 @@ fn followed_songs_render_and_report_without_allocating() {
         assert_eq!(w::cw_apply(bytes.len() as u32), 1);
     };
     send(Command::SetBus(BusId(1), BusSettings::default()));
-    // The modules (formats 3, 4, 5), an Adlib song (format 1), the chip songs and two native synth songs (format
-    // 6: a small fixture of the tracker, and the worklet's demo of 16 tracks on 6 instruments, built here as the
-    // worklet builds it, in the message handler).
+    // The modules (formats 3, 4, 5), an Adlib song (format 1), the chip songs and three native synth songs (format
+    // 6: a small fixture of the tracker, the worklet's demo of 16 tracks on 6 instruments, and the demo with a
+    // seventh instrument no cell names, built with the slot asked for: the cold preview), built here as the
+    // worklet builds them, in the message handler.
     let names = [
         ("tracker/tests/fixtures/demo.mod", 3),
         ("tracker/tests/fixtures/demo.s3m", 4),
@@ -67,10 +68,15 @@ fn followed_songs_render_and_report_without_allocating() {
         ("sid/tests/fixtures/psid/arp.sid", 2),
         ("tracker/tests/fixtures/native/n56_pattern_shapes.cmod", 6),
         ("worklet/test/fixtures/native_demo.cmod", 6),
+        ("worklet/test/fixtures/native_cold.cmod", 6),
     ];
     for (slot, (name, format)) in names.iter().enumerate() {
         let module = std::fs::read(format!("{}/../{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         put(&module, w::cw_file_buffer(module.len() as u32));
+        if name.ends_with("native_cold.cmod") {
+            // The page's `extraSlots: [7]`.
+            w::cw_prepare_extra_slot(7);
+        }
         assert_eq!(
             w::cw_prepare_module(slot as u32, *format, 0, 1, -1.0, 1),
             1,
@@ -90,7 +96,7 @@ fn followed_songs_render_and_report_without_allocating() {
     };
     // What the page sends, one batch every 200 quanta; the encoding is the page's.
     let mut script: Vec<Vec<u8>> = Vec::new();
-    for voice in 10..19 {
+    for voice in 10..20 {
         script.push(
             [
                 song(voice, SongControl::Scopes(true)),
@@ -266,11 +272,25 @@ fn followed_songs_render_and_report_without_allocating() {
             ),
             song(18, cell(255, 0, 0, 0)),
             song(18, SongControl::Scopes(true)),
+            // The cold song: a preview of instrument 7, which no cell names (its engine was asked for).
+            song(19, SongControl::Play),
+            song(
+                19,
+                SongControl::PreviewOn {
+                    instrument: 7,
+                    note: 57,
+                    velocity: 1.0,
+                    duration: 20_000,
+                },
+            ),
+            song(19, SongControl::Scopes(true)),
         ]
         .concat(),
     );
     let mut reported = 0;
     let mut scoped = 0;
+    // The loudest sample the native songs' scopes (source slots 7 to 9) held when the page cut them.
+    let mut native_scope = 0.0f32;
     for q in 0..(script.len() * 200) {
         let batch = script.get(q / 200).filter(|_| q % 200 == 0);
         if let Some(bytes) = batch {
@@ -300,13 +320,42 @@ fn followed_songs_render_and_report_without_allocating() {
                     )
                 };
                 let _ = (status.iter().sum::<u32>(), levels.iter().sum::<f32>());
-                scoped += w::cw_song_scope_count() as usize;
+                let n = w::cw_song_scope_count() as usize;
+                scoped += n;
+                if n > 0 {
+                    // SAFETY: the buffers hold what `cw_songs_prepare` just cut.
+                    let (sources, channels, data) = unsafe {
+                        (
+                            std::slice::from_raw_parts(w::cw_song_scope_sources(), n),
+                            std::slice::from_raw_parts(w::cw_song_scope_channels(), n),
+                            std::slice::from_raw_parts(
+                                w::cw_song_scope_data(),
+                                w::cw_song_scope_len() as usize,
+                            ),
+                        )
+                    };
+                    let frames = w::cw_song_scope_frames() as usize;
+                    let mut at = 0;
+                    for (source, channels) in sources.iter().zip(channels) {
+                        let size = *channels as usize * frames;
+                        if *source >= 7 {
+                            native_scope = data[at..at + size]
+                                .iter()
+                                .fold(native_scope, |m, x| m.max(x.abs()));
+                        }
+                        at += size;
+                    }
+                }
             }
         });
         assert_eq!(events, 0, "quantum {q}: {events} allocations or frees");
     }
     assert!(reported > 100, "songs were reported: {reported}");
     assert!(scoped > 20, "scopes were cut: {scoped}");
+    assert!(
+        native_scope > 0.01 && native_scope.is_finite(),
+        "the native songs' channel scopes carry their sound: {native_scope}"
+    );
     assert_eq!(w::cw_rejected(), 0);
     assert_eq!(w::cw_bad_batches(), 0);
 }

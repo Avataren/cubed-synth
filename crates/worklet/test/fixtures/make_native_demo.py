@@ -1,4 +1,4 @@
-"""Writes native_demo.cmod: a native synth song (the DAW's `.cmod`) for the worklet's tests and measurements.
+"""Writes native_demo.cmod and native_cold.cmod: native synth songs (the DAW's `.cmod`) for the worklet's tests and measurements.
 
 Usage (from anywhere): python3 -I make_native_demo.py [out_dir]     (default: this directory)
 
@@ -10,8 +10,11 @@ and a note-off here and there, the instruments at a quarter of their volume or s
 shape is copied from the tracker fixture n55_instrument_ids.cmod. The bytes do not depend on the machine (fixed
 timestamp, fixed ZIP header).
 
-It is what an editor sends a worklet: 6 engines to build in the message handler, 16 tracks to play. Standard
-library only.
+It is what an editor sends a worklet: 6 engines to build in the message handler, 16 tracks to play.
+
+native_cold.cmod is the same song with a seventh instrument in slot 7 (FMBass 1, a one-voice patch) that no cell
+names: the song builds no engine for it, so a preview of that instrument is silent until the worklet's `song` message
+asks for the slot (`extraSlots: [7]`, the cold preview). Standard library only.
 """
 import copy
 import io
@@ -89,6 +92,10 @@ def pattern(template, index, rows):
     return p
 
 
+COLD_PATCH = 'FMBass 1'
+COLD_SLOT = 7
+
+
 def main(out_dir):
     with zipfile.ZipFile(TEMPLATE) as z:
         name = [n for n in z.namelist() if n.endswith('.json')][0]
@@ -114,9 +121,25 @@ def main(out_dir):
     data['patterns'] = [pattern(template_pattern, i, rows) for i, rows in enumerate([32, 32, 32, 16])]
     data['sequence'] = [data['patterns'][i]['id'] for i in (0, 1, 0, 3)]
     data['currentPatternId'] = data['patterns'][0]['id']
-    text = json.dumps(song, separators=(',', ':'), ensure_ascii=False)
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, 'native_demo.cmod')
+    write(out_dir, 'native_demo.cmod', song, len(PATCHES))
+
+    # The same song with an instrument no cell uses.
+    cold = bank[COLD_PATCH]
+    data['songPatches'][cold['metadata']['id']] = cold
+    data['instrumentSlots'] = slots + [{
+        'slot': COLD_SLOT, 'bankName': 'Song', 'patchId': cold['metadata']['id'], 'patchName': COLD_PATCH,
+        'instrumentName': COLD_PATCH, 'source': 'song', 'instrumentType': 'synth', 'instrumentFormat': 'native',
+        'volume': 0.25,
+    }] + [s for s in empty_slots if s['slot'] > COLD_SLOT]
+    data['currentSong'] = {'title': 'native_cold', 'author': 'cubed-worklet', 'bpm': 140}
+    write(out_dir, 'native_cold.cmod', song, len(PATCHES) + 1)
+
+
+def write(out_dir, file, song, instruments):
+    data = song['data']
+    text = json.dumps(song, separators=(',', ':'), ensure_ascii=False)
+    path = os.path.join(out_dir, file)
     info = zipfile.ZipInfo('song.json', date_time=(2026, 11, 15, 12, 0, 0))
     info.compress_type = zipfile.ZIP_DEFLATED
     info.create_system = 3   # pinned: Python writes 0 on Windows and 3 elsewhere
@@ -126,7 +149,7 @@ def main(out_dir):
     with open(path, 'wb') as f:
         f.write(buffer.getvalue())
     print('%s: %d bytes (%d of JSON), %d tracks, %d patterns, %d instruments' % (
-        path, len(buffer.getvalue()), len(text), TRACKS, len(data['patterns']), len(PATCHES)))
+        path, len(buffer.getvalue()), len(text), TRACKS, len(data['patterns']), instruments))
 
 
 if __name__ == '__main__':

@@ -70,6 +70,9 @@ struct State {
     file: Vec<u8>,
     /// Seconds into a PSID tune the next `cw_prepare_module` starts it (`cw_prepare_start`), then 0.
     prepare_start: f64,
+    /// Instrument slots (1-based) the next native song also builds an engine for
+    /// (`cw_prepare_extra_slot`), then none.
+    prepare_extra_slots: Vec<u8>,
     /// The chip SID songs and PSID tunes are built on (`cw_prepare_chip`): `SongControl::SidChip`'s
     /// model and revision codes. Kept for every song after.
     sid_chip: (u8, u8),
@@ -171,6 +174,7 @@ pub extern "C" fn cw_init(
         clip_right: Vec::new(),
         file: Vec::new(),
         prepare_start: 0.0,
+        prepare_extra_slots: Vec::new(),
         sid_chip: (0, 0),
         held: Vec::new(),
         effect_params: [0.0; MAX_PARAMS],
@@ -353,7 +357,8 @@ pub extern "C" fn cw_prepare_song(
         ahx_hifi: true,
         sid_chip: s.sid_chip,
     };
-    match prepare_song(s, source, format, options) {
+    let extra = std::mem::take(&mut s.prepare_extra_slots);
+    match prepare_song(s, source, format, options, extra) {
         Ok(()) => 1,
         Err(why) => {
             s.error.extend(
@@ -399,6 +404,20 @@ pub extern "C" fn cw_prepare_start(seconds: f64) {
     };
 }
 
+/// Asks that the next native song (`cw_prepare_song` or `cw_prepare_module` with format 6) also builds an
+/// engine for instrument slot `slot` (1 to 130) though no cell of the song names it, so a note of that
+/// instrument can be previewed (`SourceEvent::NoteOn` / `SongControl::PreviewOn`): without it a preview of
+/// an instrument no cell uses is silent. Call it once for each slot before the call that builds the song;
+/// the list is used once, then forgotten (the call that builds takes it, whatever its format and whether or
+/// not it succeeds). Slots outside 1 to 130 are ignored, and a slot given twice is one.
+#[no_mangle]
+pub extern "C" fn cw_prepare_extra_slot(slot: u32) {
+    let extra = &mut state().prepare_extra_slots;
+    if (1..=130).contains(&slot) && !extra.contains(&(slot as u8)) {
+        extra.push(slot as u8);
+    }
+}
+
 /// Builds the song written at `cw_file_buffer` as prepared source `source`, under live
 /// control, and follows it: `format` 0 is an AHX or HVL song, 1 an Adlib Tracker II module, 2 a SID song, 3 MOD,
 /// 4 S3M, 5 XM, 6 a native synth song (a `.cmod`, built with `NativeBuild::default()`: the engines of the
@@ -432,7 +451,8 @@ pub extern "C" fn cw_prepare_module(
         ahx_hifi: flags & 2 == 0,
         sid_chip: s.sid_chip,
     };
-    match prepare_module(s, source, format, options, flags & 1 != 0) {
+    let extra = std::mem::take(&mut s.prepare_extra_slots);
+    match prepare_module(s, source, format, options, flags & 1 != 0, extra) {
         Ok(()) => 1,
         Err(why) => {
             s.error.extend(
@@ -451,8 +471,9 @@ fn prepare_module(
     format: u32,
     options: SongOptions,
     stopped: bool,
+    extra_slots: Vec<u8>,
 ) -> Result<(), String> {
-    use cubed_mixer::songs::{open_controlled_song_at, SongFormat};
+    use cubed_mixer::songs::{open_controlled_song_at, open_native_bytes, NativeBuild, SongFormat};
     let format = match format {
         0 => SongFormat::Ahx,
         1 => SongFormat::A2m,
@@ -481,7 +502,17 @@ fn prepare_module(
     };
     // A PSID tune is run to where it starts, here and not on the audio thread.
     let start = std::mem::take(&mut s.prepare_start);
-    let song = open_controlled_song_at(format, &s.file, rate, options, stopped, start)?;
+    let song = if format == SongFormat::Native {
+        // The engines of the instruments its cells use, and of those the page asked for (a preview of an
+        // instrument no cell names).
+        let build = NativeBuild {
+            extra_slots,
+            ..NativeBuild::default()
+        };
+        open_native_bytes(&s.file, rate, options, stopped, &build)?
+    } else {
+        open_controlled_song_at(format, &s.file, rate, options, stopped, start)?
+    };
     let reader = song.song_reader().ok_or("the song has no reader")?;
     s.songs[source as usize] = Some(SongSlot {
         reader,
@@ -499,7 +530,14 @@ fn prepare_module(
 }
 
 #[cfg(not(feature = "songs"))]
-fn prepare_module(_: &mut State, _: u32, _: u32, _: SongOptions, _: bool) -> Result<(), String> {
+fn prepare_module(
+    _: &mut State,
+    _: u32,
+    _: u32,
+    _: SongOptions,
+    _: bool,
+    _: Vec<u8>,
+) -> Result<(), String> {
     Err("this build of cubed-worklet plays no songs".into())
 }
 
@@ -697,8 +735,9 @@ fn prepare_song(
     source: u32,
     format: u32,
     options: SongOptions,
+    extra_slots: Vec<u8>,
 ) -> Result<(), String> {
-    use cubed_mixer::songs::{open_song, SongFormat};
+    use cubed_mixer::songs::{open_native_bytes, open_song, NativeBuild, SongFormat};
     let format = match format {
         0 => SongFormat::Ahx,
         1 => SongFormat::A2m,
@@ -718,14 +757,22 @@ fn prepare_song(
         sid_model: options.sid_chip.0,
         sid_revision: options.sid_chip.1,
     };
-    let song = open_song(format, &s.file, rate, options)?;
+    let song = if format == SongFormat::Native {
+        let build = NativeBuild {
+            extra_slots,
+            ..NativeBuild::default()
+        };
+        open_native_bytes(&s.file, rate, options, false, &build)?
+    } else {
+        open_song(format, &s.file, rate, options)?
+    };
     s.mixer
         .apply(Command::PrepareSource(cubed_mixer::SourceId(source), song));
     Ok(())
 }
 
 #[cfg(not(feature = "songs"))]
-fn prepare_song(_: &mut State, _: u32, _: u32, _: SongOptions) -> Result<(), String> {
+fn prepare_song(_: &mut State, _: u32, _: u32, _: SongOptions, _: Vec<u8>) -> Result<(), String> {
     Err("this build of cubed-worklet plays no songs".into())
 }
 
@@ -2355,6 +2402,143 @@ mod tests {
         )));
         assert!(energy(200) > 0.1, "a native song opened playing sounds");
         assert_eq!(cw_voices(), 2);
+        assert_eq!(cw_bad_batches(), 0);
+    }
+
+    /// The cold preview: a native song builds an engine for the instruments its cells name, so a preview
+    /// of an instrument no cell names (slot 7 of `native_cold.cmod`: the demo and a seventh instrument)
+    /// is silent; `cw_prepare_extra_slot(7)` before the call that builds the song gives it an engine.
+    /// The list is for that one call, and slots outside 1 to 130 are ignored.
+    #[cfg(feature = "songs")]
+    #[test]
+    fn a_preview_of_an_instrument_no_cell_names_sounds_when_its_slot_was_asked_for() {
+        use cubed_mixer::{PlaySource, SongControl, SourceId};
+        let cold = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("test")
+                .join("fixtures")
+                .join("native_cold.cmod"),
+        )
+        .unwrap();
+        let energy = |quanta: usize| -> f32 { render_quanta(quanta).iter().map(|s| s * s).sum() };
+        let preview = |voice: u64, instrument: u8| {
+            song_control(
+                voice,
+                SongControl::PreviewOn {
+                    instrument,
+                    note: 60,
+                    velocity: 1.0,
+                    duration: 0,
+                },
+            );
+        };
+        let _turn = exports();
+        cw_init(48_000.0, 0, 0, 0, 9, 10);
+        send(Command::SetBus(BusId(2), BusSettings::default()));
+
+        // Without the slot: opened stopped, the song's own instruments preview, slot 7 does not.
+        put(&cold);
+        assert_eq!(
+            cw_prepare_module(3, 6, 0, 1, -1.0, 1),
+            1,
+            "{}",
+            error_text()
+        );
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(1),
+            SourceId(3),
+            BusId(2),
+        )));
+        energy(40);
+        preview(1, 7);
+        assert!(energy(100) < 1e-12, "no engine for slot 7: silent");
+        song_control(1, SongControl::PreviewOff);
+        preview(1, 2);
+        assert!(energy(100) > 0.01, "slot 2 is used by cells: it sounds");
+        song_control(1, SongControl::PreviewOff);
+        send(Command::Stop(VoiceId(1), 0));
+        energy(400);
+
+        // Asked for (twice, and with two slots that are not slots): an engine of its own.
+        put(&cold);
+        for slot in [7, 7, 0, 131, 4_000_000_000] {
+            cw_prepare_extra_slot(slot);
+        }
+        assert_eq!(
+            cw_prepare_module(4, 6, 0, 1, -1.0, 1),
+            1,
+            "{}",
+            error_text()
+        );
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(2),
+            SourceId(4),
+            BusId(2),
+        )));
+        energy(40);
+        preview(2, 7);
+        assert!(energy(100) > 0.01, "slot 7 has an engine now: it sounds");
+        song_control(2, SongControl::PreviewOff);
+        send(Command::Stop(VoiceId(2), 0));
+        energy(400);
+
+        // The list was used once: the next song is built without it.
+        put(&cold);
+        assert_eq!(
+            cw_prepare_module(5, 6, 0, 1, -1.0, 1),
+            1,
+            "{}",
+            error_text()
+        );
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(3),
+            SourceId(5),
+            BusId(2),
+        )));
+        energy(40);
+        preview(3, 7);
+        assert!(energy(100) < 1e-12, "the slots were for one song only");
+        song_control(3, SongControl::PreviewOff);
+        send(Command::Stop(VoiceId(3), 0));
+        energy(400);
+
+        // A song that is refused takes the list too, and `cw_prepare_song` (not followed) takes it as well.
+        put(b"this is not a song");
+        cw_prepare_extra_slot(7);
+        assert_eq!(cw_prepare_module(6, 6, 0, 1, -1.0, 1), 0);
+        put(&cold);
+        assert_eq!(
+            cw_prepare_module(6, 6, 0, 1, -1.0, 1),
+            1,
+            "{}",
+            error_text()
+        );
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(4),
+            SourceId(6),
+            BusId(2),
+        )));
+        energy(40);
+        preview(4, 7);
+        assert!(energy(100) < 1e-12, "a failed build used the list up");
+        send(Command::Stop(VoiceId(4), 0));
+        energy(400);
+        put(&cold);
+        cw_prepare_extra_slot(7);
+        assert_eq!(cw_prepare_song(7, 6, 0, 1, -1.0), 1, "{}", error_text());
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(5),
+            SourceId(7),
+            BusId(2),
+        )));
+        // (opened playing: the song's own sound is in the mix as well; a preview over it is louder)
+        let before = energy(100);
+        preview(5, 7);
+        let after = energy(100);
+        assert!(
+            after > before * 1.01,
+            "slot 7 sounds over a playing song: {before} {after}"
+        );
         assert_eq!(cw_bad_batches(), 0);
     }
 }

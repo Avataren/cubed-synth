@@ -423,6 +423,12 @@ struct Voice {
     cut_until: u64,
     /// The gain block in the frame is the constant the lanes hold.
     gain_clean: bool,
+    /// Whose note the voice was sounding over the last block it was filled for: segment `s`
+    /// starts at sample `seg_at[s]` and is `seg_track[s]`'s (segment 0 starts at sample 0; a
+    /// note that starts in the block starts a segment). What a track's scope is made of.
+    seg_at: [u8; REBINDS + 1],
+    seg_track: [u8; REBINDS + 1],
+    seg_len: u8,
 }
 
 impl Voice {
@@ -446,6 +452,9 @@ impl Voice {
             rebind_len: 0,
             cut_until: 0,
             gain_clean: false,
+            seg_at: [0; REBINDS + 1],
+            seg_track: [NONE; REBINDS + 1],
+            seg_len: 1,
         }
     }
 
@@ -604,6 +613,9 @@ impl Instrument {
         }
         for v in 0..=self.n {
             let voice = &mut self.voices[v];
+            voice.seg_len = 1;
+            voice.seg_at[0] = 0;
+            voice.seg_track[0] = voice.track;
             voice
                 .gate
                 .fill(head, &mut self.frame.gates_mut()[v * BLOCK..][..BLOCK]);
@@ -641,6 +653,11 @@ impl Instrument {
             for i in 0..BLOCK {
                 while voice.rebind_len > 0 && voice.rebinds[0].frame <= head + i as u64 {
                     voice.adopt_oldest();
+                    // (At most `REBINDS` notes wait, so the segments never run out.)
+                    let k = voice.seg_len as usize;
+                    voice.seg_at[k] = i as u8;
+                    voice.seg_track[k] = voice.track;
+                    voice.seg_len += 1;
                     target = if is_heard(preview, voice.track, audible) {
                         1.0
                     } else {
@@ -737,6 +754,10 @@ pub struct VoiceBank {
     /// The instrument whose preview voice was started last.
     preview: Option<u16>,
     capture: bool,
+    /// Per track, the mono mix of its voices over the last rendered block (`BLOCK` samples a
+    /// track), before the engines' effects, written only while `capture` is on: what the
+    /// tracks' scopes are made of. Allocated at build.
+    scope: Vec<f32>,
     /// The last note-on the pool answered (tests, the Studio's debug view).
     last_note: Option<NoteRecord>,
     notes_started: u64,
@@ -780,6 +801,7 @@ impl VoiceBank {
             preview_peak: 0.0,
             preview: None,
             capture: false,
+            scope: vec![0.0; MAX_TRACKS * BLOCK],
             last_note: None,
             notes_started: 0,
         };
@@ -1432,6 +1454,9 @@ impl VoiceBank {
         right.fill(0.0);
         self.peaks = [0.0; MAX_TRACKS];
         self.preview_peak = 0.0;
+        if self.capture {
+            self.scope.fill(0.0);
+        }
         let audible = self.audible;
         for inst in &mut self.instruments {
             if !inst.awake {
@@ -1440,6 +1465,9 @@ impl VoiceBank {
             inst.fill_frame(head, audible);
             inst.engine
                 .process_with_frame(&inst.frame, 1.0, &mut inst.left, &mut inst.right);
+            if self.capture {
+                add_to_scopes(&mut self.scope, inst);
+            }
             let mut peak = 0.0f32;
             for i in 0..BLOCK {
                 left[i] += inst.left[i];
@@ -1478,6 +1506,15 @@ impl VoiceBank {
             for i in 0..BLOCK {
                 left[i] *= self.master_buf[i];
                 right[i] *= self.master_buf[i];
+            }
+            if self.capture {
+                // The song's volume is in the scopes as it is in the mix.
+                for track in 0..MAX_TRACKS {
+                    let scope = &mut self.scope[track * BLOCK..(track + 1) * BLOCK];
+                    for (x, g) in scope.iter_mut().zip(&self.master_buf) {
+                        *x *= g;
+                    }
+                }
             }
         }
     }
@@ -1519,13 +1556,38 @@ impl VoiceBank {
         self.preview_peak
     }
 
-    /// Turns each voice's capture tap on or off (the buffers exist already: no
-    /// allocation). Read it with [`for_each_capture`](Self::for_each_capture).
+    /// Turns the voice captures on or off (the buffers exist already: no allocation).
+    /// While on, [`track_scope`](Self::track_scope) holds each track's last block (zeros
+    /// until the first block rendered after the switch) and
+    /// [`for_each_capture`](Self::for_each_capture) each voice's.
     pub fn set_capture(&mut self, on: bool) {
         self.capture = on;
+        self.scope.fill(0.0);
         for inst in &mut self.instruments {
             inst.engine.set_voice_capture(on);
         }
+    }
+
+    /// What `track` sounded in the last rendered block, `BLOCK` mono samples: the mix of the
+    /// voices that were playing for it (each `(l + r) / 2` of its output after its level, the
+    /// slot volume and the mute fade, so a muted track is flat), times the song's volume,
+    /// before the instruments' effects (which act on all of an instrument's voices together:
+    /// a track cannot have its own share of a reverb). A voice belongs to the track whose
+    /// note it is sounding, from that note's first frame: the note of another track that takes
+    /// the voice (the pool steals it, or its own track's key-off frees it for the next) moves
+    /// the voice's sound to that track at the note's frame, in the middle of a block if need
+    /// be, and the old track's scope ends there (what the old note still sounds in the 5 ms
+    /// its gate was low before the new note stays on the old track). The song's stale-owner
+    /// quirk (a track whose voice was stolen still releases it, see [`command`](Self::command))
+    /// moves no sound from one scope to another: the voice's release shows on the track that
+    /// has the voice. A sleeping engine has no new sound: its tracks are flat. The preview
+    /// has no scope. Empty before [`set_capture`](Self::set_capture)`(true)` and for a track
+    /// that does not exist.
+    pub fn track_scope(&self, track: usize) -> &[f32] {
+        if !self.capture || track >= MAX_TRACKS {
+            return &[];
+        }
+        &self.scope[track * BLOCK..(track + 1) * BLOCK]
     }
 
     /// Calls `f(track, samples)` for every voice of every awake engine, with the
@@ -1545,6 +1607,32 @@ impl VoiceBank {
             for (v, voice) in inst.voices.iter().enumerate() {
                 let track = (voice.track != NONE && v < inst.n).then_some(voice.track);
                 f(track, inst.engine.voice_capture(v));
+            }
+        }
+    }
+}
+
+/// Adds the pooled voices of an engine that has just rendered a block to the tracks'
+/// scopes, each stretch of the block to the track whose note the voice was sounding.
+fn add_to_scopes(scope: &mut [f32], inst: &Instrument) {
+    for (v, voice) in inst.voices.iter().enumerate().take(inst.n) {
+        let capture = inst.engine.voice_capture(v);
+        if capture.len() < BLOCK {
+            continue;
+        }
+        let segments = voice.seg_len as usize;
+        for s in 0..segments {
+            let from = voice.seg_at[s] as usize;
+            let to = if s + 1 < segments {
+                voice.seg_at[s + 1] as usize
+            } else {
+                BLOCK
+            };
+            let track = voice.seg_track[s] as usize;
+            if let Some(dst) = scope.get_mut(track * BLOCK..(track + 1) * BLOCK) {
+                for i in from..to {
+                    dst[i] += capture[i];
+                }
             }
         }
     }

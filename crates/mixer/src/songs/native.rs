@@ -19,8 +19,20 @@
 //! duration }`) is a voice of its own on that instrument's engine, over a stopped or a playing
 //! song, whatever is muted; a note is MIDI, 69 is A4. An instrument the song has no engine for
 //! (no cell names it, and the build was not asked for it: `NativeBuild::extra_slots`) cannot be
-//! previewed: the host rebuilds the song with the slot added. Scopes are not wired yet
-//! (`scope` reads 0).
+//! previewed: the host rebuilds the song with the slot added.
+//!
+//! # Scopes
+//!
+//! `SongControl::Scopes(true)` switches the voices' captures on ([`VoiceBank::set_capture`]):
+//! each track's scope is the mix of the voices that play for it ([`VoiceBank::track_scope`]:
+//! mono, after the voice's level, the slot volume, the mute fade and the song's volume, before
+//! the instrument's effects, which act on all its voices together), summed over every
+//! instrument's engine; a sleeping engine adds silence and a muted track is flat. A voice shows
+//! on the track whose note it sounds from that note's first frame (see `track_scope` for the
+//! stolen voice and the stale-owner quirk). The preview has no scope. They cost nothing while
+//! off and change no sample of the audio when on; the frames a scope returns are the ones the
+//! last `render` handed out (a sound heard is the sound drawn), and the frames rendered before
+//! the switch read flat.
 //!
 //! # Transport
 //!
@@ -87,6 +99,12 @@ const LEVEL_FALL_DB: f32 = 24.0;
 const LEVEL_FLOOR: f32 = 1e-3;
 /// An uncontrolled song rings its tails out for this long at most after its last row.
 const MAX_TAIL_SECONDS: f64 = 4.0;
+/// Frames of each track's recent sound the player keeps for its scope: four blocks, so a
+/// chunk of up to 256 frames still has its start whatever part of the staged block was
+/// handed out. A power of two (a ring indexed by frame).
+const SCOPE_RING: usize = 4 * BLOCK;
+/// The most frames one `scope` call can return: the ring less the staged block.
+const SCOPE_MAX: usize = SCOPE_RING - BLOCK;
 
 /// The most rows a live `SetCell` is taken on: past this many rows of order list (every row of
 /// every order position: `NativeProgram::order_rows`) the adapter ignores the edit and the host
@@ -295,6 +313,12 @@ pub struct NativeSongPlayer {
     /// The song is short enough for a live cell edit (see [`LIVE_CELL_MAX_ORDER_ROWS`]).
     live_cells: bool,
     warnings: Vec<String>,
+    /// The channel scopes are on (`SongPlayer::set_scopes`): the bank captures its voices and
+    /// every rendered block is copied into `scope_ring`.
+    scopes: bool,
+    /// `SCOPE_RING` frames of each track, `scope_ring[t * SCOPE_RING + frame % SCOPE_RING]`
+    /// for the frames up to `head`. Allocated at build.
+    scope_ring: Vec<f32>,
 }
 
 impl NativeSongPlayer {
@@ -359,6 +383,8 @@ impl NativeSongPlayer {
             channels,
             live_cells,
             warnings,
+            scopes: false,
+            scope_ring: vec![0.0; SONG_MAX_CHANNELS * SCOPE_RING],
         };
         player.rest = player.mark_at_sequencer(0, 0);
         if !stopped {
@@ -557,6 +583,15 @@ impl NativeSongPlayer {
             *peak = peak.max(now);
         }
         self.preview_peak = self.preview_peak.max(self.bank.preview_peak());
+        if self.scopes {
+            let at = (self.head % SCOPE_RING as u64) as usize;
+            for t in 0..self.channels {
+                let block = self.bank.track_scope(t);
+                if block.len() == BLOCK {
+                    self.scope_ring[t * SCOPE_RING + at..][..BLOCK].copy_from_slice(block);
+                }
+            }
+        }
         self.head += BLOCK as u64;
         self.read = 0;
     }
@@ -767,6 +802,33 @@ impl SongPlayer for NativeSongPlayer {
         let n = out.len().min(self.channels);
         out[..n].copy_from_slice(&self.track_levels[..n]);
         self.preview_level
+    }
+
+    fn set_scopes(&mut self, on: bool) {
+        if on == self.scopes {
+            return;
+        }
+        self.scopes = on;
+        // Frames rendered before the switch are not in the ring: flat, not stale.
+        self.scope_ring.fill(0.0);
+        self.bank.set_capture(on);
+    }
+
+    fn scope(&self, channel: usize, out: &mut [f32]) -> usize {
+        if !self.scopes || channel >= self.channels {
+            return 0;
+        }
+        // The frames that end where the audio is (`played`): the chunk `render` just wrote.
+        let n = out
+            .len()
+            .min(SCOPE_MAX)
+            .min(self.played.min(SCOPE_MAX as u64) as usize);
+        let first = self.played - n as u64;
+        let ring = &self.scope_ring[channel * SCOPE_RING..(channel + 1) * SCOPE_RING];
+        for (i, o) in out[..n].iter_mut().enumerate() {
+            *o = ring[((first + i as u64) % SCOPE_RING as u64) as usize];
+        }
+        n
     }
 }
 
