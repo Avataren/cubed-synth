@@ -26,6 +26,10 @@ pub struct AutomationFrame {
     velocities: Vec<f32>,
     gains: Vec<f32>,
     macro_buffers: Vec<f32>,
+    /// Per-voice, per-sample gains (`voices x gate_buffer_len`), empty until
+    /// [`AutomationFrame::enable_gain_lanes`]: a native host's way of giving a
+    /// voice a gain that moves inside the block.
+    gain_lanes: Vec<f32>,
 }
 
 impl AutomationFrame {
@@ -48,6 +52,7 @@ impl AutomationFrame {
             velocities: vec![DEFAULT_VELOCITY; num_voices],
             gains: vec![DEFAULT_GAIN; num_voices],
             macro_buffers,
+            gain_lanes: Vec::new(),
         }
     }
 
@@ -109,6 +114,40 @@ impl AutomationFrame {
 
     pub fn macro_buffers_mut(&mut self) -> &mut [f32] {
         &mut self.macro_buffers
+    }
+
+    /// Gives every voice a per-sample gain lane (`gate_buffer_len` values, 1.0
+    /// to start with): the engine then mixes a voice's sample `i` times its
+    /// lane's `i`-th value instead of times the block's [`gains`](Self::gains)
+    /// value. Allocates; call it when the frame is built, not on the audio
+    /// thread. Calling it again keeps the lanes as they are.
+    ///
+    /// The engine reads voice `v`'s lane as samples `v * block..(v + 1) * block`
+    /// of [`gain_lanes`](Self::gain_lanes) in its own block, so the frame must be
+    /// built with the engine's block size (a debug build of the engine panics
+    /// when it is not).
+    pub fn enable_gain_lanes(&mut self) {
+        let len = self.num_voices * self.gate_buffer_len;
+        if self.gain_lanes.len() != len {
+            self.gain_lanes = vec![DEFAULT_GAIN; len];
+        }
+    }
+
+    /// One voice's gain lane, to write before the block is processed; empty
+    /// when the lanes are not enabled or the voice does not exist.
+    pub fn gain_lane_mut(&mut self, voice_index: usize) -> &mut [f32] {
+        let len = self.gate_buffer_len;
+        let start = voice_index.saturating_mul(len);
+        self.gain_lanes
+            .get_mut(start..start.saturating_add(len))
+            .unwrap_or(&mut [])
+    }
+
+    /// Every voice's gain lane, one after the other (`voices x gate_buffer_len`);
+    /// empty while the lanes are not enabled, which is how the engine knows to
+    /// use the scalar gains.
+    pub fn gain_lanes(&self) -> &[f32] {
+        &self.gain_lanes
     }
 
     pub fn set_voice_values(
@@ -228,6 +267,19 @@ impl AutomationFrame {
             self.gates = vec![DEFAULT_GATE; self.num_voices * target_len];
         } else {
             self.gates.fill(DEFAULT_GATE);
+        }
+        self.resize_gain_lanes();
+    }
+
+    /// Keeps enabled gain lanes `num_voices x gate_buffer_len` long after the
+    /// gate buffers changed length (a lane laid out for the old length would be
+    /// read misaligned): resized lanes start again at 1.0. Lanes that were never
+    /// enabled stay off.
+    #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
+    fn resize_gain_lanes(&mut self) {
+        let len = self.num_voices * self.gate_buffer_len;
+        if !self.gain_lanes.is_empty() && self.gain_lanes.len() != len {
+            self.gain_lanes = vec![DEFAULT_GAIN; len];
         }
     }
 
@@ -922,5 +974,45 @@ mod tests {
         assert_eq!(engine.connections.len(), 1);
         let (_, _, _, _, _, modulation_type, _) = engine.connections[0];
         assert_eq!(modulation_type, Some(WasmModulationType::Bipolar));
+    }
+}
+
+/// The gain lanes' own tests: they run on every target the crate builds for,
+/// unlike `tests` above, which is wasm32 only.
+#[cfg(test)]
+mod gain_lane_tests {
+    use super::*;
+
+    #[test]
+    fn lanes_that_were_never_enabled_stay_off_when_the_gate_length_changes() {
+        let mut frame = AutomationFrame::with_dimensions(2, 4, 128);
+        frame.gate_buffer_len = 64;
+        frame.resize_gain_lanes();
+        assert!(frame.gain_lanes().is_empty());
+    }
+
+    #[test]
+    fn lanes_follow_the_gate_length_and_restart_at_one() {
+        let mut frame = AutomationFrame::with_dimensions(2, 4, 128);
+        frame.enable_gain_lanes();
+        frame.gain_lane_mut(0).fill(0.5);
+        frame.gain_lane_mut(1).fill(0.25);
+        assert_eq!(frame.gain_lanes().len(), 2 * 128);
+
+        // The same length: nothing is touched.
+        frame.resize_gain_lanes();
+        assert!(frame.gain_lane_mut(0).iter().all(|&g| g == 0.5));
+        assert!(frame.gain_lane_mut(1).iter().all(|&g| g == 0.25));
+
+        // The gate buffers change length (the wasm frame does this when the
+        // worklet's block changes): the lanes are laid out for the new length,
+        // so voice 1's lane is still voice 1's block.
+        frame.gate_buffer_len = 64;
+        frame.resize_gain_lanes();
+        assert_eq!(frame.gain_lanes().len(), 2 * 64);
+        assert_eq!(frame.gain_lane_mut(0).len(), 64);
+        assert_eq!(frame.gain_lane_mut(1).len(), 64);
+        assert!(frame.gain_lanes().iter().all(|&g| g == 1.0));
+        assert!(frame.gain_lane_mut(2).is_empty());
     }
 }

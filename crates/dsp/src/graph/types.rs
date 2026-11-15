@@ -1,5 +1,5 @@
 #[cfg(target_arch = "wasm32")]
-use crate::impulse_generator::fill_seed;
+use crate::impulse_generator::fill_seed_unseeded;
 use crate::PortId;
 #[cfg(target_arch = "wasm32")]
 use rand::rngs::StdRng;
@@ -38,11 +38,13 @@ impl NodeId {
             //
             // Instead we reuse the crate's own seeding helper, which falls back
             // to JS and Math.random() (the `wasm` feature) or to the host-seeded
-            // `crate::seed` stream.
+            // `crate::seed` stream. The unseeded one: a node id stays unique
+            // inside `seed::with_deterministic`, as it does on native, where
+            // `Uuid::new_v4` never reads that stream.
             let mut seed = [0u8; 32];
             // Errors are already logged and a JS fallback is used, so ignore
             // the result here – we always end up with some seed bytes.
-            let _ = fill_seed(&mut seed);
+            let _ = fill_seed_unseeded(&mut seed);
             let mut rng = StdRng::from_seed(seed);
             let random_u128: u128 = rng.random();
             NodeId(Uuid::from_u128(random_u128))

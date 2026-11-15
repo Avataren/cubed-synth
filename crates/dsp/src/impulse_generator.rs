@@ -49,13 +49,24 @@ pub fn js_fallback_fill(seed: &mut [u8]) -> Result<(), String> {
 
 /// Fills `seed` with random bytes for seeding an RNG.
 ///
-/// Native builds read the OS through getrandom and fall back to the
-/// [`crate::seed`] stream if that fails. With the `wasm` feature on wasm32 this
-/// skips getrandom entirely and uses the JS/Math.random fallback, which works in
-/// an AudioWorklet global scope. Other wasm32 builds (a host's own worklet
-/// module, with no JS glue) use the [`crate::seed`] stream, which the host seeds
-/// with [`crate::seed::set_seed`].
+/// Inside [`crate::seed::with_deterministic`] the bytes come from its stream
+/// whatever the platform, and nothing else is read. Otherwise native builds read
+/// the OS through getrandom and fall back to the [`crate::seed`] stream if that
+/// fails. With the `wasm` feature on wasm32 this skips getrandom entirely and
+/// uses the JS/Math.random fallback, which works in an AudioWorklet global
+/// scope. Other wasm32 builds (a host's own worklet module, with no JS glue) use
+/// the [`crate::seed`] stream, which the host seeds with [`crate::seed::set_seed`].
 pub fn fill_seed(seed: &mut [u8]) -> Result<(), String> {
+    if crate::seed::fill_deterministic(seed) {
+        return Ok(());
+    }
+    fill_seed_unseeded(seed)
+}
+
+/// [`fill_seed`] without the deterministic stream: what a thread outside
+/// [`crate::seed::with_deterministic`] gets, and what ids that must stay unique
+/// draw even inside it ([`crate::NodeId::new`] on wasm32).
+pub(crate) fn fill_seed_unseeded(seed: &mut [u8]) -> Result<(), String> {
     #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
     {
         // In WASM we avoid getrandom completely to prevent noisy failures when

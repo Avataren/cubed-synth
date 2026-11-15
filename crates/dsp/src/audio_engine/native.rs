@@ -84,6 +84,61 @@ pub struct AudioEngine {
     /// The effect chain is skipped (a synth being warmed up has no use for it
     /// until its tails matter).
     effects_bypassed: bool,
+    /// What each voice contributes to the mix, for a host that wants to show
+    /// or meter it (`enable_voice_taps`); `None` costs the mix nothing.
+    taps: Option<VoiceTaps>,
+}
+
+/// Per-voice measurements of the last block, taken in the mix loop: after the
+/// voice's gain and before the effects.
+struct VoiceTaps {
+    /// The largest `|left|` or `|right|` of each voice.
+    peaks: Vec<f32>,
+    /// Each voice's mono mix `(left + right) / 2`, `block_size` samples per
+    /// voice, written only while `capturing`.
+    capture: Vec<f32>,
+    capturing: bool,
+}
+
+impl VoiceTaps {
+    fn new(voices: usize, block_size: usize) -> Self {
+        Self {
+            peaks: vec![0.0; voices],
+            capture: vec![0.0; voices * block_size],
+            capturing: false,
+        }
+    }
+}
+
+/// Adds one voice's block to the mix with its gain, and takes the taps: the
+/// slow path of the engine's mix loop, used only when the voice has a gain lane
+/// or the engine has taps (otherwise the loop stays the DAW's own). A voice's
+/// products `left * gain` are the very numbers the plain loop adds, so the mix
+/// is bit for bit the same with the taps on.
+fn mix_voice(
+    mix: (&mut [f32], &mut [f32]),
+    voice: (&[f32], &[f32]),
+    gain: f32,
+    lane: Option<&[f32]>,
+    peak: Option<&mut f32>,
+    mut capture: Option<&mut [f32]>,
+) {
+    let (mix_left, mix_right) = mix;
+    let (voice_left, voice_right) = voice;
+    let mut loudest = 0.0_f32;
+    for (sample, (&left, &right)) in voice_left.iter().zip(voice_right).enumerate() {
+        let gain = lane.map_or(gain, |lane| lane[sample]);
+        let (left, right) = (left * gain, right * gain);
+        mix_left[sample] += left;
+        mix_right[sample] += right;
+        loudest = loudest.max(left.abs()).max(right.abs());
+        if let Some(capture) = capture.as_deref_mut() {
+            capture[sample] = (left + right) * 0.5;
+        }
+    }
+    if let Some(peak) = peak {
+        *peak = loudest;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +185,28 @@ impl AudioEngine {
     }
 
     pub fn new_with_block_size(sample_rate: f32, num_voices: usize, block_size: usize) -> Self {
+        Self::build(sample_rate, num_voices, block_size, true)
+    }
+
+    /// An engine with `num_voices` empty voices and no effects at all, for a
+    /// host that loads a patch next (`init_with_patch`, `init_with_patch_voices`):
+    /// `new_with_block_size` builds the DAW's default effect stack, 4.4 MB and
+    /// 1.6 ms (a plate impulse response with its partitions, a two second delay
+    /// line; `examples/native_cost.rs`), only for that patch to replace it. Until a patch is loaded
+    /// this engine is silent. The effects the patch loads are the ones
+    /// `new_with_block_size` would end up with, but a random impulse response
+    /// is drawn from [`seed`](crate::seed) once less, so the two constructors
+    /// do not give the same bytes under the same `with_deterministic` seed.
+    pub fn new_empty(sample_rate: f32, num_voices: usize, block_size: usize) -> Self {
+        Self::build(sample_rate, num_voices, block_size, false)
+    }
+
+    fn build(
+        sample_rate: f32,
+        num_voices: usize,
+        block_size: usize,
+        default_effects: bool,
+    ) -> Self {
         let block_size = block_size.max(1);
         let wavetable_synthbank = Rc::new(RefCell::new(WavetableSynthBank::new(sample_rate)));
 
@@ -193,12 +270,17 @@ impl AudioEngine {
             instrument_gain: 1.0,
             live: live::Live::new(),
             effects_bypassed: false,
+            taps: None,
         };
-        engine.init(sample_rate, initial_voice_count);
+        engine.init_inner(sample_rate, initial_voice_count, default_effects);
         engine
     }
 
     pub fn init(&mut self, sample_rate: f32, num_voices: usize) {
+        self.init_inner(sample_rate, num_voices, true);
+    }
+
+    fn init_inner(&mut self, sample_rate: f32, num_voices: usize, default_effects: bool) {
         let voice_count = if num_voices == 0 {
             DEFAULT_NUM_VOICES
         } else {
@@ -213,12 +295,15 @@ impl AudioEngine {
         self.voices = (0..voice_count)
             .map(|id| Voice::new(id, self.block_size))
             .collect();
+        self.resize_voice_taps();
 
         self.effect_stack = EffectStack::new(self.block_size);
         self.ir_generator = ImpulseResponseGenerator::new(sample_rate);
         self.effect_ids.clear();
-        for (slot, spec) in crate::catalog::EFFECTS.iter().enumerate() {
-            self.add_default_effect(crate::catalog::EFFECT_ID_BASE + slot, spec.type_name);
+        if default_effects {
+            for (slot, spec) in crate::catalog::EFFECTS.iter().enumerate() {
+                self.add_default_effect(crate::catalog::EFFECT_ID_BASE + slot, spec.type_name);
+            }
         }
 
         // Voice graphs own global frequency/velocity/gate nodes; effects remain
@@ -226,6 +311,28 @@ impl AudioEngine {
     }
 
     pub fn init_with_patch(&mut self, patch_json: &str) -> Result<usize, String> {
+        self.init_with_patch_inner(patch_json, None)
+    }
+
+    /// [`init_with_patch`](Self::init_with_patch) with `voices` voices instead
+    /// of the patch's own count (its `voiceCount`, else its serialised voices,
+    /// else 1): a host that plays the patch with more or fewer voices than the
+    /// DAW would, or that keeps a spare one for previews. Every voice gets the
+    /// patch's nodes, macro routes and live state, as in `init_with_patch`.
+    /// Returns the number of voices built; 0 is an error.
+    pub fn init_with_patch_voices(
+        &mut self,
+        patch_json: &str,
+        voices: usize,
+    ) -> Result<usize, String> {
+        self.init_with_patch_inner(patch_json, Some(voices))
+    }
+
+    fn init_with_patch_inner(
+        &mut self,
+        patch_json: &str,
+        voices: Option<usize>,
+    ) -> Result<usize, String> {
         let mut patch: PatchFile = serde_json::from_str(patch_json)
             .map_err(|e| format!("Failed to parse patch JSON: {}", e))?;
 
@@ -261,7 +368,7 @@ impl AudioEngine {
         }
 
         let layout = &patch.synth_state.layout;
-        let voice_count = layout.resolved_voice_count();
+        let voice_count = voices.unwrap_or_else(|| layout.resolved_voice_count());
         if voice_count == 0 {
             return Err("Patch contains no voices".to_string());
         }
@@ -270,6 +377,7 @@ impl AudioEngine {
         self.voices = (0..voice_count)
             .map(|id| Voice::new(id, self.block_size))
             .collect();
+        self.resize_voice_taps();
 
         for voice in &mut self.voices {
             voice.clear();
@@ -399,6 +507,67 @@ impl AudioEngine {
     /// plays the engine through it as the master gain.
     pub fn instrument_gain(&self) -> f32 {
         self.instrument_gain
+    }
+
+    /// Starts measuring each voice's contribution to the mix, block by block:
+    /// [`voice_peaks`](Self::voice_peaks) from then on, and
+    /// [`voice_capture`](Self::voice_capture) once
+    /// [`set_voice_capture`](Self::set_voice_capture) is on. Allocates (a float
+    /// per voice, and `block_size` per voice for the capture): call it off the
+    /// audio thread. The taps follow the engine through `init`,
+    /// `init_with_patch` and `init_with_patch_voices` (their buffers are
+    /// resized there), never change what the engine outputs, and cost the mix
+    /// a few operations per voice sample.
+    pub fn enable_voice_taps(&mut self) {
+        let capturing = self.taps.as_ref().is_some_and(|taps| taps.capturing);
+        let mut taps = VoiceTaps::new(self.voices.len(), self.block_size);
+        taps.capturing = capturing;
+        self.taps = Some(taps);
+    }
+
+    /// Switches the per-voice capture of [`voice_capture`](Self::voice_capture)
+    /// on or off (it starts off). Allocation-free; a no-op until
+    /// [`enable_voice_taps`](Self::enable_voice_taps). Off clears what was
+    /// captured.
+    pub fn set_voice_capture(&mut self, on: bool) {
+        if let Some(taps) = self.taps.as_mut() {
+            taps.capturing = on;
+            if !on {
+                taps.capture.fill(0.0);
+            }
+        }
+    }
+
+    /// The largest `|left|` or `|right|` each voice added to the mix in the last
+    /// block, after its gain and before the effects, one value per voice (empty
+    /// before `enable_voice_taps`). A voice that made no sound reads 0.
+    pub fn voice_peaks(&self) -> &[f32] {
+        self.taps.as_ref().map_or(&[], |taps| &taps.peaks)
+    }
+
+    /// One voice's last block as mono, `(left + right) / 2` after its gain and
+    /// before the effects (`block_size` samples); empty when the taps are off,
+    /// capture is off or the voice does not exist. Not what the listener hears
+    /// (no effects, no master gain) but what the voice plays.
+    pub fn voice_capture(&self, voice: usize) -> &[f32] {
+        let Some(taps) = self.taps.as_ref().filter(|taps| taps.capturing) else {
+            return &[];
+        };
+        let start = voice.saturating_mul(self.block_size);
+        taps.capture
+            .get(start..start.saturating_add(self.block_size))
+            .unwrap_or(&[])
+    }
+
+    /// Resizes the taps to the voices the engine has now (after a rebuild).
+    fn resize_voice_taps(&mut self) {
+        if let Some(taps) = self.taps.as_mut() {
+            let (voices, block) = (self.voices.len(), self.block_size);
+            taps.peaks.clear();
+            taps.peaks.resize(voices, 0.0);
+            taps.capture.clear();
+            taps.capture.resize(voices * block, 0.0);
+        }
     }
 
     /// The patch's embedded samples and impulse responses (base64 WAVs keyed
@@ -1344,6 +1513,7 @@ impl AudioEngine {
             gates,
             frequencies,
             gains,
+            &[],
             velocities,
             macro_values,
             macro_buffer_len,
@@ -1354,11 +1524,15 @@ impl AudioEngine {
         );
     }
 
+    /// `gain_lanes`: empty, or one block of per-sample gains per voice, one
+    /// voice after the other; then a voice with its lane is mixed as
+    /// `voice[i] * lane[i]` instead of `voice[i] * gains[voice]`.
     fn process_audio_internal(
         &mut self,
         gates: &[f32],
         frequencies: &[f32],
         gains: &[f32],
+        gain_lanes: &[f32],
         velocities: &[f32],
         macro_values: &[f32],
         macro_buffer_len: usize,
@@ -1419,6 +1593,7 @@ impl AudioEngine {
             block_len
         };
 
+        let mut taps = self.taps.as_mut();
         for (i, voice) in self.voices.iter_mut().enumerate() {
             let gate_slice = if gate_buffer_len > 0 && i < param_voice_count {
                 let start = i.saturating_mul(gate_buffer_len);
@@ -1486,14 +1661,37 @@ impl AudioEngine {
             );
 
             // Mix voices together
-            for (sample_idx, (left, right)) in self
-                .voice_left
-                .iter()
-                .zip(self.voice_right.iter())
-                .enumerate()
-            {
-                self.mix_left[sample_idx] += left * gain;
-                self.mix_right[sample_idx] += right * gain;
+            let lane = gain_lanes.get(i * block_len..(i + 1) * block_len);
+            if lane.is_none() && taps.is_none() {
+                for (sample_idx, (left, right)) in self
+                    .voice_left
+                    .iter()
+                    .zip(self.voice_right.iter())
+                    .enumerate()
+                {
+                    self.mix_left[sample_idx] += left * gain;
+                    self.mix_right[sample_idx] += right * gain;
+                }
+            } else {
+                let (peak, capture) = match taps.as_deref_mut() {
+                    Some(taps) => (
+                        taps.peaks.get_mut(i),
+                        if taps.capturing {
+                            taps.capture.get_mut(i * block_len..(i + 1) * block_len)
+                        } else {
+                            None
+                        },
+                    ),
+                    None => (None, None),
+                };
+                mix_voice(
+                    (&mut self.mix_left, &mut self.mix_right),
+                    (&self.voice_left, &self.voice_right),
+                    gain,
+                    lane,
+                    peak,
+                    capture,
+                );
             }
         }
 
@@ -1572,6 +1770,23 @@ impl AudioEngine {
         self.block_size
     }
 
+    /// The frame's gain lanes for [`process_audio_internal`](Self::process_audio_internal),
+    /// which reads voice `i`'s lane as `lanes[i * block..(i + 1) * block]` in the
+    /// engine's block: a frame laid out in another block length would be read
+    /// misaligned, silently (its gates are too, but only the lanes are new), so a
+    /// debug build says so. A release build pays nothing.
+    fn frame_gain_lanes<'f>(&self, frame: &'f AutomationFrame) -> &'f [f32] {
+        let lanes = frame.gain_lanes();
+        debug_assert!(
+            lanes.is_empty() || frame.gate_buffer_len() == self.block_size.max(1),
+            "the frame's gain lanes are {} samples a voice and the engine's block is {}: \
+             build the frame with the engine's block size",
+            frame.gate_buffer_len(),
+            self.block_size.max(1),
+        );
+        lanes
+    }
+
     pub fn process_with_frame(
         &mut self,
         frame: &AutomationFrame,
@@ -1583,6 +1798,7 @@ impl AudioEngine {
             frame.gates(),
             frame.frequencies(),
             frame.gains(),
+            self.frame_gain_lanes(frame),
             frame.velocities(),
             frame.macro_buffers(),
             frame.macro_buffer_len(),
@@ -1607,6 +1823,7 @@ impl AudioEngine {
             frame.gates(),
             frame.frequencies(),
             frame.gains(),
+            self.frame_gain_lanes(frame),
             frame.velocities(),
             frame.macro_buffers(),
             frame.macro_buffer_len(),
@@ -1821,6 +2038,7 @@ impl AudioEngine {
         self.voices = (0..voice_count)
             .map(|id| Voice::new(id, self.block_size))
             .collect();
+        self.resize_voice_taps();
         Ok(())
     }
 

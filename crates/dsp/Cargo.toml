@@ -48,6 +48,12 @@ serde-wasm-bindgen = { workspace = true, optional = true }
 getrandom.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
+# `examples/native_cost.rs` reads the DAW's `.cmod` songs to measure the patches
+# in them. The tracker's `native-edit` feature depends on this crate, but a
+# dev-dependency with that feature off is no cycle.
+[dev-dependencies]
+cubed-tracker = { path = "../tracker", default-features = false, features = ["native"] }
+
 [lints]
 workspace = true
 
@@ -62,3 +68,7 @@ required-features = ["native-host"]
 [[bench]]
 name = "patch_render"
 harness = false
+
+[[example]]
+name = "native_cost"
+required-features = ["native-host"]

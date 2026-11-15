@@ -153,6 +153,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "cubed-simd",
+ "cubed-tracker",
  "fft-convolver",
  "getrandom",
  "hound",
