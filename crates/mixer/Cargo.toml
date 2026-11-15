@@ -22,7 +22,8 @@ cubed-dsp = { path = "../dsp" }
 cubed-ahx = { path = "../ahx", optional = true }
 cubed-opl = { path = "../opl", optional = true }
 cubed-sid = { path = "../sid", optional = true }
-cubed-tracker = { path = "../tracker", optional = true }
+# `native`: the DAW's `.cmod` song (the voice bank plays what its sequencer says).
+cubed-tracker = { path = "../tracker", optional = true, features = ["native"] }
 cpal = { version = "0.18", optional = true }
 rtrb = { version = "0.3", optional = true }
 

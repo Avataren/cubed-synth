@@ -36,9 +36,29 @@ pub trait SongPlayer: Send + 'static {
     fn ended(&self) -> bool;
 
     /// A transport change or live edit. `Looped` and `Scopes` never arrive here (the
-    /// adapter keeps the first and calls [`set_scopes`](Self::set_scopes) for the second);
-    /// a control the format has no use for is ignored.
+    /// adapter keeps the first, and tells the player through [`set_looped`](Self::set_looped),
+    /// and calls [`set_scopes`](Self::set_scopes) for the second); a control the format has no
+    /// use for is ignored.
     fn control(&mut self, control: SongControl);
+
+    /// The host's `SongControl::Looped`: whether the song starts again from the top at its end.
+    /// The adapter acts on it by itself (it stops a controlled song at the top when `ended`);
+    /// a player whose own end depends on it (the native song's sequencer ends a song that is
+    /// not looped where the DAW does, a jump back included) overrides this. The player starts
+    /// with the `looped` the adapter was made with. Must not allocate.
+    fn set_looped(&mut self, on: bool) {
+        let _ = on;
+    }
+
+    /// Whether the song has stopped for good, whatever `looped` says: [`ended`](Self::ended) is
+    /// true as well, and a loop does not take it back (a native song's jump past the end of its
+    /// order list, which the DAW stops at looped or not; a song told not to loop after its
+    /// sequencer has run past its wrap). The adapter then ends an uncontrolled song's voice and
+    /// stops a controlled song at the top, as for a song that is not looped; a player that goes
+    /// round by itself (`ended` is then "round once") leaves it false.
+    fn finished(&self) -> bool {
+        false
+    }
 
     /// Where the song is. `version` is the adapter's to fill.
     fn status(&self) -> SongStatus;
@@ -130,7 +150,7 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
                 self.write_scopes(k);
             }
             at += k;
-            if self.player.ended() && !self.looped {
+            if self.player.ended() && (!self.looped || self.player.finished()) {
                 if self.controlled {
                     // The song ran out: stop at the top, and keep the voice.
                     self.player.control(SongControl::Stop);
@@ -149,7 +169,10 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
             return;
         };
         match control {
-            SongControl::Looped(on) => self.looped = on,
+            SongControl::Looped(on) => {
+                self.looped = on;
+                self.player.set_looped(on);
+            }
             SongControl::Scopes(on) => {
                 self.scopes = on;
                 self.probe.set_scopes(on);

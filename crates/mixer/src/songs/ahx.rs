@@ -171,7 +171,8 @@ impl SongPlayer for AhxSongPlayer {
             | SongControl::SetTableRow { .. }
             | SongControl::SeekVoice { .. }
             | SongControl::VoiceLoop { .. }
-            | SongControl::SidChip { .. } => {}
+            | SongControl::SidChip { .. }
+            | SongControl::SetPatchParam { .. } => {}
         }
     }
 

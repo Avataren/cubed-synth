@@ -1,4 +1,6 @@
-//! Live control and readout of a playing tracker module (MOD, S3M, XM).
+//! Live control and readout of a playing song: a tracker module (MOD, S3M, XM)
+//! or any other format under transport control (Adlib, AHX, SID, the DAW's
+//! native `.cmod`).
 //!
 //! A module song is a source (`songs::open_module_song`) whose transport an
 //! editor drives while it plays, and whose state it reads back every frame.
@@ -7,8 +9,10 @@
 //! `Command::SourceEvent` to the song's voice: play and stop, seek (also while
 //! stopped), loop a pattern or a range of rows, mute and solo channels, preview a
 //! note of an instrument on a spare channel, switch the channel scopes on. It has a
-//! fixed-size byte encoding (`wire` tag 30), so it crosses the worklet's message
-//! port like every other command.
+//! fixed-size byte encoding (`wire` tags 30 to 33), so it crosses the worklet's message
+//! port like every other command. A native song (`songs::open_native`) also takes
+//! [`SetPatchParam`](SongControl::SetPatchParam), a parameter of one instrument's synth
+//! patch (the slot's volume, a macro, a knob) changed live.
 //!
 //! **Readout** is [`SongReader`]: the position (order, pattern, row, tick, speed,
 //! tempo), a peak level per channel, and the latest frames of each channel for a
@@ -124,8 +128,10 @@ pub enum SongControl {
     /// (and the preview, if it plays this instrument): a live edit that allocates nothing.
     /// Wire tag 32, 24 bytes. Other formats ignore it.
     SetInstrument(SongInstrument),
-    /// Sets an Adlib song's tempo and speed now (a module changes them with its first row
-    /// effect, so its tempo is a new song). Other formats ignore it.
+    /// Sets an Adlib or native song's tempo and speed now (a module changes them with its first row
+    /// effect, so its tempo is a new song). For a native song this is a "set now" override of
+    /// the next row's timing; the document's own tempo and speed are a rebuild. Other formats
+    /// ignore it.
     Timing {
         tempo: u8,
         speed: u8,
@@ -157,6 +163,19 @@ pub enum SongControl {
     SidChip {
         model: u8,
         revision: u8,
+    },
+    /// Changes one parameter of the synth patch behind instrument `instrument` (1-based, as a
+    /// cell names it) of a native (`.cmod`) song, now: a live edit that allocates nothing.
+    /// `edit` is `cubed_dsp::live`'s [`ParamEdit`](cubed_dsp::live::ParamEdit): for the patch
+    /// itself (`node` [`PATCH`](cubed_dsp::live::PATCH)) `PATCH_GAIN` is the instrument slot's
+    /// **volume** in the song (0 to 2: the DAW's slot volume, not the engine's instrument gain)
+    /// and `PATCH_MACRO0 + i` macro `i`'s value on every voice of the instrument; any other
+    /// node and parameter is the engine's own `edit_param` (it glides or ducks as the engine
+    /// does). An instrument the song has no engine for is ignored. Wire tag 33, 32 bytes. Other
+    /// formats ignore it.
+    SetPatchParam {
+        instrument: u8,
+        edit: cubed_dsp::live::ParamEdit,
     },
 }
 
@@ -204,6 +223,16 @@ pub struct SongInstrument {
 
 /// A pattern cell as `SongControl::SetCell` carries it: the same numbers a
 /// module file and the editor's cells hold (see `cubed_tracker::Cell`).
+///
+/// A native (`.cmod`) song's cell is packed as `cubed_tracker::native::pack` says:
+/// `pattern` is the pattern's *index* in the song's pattern list (not its place in
+/// the order list), `channel` the track, `note` 0 none, 255 key off, 1 to 127 the
+/// MIDI note and 128 MIDI note 0, `instrument` the slot 0 to 130 (0 none), `volume`
+/// the volume column's byte (valid when bit 15 of `period` is set: `00` is a volume),
+/// `effect`/`param` the first effect column (the letter `0-9 A-Z` as ASCII, 0 for
+/// none) and `period` bits 8 to 14 and 0 to 7 the second column's letter and byte. A native song
+/// whose order list is longer than `songs::LIVE_CELL_MAX_ORDER_ROWS` rows (every row of every order
+/// position) ignores the edit: the host rebuilds it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SongCell {
     /// The pattern's number (not its position in the order list).
@@ -216,7 +245,8 @@ pub struct SongCell {
     /// `effect2 << 8 | param2` (a cell has two effect columns; `note` is the file's note
     /// byte and `volume` is not used). AHX and HVL: the second effect column the same way
     /// (`fxb << 8 | fxb_param`; `pattern` is the *track* the step is in, `channel` is not
-    /// used, `note` is the file's 0-63, `volume` is not used). 0 elsewhere.
+    /// used, `note` is the file's 0-63, `volume` is not used). Native: the second effect
+    /// column as `letter2 << 8 | param2`, bit 15 set when the cell has a volume. 0 elsewhere.
     pub period: u16,
     /// The instrument (MOD, S3M: sample) number, 1-based; 0 for none.
     pub instrument: u8,

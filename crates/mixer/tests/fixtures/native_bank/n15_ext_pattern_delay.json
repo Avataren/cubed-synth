@@ -1,0 +1,44 @@
+{
+ "format": 1,
+ "name": "n15_ext_pattern_delay",
+ "pitch": "daw",
+ "daw": "76a3e222",
+ "rate": 48000,
+ "seconds": 5,
+ "loop": false,
+ "startSequence": 0,
+ "startRow": 0,
+ "gateLeadSeconds": 0.005,
+ "gatePulseSeconds": 0.005,
+ "instruments": [
+  {"id":"01","slot":1,"patch":"SawBass1","voices":1,"maxReleaseMs":200,"portamento":false,"slotVolume":null,"outputGain":1,"macroValues":[0,0,0,0]}
+ ],
+ "notes": [
+  {"t":0,"kind":"on","inst":"01","track":0,"midi":36,"voice":0,"owner":"01"},
+  {"t":0,"kind":"on","inst":"01","track":1,"midi":48,"voice":0,"stolenNote":36,"pulse":true,"owner":"01"},
+  {"t":0.12,"kind":"on","inst":"01","track":0,"midi":40,"voice":0,"owner":"01","released":[["01",0,0.11499999999999999]]},
+  {"t":0.12,"kind":"on","inst":"01","track":1,"midi":52,"voice":0,"owner":"01","released":[["01",0,0.11499999999999999]]},
+  {"t":0.48,"kind":"on","inst":"01","track":0,"midi":43,"voice":0,"owner":"01","released":[["01",0,0.475]]},
+  {"t":0.48,"kind":"on","inst":"01","track":1,"midi":55,"voice":0,"owner":"01","released":[["01",0,0.475]]},
+  {"t":0.84,"kind":"on","inst":"01","track":0,"midi":45,"voice":0,"owner":"01","released":[["01",0,0.835]]},
+  {"t":0.84,"kind":"on","inst":"01","track":1,"midi":57,"voice":0,"owner":"01","released":[["01",0,0.835]]}
+ ],
+ "voices": [
+  {"inst":"01","voice":0,"gate":[[0,"s",0],[0.005,"s",1],[0.11499999999999999,"s",0],[0.12,"s",1],[0.475,"s",0],[0.48,"s",1],[0.835,"s",0],[0.84,"s",1]],"frequency":[[0,"s",130.8127826502993],[0.12,"s",164.81377845643496],[0.48,"s",195.99771799087463],[0.84,"s",220]],"gain":[[0,"s",1],[0.12,"s",1],[0.48,"s",1],[0.84,"s",1]],"macro":[[],[],[],[]]}
+ ],
+ "master": [
+ ],
+ "allocs": [
+  {"inst":"01","t":0,"rr":0,"held":[false],"lastUsed":[0],"released":[0],"voice":0,"stolen":false},
+  {"inst":"01","t":0,"rr":0,"held":[true],"lastUsed":[0],"released":[0],"voice":0,"stolen":true},
+  {"inst":"01","t":0.12,"rr":0,"held":[false],"lastUsed":[0],"released":[0.11499999999999999],"voice":0,"stolen":false},
+  {"inst":"01","t":0.12,"rr":0,"held":[false],"lastUsed":[0.12],"released":[0.11499999999999999],"voice":0,"stolen":false},
+  {"inst":"01","t":0.48,"rr":0,"held":[false],"lastUsed":[0.12],"released":[0.475],"voice":0,"stolen":false},
+  {"inst":"01","t":0.48,"rr":0,"held":[false],"lastUsed":[0.48],"released":[0.475],"voice":0,"stolen":false},
+  {"inst":"01","t":0.84,"rr":0,"held":[false],"lastUsed":[0.48],"released":[0.835],"voice":0,"stolen":false},
+  {"inst":"01","t":0.84,"rr":0,"held":[false],"lastUsed":[0.84],"released":[0.835],"voice":0,"stolen":false}
+ ],
+ "dropped": [
+  {"t":0.6,"call":"setVoicePitchAtTime","reason":"no-voice"}
+ ]
+}

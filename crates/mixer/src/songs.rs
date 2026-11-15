@@ -1,6 +1,12 @@
 //! Songs as sources: AHX and HivelyTracker modules, Adlib Tracker II
 //! modules, SID songs, and MOD, S3M and XM modules, each played by its
 //! cubed-synth player.
+//!
+//! The DAW's native synth songs (`.cmod`) are here too ([`open_native`], and
+//! [`NativeSongPlayer`] under it): the tracker's `NativePlayer` sequences them and the
+//! synth voice bank ([`VoiceBank`], with its automation [`Lane`]s and voice [`Pool`])
+//! plays them, one synth engine per instrument, voices handed out to the tracks as
+//! the DAW's song bank hands them out.
 
 use std::sync::Arc;
 
@@ -15,6 +21,9 @@ use crate::source::{Source, SourceEvent};
 mod a2m;
 mod ahx;
 mod audition;
+mod native;
+mod native_bank;
+mod native_lane;
 mod player;
 mod psid;
 mod sid;
@@ -22,6 +31,16 @@ mod sid;
 pub use a2m::A2mPlayer;
 pub use ahx::AhxSongPlayer;
 pub use audition::OplAuditionSource;
+pub use native::{
+    native_warnings, open_native, open_native_bytes, open_native_with, NativeSongPlayer,
+    LIVE_CELL_MAX_ORDER_ROWS,
+};
+pub use native_bank::{
+    gate_lead_frames, lead_frames, ramp_anchor_frames, slots_to_build, used_slots, Allocation,
+    BankSink, BankSlot, LaneKind, NativeBuild, NoteRecord, Pool, VoiceBank, BLOCK as NATIVE_BLOCK,
+    MAX_VOICES as NATIVE_MAX_VOICES,
+};
+pub use native_lane::{Ev, Lane, Seg};
 pub use player::{PlayerSong, SongPlayer, CHUNK as PLAYER_CHUNK};
 pub use psid::PsidSongPlayer;
 pub use sid::SidPlayer;
@@ -50,6 +69,9 @@ pub enum SongFormat {
     S3m,
     /// FastTracker 2 modules (`.xm`).
     Xm,
+    /// The another_synth DAW's native synth songs (`.cmod`: a ZIP of one `song.json`, or that
+    /// JSON), played by a synth engine per instrument ([`open_native`]).
+    Native,
 }
 
 impl SongFormat {
@@ -62,6 +84,7 @@ impl SongFormat {
             "mod" => Some(SongFormat::Mod),
             "s3m" => Some(SongFormat::S3m),
             "xm" => Some(SongFormat::Xm),
+            "cmod" => Some(SongFormat::Native),
             _ => None,
         }
     }
@@ -72,7 +95,7 @@ impl SongFormat {
 pub struct SongOptions {
     /// The subsong (0 is the main song) for formats that have them. For a
     /// module, the order (position in its song) to start at, for modules
-    /// that hold several tunes.
+    /// that hold several tunes; a native song starts at that order too.
     pub subsong: usize,
     /// Play on round the song's own loop; otherwise the voice ends when the
     /// song comes to its end.
@@ -144,6 +167,9 @@ pub fn open_song(
         SongFormat::Mod | SongFormat::S3m | SongFormat::Xm => {
             open_module_song(format, bytes, sample_rate, options, false)?
         }
+        SongFormat::Native => {
+            open_native_bytes(bytes, sample_rate, options, false, &NativeBuild::default())?
+        }
     })
 }
 
@@ -183,8 +209,9 @@ pub fn open_module_song(
 /// `song_reader`; `stopped` opens it stopped and its voice never ends by itself.
 ///
 /// MOD, S3M and XM modules (see [`open_module_song`]), Adlib Tracker II songs ([`open_a2m`])
-/// AHX/HVL songs ([`open_ahx`]), SID songs ([`open_sid`]; a `.asid`) and PSID/RSID tunes ([`open_psid_at`]; a
-/// `.sid`, told by its magic).
+/// AHX/HVL songs ([`open_ahx`]), SID songs ([`open_sid`]; a `.asid`), PSID/RSID tunes ([`open_psid_at`]; a
+/// `.sid`, told by its magic) and the DAW's native synth songs ([`open_native_bytes`]; a `.cmod`: a ZIP or its
+/// plain JSON, built with `NativeBuild::default()`: a host that wants another build opens it itself).
 pub fn open_controlled_song(
     format: SongFormat,
     bytes: &[u8],
@@ -235,6 +262,13 @@ pub fn open_controlled_song_at(
             let song = SidSong::parse(bytes).map_err(|e| e.to_string())?;
             open_sid(song, sample_rate, options, stopped)
         }
+        SongFormat::Native => open_native_bytes(
+            bytes,
+            sample_rate,
+            options,
+            stopped,
+            &NativeBuild::default(),
+        ),
     }
 }
 
@@ -559,7 +593,8 @@ impl ModuleSong {
             | SongControl::SetTableRow { .. }
             | SongControl::SeekVoice { .. }
             | SongControl::VoiceLoop { .. }
-            | SongControl::SidChip { .. } => {}
+            | SongControl::SidChip { .. }
+            | SongControl::SetPatchParam { .. } => {}
         }
     }
 }

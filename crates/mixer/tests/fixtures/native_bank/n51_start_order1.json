@@ -1,0 +1,44 @@
+{
+ "format": 1,
+ "name": "n51_start_order1",
+ "pitch": "daw",
+ "daw": "76a3e222",
+ "rate": 48000,
+ "seconds": 3,
+ "loop": false,
+ "startSequence": 1,
+ "startRow": 0,
+ "gateLeadSeconds": 0.005,
+ "gatePulseSeconds": 0.005,
+ "instruments": [
+  {"id":"01","slot":1,"patch":"SawBass1","voices":1,"maxReleaseMs":200,"portamento":false,"slotVolume":null,"outputGain":1,"macroValues":[0,0,0,0]},
+  {"id":"02","slot":2,"patch":"E. Piano 1","voices":8,"maxReleaseMs":500,"portamento":false,"slotVolume":null,"outputGain":1,"macroValues":[0,0.5,1,0]}
+ ],
+ "notes": [
+  {"t":0,"kind":"on","inst":"01","track":0,"midi":43,"voice":0,"owner":"01"},
+  {"t":0,"kind":"on","inst":"02","track":1,"midi":55,"voice":0,"owner":"02"},
+  {"t":0.26041666666666663,"kind":"on","inst":"01","track":0,"midi":45,"voice":0,"owner":"01","released":[["01",0,0.2554166666666666],["01",0,0.2554166666666666]]},
+  {"t":0.26041666666666663,"kind":"on","inst":"02","track":1,"midi":57,"voice":1,"owner":"02","released":[["02",0,0.2554166666666666],["02",0,0.2554166666666666]]}
+ ],
+ "voices": [
+  {"inst":"01","voice":0,"gate":[[0,"s",1],[0.2554166666666666,"s",0],[0.26041666666666663,"s",1]],"frequency":[[0,"s",97.99885899543733],[0.1736111111111111,"s",97.99885899543733],[0.26041666666666663,"s",110]],"gain":[[0,"s",1],[0.26041666666666663,"s",1]],"macro":[[[0.1736111111111111,"s",0.25098039215686274]],[],[],[]]},
+  {"inst":"02","voice":0,"gate":[[0,"s",1],[0.2554166666666666,"s",0]],"frequency":[[0,"s",195.99771799087463]],"gain":[[0,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":1,"gate":[[0.26041666666666663,"s",1]],"frequency":[[0.26041666666666663,"s",220]],"gain":[[0.26041666666666663,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":2,"gate":[],"frequency":[],"gain":[],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":3,"gate":[],"frequency":[],"gain":[],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":4,"gate":[],"frequency":[],"gain":[],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":5,"gate":[],"frequency":[],"gain":[],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":6,"gate":[],"frequency":[],"gain":[],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":7,"gate":[],"frequency":[],"gain":[],"macro":[[],[],[],[]]}
+ ],
+ "master": [
+ ],
+ "allocs": [
+  {"inst":"01","t":0,"rr":0,"held":[false],"lastUsed":[0],"released":[0],"voice":0,"stolen":false},
+  {"inst":"02","t":0,"rr":0,"held":[false,false,false,false,false,false,false,false],"lastUsed":[0,0,0,0,0,0,0,0],"released":[0,0,0,0,0,0,0,0],"voice":0,"stolen":false},
+  {"inst":"01","t":0.26041666666666663,"rr":0,"held":[false],"lastUsed":[0],"released":[0.2554166666666666],"voice":0,"stolen":false},
+  {"inst":"02","t":0.26041666666666663,"rr":1,"held":[false,false,false,false,false,false,false,false],"lastUsed":[0,0,0,0,0,0,0,0],"released":[0.2554166666666666,0,0,0,0,0,0,0],"voice":1,"stolen":false}
+ ],
+ "dropped": [
+ ]
+}

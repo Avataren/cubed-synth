@@ -52,6 +52,7 @@ mod tag {
     pub const SONG_CONTROL: u8 = 30;
     pub const SONG_CELL: u8 = 31;
     pub const SONG_INSTRUMENT: u8 = 32;
+    pub const SONG_PARAM: u8 = 33;
 
     pub const ENDED: u8 = 1;
     pub const STOLEN: u8 = 2;
@@ -275,6 +276,18 @@ pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
         }
         Command::SourceEvent {
             voice,
+            event: SourceEvent::Song(SongControl::SetPatchParam { instrument, edit }),
+        } => {
+            // 32 bytes, a layout of its own: tag, voice, instrument, node, param, value.
+            w.u8(tag::SONG_PARAM);
+            w.u64(voice.0);
+            w.u8(*instrument);
+            w.u128(edit.node);
+            w.u16(edit.param);
+            w.f32(edit.value);
+        }
+        Command::SourceEvent {
+            voice,
             event: SourceEvent::Song(control),
         } => {
             // 24 bytes: tag, voice, kind, three u16s, an f32, a u32.
@@ -444,7 +457,10 @@ fn song_fields(control: &SongControl) -> (u8, u16, u16, u16, f32, u32) {
             (19, first, last, voice as u16 | on, 0.0, 0)
         }
         SongControl::SidChip { model, revision } => (20, model as u16, revision as u16, 0, 0.0, 0),
-        SongControl::SetCell(_) | SongControl::SetInstrument(_) => unreachable!(),
+        // Encoded with tags of their own.
+        SongControl::SetCell(_)
+        | SongControl::SetInstrument(_)
+        | SongControl::SetPatchParam { .. } => unreachable!(),
     }
 }
 
@@ -990,6 +1006,17 @@ impl Reader<'_> {
                     })),
                 }
             }
+            tag::SONG_PARAM => Command::SourceEvent {
+                voice: self.voice()?,
+                event: SourceEvent::Song(SongControl::SetPatchParam {
+                    instrument: self.u8()?,
+                    edit: ParamEdit {
+                        node: self.u128()?,
+                        param: self.u16()?,
+                        value: self.f32()?,
+                    },
+                }),
+            },
             tag::FADE_VOICE => Command::FadeVoice {
                 voice: self.voice()?,
                 gain: self.f32()?,
@@ -1355,6 +1382,44 @@ mod tests {
         assert!(encode(&command, &mut bytes));
         assert_eq!((bytes.len(), bytes[0]), (24, 32));
         round_trip(command);
+        // A native song's patch parameter: 32 bytes, a tag of its own. The node is a full UUID's 128 bits.
+        for edit in [
+            ParamEdit::gain(1.5),
+            ParamEdit::macro_value(3, 0.25),
+            ParamEdit::new(0xfedc_ba98_7654_3210_0123_4567_89ab_cdef, 65_535, -3.5e9),
+            ParamEdit::new(10_003, 7, 0.0),
+        ] {
+            let command = Command::SourceEvent {
+                voice,
+                event: SourceEvent::Song(SongControl::SetPatchParam {
+                    instrument: 130,
+                    edit,
+                }),
+            };
+            let mut bytes = Vec::new();
+            assert!(encode(&command, &mut bytes));
+            assert_eq!((bytes.len(), bytes[0]), (32, 33), "{edit:?}");
+            round_trip(command);
+            match decode(&bytes).next().unwrap().unwrap() {
+                Command::SourceEvent {
+                    voice: back_voice,
+                    event:
+                        SourceEvent::Song(SongControl::SetPatchParam {
+                            instrument,
+                            edit: back,
+                        }),
+                } => assert_eq!((back_voice, instrument, back), (voice, 130, edit)),
+                other => panic!("{other:?}"),
+            }
+            // Cut short, it is a truncated message, never a guess.
+            for cut in [1, 9, 10, 25, 31] {
+                assert_eq!(
+                    decode(&bytes[..cut]).next().unwrap().err(),
+                    Some(WireError::Truncated),
+                    "{cut}"
+                );
+            }
+        }
         let cell = SongCell {
             pattern: 300,
             row: 63,

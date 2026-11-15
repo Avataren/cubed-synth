@@ -163,7 +163,8 @@ impl SongPlayer for A2mPlayer {
             | SongControl::SetTableRow { .. }
             | SongControl::SeekVoice { .. }
             | SongControl::VoiceLoop { .. }
-            | SongControl::SidChip { .. } => {}
+            | SongControl::SidChip { .. }
+            | SongControl::SetPatchParam { .. } => {}
         }
     }
 

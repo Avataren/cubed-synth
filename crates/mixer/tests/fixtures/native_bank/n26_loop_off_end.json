@@ -1,0 +1,46 @@
+{
+ "format": 1,
+ "name": "n26_loop_off_end",
+ "pitch": "daw",
+ "daw": "76a3e222",
+ "rate": 48000,
+ "seconds": 5,
+ "loop": false,
+ "startSequence": 0,
+ "startRow": 0,
+ "gateLeadSeconds": 0.005,
+ "gatePulseSeconds": 0.005,
+ "instruments": [
+  {"id":"01","slot":1,"patch":"SawBass1","voices":1,"maxReleaseMs":200,"portamento":false,"slotVolume":null,"outputGain":1,"macroValues":[0,0,0,0]}
+ ],
+ "notes": [
+  {"t":0,"kind":"on","inst":"01","track":0,"midi":36,"voice":0,"owner":"01"},
+  {"t":0,"kind":"on","inst":"01","track":1,"midi":48,"voice":0,"stolenNote":36,"pulse":true,"owner":"01"},
+  {"t":0.24,"kind":"on","inst":"01","track":1,"midi":52,"voice":0,"owner":"01","released":[["01",0,0.235],["01",0,0.235]]},
+  {"t":1.12,"kind":"on","inst":"01","track":0,"midi":40,"voice":0,"owner":"01","released":[["01",0,1.1150000000000002]]}
+ ],
+ "voices": [
+  {"inst":"01","voice":0,"gate":[[0,"s",0],[0.005,"s",1],[0.235,"s",0],[0.24,"s",1],[1.1150000000000002,"s",0],[1.12,"s",1]],"frequency":[[0,"s",130.8127826502993],[0.24,"s",164.81377845643496],[1.12,"s",82.4068892282175]],"gain":[[0,"s",1],[0.24,"s",1],[0.33999999999999997,"l",0.6875],[1.12,"s",1]],"macro":[[],[],[],[]]}
+ ],
+ "master": [
+  [0,"s",0.5]
+ ],
+ "allocs": [
+  {"inst":"01","t":0,"rr":0,"held":[false],"lastUsed":[0],"released":[0],"voice":0,"stolen":false},
+  {"inst":"01","t":0,"rr":0,"held":[true],"lastUsed":[0],"released":[0],"voice":0,"stolen":true},
+  {"inst":"01","t":0.24,"rr":0,"held":[false],"lastUsed":[0],"released":[0.235],"voice":0,"stolen":false},
+  {"inst":"01","t":1.12,"rr":0,"held":[false],"lastUsed":[0.24],"released":[1.1150000000000002],"voice":0,"stolen":false}
+ ],
+ "dropped": [
+  {"t":0.24,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":0.26,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":0.27999999999999997,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":0.3,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":0.32,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":0.33999999999999997,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":0.48,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":1.12,"call":"setVoicePitchAtTime","reason":"no-voice"},
+  {"t":1.12,"call":"setVoiceVolumeAtTime","reason":"no-voice"},
+  {"t":1.1400000000000001,"call":"setVoicePitchAtTime","reason":"no-voice"}
+ ]
+}

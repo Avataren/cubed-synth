@@ -1,0 +1,62 @@
+{
+ "format": 1,
+ "name": "b09_loop_wrap_poly",
+ "pitch": "daw",
+ "daw": "76a3e222",
+ "rate": 48000,
+ "seconds": 2.5,
+ "loop": true,
+ "startSequence": 0,
+ "startRow": 0,
+ "gateLeadSeconds": 0.005,
+ "gatePulseSeconds": 0.005,
+ "instruments": [
+  {"id":"01","slot":1,"patch":"Piano","voices":8,"maxReleaseMs":500,"portamento":false,"slotVolume":null,"outputGain":1,"macroValues":[0,0.5,1,0]},
+  {"id":"02","slot":2,"patch":"Saw","voices":1,"maxReleaseMs":200,"portamento":false,"slotVolume":null,"outputGain":1,"macroValues":[0,0,0,0]}
+ ],
+ "notes": [
+  {"t":0,"kind":"on","inst":"01","track":0,"midi":36,"voice":0,"owner":"01"},
+  {"t":0,"kind":"on","inst":"01","track":1,"midi":40,"voice":1,"owner":"01"},
+  {"t":0,"kind":"on","inst":"02","track":2,"midi":43,"voice":0,"owner":"02"},
+  {"t":0.48,"kind":"on","inst":"01","track":0,"midi":38,"voice":2,"owner":"01","released":[["01",0,0.475],["01",0,0.475]]},
+  {"t":0.96,"kind":"on","inst":"01","track":0,"midi":36,"voice":3,"owner":"01"},
+  {"t":0.96,"kind":"on","inst":"01","track":1,"midi":40,"voice":4,"owner":"01"},
+  {"t":0.96,"kind":"on","inst":"02","track":2,"midi":43,"voice":0,"owner":"02"},
+  {"t":1.4400000000000004,"kind":"on","inst":"01","track":0,"midi":38,"voice":5,"owner":"01","released":[["01",3,1.4350000000000005],["01",3,1.4350000000000005]]},
+  {"t":1.9200000000000008,"kind":"on","inst":"01","track":0,"midi":36,"voice":6,"owner":"01"},
+  {"t":1.9200000000000008,"kind":"on","inst":"01","track":1,"midi":40,"voice":7,"owner":"01"},
+  {"t":1.9200000000000008,"kind":"on","inst":"02","track":2,"midi":43,"voice":0,"owner":"02"},
+  {"t":2.4000000000000012,"kind":"on","inst":"01","track":0,"midi":38,"voice":0,"owner":"01","released":[["01",6,2.3950000000000014],["01",6,2.3950000000000014]]}
+ ],
+ "voices": [
+  {"inst":"01","voice":0,"gate":[[0,"s",1],[0.475,"s",0],[0.96,"s",0],[1.9200000000000008,"s",0],[2.4000000000000012,"s",1]],"frequency":[[0,"s",65.40639132514966],[2.4000000000000012,"s",73.41619197935188]],"gain":[[0,"s",1],[2.4000000000000012,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"01","voice":1,"gate":[[0,"s",1],[0.96,"s",0],[1.9200000000000008,"s",0]],"frequency":[[0,"s",82.4068892282175]],"gain":[[0,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"01","voice":2,"gate":[[0.48,"s",1],[0.96,"s",0],[1.9200000000000008,"s",0]],"frequency":[[0.48,"s",73.41619197935188]],"gain":[[0.48,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"01","voice":3,"gate":[[0.96,"s",1],[1.4350000000000005,"s",0],[1.9200000000000008,"s",0]],"frequency":[[0.96,"s",65.40639132514966]],"gain":[[0.96,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"01","voice":4,"gate":[[0.96,"s",1],[1.9200000000000008,"s",0]],"frequency":[[0.96,"s",82.4068892282175]],"gain":[[0.96,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"01","voice":5,"gate":[[0.96,"s",0],[1.4400000000000004,"s",1],[1.9200000000000008,"s",0]],"frequency":[[1.4400000000000004,"s",73.41619197935188]],"gain":[[1.4400000000000004,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"01","voice":6,"gate":[[0.96,"s",0],[1.9200000000000008,"s",1],[2.3950000000000014,"s",0]],"frequency":[[1.9200000000000008,"s",65.40639132514966]],"gain":[[1.9200000000000008,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"01","voice":7,"gate":[[0.96,"s",0],[1.9200000000000008,"s",1]],"frequency":[[1.9200000000000008,"s",82.4068892282175]],"gain":[[1.9200000000000008,"s",1]],"macro":[[],[],[],[]]},
+  {"inst":"02","voice":0,"gate":[[0,"s",1],[0.96,"s",1],[1.9200000000000008,"s",1]],"frequency":[[0,"s",97.99885899543733],[0.96,"s",97.99885899543733],[1.9200000000000008,"s",97.99885899543733]],"gain":[[0,"s",1],[0.96,"s",1],[1.9200000000000008,"s",1]],"macro":[[],[],[],[]]}
+ ],
+ "master": [
+  [0.96,"s",1],
+  [1.9200000000000008,"s",1]
+ ],
+ "allocs": [
+  {"inst":"01","t":0,"rr":0,"held":[false,false,false,false,false,false,false,false],"lastUsed":[0,0,0,0,0,0,0,0],"released":[0,0,0,0,0,0,0,0],"voice":0,"stolen":false},
+  {"inst":"01","t":0,"rr":1,"held":[true,false,false,false,false,false,false,false],"lastUsed":[0,0,0,0,0,0,0,0],"released":[0,0,0,0,0,0,0,0],"voice":1,"stolen":false},
+  {"inst":"02","t":0,"rr":0,"held":[false],"lastUsed":[0],"released":[0],"voice":0,"stolen":false},
+  {"inst":"01","t":0.48,"rr":2,"held":[false,true,false,false,false,false,false,false],"lastUsed":[0,0,0,0,0,0,0,0],"released":[0.475,0,0,0,0,0,0,0],"voice":2,"stolen":false},
+  {"inst":"01","t":0.96,"rr":3,"held":[false,false,false,false,false,false,false,false],"lastUsed":[0,0,0.48,0,0,0,0,0],"released":[0.475,0.96,0.96,0,0,0,0,0],"voice":3,"stolen":false},
+  {"inst":"01","t":0.96,"rr":4,"held":[false,false,false,true,false,false,false,false],"lastUsed":[0,0,0.48,0.96,0,0,0,0],"released":[0.475,0.96,0.96,0,0,0,0,0],"voice":4,"stolen":false},
+  {"inst":"02","t":0.96,"rr":0,"held":[false],"lastUsed":[0],"released":[0.96],"voice":0,"stolen":false},
+  {"inst":"01","t":1.4400000000000004,"rr":5,"held":[false,false,false,false,true,false,false,false],"lastUsed":[0,0,0.48,0.96,0.96,0,0,0],"released":[0.475,0.96,0.96,1.4350000000000005,0,0,0,0],"voice":5,"stolen":false},
+  {"inst":"01","t":1.9200000000000008,"rr":6,"held":[false,false,false,false,false,false,false,false],"lastUsed":[0,0,0.48,0.96,0.96,1.4400000000000004,0,0],"released":[0.475,0.96,0.96,1.4350000000000005,1.9200000000000008,1.9200000000000008,0,0],"voice":6,"stolen":false},
+  {"inst":"01","t":1.9200000000000008,"rr":7,"held":[false,false,false,false,false,false,true,false],"lastUsed":[0,0,0.48,0.96,0.96,1.4400000000000004,1.9200000000000008,0],"released":[0.475,0.96,0.96,1.4350000000000005,1.9200000000000008,1.9200000000000008,0,0],"voice":7,"stolen":false},
+  {"inst":"02","t":1.9200000000000008,"rr":0,"held":[false],"lastUsed":[0.96],"released":[1.9200000000000008],"voice":0,"stolen":false},
+  {"inst":"01","t":2.4000000000000012,"rr":0,"held":[false,false,false,false,false,false,false,true],"lastUsed":[0,0,0.48,0.96,0.96,1.4400000000000004,1.9200000000000008,1.9200000000000008],"released":[0.475,0.96,0.96,1.4350000000000005,1.9200000000000008,1.9200000000000008,2.3950000000000014,0],"voice":0,"stolen":false}
+ ],
+ "dropped": [
+ ]
+}

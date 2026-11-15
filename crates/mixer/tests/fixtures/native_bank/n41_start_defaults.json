@@ -1,0 +1,35 @@
+{
+ "format": 1,
+ "name": "n41_start_defaults",
+ "pitch": "daw",
+ "daw": "76a3e222",
+ "rate": 48000,
+ "seconds": 6,
+ "loop": false,
+ "startSequence": 0,
+ "startRow": 0,
+ "gateLeadSeconds": 0.005,
+ "gatePulseSeconds": 0.005,
+ "instruments": [
+  {"id":"01","slot":1,"patch":"SawBass1","voices":1,"maxReleaseMs":200,"portamento":false,"slotVolume":null,"outputGain":1,"macroValues":[0,0,0,0]}
+ ],
+ "notes": [
+  {"t":0,"kind":"on","inst":"01","track":0,"midi":36,"voice":0,"owner":"01"},
+  {"t":0.25,"kind":"on","inst":"01","track":0,"midi":40,"voice":0,"owner":"01","released":[["01",0,0.245],["01",0,0.245]]},
+  {"t":0.5,"kind":"on","inst":"01","track":0,"midi":43,"voice":0,"owner":"01","released":[["01",0,0.495],["01",0,0.495]]},
+  {"t":0.6736111111111112,"kind":"on","inst":"01","track":0,"midi":48,"voice":0,"owner":"01","released":[["01",0,0.6686111111111112],["01",0,0.6686111111111112]]}
+ ],
+ "voices": [
+  {"inst":"01","voice":0,"gate":[[0,"s",1],[0.245,"s",0],[0.25,"s",1],[0.495,"s",0],[0.5,"s",1],[0.6686111111111112,"s",0],[0.6736111111111112,"s",1]],"frequency":[[0,"s",65.40639132514966],[0.25,"s",82.4068892282175],[0.5,"s",97.99885899543733],[0.6736111111111112,"s",130.8127826502993]],"gain":[[0,"s",1],[0.25,"s",1],[0.5,"s",1],[0.6736111111111112,"s",1]],"macro":[[],[],[],[]]}
+ ],
+ "master": [
+ ],
+ "allocs": [
+  {"inst":"01","t":0,"rr":0,"held":[false],"lastUsed":[0],"released":[0],"voice":0,"stolen":false},
+  {"inst":"01","t":0.25,"rr":0,"held":[false],"lastUsed":[0],"released":[0.245],"voice":0,"stolen":false},
+  {"inst":"01","t":0.5,"rr":0,"held":[false],"lastUsed":[0.25],"released":[0.495],"voice":0,"stolen":false},
+  {"inst":"01","t":0.6736111111111112,"rr":0,"held":[false],"lastUsed":[0.5],"released":[0.6686111111111112],"voice":0,"stolen":false}
+ ],
+ "dropped": [
+ ]
+}

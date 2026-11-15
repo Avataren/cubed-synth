@@ -1,0 +1,1061 @@
+{
+ "format": 1,
+ "songs": [
+  {
+   "name": "b01_slot_volume",
+   "files": [
+    "b01_slot_volume.json"
+   ],
+   "source": "b01_slot_volume.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b02_instrument_gain",
+   "files": [
+    "b02_instrument_gain.json"
+   ],
+   "source": "b02_instrument_gain.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b03_portamento",
+   "files": [
+    "b03_portamento.json"
+   ],
+   "source": "b03_portamento.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b04_four_voices",
+   "files": [
+    "b04_four_voices.json"
+   ],
+   "source": "b04_four_voices.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b05_long_release",
+   "files": [
+    "b05_long_release.json"
+   ],
+   "source": "b05_long_release.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b06_macro_base",
+   "files": [
+    "b06_macro_base.json"
+   ],
+   "source": "b06_macro_base.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b07_instrument_switch",
+   "files": [
+    "b07_instrument_switch.json"
+   ],
+   "source": "b07_instrument_switch.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b08_stray_noteoff",
+   "files": [
+    "b08_stray_noteoff.json"
+   ],
+   "source": "b08_stray_noteoff.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b09_loop_wrap_poly",
+   "files": [
+    "b09_loop_wrap_poly.json"
+   ],
+   "source": "b09_loop_wrap_poly.cmod",
+   "seconds": 2.5,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "b10_double_keyoff",
+   "files": [
+    "b10_double_keyoff.json"
+   ],
+   "source": "b10_double_keyoff.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n01_notes_basic",
+   "files": [
+    "n01_notes_basic.json"
+   ],
+   "source": "n01_notes_basic.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n02_velocity_rules",
+   "files": [
+    "n02_velocity_rules.json"
+   ],
+   "source": "n02_velocity_rules.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n03_volume_column",
+   "files": [
+    "n03_volume_column.json"
+   ],
+   "source": "n03_volume_column.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n04_cxx",
+   "files": [
+    "n04_cxx.json"
+   ],
+   "source": "n04_cxx.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n05_arpeggio",
+   "files": [
+    "n05_arpeggio.json",
+    "n05_arpeggio.ratio.json"
+   ],
+   "source": "n05_arpeggio.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n06_porta_up_down",
+   "files": [
+    "n06_porta_up_down.json",
+    "n06_porta_up_down.ratio.json"
+   ],
+   "source": "n06_porta_up_down.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n07_tone_porta",
+   "files": [
+    "n07_tone_porta.json",
+    "n07_tone_porta.ratio.json"
+   ],
+   "source": "n07_tone_porta.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n08_tone_porta_inherit",
+   "files": [
+    "n08_tone_porta_inherit.json",
+    "n08_tone_porta_inherit.ratio.json"
+   ],
+   "source": "n08_tone_porta_inherit.cmod",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n09_vibrato",
+   "files": [
+    "n09_vibrato.json",
+    "n09_vibrato.ratio.json"
+   ],
+   "source": "n09_vibrato.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n10_tremolo",
+   "files": [
+    "n10_tremolo.json"
+   ],
+   "source": "n10_tremolo.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n11_vol_slide",
+   "files": [
+    "n11_vol_slide.json"
+   ],
+   "source": "n11_vol_slide.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n12_ext_fine_slides",
+   "files": [
+    "n12_ext_fine_slides.json",
+    "n12_ext_fine_slides.ratio.json"
+   ],
+   "source": "n12_ext_fine_slides.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n13_ext_cut_delay",
+   "files": [
+    "n13_ext_cut_delay.json"
+   ],
+   "source": "n13_ext_cut_delay.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n14_ext_retrig",
+   "files": [
+    "n14_ext_retrig.json"
+   ],
+   "source": "n14_ext_retrig.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n15_ext_pattern_delay",
+   "files": [
+    "n15_ext_pattern_delay.json",
+    "n15_ext_pattern_delay.ratio.json"
+   ],
+   "source": "n15_ext_pattern_delay.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n16_ext_pattern_loop",
+   "files": [
+    "n16_ext_pattern_loop.json"
+   ],
+   "source": "n16_ext_pattern_loop.cmod",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n17_ext_misc",
+   "files": [
+    "n17_ext_misc.json",
+    "n17_ext_misc.ratio.json"
+   ],
+   "source": "n17_ext_misc.cmod",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n18_speed_tempo",
+   "files": [
+    "n18_speed_tempo.json",
+    "n18_speed_tempo.ratio.json"
+   ],
+   "source": "n18_speed_tempo.cmod",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n19_global_volume",
+   "files": [
+    "n19_global_volume.json"
+   ],
+   "source": "n19_global_volume.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n20_pattern_break",
+   "files": [
+    "n20_pattern_break.json"
+   ],
+   "source": "n20_pattern_break.cmod",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n21_pos_jump_forward",
+   "files": [
+    "n21_pos_jump_forward.json"
+   ],
+   "source": "n21_pos_jump_forward.cmod",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n22_pos_jump_past_end",
+   "files": [
+    "n22_pos_jump_past_end.json"
+   ],
+   "source": "n22_pos_jump_past_end.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n23_pos_jump_backward",
+   "files": [
+    "n23_pos_jump_backward.json"
+   ],
+   "source": "n23_pos_jump_backward.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n24_sequence_repeat",
+   "files": [
+    "n24_sequence_repeat.json"
+   ],
+   "source": "n24_sequence_repeat.cmod",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n25_loop_wrap",
+   "files": [
+    "n25_loop_wrap.json",
+    "n25_loop_wrap.ratio.json"
+   ],
+   "source": "n25_loop_wrap.cmod",
+   "seconds": 5,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n26_loop_off_end",
+   "files": [
+    "n26_loop_off_end.json",
+    "n26_loop_off_end.ratio.json"
+   ],
+   "source": "n26_loop_off_end.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n27_keyoff_tremor_fine_vib",
+   "files": [
+    "n27_keyoff_tremor_fine_vib.json",
+    "n27_keyoff_tremor_fine_vib.ratio.json"
+   ],
+   "source": "n27_keyoff_tremor_fine_vib.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n28_macros",
+   "files": [
+    "n28_macros.json",
+    "n28_macros.ratio.json"
+   ],
+   "source": "n28_macros.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n29_macro_only_retrigger",
+   "files": [
+    "n29_macro_only_retrigger.json"
+   ],
+   "source": "n29_macro_only_retrigger.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n30_macro_first_row",
+   "files": [
+    "n30_macro_first_row.json",
+    "n30_macro_first_row.ratio.json"
+   ],
+   "source": "n30_macro_first_row.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n31_interpolation",
+   "files": [
+    "n31_interpolation.json"
+   ],
+   "source": "n31_interpolation.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n32_polyphony",
+   "files": [
+    "n32_polyphony.json"
+   ],
+   "source": "n32_polyphony.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n33_instrument_sticky",
+   "files": [
+    "n33_instrument_sticky.json"
+   ],
+   "source": "n33_instrument_sticky.cmod",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n34_bpm_float",
+   "files": [
+    "n34_bpm_float.json",
+    "n34_bpm_float.ratio.json"
+   ],
+   "source": "n34_bpm_float.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n35_bpm_clamp",
+   "files": [
+    "n35_bpm_clamp.json"
+   ],
+   "source": "n35_bpm_clamp.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n36_odd_lengths",
+   "files": [
+    "n36_odd_lengths.json"
+   ],
+   "source": "n36_odd_lengths.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n37_midrow_tempo",
+   "files": [
+    "n37_midrow_tempo.json",
+    "n37_midrow_tempo.ratio.json"
+   ],
+   "source": "n37_midrow_tempo.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n38_cell_quirks",
+   "files": [
+    "n38_cell_quirks.json"
+   ],
+   "source": "n38_cell_quirks.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n39_stray_rules",
+   "files": [
+    "n39_stray_rules.json"
+   ],
+   "source": "n39_stray_rules.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n40_clamp_hi_notes",
+   "files": [
+    "n40_clamp_hi_notes.json",
+    "n40_clamp_hi_notes.ratio.json"
+   ],
+   "source": "n40_clamp_hi_notes.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n41_start_defaults",
+   "files": [
+    "n41_start_defaults.json"
+   ],
+   "source": "n41_start_defaults.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n42_two_instruments_global",
+   "files": [
+    "n42_two_instruments_global.json",
+    "n42_two_instruments_global.ratio.json"
+   ],
+   "source": "n42_two_instruments_global.cmod",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n43_arpeggio_top",
+   "files": [
+    "n43_arpeggio_top.json",
+    "n43_arpeggio_top.ratio.json"
+   ],
+   "source": "n43_arpeggio_top.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n44_break_last_loop_on",
+   "files": [
+    "n44_break_last_loop_on.json"
+   ],
+   "source": "n44_break_last_loop_on.cmod",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n45_break_last_loop_off",
+   "files": [
+    "n45_break_last_loop_off.json"
+   ],
+   "source": "n45_break_last_loop_off.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n46_jump_self_loop_on",
+   "files": [
+    "n46_jump_self_loop_on.json"
+   ],
+   "source": "n46_jump_self_loop_on.cmod",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n47_jump_self_loop_off",
+   "files": [
+    "n47_jump_self_loop_off.json"
+   ],
+   "source": "n47_jump_self_loop_off.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n48_jump_first_loop_on",
+   "files": [
+    "n48_jump_first_loop_on.json"
+   ],
+   "source": "n48_jump_first_loop_on.cmod",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n49_jump_first_loop_off",
+   "files": [
+    "n49_jump_first_loop_off.json"
+   ],
+   "source": "n49_jump_first_loop_off.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n50_jump_past_end_loop_on",
+   "files": [
+    "n50_jump_past_end_loop_on.json"
+   ],
+   "source": "n50_jump_past_end_loop_on.cmod",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n51_start_order1",
+   "files": [
+    "n51_start_order1.json"
+   ],
+   "source": "n51_start_order1.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 1,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n52_start_row",
+   "files": [
+    "n52_start_row.json"
+   ],
+   "source": "n52_start_row.cmod",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 4,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n53_ef0_guard",
+   "files": [
+    "n53_ef0_guard.json"
+   ],
+   "source": "n53_ef0_guard.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n54_effect_letters",
+   "files": [
+    "n54_effect_letters.json",
+    "n54_effect_letters.ratio.json"
+   ],
+   "source": "n54_effect_letters.cmod",
+   "seconds": 14,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n55_instrument_ids",
+   "files": [
+    "n55_instrument_ids.json"
+   ],
+   "source": "n55_instrument_ids.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n56_pattern_shapes",
+   "files": [
+    "n56_pattern_shapes.json"
+   ],
+   "source": "n56_pattern_shapes.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n57_bpm_hi_clamp",
+   "files": [
+    "n57_bpm_hi_clamp.json"
+   ],
+   "source": "n57_bpm_hi_clamp.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n58_bpm_floor",
+   "files": [
+    "n58_bpm_floor.json"
+   ],
+   "source": "n58_bpm_floor.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n59_bpm_255_speed1",
+   "files": [
+    "n59_bpm_255_speed1.json"
+   ],
+   "source": "n59_bpm_255_speed1.cmod",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n60_bpm_zero",
+   "files": [
+    "n60_bpm_zero.json"
+   ],
+   "source": "n60_bpm_zero.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n61_break_beyond_len",
+   "files": [
+    "n61_break_beyond_len.json"
+   ],
+   "source": "n61_break_beyond_len.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n62_break_beyond_len_loop",
+   "files": [
+    "n62_break_beyond_len_loop.json"
+   ],
+   "source": "n62_break_beyond_len_loop.cmod",
+   "seconds": 6,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n63_sequence_repeat_state",
+   "files": [
+    "n63_sequence_repeat_state.json",
+    "n63_sequence_repeat_state.ratio.json"
+   ],
+   "source": "n63_sequence_repeat_state.cmod",
+   "seconds": 9,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n64_cell_notes",
+   "files": [
+    "n64_cell_notes.json",
+    "n64_cell_notes.ratio.json"
+   ],
+   "source": "n64_cell_notes.cmod",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n65_cell_volumes",
+   "files": [
+    "n65_cell_volumes.json"
+   ],
+   "source": "n65_cell_volumes.cmod",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n66_entry_row_oddities",
+   "files": [
+    "n66_entry_row_oddities.json"
+   ],
+   "source": "n66_entry_row_oddities.cmod",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n67_number_forms",
+   "files": [
+    "n67_number_forms.json"
+   ],
+   "source": "n67_number_forms.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n68_ef0_guard_ghost",
+   "files": [
+    "n68_ef0_guard_ghost.json",
+    "n68_ef0_guard_ghost.ratio.json"
+   ],
+   "source": "n68_ef0_guard_ghost.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n69_vibrato_tremolo_waves",
+   "files": [
+    "n69_vibrato_tremolo_waves.json",
+    "n69_vibrato_tremolo_waves.ratio.json"
+   ],
+   "source": "n69_vibrato_tremolo_waves.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n70_sample_offset_memory",
+   "files": [
+    "n70_sample_offset_memory.json"
+   ],
+   "source": "n70_sample_offset_memory.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n71_retrig_table",
+   "files": [
+    "n71_retrig_table.json"
+   ],
+   "source": "n71_retrig_table.cmod",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n72_norm_header",
+   "files": [
+    "n72_norm_header.json"
+   ],
+   "source": "n72_norm_header.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n73_norm_speed_floor",
+   "files": [
+    "n73_norm_speed_floor.json"
+   ],
+   "source": "n73_norm_speed_floor.cmod",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n74_norm_speed_string",
+   "files": [
+    "n74_norm_speed_string.json"
+   ],
+   "source": "n74_norm_speed_string.cmod",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n75_norm_pattern_rows",
+   "files": [
+    "n75_norm_pattern_rows.json"
+   ],
+   "source": "n75_norm_pattern_rows.cmod",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  },
+  {
+   "name": "n76_norm_slots",
+   "files": [
+    "n76_norm_slots.json"
+   ],
+   "source": "n76_norm_slots.cmod",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "daw": "76a3e222"
+  }
+ ]
+}
