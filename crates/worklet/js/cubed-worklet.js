@@ -9,18 +9,23 @@
 //   {type: 'init', wasm: ArrayBuffer, maxVoices, maxBuses, maxClips, seedLo, seedHi, tapHz?, songHz?}
 //   {type: 'commands', bytes: ArrayBuffer}  cubed_mixer::wire commands
 //   {type: 'clip', id, sampleRate, left: Float32Array, right?: Float32Array}
-//   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM), bytes: ArrayBuffer,
+//   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native synth song, a .cmod), bytes: ArrayBuffer,
 //    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?}  prepares source
 //    slot `source` for a PlaySource command; separation (0-1) is a module's stereo width; sidModel
 //    (0 the song's own, 1 6581, 2 8580) and sidRevision (0 the default 6581, R3; 1 gt, 2 r2, 3 r3, 4 r4,
 //    5 r4ar) the chip a SID song or PSID tune plays on (kept for the songs after, until a message
 //    names them again; a playing song changes chip with SongControl::SidChip). For a module
-//    (3, 4, 5), an Adlib song (1), a SID song (2) or an AHX/HVL song (0), `stopped` opens it under live control and stopped (silent until a
+//    (3, 4, 5), an Adlib song (1), a SID song (2), an AHX/HVL song (0) or a native synth song (6), `stopped` opens it under live control and stopped (silent until a
 //    SongControl 'Play' command, its voice never ends by itself) and `follow` (also
 //    implied by `stopped`) makes the worklet post its position, levels and channel
 //    scopes ('songpos', 'songscope'). The controls are ordinary 'commands': wire tag 30
 //    (`cubed_mixer::SongControl`: play, stop, seek, loop, mute, solo, note preview, scopes);
-//    live edits are wire tags 31 (a cell) and 32 (an Adlib instrument).
+//    live edits are wire tags 31 (a cell), 32 (an Adlib instrument) and 33 (a native song's
+//    patch parameter: its instrument's volume, a macro or any node parameter). A native song is
+//    built here, in the message handler, on the audio thread: one synth engine per instrument its
+//    cells use (about 20 ms an engine for a plain patch in wasm, half a second for a song with big
+//    wavetable patches; the cubed-synth README has the numbers), a stall of the render callback as
+//    long as the build, so send it before it is needed and not while something that matters plays.
 //   {type: 'effect', bus, slot, kind (EffectKind index; -1 empties the slot),
 //    params: Float32Array}  the effect's parameters in the order of
 //    `EffectKind::params()`, as many as cw_effect_param_count() (52 since the equaliser,
@@ -174,8 +179,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         if (x.cw_prepare_chip && (typeof message.sidModel === 'number' || typeof message.sidRevision === 'number')) {
           x.cw_prepare_chip((message.sidModel ?? 0) >>> 0, (message.sidRevision ?? 0) >>> 0);
         }
-        // The formats that can be put under live control: AHX/HVL, A2M, SID, MOD, S3M and XM (all of them).
-        const module = (message.format >= 3 && message.format <= 5) || message.format <= 2;
+        // The formats that can be put under live control: AHX/HVL, A2M, SID, MOD, S3M, XM and the native synth song (all of them).
+        const module = message.format <= 6;
         let ok;
         if (module && (message.stopped || message.follow)) {
           // Where a PSID tune starts, in seconds: its code is run to there while it builds.

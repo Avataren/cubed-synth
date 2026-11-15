@@ -6,7 +6,7 @@
 // checks the samples: a 0.25 DC clip on bus 1 (the bus at -6 dB, so 0.125),
 // then silence once it ends; and telemetry with meters and an Ended event.
 // Then an AHX song sent as a file, played through a low-pass effect, and a
-// MOD module. The equaliser effect (kind 9, 52 parameters) is compared with the
+// MOD module (and, under live control, the DAW's native synth song, a .cmod). The equaliser effect (kind 9, 52 parameters) is compared with the
 // browser's own BiquadFilterNode chain set up as the DAW's equaliser is.
 // Puts the outcome in `window.result` for test/run.mjs.
 const RATE = 48000;
@@ -419,12 +419,21 @@ function instrumentCommand(voice, number, fm, panning = 0, finetune = 0, voiceTy
   v.setUint8(21, panning); v.setInt8(22, finetune); v.setUint8(23, voiceType);
   return new Uint8Array(v.buffer);
 }
-function cellCommand(voice, pattern, row, channel, note, instrument, effect, param, period = 0) {
+function cellCommand(voice, pattern, row, channel, note, instrument, effect, param, period = 0, volume = 0) {
   const v = new DataView(new ArrayBuffer(21));
   v.setUint8(0, 31); v.setBigUint64(1, BigInt(voice), true);
   v.setUint16(9, pattern, true); v.setUint16(11, row, true); v.setUint8(13, channel);
   v.setUint8(14, note); v.setUint16(15, period, true); v.setUint8(17, instrument);
-  v.setUint8(18, 0); v.setUint8(19, effect); v.setUint8(20, param);
+  v.setUint8(18, volume); v.setUint8(19, effect); v.setUint8(20, param);
+  return new Uint8Array(v.buffer);
+}
+// Wire tag 33, 32 bytes: a native song's patch parameter. `instrument` is the slot (1-130); `node` 0 is the patch
+// itself (param 0 its volume, 1-4 its macros); any other node is a node of the instrument's patch.
+function patchParamCommand(voice, instrument, node, param, value) {
+  const v = new DataView(new ArrayBuffer(32));
+  v.setUint8(0, 33); v.setBigUint64(1, BigInt(voice), true); v.setUint8(9, instrument);
+  v.setBigUint64(10, BigInt(node) & 0xffffffffffffffffn, true); v.setBigUint64(18, BigInt(node) >> 64n, true);
+  v.setUint16(26, param, true); v.setFloat32(28, value, true);
   return new Uint8Array(v.buffer);
 }
 
@@ -556,6 +565,97 @@ async function ahxControlled() {
     openedOk, first: !!first && !first.playing && first.order === 0 && first.row === 0 && first.channels === 4 && first.alive && first.speed > 0,
     seeked: !!seeked, moved: rows.length >= 3 && during.some((p) => p.playing && p.order === 1),
     loud: loudest > 0.001, previewed, stopped: !!stopped, gone: !!gone,
+  };
+  results.ok = Object.values(results.checks).every(Boolean);
+  return results;
+}
+
+// The DAW's native synth song (a .cmod, format 6) under live control, the same way: built in the worklet's message
+// handler (6 engines for 16 tracks: how long the reply takes is reported, not asserted), opened stopped and followed,
+// seeked, its instruments' volumes set over the wire (tag 33) while it is stopped and played in silence, raised (it
+// sounds), a live cell (tag 31, packed as the engine packs it: the volume column is flagged in the period's top bit
+// and the second effect rides in its low bytes), a macro, a preview, stopped. Files that are not a song, and a
+// format past the last, are refused.
+async function nativeControlled() {
+  const bytes = await (await fetch('fixtures/native_demo.cmod')).arrayBuffer();
+  const context = new AudioContext({ sampleRate: RATE });
+  const replies = [];
+  const positions = [];
+  let telemetry = null;
+  let repliedAt = 0;
+  const { node, ready } = await mixerNode(context, (m) => {
+    if (m.type === 'song') { if (!replies.length) repliedAt = performance.now(); replies.push(m); }
+    else if (m.type === 'telemetry') telemetry = m;
+    else if (m.type === 'songpos') for (let i = 0; i < m.sources.length; i++) positions.push({ at: performance.now(), ...decodeSong(m, i) });
+  });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (predicate, ms = 3000, from = 0) => {
+    const start = performance.now();
+    while (performance.now() - start < ms) {
+      const found = positions.slice(from).find(predicate);
+      if (found) return found;
+      await sleep(15);
+    }
+    return null;
+  };
+  const send = (...parts) => {
+    const b = new Uint8Array(parts.flatMap((p) => [...p]));
+    node.port.postMessage({ type: 'commands', bytes: b.buffer }, [b.buffer]);
+  };
+  const volumes = (value) => [1, 2, 3, 4, 5, 6].map((i) => patchParamCommand(5, i, 0, 0, value));
+  const loudestOf = (p) => Math.max(...p.levels.subarray(0, p.channels));
+  await ready;
+  const sentAt = performance.now();
+  node.port.postMessage({ type: 'song', source: 2, format: 6, bytes, subsong: 0, looped: true, stopped: true }, [bytes]);
+  node.port.postMessage({ type: 'song', source: 3, format: 6, bytes: new ArrayBuffer(8), stopped: true });
+  node.port.postMessage({ type: 'song', source: 4, format: 7, bytes: new ArrayBuffer(8), stopped: true });
+  send(setBus(2, 0), playSource(5, 2, 2));
+  const first = await waitFor((p) => p.source === 2);
+  const openedOk = replies.length === 3 && replies[0].ok && !replies[1].ok && !replies[2].ok;
+  const buildMs = repliedAt - sentAt;
+  send(songCommand(5, SONG.seek, 1, 8));
+  const seeked = await waitFor((p) => p.order === 1 && p.row === 8 && !p.playing);
+  // The instruments at volume 0, then play: the rows go by and nothing is heard.
+  send(...volumes(0));
+  await sleep(150);
+  const markQuiet = positions.length;
+  send(songCommand(5, SONG.play));
+  await sleep(700);
+  const quiet = positions.slice(markQuiet);
+  const quietest = quiet.length ? Math.max(...quiet.map(loudestOf)) : 1;
+  const quietRows = new Set(quiet.map((p) => p.row)).size;
+  // Volumes up, a live cell, a macro and a preview: it sounds.
+  const mark = positions.length;
+  const cellPeriod = 0x37 | (0x34 << 8) | 0x8000;     // second effect '4', param 0x37, the volume column in use
+  send(...volumes(1), cellCommand(5, 1, 9, 2, 64, 2, 0x4d, 0x20, cellPeriod, 0x90),
+    patchParamCommand(5, 3, 0, 1, 0.4), patchParamCommand(5, 5, 77, 3, 0.5),   // a macro; a node that is not there
+    songCommand(5, SONG.previewOn, 2, 60, 0, 1, 0));
+  const loud = await waitFor((p) => loudestOf(p) > 0.001, 3000, mark);
+  await sleep(500);
+  const during = positions.slice(mark);
+  const rows = [...new Set(during.map((p) => p.row))];
+  const tracks = first ? first.channels : 0;
+  const previewed = during.some((p) => p.preview && p.levels[tracks] > 0);
+  send(songCommand(5, SONG.previewOff), songCommand(5, SONG.stop));
+  const stopped = await waitFor((p) => !p.playing && !p.preview, 3000, positions.length);
+  send(stop(5, 0));
+  await sleep(100);
+  send(setBus(3, 0));
+  const gone = await waitFor((p) => !p.alive);
+  await sleep(100);
+  await context.close();
+  const results = {
+    first: first && { channels: first.channels, speed: first.speed, tempo: first.tempo },
+    buildMs, quietest, quietRows, rows: rows.length, tracks,
+    badBatches: telemetry && telemetry.badBatches, rejected: telemetry && telemetry.rejected,
+  };
+  results.checks = {
+    openedOk, built: buildMs > 0 && buildMs < 10000,
+    first: !!first && !first.playing && first.order === 0 && first.row === 0 && first.channels === 16 && first.alive && first.speed === 6,
+    seeked: !!seeked, silentAtVolumeZero: quietRows >= 3 && quietest < 0.002,
+    loud: !!loud, moved: rows.length >= 3 && during.some((p) => p.playing && p.order === 1),
+    previewed, stopped: !!stopped, gone: !!gone,
+    wireAccepted: !!telemetry && telemetry.badBatches === 0 && telemetry.rejected === 0,
   };
   results.ok = Object.values(results.checks).every(Boolean);
   return results;
@@ -831,11 +931,12 @@ async function run() {
   const ahx = await ahxControlled();
   const sid = await sidControlled();
   const psid = await psidControlled();
+  const native = await nativeControlled();
   const equaliser = await eq();
   return {
     ok: clips.ok && songs.ok && modules.ok && synths.ok && synthEdits.ok && tapped.ok && swapped.ok
-      && bigSwapped.ok && controlled.ok && adlib.ok && ahx.ok && sid.ok && psid.ok && equaliser.ok,
-    clips, songs, modules, synths, synthEdits, tapped, swapped, bigSwapped, controlled, adlib, ahx, sid, psid, equaliser,
+      && bigSwapped.ok && controlled.ok && adlib.ok && ahx.ok && sid.ok && psid.ok && native.ok && equaliser.ok,
+    clips, songs, modules, synths, synthEdits, tapped, swapped, bigSwapped, controlled, adlib, ahx, sid, psid, native, equaliser,
   };
 }
 

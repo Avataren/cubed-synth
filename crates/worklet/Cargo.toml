@@ -15,7 +15,8 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["songs"]
-# AHX/HVL, A2M and SID songs (`cw_prepare_song`), about 0.5 MB of wasm.
+# Chip songs, modules and native synth songs (`cw_prepare_song`, `cw_prepare_module`): about 2 MB of wasm
+# (4.3 MB with them, 2.3 MB without).
 songs = ["cubed-mixer/songs"]
 
 [dependencies]

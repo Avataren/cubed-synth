@@ -5,7 +5,7 @@
 //   node crates/worklet/test/run.mjs        (from the repository root)
 //
 // BROWSER picks the browser (default: brave); PORT the HTTP port (default
-// 47930). The browser gets a throwaway profile. Exits 1 if the test fails.
+// 47930). The browser gets a throwaway profile and is muted. Exits 1 if the test fails.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1', '--directory', root], { stdio: 'ignore' });
 const chrome = spawn(browser, [
   '--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`,
-  '--no-first-run', '--autoplay-policy=no-user-gesture-required', 'about:blank',
+  '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--mute-audio', 'about:blank',
 ], { stdio: 'ignore' });
 
 let exitCode = 1;
@@ -52,13 +52,14 @@ try {
   await call('Runtime.enable');
   await call('Page.navigate', { url: `http://127.0.0.1:${port}/crates/worklet/test/index.html` });
   let result;
-  for (let i = 0; i < 150 && !result; i++) {
+  // The page plays its songs in real time, one after another: about 15 s with every format.
+  for (let i = 0; i < 600 && !result; i++) {
     await sleep(100);
     const r = await call('Runtime.evaluate', { expression: 'JSON.stringify(window.result ?? null)', returnByValue: true });
     const value = r.result?.result?.value;
     if (value && value !== 'null') result = JSON.parse(value);
   }
-  console.log(JSON.stringify(result ?? { ok: false, error: 'no result within 15 s' }, null, 2));
+  console.log(JSON.stringify(result ?? { ok: false, error: 'no result within 60 s' }, null, 2));
   exitCode = result?.ok ? 0 : 1;
   ws.close();
 } catch (error) {

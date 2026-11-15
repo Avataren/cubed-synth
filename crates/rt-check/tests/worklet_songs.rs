@@ -1,13 +1,16 @@
 //! The worklet's module-song exports on the render callback's thread: a module
-//! opened stopped and followed, steered by decoded commands, and cut for the
+//! (or a chip song, or a native synth song) opened stopped and followed, steered by decoded commands, and cut for the
 //! page (`cw_songs_prepare`) every few quanta, allocate and free nothing. A binary of
 //! its own, since the exports share one global mixer.
 
+use cubed_dsp::live::ParamEdit;
+use cubed_dsp::patch_edit::PatchDoc;
 use cubed_mixer::{
     wire, BusId, BusSettings, Command, PlaySource, SongCell, SongControl, SongInstrument, SongLoop,
     SourceEvent, SourceId, VoiceId,
 };
 use cubed_rt_check::{allocations_during, trace_allocations, CountingAllocator};
+use cubed_tracker::native::{pack, read_cmod, LiveCell};
 use cubed_worklet as w;
 
 #[global_allocator]
@@ -26,6 +29,21 @@ fn encode(command: Command) -> Vec<u8> {
     bytes
 }
 
+/// The oscillator gain of a patch as the engine's edit carries it: what a patch editor sends over wire tag 33.
+fn oscillator_edit(patch: &str, value: f64) -> ParamEdit {
+    let mut doc = PatchDoc::from_value(serde_json::from_str(patch).unwrap()).unwrap();
+    let node = doc
+        .nodes()
+        .into_iter()
+        .find(|n| n.type_name == "oscillator")
+        .expect("the patch has an oscillator")
+        .id;
+    doc.set_param(&node, "gain", &serde_json::json!(value))
+        .unwrap()
+        .edit
+        .unwrap()
+}
+
 #[test]
 fn followed_songs_render_and_report_without_allocating() {
     trace_allocations(std::env::var_os("CUBED_RT_TRACE").is_some());
@@ -36,7 +54,9 @@ fn followed_songs_render_and_report_without_allocating() {
         assert_eq!(w::cw_apply(bytes.len() as u32), 1);
     };
     send(Command::SetBus(BusId(1), BusSettings::default()));
-    // The modules (formats 3, 4, 5) and an Adlib song (format 1).
+    // The modules (formats 3, 4, 5), an Adlib song (format 1), the chip songs and two native synth songs (format
+    // 6: a small fixture of the tracker, and the worklet's demo of 16 tracks on 6 instruments, built here as the
+    // worklet builds it, in the message handler).
     let names = [
         ("tracker/tests/fixtures/demo.mod", 3),
         ("tracker/tests/fixtures/demo.s3m", 4),
@@ -45,6 +65,8 @@ fn followed_songs_render_and_report_without_allocating() {
         ("ahx/tests/fixtures/songs/a_new_beginning.ahx", 0),
         ("sid/tests/fixtures/sid/s3-chain.asid", 2),
         ("sid/tests/fixtures/psid/arp.sid", 2),
+        ("tracker/tests/fixtures/native/n56_pattern_shapes.cmod", 6),
+        ("worklet/test/fixtures/native_demo.cmod", 6),
     ];
     for (slot, (name, format)) in names.iter().enumerate() {
         let module = std::fs::read(format!("{}/../{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -68,7 +90,7 @@ fn followed_songs_render_and_report_without_allocating() {
     };
     // What the page sends, one batch every 200 quanta; the encoding is the page's.
     let mut script: Vec<Vec<u8>> = Vec::new();
-    for voice in 10..17 {
+    for voice in 10..19 {
         script.push(
             [
                 song(voice, SongControl::Scopes(true)),
@@ -163,6 +185,87 @@ fn followed_songs_render_and_report_without_allocating() {
                 },
             ),
             song(13, SongControl::Scopes(true)),
+        ]
+        .concat(),
+    );
+    // What only a native song takes (the demo, voice 18): live cells packed as the engine packs them (wire
+    // tag 31), the timing, and its patch parameters (wire tag 33): the instrument's volume, a macro, the
+    // oscillator's gain on every voice of the bass, and a node that is not there.
+    let demo = read_cmod(
+        &std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("worklet")
+                .join("test")
+                .join("fixtures")
+                .join("native_demo.cmod"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let cell = |note: u8, instrument: u8, effect: u8, param: u8| {
+        let packed = pack(&LiveCell {
+            note,
+            instrument,
+            volume: Some(0x90),
+            effect,
+            param,
+            effect2: b'4',
+            param2: 0x37,
+        });
+        SongControl::SetCell(SongCell {
+            pattern: 1,
+            row: 9,
+            channel: 2,
+            note: packed.note,
+            period: packed.period,
+            instrument: packed.instrument,
+            volume: packed.volume,
+            effect: packed.effect,
+            param: packed.param,
+        })
+    };
+    script.push(
+        [
+            song(18, SongControl::Play),
+            song(18, cell(64, 2, b'M', 0x20)),
+            song(
+                18,
+                SongControl::SetPatchParam {
+                    instrument: 2,
+                    edit: ParamEdit::gain(0.6),
+                },
+            ),
+            song(
+                18,
+                SongControl::SetPatchParam {
+                    instrument: 3,
+                    edit: ParamEdit::macro_value(1, 0.4),
+                },
+            ),
+            song(
+                18,
+                SongControl::SetPatchParam {
+                    instrument: 1,
+                    edit: oscillator_edit(&demo.patches[0].1, 0.3),
+                },
+            ),
+            song(
+                18,
+                SongControl::SetPatchParam {
+                    instrument: 5,
+                    edit: ParamEdit::new(77, 3, 0.5),
+                },
+            ),
+            song(
+                18,
+                SongControl::Timing {
+                    tempo: 200,
+                    speed: 4,
+                },
+            ),
+            song(18, cell(255, 0, 0, 0)),
+            song(18, SongControl::Scopes(true)),
         ]
         .concat(),
     );

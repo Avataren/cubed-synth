@@ -1037,6 +1037,420 @@ fn mixer_psid_song_control() {
     assert!(reader.alive() && mixer.is_playing(voice));
 }
 
+/// The DAW's native synth song the worklet's tests play (`worklet/test/fixtures/native_demo.cmod`, written by
+/// `make_native_demo.py`): 16 tracks on 6 instruments, two of them with wavetables.
+fn native_demo() -> Vec<u8> {
+    fixture("worklet/test/fixtures/native_demo.cmod")
+}
+
+/// The oscillator gain of a patch as the engine's edit carries it: what a patch editor sends over wire tag 33.
+fn oscillator_edit(patch: &str, value: f64) -> cubed_dsp::live::ParamEdit {
+    use cubed_dsp::patch_edit::PatchDoc;
+    let mut doc = PatchDoc::from_value(serde_json::from_str(patch).unwrap()).unwrap();
+    let node = doc
+        .nodes()
+        .into_iter()
+        .find(|n| n.type_name == "oscillator")
+        .expect("the patch has an oscillator")
+        .id;
+    doc.set_param(&node, "gain", &serde_json::json!(value))
+        .unwrap()
+        .edit
+        .unwrap()
+}
+
+/// A native song through the mixer, from its very first block (the six engines are built and warmed up, off the
+/// audio thread, when it opens): every control as decoded wire bytes (a cell packed as the engine packs it, a
+/// preview, the instrument's volume, a macro, an oscillator's gain and a node that is not there, the loops, the
+/// mutes, the timing, the transport), and the readers read each block.
+#[test]
+fn mixer_native_song_control() {
+    use cubed_dsp::live::ParamEdit;
+    use cubed_mixer::songs::open_native;
+    use cubed_mixer::{wire, SongCell, SongControl, SongLoop, SONG_LEVEL_SLOTS, SONG_SCOPE_FRAMES};
+    use cubed_tracker::native::{pack, read_cmod, LiveCell};
+    let rate = RATE as f32;
+    let song = read_cmod(&native_demo()).unwrap();
+    let bass = oscillator_edit(&song.patches[0].1, 0.3);
+    let mut mixer = Mixer::new(MixerConfig {
+        sample_rate: rate,
+        max_block: BLOCK,
+        ..MixerConfig::default()
+    });
+    let music = BusId(1);
+    mixer.apply(Command::SetBus(music, BusSettings::default()));
+    let source = open_native(song, rate, SongOptions::default(), true).unwrap();
+    let reader = source.song_reader().unwrap();
+    assert_eq!(reader.channels(), 16);
+    let voice = VoiceId(5);
+    mixer.apply(Command::PrepareSource(SourceId(0), source));
+    mixer.apply(Command::PlaySource(PlaySource::new(
+        voice,
+        SourceId(0),
+        music,
+    )));
+    let cell = |pattern, row, channel, note, instrument, effect, param| {
+        let packed = pack(&LiveCell {
+            note,
+            instrument,
+            volume: Some(0x90),
+            effect,
+            param,
+            effect2: b'4',
+            param2: 0x37,
+        });
+        SongControl::SetCell(SongCell {
+            pattern,
+            row,
+            channel,
+            note: packed.note,
+            period: packed.period,
+            instrument: packed.instrument,
+            volume: packed.volume,
+            effect: packed.effect,
+            param: packed.param,
+        })
+    };
+    let controls = [
+        SongControl::Scopes(true),
+        SongControl::Seek { order: 1, row: 8 },
+        SongControl::Play,
+        cell(1, 9, 2, 64, 2, b'M', 0x20),
+        SongControl::PreviewOn {
+            instrument: 2,
+            note: 60,
+            velocity: 1.0,
+            duration: 0,
+        },
+        SongControl::SetPatchParam {
+            instrument: 2,
+            edit: ParamEdit::gain(0.6),
+        },
+        SongControl::SetPatchParam {
+            instrument: 3,
+            edit: ParamEdit::macro_value(1, 0.4),
+        },
+        SongControl::SetPatchParam {
+            instrument: 1,
+            edit: bass,
+        },
+        // A node that is not there is ignored, allocating nothing.
+        SongControl::SetPatchParam {
+            instrument: 5,
+            edit: ParamEdit::new(77, 3, 0.5),
+        },
+        SongControl::Loop(SongLoop::Range {
+            order: 1,
+            row0: 8,
+            row1: 15,
+        }),
+        SongControl::Mute {
+            channel: 2,
+            on: true,
+        },
+        SongControl::SoloMask(0b11),
+        SongControl::Timing {
+            tempo: 200,
+            speed: 4,
+        },
+        cell(0, 4, 7, 255, 0, 0, 0),
+        SongControl::PreviewOff,
+        SongControl::Stop,
+        SongControl::Seek { order: 0, row: 0 },
+        SongControl::Looped(false),
+        SongControl::Loop(SongLoop::Pattern { order: 2 }),
+        SongControl::Play,
+        SongControl::SoloMask(0),
+        SongControl::MuteMask(0),
+        SongControl::PreviewOn {
+            instrument: 4,
+            note: 48,
+            velocity: 0.5,
+            duration: 2_000,
+        },
+        SongControl::SetPatchParam {
+            instrument: 2,
+            edit: ParamEdit::gain(1.0),
+        },
+        SongControl::Loop(SongLoop::None),
+        SongControl::Looped(true),
+        SongControl::Scopes(false),
+        SongControl::Scopes(true),
+        SongControl::Seek { order: 3, row: 8 },
+    ];
+    let encoded: Vec<Vec<u8>> = controls
+        .iter()
+        .map(|&control| {
+            let mut bytes = Vec::new();
+            assert!(wire::encode(
+                &Command::SourceEvent {
+                    voice,
+                    event: SourceEvent::Song(control),
+                },
+                &mut bytes,
+            ));
+            bytes
+        })
+        .collect();
+    trace_allocations(std::env::var_os("CUBED_RT_TRACE").is_some());
+    let (mut left, mut right) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let (mut levels, mut ring) = ([0f32; SONG_LEVEL_SLOTS], [0f32; SONG_SCOPE_FRAMES]);
+    let per_control = BLOCKS_PER_SECOND / 4;
+    let mut sounded = 0.0f32;
+    let mut moved = 0u32;
+    let events = allocations_during(|| {
+        for (i, bytes) in encoded.iter().enumerate() {
+            for command in wire::decode(bytes) {
+                mixer.apply(command.unwrap());
+            }
+            for _ in 0..per_control {
+                mixer.process(&mut left, &mut right);
+                mixer.drain_events(|_| {});
+                moved = moved.max(reader.status().rows);
+                reader.levels(&mut levels);
+                reader.scope(i % 16, &mut ring);
+                sounded = sounded.max(levels.iter().cloned().fold(0.0, f32::max));
+            }
+        }
+    });
+    assert_eq!(events, 0, "{events} allocations or frees");
+    assert!(sounded > 0.0, "the song sounded");
+    assert!(moved > 20, "the song played rows: {moved}");
+    assert!(reader.alive() && mixer.is_playing(voice));
+}
+
+/// What `drive_native_bank` did.
+struct Driven {
+    peak: f32,
+    notes: u32,
+    steals: u32,
+}
+
+/// Drives a voice bank whose instruments are the slots 1 to `instruments`, for `blocks` blocks from its very first
+/// one (the engines are built and warmed up in `VoiceBank::build`, off the audio thread), and fails at the first
+/// block that allocates or frees. Each instrument gets a note every other block from sixteen tracks in turn (so a
+/// patch of up to eight voices has its held voices stolen), and with it, in turn, a step to another pitch, a glide
+/// to one, a step, a linear and a from-the-last gain ramp, a macro step and a macro ramp; now and then the song
+/// volume, previews, the mute mask, edits of a slot volume, of a macro and of a node that is not there,
+/// all-notes-off, stop and restart.
+fn drive_native_bank(
+    bank: &mut cubed_mixer::songs::VoiceBank,
+    instruments: u8,
+    blocks: usize,
+) -> Driven {
+    use cubed_dsp::live::ParamEdit;
+    use cubed_tracker::native::{
+        InterpKind, MacroGlide, NativeCommand, NativeCtx, PitchEnd, VolumeEnd,
+    };
+    bank.set_capture(true);
+    let lead = bank.lead_frames();
+    let at = |head: u64, ahead: u64| (head + lead + ahead) as f64 / RATE as f64;
+    let ctx = |slot: u8, track: usize, time: f64| NativeCtx {
+        time,
+        order: 0,
+        pattern: 0,
+        row: 0,
+        track,
+        instrument: slot,
+        tick_seconds: 0.018,
+    };
+    let (mut left, mut right) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let mut driven = Driven {
+        peak: 0.0,
+        notes: 0,
+        steals: 0,
+    };
+    for block in 0..blocks {
+        let head = (block * BLOCK) as u64;
+        let events = allocations_during(|| {
+            let until = at(head, 3 * BLOCK as u64);
+            for slot in 1..=instruments {
+                if !(block + slot as usize).is_multiple_of(2) {
+                    continue;
+                }
+                let track = (block / 2 * 3 + slot as usize * 5) % 16;
+                let midi = 36.0 + ((block * 7 + slot as usize * 5) % 30) as f64;
+                bank.command(
+                    head,
+                    &ctx(slot, track, at(head, 0)),
+                    &NativeCommand::NoteOn {
+                        midi,
+                        velocity: 60 + (block % 60) as u8,
+                        frequency: 440.0 * ((midi - 69.0) / 12.0).exp2(),
+                        pan: None,
+                        offset: None,
+                    },
+                );
+                driven.notes += 1;
+                driven.steals += bank.last_note().is_some_and(|n| n.stolen_held) as u32;
+                // What the song says about that voice a little after its note.
+                let c = ctx(slot, track, at(head, 5 + 2 * (block as u64 % 7)));
+                let command = match (block / 2 + slot as usize) % 4 {
+                    0 => NativeCommand::Pitch {
+                        frequency: 200.0 + (block % 40) as f64 * 9.0,
+                        source: None,
+                        end: PitchEnd::Step,
+                    },
+                    1 => NativeCommand::Pitch {
+                        frequency: 150.0 + (block % 25) as f64 * 11.0,
+                        source: None,
+                        end: PitchEnd::Exponential { until },
+                    },
+                    2 => NativeCommand::Volume {
+                        volume: (block % 10) as f64 / 10.0,
+                        end: match block % 3 {
+                            0 => VolumeEnd::Step,
+                            1 => VolumeEnd::Linear { until },
+                            _ => VolumeEnd::FromPrevious,
+                        },
+                    },
+                    _ => NativeCommand::Macro {
+                        index: (block % 4) as u8,
+                        value: (block % 7) as f64 / 7.0,
+                        ramp: (block % 4 < 2).then_some(MacroGlide {
+                            target: (block % 5) as f64 / 5.0,
+                            until,
+                            kind: if block % 4 == 0 {
+                                InterpKind::Linear
+                            } else {
+                                InterpKind::Exponential
+                            },
+                        }),
+                    },
+                };
+                bank.command(head, &c, &command);
+            }
+            // A key-off now and then, and the rest of what a song or its editor does.
+            if block % 5 == 4 {
+                let slot = 1 + (block / 5 % instruments as usize) as u8;
+                let off = ctx(slot, (block / 2 * 3 + slot as usize * 5) % 16, at(head, 17));
+                bank.command(head, &off, &NativeCommand::NoteOff { midi: None });
+            }
+            let slot = 1 + (block / 101 % instruments as usize) as u8;
+            match block % 101 {
+                10 => bank.global_volume(head, at(head, 19), 0.5),
+                20 => bank.global_volume(head, at(head, 19), 1.0),
+                30 => bank.all_notes_off(head, at(head, 23)),
+                40 => {
+                    bank.preview_on(head, slot, 60, 0.7, 0);
+                }
+                45 => bank.preview_off(head),
+                50 => bank.set_audible(0b1010_0110),
+                55 => bank.set_audible(u32::MAX),
+                60 => {
+                    let _ = bank.edit_param(head, slot, ParamEdit::gain(0.5));
+                    let _ = bank.edit_param(head, slot, ParamEdit::macro_value(1, 0.25));
+                    let _ = bank.edit_param(head, slot, ParamEdit::new(77, 3, 1.0));
+                }
+                70 => bank.restart(head),
+                80 => bank.stop(head),
+                _ => {}
+            }
+            bank.render_block(head, &mut left, &mut right);
+            bank.for_each_capture(|_, frames| assert_eq!(frames.len(), BLOCK));
+            let _ = (
+                bank.track_peaks(),
+                bank.preview_peak(),
+                bank.lane_overflows(),
+            );
+        });
+        assert_eq!(
+            events, 0,
+            "block {block} made {events} allocations or frees"
+        );
+        assert!(
+            left.iter().chain(&right).all(|s| s.is_finite()),
+            "block {block}"
+        );
+        driven.peak = left
+            .iter()
+            .chain(&right)
+            .fold(driven.peak, |m, s| m.max(s.abs()));
+    }
+    assert_eq!(bank.lane_overflows(), 0, "no lane overflowed");
+    driven
+}
+
+/// The native song's voice bank on its own, from its very first block: the six instruments of the demo song
+/// (two with wavetables), see `drive_native_bank`.
+#[test]
+fn native_voice_bank() {
+    use cubed_mixer::songs::{slots_to_build, NativeBuild, VoiceBank};
+    use cubed_tracker::native::{read_cmod, NativeProgram};
+    let song = read_cmod(&native_demo()).unwrap();
+    let program = NativeProgram::build(&song).unwrap();
+    let build = NativeBuild::default();
+    let slots = slots_to_build(&song, &program, &build);
+    assert_eq!(slots.len(), 6, "every instrument of the song has an engine");
+    let mut bank = VoiceBank::build(&slots, RATE as f32, &build).unwrap();
+    let driven = drive_native_bank(&mut bank, 6, 6 * BLOCKS_PER_SECOND);
+    assert!(driven.peak > 0.01, "the bank sounded: {}", driven.peak);
+    assert!(
+        driven.notes > 5_000 && driven.steals > 500,
+        "{} notes, {} steals",
+        driven.notes,
+        driven.steals
+    );
+}
+
+/// Every patch of the DAW's own bank (`dsp/tests/fixtures/daw_patches.json`: eight, with wavetables, a sampler's
+/// kind of drum, pads with effects, 1 to 8 voices) as the only instrument of a bank, from its very first block, and
+/// with `WGPU_CUBE_LIBRARY=<the engine's asset library>` every `patch` asset of that library too (the 52 of the
+/// another_synth factory bank, 3 MB wavetable patches among them): a path of an engine that allocates when a voice
+/// first sounds (a wavetable, an arpeggiator, an LFO that retriggers, a sampler) shows up here.
+#[test]
+fn native_voice_bank_plays_every_patch() {
+    use cubed_mixer::songs::{BankSlot, NativeBuild, VoiceBank};
+    use std::sync::Arc;
+    let mut patches: Vec<(String, Arc<str>)> = Vec::new();
+    let bank: serde_json::Value =
+        serde_json::from_slice(&fixture("dsp/tests/fixtures/daw_patches.json")).unwrap();
+    for p in bank["patches"].as_array().unwrap() {
+        let name = p["metadata"]["name"].as_str().unwrap().to_string();
+        patches.push((name, Arc::from(p.to_string())));
+    }
+    assert_eq!(patches.len(), 8);
+    match std::env::var_os("WGPU_CUBE_LIBRARY") {
+        None => eprintln!("(WGPU_CUBE_LIBRARY is not set: the factory bank is skipped)"),
+        Some(root) => {
+            let root = std::path::PathBuf::from(root);
+            let index: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(root.join("library.json")).unwrap()).unwrap();
+            let records: Vec<&serde_json::Value> = match &index["assets"] {
+                serde_json::Value::Object(map) => map.values().collect(),
+                serde_json::Value::Array(list) => list.iter().collect(),
+                _ => Vec::new(),
+            };
+            for record in records.into_iter().filter(|r| r["kind"] == "patch") {
+                let (Some(id), Some(file)) = (record["id"].as_str(), record["file"].as_str())
+                else {
+                    continue;
+                };
+                let text = std::fs::read_to_string(root.join("assets").join(id).join(file))
+                    .unwrap_or_else(|e| panic!("{id}: {e}"));
+                patches.push((format!("library/{id}"), Arc::from(text)));
+            }
+        }
+    }
+    let mut silent = Vec::new();
+    for (name, patch) in &patches {
+        let slot = BankSlot {
+            slot: 1,
+            patch: patch.clone(),
+            volume: 1.0,
+        };
+        let mut bank = VoiceBank::build(&[slot], RATE as f32, &NativeBuild::default())
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let driven = drive_native_bank(&mut bank, 1, 3 * BLOCKS_PER_SECOND);
+        if driven.peak < 1e-4 {
+            silent.push(name.clone());
+        }
+        assert!(driven.notes > 500 && driven.steals > 0, "{name}");
+    }
+    eprintln!("{} patches, silent: {silent:?}", patches.len());
+    assert!(silent.is_empty(), "patches that made no sound: {silent:?}");
+}
+
 /// The DAW's synth engine: 8 voices of an FM-into-subtractive patch (two
 /// oscillators, 4-voice unison, a 24 dB low-pass, two envelopes; the
 /// `patch_render` bench's) through chorus, delay and reverb, with notes

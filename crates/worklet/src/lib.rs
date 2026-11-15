@@ -18,11 +18,14 @@
 //!    commands (notes, and parameter edits as wire tag 29). Effects arrive
 //!    as a kind and parameters: write them at `cw_effect_params()`, then
 //!    `cw_set_effect`.
-//!    A module (MOD, S3M, XM) under live control: `cw_prepare_module` opens it
+//!    A module (MOD, S3M, XM), a chip song or a native synth song (`.cmod`) under
+//!    live control: `cw_prepare_module` opens it
 //!    stopped and registers it, `SourceEvent::Song` commands (wire tag 30) steer
 //!    it, and `cw_songs_prepare` (about 60 times a second) cuts the position,
 //!    levels and channel scopes of the songs that moved for the page, which
-//!    reads them with `cubed_mixer::WebSong`.
+//!    reads them with `cubed_mixer::WebSong`. A native song builds one synth
+//!    engine per instrument it uses, here, in the message handler (a stall of the
+//!    render callback: send it before it is needed, see `cw_prepare_module`).
 //!    Analysis taps: `cw_set_tap(bus, on)` gives a bus a tap that keeps its latest
 //!    frames; `cw_taps_prepare(frames)` cuts them (about 40 times a second) into
 //!    `cw_tap_buses`, `cw_tap_written` and `cw_tap_data` for the page, which
@@ -328,7 +331,7 @@ pub extern "C" fn cw_file_buffer(len: u32) -> *mut u8 {
 }
 
 /// Builds the song written at `cw_file_buffer` as prepared source `source`.
-/// `format` 0 is AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM. `separation` is a module's
+/// `format` 0 is AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 a native synth song (`.cmod`). `separation` is a module's
 /// stereo width, 0-1; below 0 plays the module's own. Returns 1 on success;
 /// on failure 0, with the reason at `cw_error`.
 #[no_mangle]
@@ -398,12 +401,16 @@ pub extern "C" fn cw_prepare_start(seconds: f64) {
 
 /// Builds the song written at `cw_file_buffer` as prepared source `source`, under live
 /// control, and follows it: `format` 0 is an AHX or HVL song, 1 an Adlib Tracker II module, 2 a SID song, 3 MOD,
-/// 4 S3M, 5 XM (the formats `cubed_mixer::songs::open_controlled_song` puts under control;
+/// 4 S3M, 5 XM, 6 a native synth song (a `.cmod`, built with `NativeBuild::default()`: the engines of the
+/// instruments its cells use) (the formats `cubed_mixer::songs::open_controlled_song` puts under control;
 /// the others are refused); `separation` as for `cw_prepare_song`, for modules. `flags` bit 0 opens it stopped and
 /// under transport control (no sound until a `SongControl::Play`; its voice never
 /// ends by itself); bit 1 plays an AHX or HVL song on the replayer's own oscillators (the reference render,
 /// which aliases) instead of the band-limited ones that are the default. Play it with a `PlaySource` command, steer it with
 /// `SourceEvent::Song` commands (wire tag 30), and read it with `cw_songs_prepare`.
+/// A native song builds a synth engine for each instrument its cells use in here, which in wasm
+/// takes about 20 ms an engine and up to half a second with big wavetable patches: the render
+/// callback waits for it, so call it before the song is needed.
 /// Returns 1 on success; on failure 0, with the reason at `cw_error`.
 #[no_mangle]
 pub extern "C" fn cw_prepare_module(
@@ -453,9 +460,10 @@ fn prepare_module(
         3 => SongFormat::Mod,
         4 => SongFormat::S3m,
         5 => SongFormat::Xm,
+        6 => SongFormat::Native,
         other => {
             return Err(format!(
-                "format {other} is not under live control (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM)"
+                "format {other} is not under live control (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native (.cmod))"
             ))
         }
     };
@@ -698,6 +706,7 @@ fn prepare_song(
         3 => SongFormat::Mod,
         4 => SongFormat::S3m,
         5 => SongFormat::Xm,
+        6 => SongFormat::Native,
         other => return Err(format!("unknown song format {other}")),
     };
     let rate = s.mixer.config().sample_rate;
@@ -2172,5 +2181,180 @@ mod tests {
         let module = modules.iter().find(|r| r.source == 3).unwrap();
         assert!(module.status.voices.iter().all(|v| !v.valid));
         assert!(module.voice_words.iter().all(|&w| w == 0));
+    }
+
+    /// What `cw_error` says, as text.
+    fn error_text() -> String {
+        // SAFETY: `cw_error` points at `cw_error_len` bytes of ASCII.
+        let bytes = unsafe { std::slice::from_raw_parts(cw_error(), cw_error_len() as usize) };
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
+    /// The DAW's native synth song (format 6: 16 tracks on 6 instruments, two with wavetables) through the
+    /// exports: built here, in the message handler (one engine per instrument its cells use), opened stopped and
+    /// followed, steered (seek, play, a preview) and heard, its instruments' volumes edited over the wire (tag 33)
+    /// before it plays, refused when it is not a song or the format is not one, and opened playing it needs no
+    /// control and ends by itself.
+    #[cfg(feature = "songs")]
+    #[test]
+    fn a_native_song_is_built_followed_steered_and_heard() {
+        use cubed_dsp::live::ParamEdit;
+        use cubed_mixer::{PlaySource, SongControl, SongLoop, SourceId};
+        let demo = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("test")
+                .join("fixtures")
+                .join("native_demo.cmod"),
+        )
+        .unwrap();
+        let energy = |quanta: usize| -> f32 { render_quanta(quanta).iter().map(|s| s * s).sum() };
+        let _turn = exports();
+        cw_init(48_000.0, 0, 0, 0, 9, 10);
+        send(Command::SetBus(BusId(2), BusSettings::default()));
+
+        // Built in the message handler: the time is what a page's stall is (printed, not asserted).
+        put(&demo);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            cw_prepare_module(3, 6, 0, 1, -1.0, 1),
+            1,
+            "{}",
+            error_text()
+        );
+        eprintln!(
+            "native demo song (6 engines, 16 tracks) built in {:?}",
+            started.elapsed()
+        );
+        assert_eq!(cw_song_count(), 1);
+        // Not a format, not a song: refused with a reason, and the song in slot 3 is still there.
+        assert_eq!(cw_prepare_module(4, 7, 0, 1, -1.0, 1), 0);
+        assert!(
+            error_text().contains("6 native (.cmod)"),
+            "the formats are listed: {}",
+            error_text()
+        );
+        put(b"this is not a song");
+        assert_eq!(cw_prepare_module(4, 6, 0, 1, -1.0, 1), 0);
+        assert!(!error_text().is_empty(), "the reader says why");
+        assert_eq!(cw_song_count(), 1);
+
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(1),
+            SourceId(3),
+            BusId(2),
+        )));
+        // (the engines' effects hold a residue of about 1e-30 in energy while they settle after the build)
+        assert!(energy(40) < 1e-12, "opened stopped: silent");
+        let first = songs_prepare();
+        assert_eq!(first.len(), 1);
+        let song = &first[0];
+        assert_eq!((song.source, song.channels, song.alive), (3, 16, true));
+        assert!(!song.status.playing);
+        assert_eq!((song.status.order, song.status.row), (0, 0));
+        assert_eq!(song.status.speed, 6);
+
+        // The instruments' volumes at zero before it plays: it plays on in silence.
+        for instrument in 1..=6 {
+            song_control(
+                1,
+                SongControl::SetPatchParam {
+                    instrument,
+                    edit: ParamEdit::gain(0.0),
+                },
+            );
+        }
+        song_control(1, SongControl::Play);
+        // (the volume glides over the first 10 ms of sound: the first note's very start may leak)
+        let quiet = energy(200);
+        // Back to where it was, with the volumes up: it sounds.
+        song_control(1, SongControl::Stop);
+        for instrument in 1..=6 {
+            song_control(
+                1,
+                SongControl::SetPatchParam {
+                    instrument,
+                    edit: ParamEdit::gain(1.0),
+                },
+            );
+        }
+        song_control(1, SongControl::Seek { order: 1, row: 8 });
+        // (a player publishes its position as it renders)
+        cw_process(128);
+        let seeked = songs_prepare();
+        let at = seeked.last().unwrap();
+        assert_eq!(
+            (at.status.order, at.status.row, at.status.playing),
+            (1, 8, false)
+        );
+        song_control(
+            1,
+            SongControl::Loop(SongLoop::Range {
+                order: 1,
+                row0: 8,
+                row1: 15,
+            }),
+        );
+        song_control(1, SongControl::Play);
+        let mut rows = std::collections::BTreeSet::new();
+        let mut loudest = 0.0f32;
+        let mut sound = 0.0f32;
+        for q in 0..500 {
+            cw_process(128);
+            // SAFETY: the output buffers hold BLOCK floats.
+            let left = unsafe { std::slice::from_raw_parts(cw_left(), BLOCK) };
+            sound += left.iter().map(|s| s * s).sum::<f32>();
+            if q % 5 == 0 {
+                for r in songs_prepare() {
+                    assert_eq!(r.source, 3);
+                    assert!(r.status.playing);
+                    rows.insert(r.status.row);
+                    loudest = r.levels[..16].iter().fold(loudest, |m, &l| m.max(l));
+                }
+            }
+        }
+        assert!(sound > 0.1, "the song is heard: {sound}");
+        assert!(
+            quiet * 20.0 < sound * 200.0 / 500.0,
+            "every instrument at volume 0 plays on in silence: {quiet} against {sound}"
+        );
+        assert!(loudest > 0.01, "the channels' levels: {loudest}");
+        assert!(
+            rows.len() >= 4 && rows.iter().all(|r| (8..=15).contains(r)),
+            "the range loop holds: {rows:?}"
+        );
+        // A preview of an instrument, over the song, has a level of its own (after the channels').
+        song_control(1, SongControl::Stop);
+        song_control(
+            1,
+            SongControl::PreviewOn {
+                instrument: 2,
+                note: 60,
+                velocity: 1.0,
+                duration: 0,
+            },
+        );
+        let mut preview = false;
+        for _ in 0..100 {
+            cw_process(128);
+            for r in songs_prepare() {
+                preview |= r.status.preview && r.levels[r.channels] > 0.0;
+            }
+        }
+        assert!(preview, "the preview is reported with a level");
+        assert_eq!(cw_rejected(), 0);
+        assert_eq!(cw_bad_batches(), 0);
+
+        // Opened playing (the 'song' message without `stopped`): no control needed, and it is not followed.
+        put(&demo);
+        assert_eq!(cw_prepare_song(5, 6, 0, 1, -1.0), 1, "{}", error_text());
+        assert_eq!(cw_song_count(), 1, "only the followed one");
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(2),
+            SourceId(5),
+            BusId(2),
+        )));
+        assert!(energy(200) > 0.1, "a native song opened playing sounds");
+        assert_eq!(cw_voices(), 2);
+        assert_eq!(cw_bad_batches(), 0);
     }
 }
