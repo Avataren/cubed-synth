@@ -727,7 +727,11 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   | **worst case:** one 8-voice pad with reverb | 16 | 1 | 7 | 6.5 | 5.8 | 18 | 0.88 | 0 |
   | **worst case:** 32 tracks on 32 one-voice engines, a note every row at 255 bpm, speed 3 | 32 | 32 | 169 | 164 | 34.6 | 91 | 15.9 | 1,587,757 |
 
-  No block of any song ran over its budget. The synthetic songs are written in `crates/mixer/tests/common/native_songs.rs` (shared by the example and
+  No block of any song ran over its budget. *At 96 kHz:* the table is at 48 kHz, and a 96 kHz device (128-frame callbacks, a 1.33 ms budget) costs twice as much
+  for the same audio. In the editor on such a device (P12, a live Studio, `top -H` on the audio thread) the user's songs used 1 to 35 % of the budget but `merchant`
+  (three 2.7 MB wavetable patches) **63 %** on average with a worst callback of 1.7 ms (over the 1.33 ms block, absorbed by the device buffer; no xrun in a 60 s soak).
+  If a real xrun is reported on such a song, the 4-voice limit or the lazy effect chain below are the levers.
+  The synthetic songs are written in `crates/mixer/tests/common/native_songs.rs` (shared by the example and
   by `tests/native_budget.rs`, which holds them to limits in a release build: a 16-track, 6-engine song under **50 %** of real time, 32 engines under
   **70 %** and built in under **1 s**; a debug build only checks they sound). The scopes add 0.1 points to a 16-track, 6-engine song (23.3 to 23.4 %).
   *Memory* is about **5 MB an engine** (heap), of which 4.4 MB is the patch's effect chain: every engine builds all 8 effects of a patch that names none (plate
