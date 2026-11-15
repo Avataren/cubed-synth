@@ -1,0 +1,346 @@
+{
+ "note": "negative/*.cmod: files our reader must refuse or treat like the DAW. 'rust' is OUR policy (refuse | follow-daw | either), 'why' says what is wrong with the file, 'daw' (merged in by the harness's check_negative.sh) is what the DAW's loader did.",
+ "files": {
+  "bom_json_zip.cmod": {
+   "rust": "either",
+   "why": "UTF-8 BOM inside the ZIP entry: the DAW cannot parse it (CORE 2.3 strips a BOM, which is more lenient)",
+   "daw": {
+    "loads": false,
+    "failedAt": "parse",
+    "error": "Unexpected token '\ufeff', \"\ufeff{",
+    "version": null,
+    "moduleFormatInFile": null
+   }
+  },
+  "empty_data.cmod": {
+   "rust": "follow-daw",
+   "why": "data is an empty object: whatever the DAW makes of it",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": null
+   }
+  },
+  "empty_file.cmod": {
+   "rust": "refuse",
+   "why": "zero bytes",
+   "daw": {
+    "loads": false,
+    "failedAt": "parse",
+    "error": "Unexpected end of JSON input",
+    "version": null,
+    "moduleFormatInFile": null
+   }
+  },
+  "empty_zip.cmod": {
+   "rust": "refuse",
+   "why": "a ZIP with no entry",
+   "daw": {
+    "loads": false,
+    "failedAt": "parse",
+    "error": "Song archive is empty",
+    "version": null,
+    "moduleFormatInFile": null
+   }
+  },
+  "format_a2m.cmod": {
+   "rust": "refuse",
+   "why": "moduleFormat 'a2m'",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "a2m"
+   }
+  },
+  "format_ahx.cmod": {
+   "rust": "refuse",
+   "why": "moduleFormat 'ahx'",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "ahx"
+   }
+  },
+  "format_protracker.cmod": {
+   "rust": "refuse",
+   "why": "moduleFormat 'protracker'",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "protracker"
+   }
+  },
+  "format_s3m.cmod": {
+   "rust": "refuse",
+   "why": "moduleFormat 's3m'",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "s3m"
+   }
+  },
+  "format_sid.cmod": {
+   "rust": "refuse",
+   "why": "moduleFormat 'sid'",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "sid"
+   }
+  },
+  "format_xm.cmod": {
+   "rust": "refuse",
+   "why": "moduleFormat 'xm': the DAW loads a native-structured file tagged xm as an XM song; we play native synth songs only",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "xm"
+   }
+  },
+  "no_data.cmod": {
+   "rust": "refuse",
+   "why": "no data object",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": 5,
+    "moduleFormatInFile": null
+   }
+  },
+  "no_patterns.cmod": {
+   "rust": "follow-daw",
+   "why": "patterns: []",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "not_json.cmod": {
+   "rust": "refuse",
+   "why": "a ZIP whose entry is not JSON",
+   "daw": {
+    "loads": false,
+    "failedAt": "parse",
+    "error": "Unexpected token 'h', \"this is not json\" is not valid JSON",
+    "version": null,
+    "moduleFormatInFile": null
+   }
+  },
+  "payload_mod.cmod": {
+   "rust": "refuse",
+   "why": "not a ZIP and not JSON: a ProTracker module (\"M.K.\" at offset 1080); the DAW imports it as a MOD song, we refuse",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "protracker"
+   }
+  },
+  "payload_xm.cmod": {
+   "rust": "refuse",
+   "why": "not a ZIP and not JSON: an XM module (magic \"Extended Module: \"); the message is \"neither a ZIP archive nor JSON text\". The DAW sniffs module magic and imports the file as an XM song, which we do not do here",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "xm"
+   }
+  },
+  "sampler_slot.cmod": {
+   "rust": "refuse",
+   "why": "slot 1 has instrumentType 'sampler': only synth instruments play here",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "sequence_not_array.cmod": {
+   "rust": "refuse",
+   "why": "data.sequence is a string: the DAW throws",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile threw: (data.sequence ?? []).filter is not a function",
+    "version": 5,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "sequence_unknown_ids.cmod": {
+   "rust": "follow-daw",
+   "why": "sequence names a pattern id that does not exist",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "truncated_zip.cmod": {
+   "rust": "refuse",
+   "why": "a ZIP cut in half: no end of central directory",
+   "daw": {
+    "loads": false,
+    "failedAt": "parse",
+    "error": "Corrupted zip: can't find end of central directory",
+    "version": null,
+    "moduleFormatInFile": null
+   }
+  },
+  "version_0.cmod": {
+   "rust": "refuse",
+   "why": "version 0: the DAW ignores the file silently, we say so",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": 0,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "version_6.cmod": {
+   "rust": "refuse",
+   "why": "version 6 is newer than this reader: the DAW ignores the file silently, we say so",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": 6,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "version_99.cmod": {
+   "rust": "refuse",
+   "why": "version 99, newer than any this reader knows: the DAW ignores the file silently",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": 99,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "version_fraction.cmod": {
+   "rust": "refuse",
+   "why": "version 4.5, not an integer",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": 4.5,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "version_negative.cmod": {
+   "rust": "refuse",
+   "why": "version -1",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": -1,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "version_null.cmod": {
+   "rust": "refuse",
+   "why": "version null",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": null,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "version_string.cmod": {
+   "rust": "refuse",
+   "why": "version \"5\" as a string: the DAW ignores the file silently",
+   "daw": {
+    "loads": false,
+    "failedAt": "store",
+    "error": "loadSongFile returned SILENTLY without taking the song (bad version / missing data); the previous song is still loaded",
+    "version": "5",
+    "moduleFormatInFile": "native"
+   }
+  },
+  "zip_bad_crc.cmod": {
+   "rust": "refuse",
+   "why": "the entry's CRC-32 does not match its data (one bit flipped in the local and the central header): CORE 2.3 verifies it (the DAW's JSZip does not, so it loads the song)",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "zip_encrypted.cmod": {
+   "rust": "refuse",
+   "why": "general purpose flag bit 0 (encrypted entry)",
+   "daw": {
+    "loads": false,
+    "failedAt": "parse",
+    "error": "Encrypted zip are not supported",
+    "version": null,
+    "moduleFormatInFile": null
+   }
+  },
+  "zip_over_cap.cmod": {
+   "rust": "refuse",
+   "why": "a valid song padded with whitespace to 129 MiB uncompressed: over the 128 MiB cap (RECONCILED C14). A reader with no cap would load it, so the message must name the cap",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "native"
+   }
+  },
+  "zip_unknown_method.cmod": {
+   "rust": "refuse",
+   "why": "compression method 12 (bzip2): only STORED (0) and DEFLATE (8) are read",
+   "daw": {
+    "loads": false,
+    "failedAt": "parse",
+    "error": "Corrupted zip : compression \\x0C\\x00 unknown (inner file : song.json)",
+    "version": null,
+    "moduleFormatInFile": null
+   }
+  },
+  "zip_zip64.cmod": {
+   "rust": "refuse",
+   "why": "zip64: 0xFFFFFFFF sizes with a zip64 extra field (CORE 2.3 refuses; the DAW's JSZip reads it)",
+   "daw": {
+    "loads": true,
+    "failedAt": null,
+    "error": null,
+    "version": 5,
+    "moduleFormatInFile": "native"
+   }
+  }
+ }
+}

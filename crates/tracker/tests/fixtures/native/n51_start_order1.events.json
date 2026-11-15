@@ -1,0 +1,71 @@
+{
+ "tool": "daw-harness dump_events 1",
+ "source": "n51_start_order1.cmod",
+ "moduleFormat": "native",
+ "options": {
+  "pitch": "daw",
+  "seconds": 3,
+  "loop": false,
+  "startSequence": 1,
+  "startRow": 0,
+  "lookahead": 0.5,
+  "clockStep": 0.1
+ },
+ "song": {
+  "title": "n51_start_order1",
+  "author": "daw-harness",
+  "bpm": 125,
+  "initialSpeed": 6,
+  "sequence": [
+   "0ae8bb8f-5cf1-5980-b017-e64b099a612c",
+   "47963575-538a-5de4-9763-f1d87a829b15"
+  ],
+  "patterns": [
+   {
+    "id": "0ae8bb8f-5cf1-5980-b017-e64b099a612c",
+    "rows": 4,
+    "tracks": 2,
+    "steps": 4
+   },
+   {
+    "id": "47963575-538a-5de4-9763-f1d87a829b15",
+    "rows": 4,
+    "tracks": 2,
+    "steps": 5
+   }
+  ],
+  "instrumentsPrepared": [
+   "01",
+   "02"
+  ]
+ },
+ "songEnd": {
+  "ended": true,
+  "firedAtClock": 0.4,
+  "endTime": 0.3472222222222222,
+  "finalState": "stopped"
+ },
+ "droppedAfterWindow": 0,
+ "rows": [
+  {"t":0,"order":1,"row":0,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[0,6]},
+  {"t":0.08680555555555555,"order":1,"row":1,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[6,6]},
+  {"t":0.1736111111111111,"order":1,"row":2,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[6,8]},
+  {"t":0.26041666666666663,"order":1,"row":3,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[8,14]}
+ ],
+ "events": [
+  {"k":"noteOn","t":0,"track":0,"inst":"01","midi":43,"vel":127,"freq":97.99885899543733,"pan":null,"offset":null,"tick":0.017361111111111112,"seq":0,"order":1,"row":0,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"volume","t":0,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":1,"order":1,"row":0,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"pitch","t":0,"track":0,"inst":"01","voice":-1,"freq":97.99885899543733,"ramp":null,"src":null,"seq":2,"order":1,"row":0,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"noteOn","t":0,"track":1,"inst":"02","midi":55,"vel":127,"freq":195.99771799087463,"pan":null,"offset":null,"tick":0.017361111111111112,"seq":3,"order":1,"row":0,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"volume","t":0,"track":1,"inst":"02","voice":-1,"vol":1,"ramp":"step","seq":4,"order":1,"row":0,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"pitch","t":0,"track":1,"inst":"02","voice":-1,"freq":195.99771799087463,"ramp":null,"src":null,"seq":5,"order":1,"row":0,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"macro","t":0.1736111111111111,"inst":"01","idx":0,"val":0.25098039215686274,"ramp":null,"seq":6,"order":1,"row":2,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"pitch","t":0.1736111111111111,"track":0,"inst":"01","voice":-1,"freq":97.99885899543733,"ramp":null,"src":null,"seq":7,"order":1,"row":2,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"noteOn","t":0.26041666666666663,"track":0,"inst":"01","midi":45,"vel":127,"freq":110,"pan":null,"offset":null,"tick":0.017361111111111112,"seq":8,"order":1,"row":3,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"volume","t":0.26041666666666663,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":9,"order":1,"row":3,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"pitch","t":0.26041666666666663,"track":0,"inst":"01","voice":-1,"freq":110,"ramp":null,"src":null,"seq":10,"order":1,"row":3,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"noteOn","t":0.26041666666666663,"track":1,"inst":"02","midi":57,"vel":127,"freq":220,"pan":null,"offset":null,"tick":0.017361111111111112,"seq":11,"order":1,"row":3,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"volume","t":0.26041666666666663,"track":1,"inst":"02","voice":-1,"vol":1,"ramp":"step","seq":12,"order":1,"row":3,"pat":"47963575-538a-5de4-9763-f1d87a829b15"},
+  {"k":"pitch","t":0.26041666666666663,"track":1,"inst":"02","voice":-1,"freq":220,"ramp":null,"src":null,"seq":13,"order":1,"row":3,"pat":"47963575-538a-5de4-9763-f1d87a829b15"}
+ ]
+}

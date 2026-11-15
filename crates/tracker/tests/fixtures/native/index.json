@@ -1,0 +1,3060 @@
+{
+ "format": 1,
+ "about": "Frozen oracle for the native (.cmod) tracker, see README.md. songs[] = run options per synthetic song (window seconds, loop, startSequence/startRow, pitchSensitive); the DAW harness adds result, files, variants and daw.",
+ "songs": [
+  {
+   "name": "n01_notes_basic",
+   "file": "n01_notes_basic.cmod",
+   "group": "notes",
+   "desc": "plain notes C-1..A#3, sharps, the ### release, the lower and upper range edge",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n01_notes_basic.events.json",
+    "n01_notes_basic.golden.json",
+    "n01_notes_basic.steps.json",
+    "n01_notes_basic.canonical.json"
+   ],
+   "result": {
+    "events": 39,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n02_velocity_rules",
+   "file": "n02_velocity_rules.cmod",
+   "group": "notes",
+   "desc": "note+instrument with no volume resets to 255; a note without an instrument keeps the running volume; volume-only rows",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n02_velocity_rules.events.json",
+    "n02_velocity_rules.golden.json",
+    "n02_velocity_rules.steps.json",
+    "n02_velocity_rules.canonical.json"
+   ],
+   "result": {
+    "events": 37,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n03_volume_column",
+   "file": "n03_volume_column.cmod",
+   "group": "notes",
+   "desc": "volume column values 00 10 40 80 FF on notes, many tracks sharing one instrument",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 3,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n03_volume_column.events.json",
+    "n03_volume_column.golden.json",
+    "n03_volume_column.steps.json",
+    "n03_volume_column.canonical.json"
+   ],
+   "result": {
+    "events": 27,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.96,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n04_cxx",
+   "file": "n04_cxx.cmod",
+   "group": "effects",
+   "desc": "Cxx set volume: 00 20 40 60 (clamp), Cxx beating the volume column, Cxx with no note",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n04_cxx.events.json",
+    "n04_cxx.golden.json",
+    "n04_cxx.steps.json",
+    "n04_cxx.canonical.json"
+   ],
+   "result": {
+    "events": 27,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n05_arpeggio",
+   "file": "n05_arpeggio.cmod",
+   "group": "pitch",
+   "desc": "0xy arpeggio: 037 047 0C0 00F, 000 is a no-op, base note near the top of the safe range",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n05_arpeggio.events.json",
+    "n05_arpeggio.ratio.events.json",
+    "n05_arpeggio.golden.json",
+    "n05_arpeggio.steps.json",
+    "n05_arpeggio.canonical.json"
+   ],
+   "result": {
+    "events": 60,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n06_porta_up_down",
+   "file": "n06_porta_up_down.cmod",
+   "group": "pitch",
+   "desc": "1xx/2xx portamento incl. memory (100/200), clamp towards the range edges",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n06_porta_up_down.events.json",
+    "n06_porta_up_down.ratio.events.json",
+    "n06_porta_up_down.golden.json",
+    "n06_porta_up_down.steps.json",
+    "n06_porta_up_down.canonical.json"
+   ],
+   "result": {
+    "events": 32,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n07_tone_porta",
+   "file": "n07_tone_porta.cmod",
+   "group": "pitch",
+   "desc": "3xx tone portamento: with note, memory (300), target inheritance on a naked row, no retrigger while a voice sounds; 5xy",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n07_tone_porta.events.json",
+    "n07_tone_porta.ratio.events.json",
+    "n07_tone_porta.golden.json",
+    "n07_tone_porta.steps.json",
+    "n07_tone_porta.canonical.json"
+   ],
+   "result": {
+    "events": 56,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n08_tone_porta_inherit",
+   "file": "n08_tone_porta_inherit.cmod",
+   "group": "pitch",
+   "desc": "3xx on a row with NO note inherits the last stated note as target, also across patterns",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     8
+    ]
+   ],
+   "files": [
+    "n08_tone_porta_inherit.events.json",
+    "n08_tone_porta_inherit.ratio.events.json",
+    "n08_tone_porta_inherit.golden.json",
+    "n08_tone_porta_inherit.steps.json",
+    "n08_tone_porta_inherit.canonical.json"
+   ],
+   "result": {
+    "events": 23,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n09_vibrato",
+   "file": "n09_vibrato.cmod",
+   "group": "pitch",
+   "desc": "4xy and 6xy vibrato: speed/depth memory (4x0 / 40y), vibrato continuing over empty rows is NOT run, 6xy with volume slide",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n09_vibrato.events.json",
+    "n09_vibrato.ratio.events.json",
+    "n09_vibrato.golden.json",
+    "n09_vibrato.steps.json",
+    "n09_vibrato.canonical.json"
+   ],
+   "result": {
+    "events": 83,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n10_tremolo",
+   "file": "n10_tremolo.cmod",
+   "group": "effects",
+   "desc": "7xy tremolo (speed/depth), the volume restated after the last tremolo row",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n10_tremolo.events.json",
+    "n10_tremolo.golden.json",
+    "n10_tremolo.steps.json",
+    "n10_tremolo.canonical.json"
+   ],
+   "result": {
+    "events": 39,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n11_vol_slide",
+   "file": "n11_vol_slide.cmod",
+   "group": "effects",
+   "desc": "Axy volume slide: up/down, up nibble wins, A00 memory, then a note without instrument keeps the slid volume, with one resets",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n11_vol_slide.events.json",
+    "n11_vol_slide.golden.json",
+    "n11_vol_slide.steps.json",
+    "n11_vol_slide.canonical.json"
+   ],
+   "result": {
+    "events": 37,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n12_ext_fine_slides",
+   "file": "n12_ext_fine_slides.cmod",
+   "group": "effects",
+   "desc": "E1x E2x fine porta, EAx EBx fine volume slide, E5x finetune, Xxy extra fine porta",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n12_ext_fine_slides.events.json",
+    "n12_ext_fine_slides.ratio.events.json",
+    "n12_ext_fine_slides.golden.json",
+    "n12_ext_fine_slides.steps.json",
+    "n12_ext_fine_slides.canonical.json"
+   ],
+   "result": {
+    "events": 29,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n13_ext_cut_delay",
+   "file": "n13_ext_cut_delay.cmod",
+   "group": "effects",
+   "desc": "ECx note cut, EDx note delay (incl. x >= speed: carried to the next row only if it is empty), K00/K03 key off",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n13_ext_cut_delay.events.json",
+    "n13_ext_cut_delay.golden.json",
+    "n13_ext_cut_delay.steps.json",
+    "n13_ext_cut_delay.canonical.json"
+   ],
+   "result": {
+    "events": 31,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n14_ext_retrig",
+   "file": "n14_ext_retrig.cmod",
+   "group": "effects",
+   "desc": "E9x retrigger every x ticks, Rxy retrigger with volume change (table), memory",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 8,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n14_ext_retrig.events.json",
+    "n14_ext_retrig.golden.json",
+    "n14_ext_retrig.steps.json",
+    "n14_ext_retrig.canonical.json"
+   ],
+   "result": {
+    "events": 78,
+    "rows": 16,
+    "ended": true,
+    "endTime": 2.56,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n15_ext_pattern_delay",
+   "file": "n15_ext_pattern_delay.cmod",
+   "group": "flow",
+   "desc": "EEx pattern delay: the row plays x more times, holding notes and only re-running tick effects",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n15_ext_pattern_delay.events.json",
+    "n15_ext_pattern_delay.ratio.events.json",
+    "n15_ext_pattern_delay.golden.json",
+    "n15_ext_pattern_delay.steps.json",
+    "n15_ext_pattern_delay.canonical.json"
+   ],
+   "result": {
+    "events": 30,
+    "rows": 11,
+    "ended": true,
+    "endTime": 1.3200000000000003,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n16_ext_pattern_loop",
+   "file": "n16_ext_pattern_loop.cmod",
+   "group": "flow",
+   "desc": "E60 loop start, E6x loop count (E62 = 2 loops), nested use over several rows",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n16_ext_pattern_loop.events.json",
+    "n16_ext_pattern_loop.golden.json",
+    "n16_ext_pattern_loop.steps.json",
+    "n16_ext_pattern_loop.canonical.json"
+   ],
+   "result": {
+    "events": 51,
+    "rows": 24,
+    "ended": true,
+    "endTime": 2.8800000000000017,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n17_ext_misc",
+   "file": "n17_ext_misc.cmod",
+   "group": "effects",
+   "desc": "E0x filter toggle, E3x glissando, E4x/E7x waveform select, E8x pan, EFx, 8xx pan, 9xx/Lxx (no sample)",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n17_ext_misc.events.json",
+    "n17_ext_misc.ratio.events.json",
+    "n17_ext_misc.golden.json",
+    "n17_ext_misc.steps.json",
+    "n17_ext_misc.canonical.json"
+   ],
+   "result": {
+    "events": 59,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n18_speed_tempo",
+   "file": "n18_speed_tempo.cmod",
+   "group": "timing",
+   "desc": "Fxx: speed 1..1F, tempo 20..FF, F00 (native: speed 1, NOT stop), two F on one row from two tracks, F in column 2 beside an effect",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n18_speed_tempo.events.json",
+    "n18_speed_tempo.ratio.events.json",
+    "n18_speed_tempo.golden.json",
+    "n18_speed_tempo.steps.json",
+    "n18_speed_tempo.canonical.json"
+   ],
+   "result": {
+    "events": 38,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.915404411764706,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n19_global_volume",
+   "file": "n19_global_volume.cmod",
+   "group": "timing",
+   "desc": "Gxx set global volume (00 20 40 clamp 80), Hxy global volume slide (one nibble, both nibbles = ignored)",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n19_global_volume.events.json",
+    "n19_global_volume.golden.json",
+    "n19_global_volume.steps.json",
+    "n19_global_volume.canonical.json"
+   ],
+   "result": {
+    "events": 24,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n20_pattern_break",
+   "file": "n20_pattern_break.cmod",
+   "group": "flow",
+   "desc": "Dxx pattern break over a 3-pattern sequence: D04 (decimal row), D10 (row 10 clamps), D with B on the same row, break on the last pattern",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     8
+    ],
+    [
+     "Pattern 3",
+     8
+    ]
+   ],
+   "files": [
+    "n20_pattern_break.events.json",
+    "n20_pattern_break.golden.json",
+    "n20_pattern_break.steps.json",
+    "n20_pattern_break.canonical.json"
+   ],
+   "result": {
+    "events": 15,
+    "rows": 6,
+    "ended": true,
+    "endTime": 0.72,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n21_pos_jump_forward",
+   "file": "n21_pos_jump_forward.cmod",
+   "group": "flow",
+   "desc": "Bxx jumps: B02 skips pattern 2, B on the last pattern pointing to itself ends the song with loop off, B and D on one row",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ],
+    [
+     "Pattern 3",
+     4
+    ]
+   ],
+   "files": [
+    "n21_pos_jump_forward.events.json",
+    "n21_pos_jump_forward.golden.json",
+    "n21_pos_jump_forward.steps.json",
+    "n21_pos_jump_forward.canonical.json"
+   ],
+   "result": {
+    "events": 17,
+    "rows": 6,
+    "ended": true,
+    "endTime": 0.72,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n22_pos_jump_past_end",
+   "file": "n22_pos_jump_past_end.cmod",
+   "group": "flow",
+   "desc": "Bxx beyond the order list: the engine stop()s without songEnd",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n22_pos_jump_past_end.events.json",
+    "n22_pos_jump_past_end.golden.json",
+    "n22_pos_jump_past_end.steps.json",
+    "n22_pos_jump_past_end.canonical.json"
+   ],
+   "result": {
+    "events": 4,
+    "rows": 2,
+    "ended": false,
+    "endTime": null,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n23_pos_jump_backward",
+   "file": "n23_pos_jump_backward.cmod",
+   "group": "flow",
+   "desc": "Bxx backwards in the MIDDLE of the song (not the last pattern) jumps back: the song loops until the window ends",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ],
+    [
+     "Pattern 3",
+     4
+    ]
+   ],
+   "files": [
+    "n23_pos_jump_backward.events.json",
+    "n23_pos_jump_backward.golden.json",
+    "n23_pos_jump_backward.steps.json",
+    "n23_pos_jump_backward.canonical.json"
+   ],
+   "result": {
+    "events": 42,
+    "rows": 42,
+    "ended": false,
+    "endTime": null,
+    "finalState": "playing",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n24_sequence_repeat",
+   "file": "n24_sequence_repeat.cmod",
+   "group": "flow",
+   "desc": "sequence with repeated pattern ids [A, B, A, A]; patterns of different lengths (7, 5, 1 rows)",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     7
+    ],
+    [
+     "Pattern 2",
+     5
+    ],
+    [
+     "Pattern 3",
+     1
+    ]
+   ],
+   "files": [
+    "n24_sequence_repeat.events.json",
+    "n24_sequence_repeat.golden.json",
+    "n24_sequence_repeat.steps.json",
+    "n24_sequence_repeat.canonical.json"
+   ],
+   "result": {
+    "events": 22,
+    "rows": 21,
+    "ended": true,
+    "endTime": 2.5200000000000014,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n25_loop_wrap",
+   "file": "n25_loop_wrap.cmod",
+   "group": "flow",
+   "desc": "loop ON: at the end of the sequence the song restarts (all notes off, effect state reset, global volume back to 1)",
+   "seconds": 5,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n25_loop_wrap.events.json",
+    "n25_loop_wrap.ratio.events.json",
+    "n25_loop_wrap.golden.json",
+    "n25_loop_wrap.steps.json",
+    "n25_loop_wrap.canonical.json"
+   ],
+   "result": {
+    "events": 83,
+    "rows": 33,
+    "ended": false,
+    "endTime": null,
+    "finalState": "playing",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n26_loop_off_end",
+   "file": "n26_loop_off_end.cmod",
+   "group": "flow",
+   "desc": "loop OFF: the same sequence plays once, pendingEnd/songEnd time recorded",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n26_loop_off_end.events.json",
+    "n26_loop_off_end.ratio.events.json",
+    "n26_loop_off_end.golden.json",
+    "n26_loop_off_end.steps.json",
+    "n26_loop_off_end.canonical.json"
+   ],
+   "result": {
+    "events": 25,
+    "rows": 12,
+    "ended": true,
+    "endTime": 1.7599999999999998,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n27_keyoff_tremor_fine_vib",
+   "file": "n27_keyoff_tremor_fine_vib.cmod",
+   "group": "effects",
+   "desc": "Kxx key off, Txy tremor (state persists across rows), Uxy fine vibrato, Pxx text is macro 3 (not a pan slide)",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n27_keyoff_tremor_fine_vib.events.json",
+    "n27_keyoff_tremor_fine_vib.ratio.events.json",
+    "n27_keyoff_tremor_fine_vib.golden.json",
+    "n27_keyoff_tremor_fine_vib.steps.json",
+    "n27_keyoff_tremor_fine_vib.canonical.json"
+   ],
+   "result": {
+    "events": 83,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n28_macros",
+   "file": "n28_macros.cmod",
+   "group": "macros",
+   "desc": "M/N/O/P macro text: M80 N40 O02 PFF, M.. (value 0, not empty), M12 quirk (macro 1 value 0x20), M0FF explicit forms, macro in column 2 beating column 1",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n28_macros.events.json",
+    "n28_macros.ratio.events.json",
+    "n28_macros.golden.json",
+    "n28_macros.steps.json",
+    "n28_macros.canonical.json"
+   ],
+   "result": {
+    "events": 64,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n29_macro_only_retrigger",
+   "file": "n29_macro_only_retrigger.cmod",
+   "group": "macros",
+   "desc": "a macro-only row with a sticky instrument re-triggers the track's last note (at its last velocity); not when volume/effect/speed present",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n29_macro_only_retrigger.events.json",
+    "n29_macro_only_retrigger.golden.json",
+    "n29_macro_only_retrigger.steps.json",
+    "n29_macro_only_retrigger.canonical.json"
+   ],
+   "result": {
+    "events": 41,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.7000000000000004,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n30_macro_first_row",
+   "file": "n30_macro_first_row.cmod",
+   "group": "macros",
+   "desc": "macro-only row BEFORE any note: no lastTrackNote, falls back to the effect state (currentMidi/currentVolume of a fresh track)",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n30_macro_first_row.events.json",
+    "n30_macro_first_row.ratio.events.json",
+    "n30_macro_first_row.golden.json",
+    "n30_macro_first_row.steps.json",
+    "n30_macro_first_row.canonical.json"
+   ],
+   "result": {
+    "events": 11,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.96,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n31_interpolation",
+   "file": "n31_interpolation.cmod",
+   "group": "macros",
+   "desc": "interpolation ranges: linear and exponential, start row with its own macro (ramp), start row without a macro (explicit value only), end rows, other index, over a tempo change",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n31_interpolation.events.json",
+    "n31_interpolation.golden.json",
+    "n31_interpolation.steps.json",
+    "n31_interpolation.canonical.json"
+   ],
+   "result": {
+    "events": 39,
+    "rows": 16,
+    "ended": true,
+    "endTime": 2.0800000000000005,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n32_polyphony",
+   "file": "n32_polyphony.cmod",
+   "group": "voices",
+   "desc": "two tracks on one instrument, a new note on a track while the previous still sounds (no noteOff before it), an 8-voice patch",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 3,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n32_polyphony.events.json",
+    "n32_polyphony.golden.json",
+    "n32_polyphony.steps.json",
+    "n32_polyphony.canonical.json"
+   ],
+   "result": {
+    "events": 38,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n33_instrument_sticky",
+   "file": "n33_instrument_sticky.cmod",
+   "group": "voices",
+   "desc": "instrument stickiness: within a pattern the builder carries the instrument; across patterns the engine latches it; instrument change mid-track; ids 1 / 001 / 0A / 00 / 03 (empty slot)",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     8
+    ]
+   ],
+   "files": [
+    "n33_instrument_sticky.events.json",
+    "n33_instrument_sticky.golden.json",
+    "n33_instrument_sticky.steps.json",
+    "n33_instrument_sticky.canonical.json"
+   ],
+   "result": {
+    "events": 44,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n34_bpm_float",
+   "file": "n34_bpm_float.cmod",
+   "group": "timing",
+   "desc": "fractional BPM 133.5 and an out-of-range BPM (20 clamps to 32), speed 4",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 133.5,
+   "initialSpeed": 4,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n34_bpm_float.events.json",
+    "n34_bpm_float.ratio.events.json",
+    "n34_bpm_float.golden.json",
+    "n34_bpm_float.steps.json",
+    "n34_bpm_float.canonical.json"
+   ],
+   "result": {
+    "events": 15,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.6248287201973143,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n35_bpm_clamp",
+   "file": "n35_bpm_clamp.cmod",
+   "group": "timing",
+   "desc": "currentSong.bpm = 20 (below the 32 floor), initialSpeed 3",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 20,
+   "initialSpeed": 3,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n35_bpm_clamp.events.json",
+    "n35_bpm_clamp.golden.json",
+    "n35_bpm_clamp.steps.json",
+    "n35_bpm_clamp.canonical.json"
+   ],
+   "result": {
+    "events": 6,
+    "rows": 8,
+    "ended": true,
+    "endTime": 1.875,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n36_odd_lengths",
+   "file": "n36_odd_lengths.cmod",
+   "group": "timing",
+   "desc": "patterns of 1, 3 and 13 rows; the header patternRows (32) differs from the patterns' own rows",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     1
+    ],
+    [
+     "Pattern 2",
+     3
+    ],
+    [
+     "Pattern 3",
+     13
+    ]
+   ],
+   "files": [
+    "n36_odd_lengths.events.json",
+    "n36_odd_lengths.golden.json",
+    "n36_odd_lengths.steps.json",
+    "n36_odd_lengths.canonical.json"
+   ],
+   "result": {
+    "events": 22,
+    "rows": 17,
+    "ended": true,
+    "endTime": 2.040000000000001,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n37_midrow_tempo",
+   "file": "n37_midrow_tempo.cmod",
+   "group": "timing",
+   "desc": "tempo change on a row that also has tick effects (vibrato, note delay, retrigger): the new tempo governs the WHOLE row incl. its own ticks",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 3,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n37_midrow_tempo.events.json",
+    "n37_midrow_tempo.ratio.events.json",
+    "n37_midrow_tempo.golden.json",
+    "n37_midrow_tempo.steps.json",
+    "n37_midrow_tempo.canonical.json"
+   ],
+   "result": {
+    "events": 60,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.9125000000000001,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n38_cell_quirks",
+   "file": "n38_cell_quirks.cmod",
+   "group": "parse",
+   "desc": "cell parse leniency: lowercase notes, C4 / c#3 forms, flats and ---/=== are NO note, instrument spellings, whitespace, entries beyond the pattern length, duplicate rows (last wins), unsorted entries, unknown effect letters (I J Q S V W Y Z)",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n38_cell_quirks.events.json",
+    "n38_cell_quirks.golden.json",
+    "n38_cell_quirks.steps.json",
+    "n38_cell_quirks.canonical.json"
+   ],
+   "result": {
+    "events": 18,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.96,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n39_stray_rules",
+   "file": "n39_stray_rules.cmod",
+   "group": "parse",
+   "desc": "the \"stray rules\" of d_rows: instrument-only rows are not steps, macro-only retrigger, interpolation start/end rows retrigger, speed rows do not retrigger, sticky instrument + volume-only row",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n39_stray_rules.events.json",
+    "n39_stray_rules.golden.json",
+    "n39_stray_rules.steps.json",
+    "n39_stray_rules.canonical.json"
+   ],
+   "result": {
+    "events": 33,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.96,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n40_clamp_hi_notes",
+   "file": "n40_clamp_hi_notes.cmod",
+   "group": "clamp",
+   "desc": "DOCUMENTS the DAW bug (commit 98630b9c): every note from MIDI 59 up plays at 245.22 Hz (period clamp 113..856); arpeggios past the table give 0 Hz. In the ratio stream the pitches are equal temperament.",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n40_clamp_hi_notes.events.json",
+    "n40_clamp_hi_notes.ratio.events.json",
+    "n40_clamp_hi_notes.golden.json",
+    "n40_clamp_hi_notes.steps.json",
+    "n40_clamp_hi_notes.canonical.json"
+   ],
+   "result": {
+    "events": 76,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n41_start_defaults",
+   "file": "n41_start_defaults.cmod",
+   "group": "parse",
+   "desc": "initialSpeed 6 vs F command later; tempo/speed commands in a later pattern; sequence start; a row-0 Fxx",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 100,
+   "initialSpeed": 4,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n41_start_defaults.events.json",
+    "n41_start_defaults.golden.json",
+    "n41_start_defaults.steps.json",
+    "n41_start_defaults.canonical.json"
+   ],
+   "result": {
+    "events": 12,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.8472222222222223,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n42_two_instruments_global",
+   "file": "n42_two_instruments_global.cmod",
+   "group": "voices",
+   "desc": "several instruments, several tracks, global volume and macros together (a small \"realistic\" pattern)",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 140,
+   "initialSpeed": 6,
+   "tracks": 4,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n42_two_instruments_global.events.json",
+    "n42_two_instruments_global.ratio.events.json",
+    "n42_two_instruments_global.golden.json",
+    "n42_two_instruments_global.steps.json",
+    "n42_two_instruments_global.canonical.json"
+   ],
+   "result": {
+    "events": 74,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.7142857142857144,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n43_arpeggio_top",
+   "file": "n43_arpeggio_top.cmod",
+   "group": "pitch",
+   "desc": "arpeggio whose upper steps leave the 36-entry PT table (A#3 + 12): 0 Hz in the DAW (arpeggioWrapsToDC); equal temperament in the ratio domain",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n43_arpeggio_top.events.json",
+    "n43_arpeggio_top.ratio.events.json",
+    "n43_arpeggio_top.golden.json",
+    "n43_arpeggio_top.steps.json",
+    "n43_arpeggio_top.canonical.json"
+   ],
+   "result": {
+    "events": 24,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.96,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n44_break_last_loop_on",
+   "file": "n44_break_last_loop_on.cmod",
+   "group": "flow",
+   "desc": "Dxx on the LAST pattern with loop ON: the sequence wraps (restart: all notes off + global volume reset), row xx of the FIRST pattern",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n44_break_last_loop_on.events.json",
+    "n44_break_last_loop_on.golden.json",
+    "n44_break_last_loop_on.steps.json",
+    "n44_break_last_loop_on.canonical.json"
+   ],
+   "result": {
+    "events": 55,
+    "rows": 25,
+    "ended": false,
+    "endTime": null,
+    "finalState": "playing",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n45_break_last_loop_off",
+   "file": "n45_break_last_loop_off.cmod",
+   "group": "flow",
+   "desc": "Dxx on the LAST pattern with loop OFF: the song ends there (pendingEnd), no row of pattern 1 follows",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n45_break_last_loop_off.events.json",
+    "n45_break_last_loop_off.golden.json",
+    "n45_break_last_loop_off.steps.json",
+    "n45_break_last_loop_off.canonical.json"
+   ],
+   "result": {
+    "events": 11,
+    "rows": 6,
+    "ended": true,
+    "endTime": 0.72,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n46_jump_self_loop_on",
+   "file": "n46_jump_self_loop_on.cmod",
+   "group": "flow",
+   "desc": "Bxx to the last pattern itself with loop ON: a plain jump (no restart events), repeats forever",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n46_jump_self_loop_on.events.json",
+    "n46_jump_self_loop_on.golden.json",
+    "n46_jump_self_loop_on.steps.json",
+    "n46_jump_self_loop_on.canonical.json"
+   ],
+   "result": {
+    "events": 50,
+    "rows": 25,
+    "ended": false,
+    "endTime": null,
+    "finalState": "playing",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n47_jump_self_loop_off",
+   "file": "n47_jump_self_loop_off.cmod",
+   "group": "flow",
+   "desc": "Bxx to the last pattern itself with loop OFF: treated as the song end (pendingEnd = next row time)",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n47_jump_self_loop_off.events.json",
+    "n47_jump_self_loop_off.golden.json",
+    "n47_jump_self_loop_off.steps.json",
+    "n47_jump_self_loop_off.canonical.json"
+   ],
+   "result": {
+    "events": 11,
+    "rows": 6,
+    "ended": true,
+    "endTime": 0.72,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n48_jump_first_loop_on",
+   "file": "n48_jump_first_loop_on.cmod",
+   "group": "flow",
+   "desc": "Bxx to sequence index 0 from the last pattern with loop ON: a jump, no all-notes-off / global reset",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n48_jump_first_loop_on.events.json",
+    "n48_jump_first_loop_on.golden.json",
+    "n48_jump_first_loop_on.steps.json",
+    "n48_jump_first_loop_on.canonical.json"
+   ],
+   "result": {
+    "events": 48,
+    "rows": 25,
+    "ended": false,
+    "endTime": null,
+    "finalState": "playing",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n49_jump_first_loop_off",
+   "file": "n49_jump_first_loop_off.cmod",
+   "group": "flow",
+   "desc": "Bxx to sequence index 0 from the last pattern with loop OFF: also the song end (a jump out of the last pattern never runs past it)",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n49_jump_first_loop_off.events.json",
+    "n49_jump_first_loop_off.golden.json",
+    "n49_jump_first_loop_off.steps.json",
+    "n49_jump_first_loop_off.canonical.json"
+   ],
+   "result": {
+    "events": 11,
+    "rows": 6,
+    "ended": true,
+    "endTime": 0.72,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n50_jump_past_end_loop_on",
+   "file": "n50_jump_past_end_loop_on.cmod",
+   "group": "flow",
+   "desc": "Bxx past the end of the order list with loop ON: still stop() (no songEnd, no wrap)",
+   "seconds": 3,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n50_jump_past_end_loop_on.events.json",
+    "n50_jump_past_end_loop_on.golden.json",
+    "n50_jump_past_end_loop_on.steps.json",
+    "n50_jump_past_end_loop_on.canonical.json"
+   ],
+   "result": {
+    "events": 11,
+    "rows": 6,
+    "ended": false,
+    "endTime": null,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n51_start_order1",
+   "file": "n51_start_order1.cmod",
+   "group": "start",
+   "desc": "play from sequence index 1: speed/tempo set by pattern 0 and the instruments its rows latched must carry over (applyTimingForStartPosition, primeTrackInstrumentLatches)",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 1,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n51_start_order1.events.json",
+    "n51_start_order1.golden.json",
+    "n51_start_order1.steps.json",
+    "n51_start_order1.canonical.json"
+   ],
+   "result": {
+    "events": 14,
+    "rows": 4,
+    "ended": true,
+    "endTime": 0.3472222222222222,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n52_start_row",
+   "file": "n52_start_row.cmod",
+   "group": "start",
+   "desc": "play from row 4 of the first pattern: earlier rows still count for tempo (F command at row 1) and instrument",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 4,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n52_start_row.events.json",
+    "n52_start_row.golden.json",
+    "n52_start_row.steps.json",
+    "n52_start_row.canonical.json"
+   ],
+   "result": {
+    "events": 10,
+    "rows": 4,
+    "ended": true,
+    "endTime": 0.375,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n53_ef0_guard",
+   "file": "n53_ef0_guard.cmod",
+   "group": "macros",
+   "desc": "DECIDES RECONCILED R7: does EF0 (invert loop, an effect that does nothing) in column 1 or 2 of a macro-only row, or on an interpolation start/end row, stop the sticky-instrument retrigger of the track's last note? ANSWER (DAW, both pitch modes): YES, no retrigger; it only restates the pitch. Control rows without EF0 retrigger; E00, EF1 and 000 beside a macro for comparison",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n53_ef0_guard.events.json",
+    "n53_ef0_guard.golden.json",
+    "n53_ef0_guard.steps.json",
+    "n53_ef0_guard.canonical.json"
+   ],
+   "result": {
+    "events": 49,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n54_effect_letters",
+   "file": "n54_effect_letters.cmod",
+   "group": "effects",
+   "desc": "every effect letter 0-9 A B C D E F G H K L R T U X in effect column 1 (pattern 1) and column 2 (pattern 2); every E subcommand in both columns; E6x, EEx, Bxx, Dxx in both columns; both columns used on one row (col 1 wins, F beside an effect, macro beside an effect, two macros, two speeds, two tempos)",
+   "seconds": 14,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 200,
+   "initialSpeed": 4,
+   "tracks": 1,
+   "patterns": [
+    [
+     "letters col 1",
+     23
+    ],
+    [
+     "letters col 2",
+     23
+    ],
+    [
+     "E subcommands col 1",
+     14
+    ],
+    [
+     "E subcommands col 2",
+     14
+    ],
+    [
+     "E6x col 1",
+     5
+    ],
+    [
+     "E6x col 2",
+     5
+    ],
+    [
+     "EEx col 1",
+     3
+    ],
+    [
+     "EEx col 2",
+     3
+    ],
+    [
+     "B col 1",
+     4
+    ],
+    [
+     "B col 1 (skipped)",
+     4
+    ],
+    [
+     "B col 2",
+     4
+    ],
+    [
+     "B col 2 (skipped)",
+     4
+    ],
+    [
+     "D col 1",
+     4
+    ],
+    [
+     "after D col 1",
+     4
+    ],
+    [
+     "D col 2",
+     4
+    ],
+    [
+     "after D col 2",
+     4
+    ],
+    [
+     "B col 1 and D col 2 (B wins)",
+     4
+    ],
+    [
+     "B col 1 and D col 2 (B wins) (skipped)",
+     4
+    ],
+    [
+     "D col 1 and B col 2",
+     4
+    ],
+    [
+     "after D/B",
+     4
+    ],
+    [
+     "both columns on one row",
+     11
+    ]
+   ],
+   "files": [
+    "n54_effect_letters.events.json",
+    "n54_effect_letters.ratio.events.json",
+    "n54_effect_letters.golden.json",
+    "n54_effect_letters.steps.json",
+    "n54_effect_letters.canonical.json"
+   ],
+   "result": {
+    "events": 474,
+    "rows": 128,
+    "ended": true,
+    "endTime": 6.798055555555544,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n55_instrument_ids",
+   "file": "n55_instrument_ids.cmod",
+   "group": "parse",
+   "desc": "instrument ids: 1 001 1e0 \" 7 \" 0x10 100 130 (slots 1 7 16 100 130 are filled), 131 0A 00 1.5 -1 +2 abc and an empty string (no slot), sticky after each; macro-only and instrument-only rows with 100 131 0A 00",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n55_instrument_ids.events.json",
+    "n55_instrument_ids.golden.json",
+    "n55_instrument_ids.steps.json",
+    "n55_instrument_ids.canonical.json"
+   ],
+   "result": {
+    "events": 77,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n56_pattern_shapes",
+   "file": "n56_pattern_shapes.cmod",
+   "group": "parse",
+   "desc": "patterns of 20, 48, 2, 128 and 65 rows (header patternRows 64) with 2, 4, 1, 3 and 1 tracks: a track with no entries in a pattern that has fewer tracks keeps its state; instrument latches across patterns that name no instrument",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 255,
+   "initialSpeed": 2,
+   "tracks": 4,
+   "patterns": [
+    [
+     "Pattern 1",
+     20
+    ],
+    [
+     "Pattern 2",
+     48
+    ],
+    [
+     "Pattern 3",
+     2
+    ],
+    [
+     "Pattern 4",
+     128
+    ],
+    [
+     "Pattern 5",
+     65
+    ]
+   ],
+   "files": [
+    "n56_pattern_shapes.events.json",
+    "n56_pattern_shapes.golden.json",
+    "n56_pattern_shapes.steps.json",
+    "n56_pattern_shapes.canonical.json"
+   ],
+   "result": {
+    "events": 82,
+    "rows": 263,
+    "ended": true,
+    "endTime": 5.156862745098025,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n57_bpm_hi_clamp",
+   "file": "n57_bpm_hi_clamp.cmod",
+   "group": "timing",
+   "desc": "currentSong.bpm = 300: the DAW plays it at 255 (rows carry bpm 255); a tempo command on row 4 (F9A = 154) still applies",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 300,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n57_bpm_hi_clamp.events.json",
+    "n57_bpm_hi_clamp.golden.json",
+    "n57_bpm_hi_clamp.steps.json",
+    "n57_bpm_hi_clamp.canonical.json"
+   ],
+   "result": {
+    "events": 9,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.6249045072574484,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n58_bpm_floor",
+   "file": "n58_bpm_floor.cmod",
+   "group": "timing",
+   "desc": "currentSong.bpm = 32 exactly (the floor), F20 and F21, speed 2",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 32,
+   "initialSpeed": 2,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n58_bpm_floor.events.json",
+    "n58_bpm_floor.golden.json",
+    "n58_bpm_floor.steps.json",
+    "n58_bpm_floor.canonical.json"
+   ],
+   "result": {
+    "events": 12,
+    "rows": 8,
+    "ended": true,
+    "endTime": 1.396780303030303,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n59_bpm_255_speed1",
+   "file": "n59_bpm_255_speed1.cmod",
+   "group": "timing",
+   "desc": "currentSong.bpm = 255 exactly at speed 1 (row 9.8 ms, one tick per row): tick effects get no ticks beyond 0",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 255,
+   "initialSpeed": 1,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     32
+    ]
+   ],
+   "files": [
+    "n59_bpm_255_speed1.events.json",
+    "n59_bpm_255_speed1.golden.json",
+    "n59_bpm_255_speed1.steps.json",
+    "n59_bpm_255_speed1.canonical.json"
+   ],
+   "result": {
+    "events": 32,
+    "rows": 32,
+    "ended": true,
+    "endTime": 0.3137254901960784,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n60_bpm_zero",
+   "file": "n60_bpm_zero.cmod",
+   "group": "timing",
+   "desc": "currentSong.bpm = 0: the DAW plays it at the 32 floor (rows carry bpm 32), not at a default tempo",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 0,
+   "initialSpeed": 4,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n60_bpm_zero.events.json",
+    "n60_bpm_zero.golden.json",
+    "n60_bpm_zero.steps.json",
+    "n60_bpm_zero.canonical.json"
+   ],
+   "result": {
+    "events": 6,
+    "rows": 8,
+    "ended": true,
+    "endTime": 2.5,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n61_break_beyond_len",
+   "file": "n61_break_beyond_len.cmod",
+   "group": "flow",
+   "desc": "Dxx whose row is beyond the length of the next pattern: it lands on that pattern's LAST row (D20 into 5 rows, D63 into 8, D99 into 3); D50 on the last pattern with loop OFF ends the song",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     5
+    ],
+    [
+     "Pattern 3",
+     8
+    ],
+    [
+     "Pattern 4",
+     3
+    ]
+   ],
+   "files": [
+    "n61_break_beyond_len.events.json",
+    "n61_break_beyond_len.golden.json",
+    "n61_break_beyond_len.steps.json",
+    "n61_break_beyond_len.canonical.json"
+   ],
+   "result": {
+    "events": 15,
+    "rows": 6,
+    "ended": true,
+    "endTime": 0.72,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n62_break_beyond_len_loop",
+   "file": "n62_break_beyond_len_loop.cmod",
+   "group": "flow",
+   "desc": "the same song with loop ON: D50 on the last pattern wraps to the LAST row (7) of the first pattern, which has 8 rows, and the cycle repeats until the window ends",
+   "seconds": 6,
+   "loop": true,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     5
+    ],
+    [
+     "Pattern 3",
+     8
+    ],
+    [
+     "Pattern 4",
+     3
+    ]
+   ],
+   "files": [
+    "n62_break_beyond_len_loop.events.json",
+    "n62_break_beyond_len_loop.golden.json",
+    "n62_break_beyond_len_loop.steps.json",
+    "n62_break_beyond_len_loop.canonical.json"
+   ],
+   "result": {
+    "events": 90,
+    "rows": 50,
+    "ended": false,
+    "endTime": null,
+    "finalState": "playing",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n63_sequence_repeat_state",
+   "file": "n63_sequence_repeat_state.cmod",
+   "group": "flow",
+   "desc": "sequence [A, B, A, A, B]: tone portamento target, vibrato, E6x counter, macro-only retrigger and the engine instrument latch across revisits of the same pattern",
+   "seconds": 9,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ],
+    [
+     "Pattern 2",
+     4
+    ]
+   ],
+   "files": [
+    "n63_sequence_repeat_state.events.json",
+    "n63_sequence_repeat_state.ratio.events.json",
+    "n63_sequence_repeat_state.golden.json",
+    "n63_sequence_repeat_state.steps.json",
+    "n63_sequence_repeat_state.canonical.json"
+   ],
+   "result": {
+    "events": 131,
+    "rows": 38,
+    "ended": true,
+    "endTime": 4.560000000000003,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n64_cell_notes",
+   "file": "n64_cell_notes.cmod",
+   "group": "parse",
+   "desc": "note column spellings: C--1 (MIDI 0), B-9 (131, unclamped), C-9, C#-1, E#2, C2 and c2 (no dash), lowercase, padded, flats (no note), ---, ===, ###, \" ### \", C-22, C-, H-3: one per row, instrument 01 each",
+   "seconds": 7,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 255,
+   "initialSpeed": 3,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     32
+    ]
+   ],
+   "files": [
+    "n64_cell_notes.events.json",
+    "n64_cell_notes.ratio.events.json",
+    "n64_cell_notes.golden.json",
+    "n64_cell_notes.steps.json",
+    "n64_cell_notes.canonical.json"
+   ],
+   "result": {
+    "events": 53,
+    "rows": 32,
+    "ended": true,
+    "endTime": 0.9411764705882354,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n65_cell_volumes",
+   "file": "n65_cell_volumes.cmod",
+   "group": "parse",
+   "desc": "volume column spellings on notes (track 0) and on volume-only rows over a held note (track 1): 4. .8 FF 1FF 0x10 \" 40 \" +7 -5 zz \"\" 100 0F f 7 .. -- 7f ff0 0x 00",
+   "seconds": 8,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 255,
+   "initialSpeed": 3,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     24
+    ]
+   ],
+   "files": [
+    "n65_cell_volumes.events.json",
+    "n65_cell_volumes.golden.json",
+    "n65_cell_volumes.steps.json",
+    "n65_cell_volumes.canonical.json"
+   ],
+   "result": {
+    "events": 109,
+    "rows": 24,
+    "ended": true,
+    "endTime": 0.7058823529411765,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n66_entry_row_oddities",
+   "file": "n66_entry_row_oddities.cmod",
+   "group": "parse",
+   "desc": "entries whose row is not a plain integer: -1, 1.5, \"3\" (a string), null, 2.0 and 100.0 (whole floats), a missing row key, and a normal row 4 twice; the DAW plays the integers it can match",
+   "seconds": 3,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n66_entry_row_oddities.events.json",
+    "n66_entry_row_oddities.golden.json",
+    "n66_entry_row_oddities.steps.json",
+    "n66_entry_row_oddities.canonical.json"
+   ],
+   "result": {
+    "events": 6,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.96,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n67_number_forms",
+   "file": "n67_number_forms.cmod",
+   "group": "parse",
+   "desc": "JSON number forms: bpm 140.0, stepSize 2.0, currentInstrumentPage 0.0, slot volumes 1 (int), 1.0 (float), 0.5, 2 (int), 0 and 2.0, interpolation values 0 and 1 as ints and 0.0 and 1.0 as floats (Number(1) != Number(1.0) in serde_json)",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 140,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n67_number_forms.events.json",
+    "n67_number_forms.golden.json",
+    "n67_number_forms.steps.json",
+    "n67_number_forms.canonical.json"
+   ],
+   "result": {
+    "events": 27,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.7142857142857144,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n68_ef0_guard_ghost",
+   "file": "n68_ef0_guard_ghost.cmod",
+   "group": "macros",
+   "desc": "R7 on tracks that never played a note: an unguarded macro-only row revives the fresh effect state's MIDI 60 at velocity 127 (the ghost note of n30: 245.22 Hz pre-fix, 261.63 Hz fixed); with EF0 in either column, and on an interpolation start/end row, nothing sounds",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n68_ef0_guard_ghost.events.json",
+    "n68_ef0_guard_ghost.ratio.events.json",
+    "n68_ef0_guard_ghost.golden.json",
+    "n68_ef0_guard_ghost.steps.json",
+    "n68_ef0_guard_ghost.canonical.json"
+   ],
+   "result": {
+    "events": 25,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n69_vibrato_tremolo_waves",
+   "file": "n69_vibrato_tremolo_waves.cmod",
+   "group": "effects",
+   "desc": "E4y (track 0) and E7y (track 1) waveform select for y = 0..7 (0 sine, 1 ramp, 2 and 3 square, bit 2 = do not restart on a new note: 4..7 repeat 0..3 but keep the phase over a new note); per y a block of 6 rows: the note with E4y/E7y, three rows of 4A8 (vibrato) or 7A3 (tremolo), then a NEW NOTE with UAF (fine vibrato, same wave) or 7A3, then one more row of the effect",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": true,
+   "bpm": 200,
+   "initialSpeed": 4,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     48
+    ]
+   ],
+   "files": [
+    "n69_vibrato_tremolo_waves.events.json",
+    "n69_vibrato_tremolo_waves.ratio.events.json",
+    "n69_vibrato_tremolo_waves.golden.json",
+    "n69_vibrato_tremolo_waves.steps.json",
+    "n69_vibrato_tremolo_waves.canonical.json"
+   ],
+   "result": {
+    "events": 400,
+    "rows": 48,
+    "ended": true,
+    "endTime": 2.3999999999999995,
+    "finalState": "stopped",
+    "ratioDiffers": true
+   }
+  },
+  {
+   "name": "n70_sample_offset_memory",
+   "file": "n70_sample_offset_memory.cmod",
+   "group": "effects",
+   "desc": "9xx sample offset memory: 910 then 900 on a note reuses 0x10; a note-less 920 only updates the memory; 9FF, 901; a note row without 9xx gets no offset and keeps the memory; the same in effect column 2; track 1 has its own memory (a fresh track's 900 is offset 0)",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     16
+    ]
+   ],
+   "files": [
+    "n70_sample_offset_memory.events.json",
+    "n70_sample_offset_memory.golden.json",
+    "n70_sample_offset_memory.steps.json",
+    "n70_sample_offset_memory.canonical.json"
+   ],
+   "result": {
+    "events": 60,
+    "rows": 16,
+    "ended": true,
+    "endTime": 1.9200000000000008,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n71_retrig_table",
+   "file": "n71_retrig_table.cmod",
+   "group": "effects",
+   "desc": "Rxy retrigger volume table for every x = 0..F at interval 2 (x = 0 has no change on a fresh track; 1..5 subtract 1 2 4 8 16 /64, 6 = x11/16, 7 = x0.5, 8 none, 9..D add, E = x1.5, F = x2; start volumes chosen so nothing clamps), then the memory (R00 repeats both nibbles, Rx0 keeps the interval, R0y keeps x), clamping at 1 and at 0, and E9x leaving the Rxy memory alone",
+   "seconds": 5,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 8,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     24
+    ]
+   ],
+   "files": [
+    "n71_retrig_table.events.json",
+    "n71_retrig_table.golden.json",
+    "n71_retrig_table.steps.json",
+    "n71_retrig_table.canonical.json"
+   ],
+   "result": {
+    "events": 172,
+    "rows": 24,
+    "ended": true,
+    "endTime": 3.840000000000001,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n72_norm_header",
+   "file": "n72_norm_header.cmod",
+   "group": "normalise",
+   "desc": "load-time defaults of the header: initialSpeed 99 plays at 31 (clamp 1..31); currentSong without title and bpm (Untitled song, 120); no stepSize, currentInstrumentPage, activeInstrumentId, linearFrequency, patternRows; currentPatternId naming no pattern",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ]
+   ],
+   "files": [
+    "n72_norm_header.events.json",
+    "n72_norm_header.golden.json",
+    "n72_norm_header.steps.json",
+    "n72_norm_header.canonical.json"
+   ],
+   "result": {
+    "events": 6,
+    "rows": 4,
+    "ended": true,
+    "endTime": 2.5833333333333335,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n73_norm_speed_floor",
+   "file": "n73_norm_speed_floor.cmod",
+   "group": "normalise",
+   "desc": "initialSpeed 0 is a finite number: clamped to 1, NOT replaced by the default 6 (255 bpm: 9.8 ms rows)",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 255,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ]
+   ],
+   "files": [
+    "n73_norm_speed_floor.events.json",
+    "n73_norm_speed_floor.golden.json",
+    "n73_norm_speed_floor.steps.json",
+    "n73_norm_speed_floor.canonical.json"
+   ],
+   "result": {
+    "events": 6,
+    "rows": 4,
+    "ended": true,
+    "endTime": 0.039215686274509796,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n74_norm_speed_string",
+   "file": "n74_norm_speed_string.cmod",
+   "group": "normalise",
+   "desc": "initialSpeed \"8\" as a JSON string: not a finite number (no coercion), so the default speed 6 plays",
+   "seconds": 2,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 125,
+   "initialSpeed": 6,
+   "tracks": 1,
+   "patterns": [
+    [
+     "Pattern 1",
+     4
+    ]
+   ],
+   "files": [
+    "n74_norm_speed_string.events.json",
+    "n74_norm_speed_string.golden.json",
+    "n74_norm_speed_string.steps.json",
+    "n74_norm_speed_string.canonical.json"
+   ],
+   "result": {
+    "events": 6,
+    "rows": 4,
+    "ended": true,
+    "endTime": 0.48,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n75_norm_pattern_rows",
+   "file": "n75_norm_pattern_rows.cmod",
+   "group": "normalise",
+   "desc": "pattern rows after the DAW's clampPatternRows (round, 1..256, default 64): 300 -> 256 (a note on row 255 plays, rows 260 and 299 are kept but never play), 0 -> 1, 2.6 -> 3, \"12\" (a string) -> 64, null -> the header patternRows (8), missing -> 8, -5 -> 1",
+   "seconds": 6,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 255,
+   "initialSpeed": 1,
+   "tracks": 1,
+   "patterns": [
+    [
+     "rows 300",
+     8
+    ],
+    [
+     "rows 0",
+     8
+    ],
+    [
+     "rows 2.6",
+     8
+    ],
+    [
+     "rows \"12\"",
+     8
+    ],
+    [
+     "rows null",
+     8
+    ],
+    [
+     "rows missing",
+     8
+    ],
+    [
+     "rows -5",
+     8
+    ]
+   ],
+   "files": [
+    "n75_norm_pattern_rows.events.json",
+    "n75_norm_pattern_rows.golden.json",
+    "n75_norm_pattern_rows.steps.json",
+    "n75_norm_pattern_rows.canonical.json"
+   ],
+   "result": {
+    "events": 21,
+    "rows": 341,
+    "ended": true,
+    "endTime": 3.343137254901951,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  },
+  {
+   "name": "n76_norm_slots",
+   "file": "n76_norm_slots.cmod",
+   "group": "normalise",
+   "desc": "load-time normalisation of the slot list and the tracks: 135 slots (131..135 are dropped with their patch), slot 2 = null (a default slot), slot 3 without its own \"slot\" key, slot 4 naming a patch that is not in songPatches (silent), slot 5 numbered 3 (a duplicate slot number), a track without the \"interpolations\" key (stays without)",
+   "seconds": 4,
+   "loop": false,
+   "startSequence": 0,
+   "startRow": 0,
+   "pitchSensitive": false,
+   "bpm": 200,
+   "initialSpeed": 3,
+   "tracks": 2,
+   "patterns": [
+    [
+     "Pattern 1",
+     8
+    ]
+   ],
+   "files": [
+    "n76_norm_slots.events.json",
+    "n76_norm_slots.golden.json",
+    "n76_norm_slots.steps.json",
+    "n76_norm_slots.canonical.json"
+   ],
+   "result": {
+    "events": 27,
+    "rows": 8,
+    "ended": true,
+    "endTime": 0.3,
+    "finalState": "stopped",
+    "ratioDiffers": false
+   }
+  }
+ ],
+ "containers": [
+  "bom_plain_json.cmod",
+  "compact_json_zip.cmod",
+  "crlf_json_zip.cmod",
+  "minimal_data_descriptor.cmod",
+  "minimal_deflate.cmod",
+  "minimal_extra_entry_after.cmod",
+  "minimal_no_utf8_flag.cmod",
+  "minimal_stored.cmod",
+  "minimal_zip_comment.cmod",
+  "plain_json.cmod",
+  "python_deflate9.cmod",
+  "utf8_title.cmod",
+  "zip_directory_entry_first.cmod",
+  "zip_other_json_first.cmod",
+  "zip_without_json_name.cmod"
+ ],
+ "variants": {
+  "containers/bom_plain_json.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/compact_json_zip.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/crlf_json_zip.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/minimal_data_descriptor.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/minimal_deflate.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/minimal_extra_entry_after.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/minimal_no_utf8_flag.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/minimal_stored.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/minimal_zip_comment.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/plain_json.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/python_deflate9.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/utf8_title.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "differs",
+   "canonicalFile": "containers/utf8_title.canonical.json",
+   "title": "S\u00f8gne \u2013 \u591c \u266a \ud83c\udfb9"
+  },
+  "containers/zip_directory_entry_first.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/zip_other_json_first.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "containers/zip_without_json_name.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "versions/n04_cxx.v1.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same value as n04_cxx.canonical.json, other key order"
+  },
+  "versions/n04_cxx.v1.plain_json.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same value as n04_cxx.canonical.json, other key order"
+  },
+  "versions/n04_cxx.v2.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same value as n04_cxx.canonical.json, other key order"
+  },
+  "versions/n04_cxx.v3.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same value as n04_cxx.canonical.json, other key order"
+  },
+  "versions/n04_cxx.v4.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "versions/n04_cxx.v5_float_version.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "same as n04_cxx.canonical.json"
+  },
+  "unknown_keys.cmod": {
+   "events": "same as n04_cxx",
+   "canonical": "differs"
+  }
+ },
+ "followDaw": {
+  "empty_data.cmod": {
+   "files": [
+    "negative/empty_data.canonical.json",
+    "negative/empty_data.steps.json",
+    "negative/empty_data.events.json"
+   ],
+   "seconds": 3,
+   "events": 0,
+   "rows": 24,
+   "ended": false,
+   "patterns": [
+    {
+     "id": "00000000-0000-4000-8000-000000000000",
+     "rows": 64,
+     "tracks": 8,
+     "steps": 0
+    }
+   ],
+   "sequence": 1
+  },
+  "no_patterns.cmod": {
+   "files": [
+    "negative/no_patterns.canonical.json",
+    "negative/no_patterns.steps.json",
+    "negative/no_patterns.events.json"
+   ],
+   "seconds": 3,
+   "events": 0,
+   "rows": 16,
+   "ended": true,
+   "patterns": [
+    {
+     "id": "00000000-0000-4000-8000-000000000000",
+     "rows": 16,
+     "tracks": 8,
+     "steps": 0
+    }
+   ],
+   "sequence": 1
+  },
+  "sequence_unknown_ids.cmod": {
+   "files": [
+    "negative/sequence_unknown_ids.canonical.json",
+    "negative/sequence_unknown_ids.steps.json",
+    "negative/sequence_unknown_ids.events.json"
+   ],
+   "seconds": 3,
+   "events": 27,
+   "rows": 16,
+   "ended": true,
+   "patterns": [
+    {
+     "id": "e95613f9-a7b4-5888-a6fb-31de852c70cd",
+     "rows": 16,
+     "tracks": 1,
+     "steps": 8
+    }
+   ],
+   "sequence": 1
+  }
+ },
+ "daw": {
+  "repo": "another_synth",
+  "headWhenGenerated": "76a3e2222ea030ff6e4c22bb04293724de6b37f5",
+  "subject": "fix(native): native notes play at their own pitch, not clamped to the Amiga table",
+  "uncommittedChanges": [],
+  "uncommittedDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "fixCommit": "76a3e2222ea030ff6e4c22bb04293724de6b37f5",
+  "preFixCommit": "f88f996210c2d496a870ecdb0da8890edce4382f",
+  "modes": {
+   "events": "pre-fix DAW: NATIVE_PROFILE.periodDomainNotes = true on top of the fix commit (the same streams as the DAW at preFixCommit: Amiga period model, notes from MIDI 59 up clamp to 245.22 Hz)",
+   "ratio": "fixed DAW (periodDomainNotes false): equal temperament, 1/16 semitone per slide unit, vibrato in semitones"
+  }
+ },
+ "windowLimited": [
+  "n23_pos_jump_backward",
+  "n25_loop_wrap",
+  "n44_break_last_loop_on",
+  "n46_jump_self_loop_on",
+  "n48_jump_first_loop_on",
+  "n62_break_beyond_len_loop"
+ ],
+ "stoppedWithoutSongEnd": [
+  "n22_pos_jump_past_end",
+  "n50_jump_past_end_loop_on"
+ ],
+ "sizes": {
+  "files": 469,
+  "bytes": 3670537,
+  "limitBytes": 4000000
+ },
+ "trimmed": false
+}

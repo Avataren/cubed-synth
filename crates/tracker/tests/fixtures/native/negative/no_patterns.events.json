@@ -1,0 +1,60 @@
+{
+ "tool": "daw-harness dump_events 1",
+ "source": "no_patterns.cmod",
+ "moduleFormat": "native",
+ "options": {
+  "pitch": "daw",
+  "seconds": 3,
+  "loop": false,
+  "startSequence": 0,
+  "startRow": 0,
+  "lookahead": 0.5,
+  "clockStep": 0.1
+ },
+ "song": {
+  "title": "n04_cxx",
+  "author": "daw-harness",
+  "bpm": 125,
+  "initialSpeed": 6,
+  "sequence": [
+   "00000000-0000-4000-8000-000000000000"
+  ],
+  "patterns": [
+   {
+    "id": "00000000-0000-4000-8000-000000000000",
+    "rows": 16,
+    "tracks": 8,
+    "steps": 0
+   }
+  ],
+  "instrumentsPrepared": []
+ },
+ "songEnd": {
+  "ended": true,
+  "firedAtClock": 2.0000000000000004,
+  "endTime": 1.9200000000000008,
+  "finalState": "stopped"
+ },
+ "droppedAfterWindow": 0,
+ "rows": [
+  {"t":0,"order":0,"row":0,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.12,"order":0,"row":1,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.24,"order":0,"row":2,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.36,"order":0,"row":3,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.48,"order":0,"row":4,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.6,"order":0,"row":5,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.72,"order":0,"row":6,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.84,"order":0,"row":7,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":0.96,"order":0,"row":8,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":1.08,"order":0,"row":9,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":1.2000000000000002,"order":0,"row":10,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":1.3200000000000003,"order":0,"row":11,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":1.4400000000000004,"order":0,"row":12,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":1.5600000000000005,"order":0,"row":13,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":1.6800000000000006,"order":0,"row":14,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]},
+  {"t":1.8000000000000007,"order":0,"row":15,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,0]}
+ ],
+ "events": [
+
+ ]
+}

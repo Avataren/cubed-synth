@@ -1,0 +1,58 @@
+{
+ "tool": "daw-harness dump_events 1",
+ "source": "n22_pos_jump_past_end.cmod",
+ "moduleFormat": "native",
+ "options": {
+  "pitch": "daw",
+  "seconds": 4,
+  "loop": false,
+  "startSequence": 0,
+  "startRow": 0,
+  "lookahead": 0.5,
+  "clockStep": 0.1
+ },
+ "song": {
+  "title": "n22_pos_jump_past_end",
+  "author": "daw-harness",
+  "bpm": 125,
+  "initialSpeed": 6,
+  "sequence": [
+   "7318a1e9-549e-50b5-9cd3-b07f0b1e891d",
+   "45621156-989d-51d7-ba11-914c182c1dd2"
+  ],
+  "patterns": [
+   {
+    "id": "7318a1e9-549e-50b5-9cd3-b07f0b1e891d",
+    "rows": 4,
+    "tracks": 1,
+    "steps": 3
+   },
+   {
+    "id": "45621156-989d-51d7-ba11-914c182c1dd2",
+    "rows": 4,
+    "tracks": 1,
+    "steps": 1
+   }
+  ],
+  "instrumentsPrepared": [
+   "01"
+  ]
+ },
+ "songEnd": {
+  "ended": false,
+  "firedAtClock": null,
+  "endTime": null,
+  "finalState": "stopped"
+ },
+ "droppedAfterWindow": 0,
+ "rows": [
+  {"t":0,"order":0,"row":0,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,3]},
+  {"t":0.12,"order":0,"row":1,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[3,4]}
+ ],
+ "events": [
+  {"k":"noteOn","t":0,"track":0,"inst":"01","midi":36,"vel":127,"freq":65.40639132514966,"pan":null,"offset":null,"tick":0.02,"seq":0,"order":0,"row":0,"pat":"7318a1e9-549e-50b5-9cd3-b07f0b1e891d"},
+  {"k":"volume","t":0,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":1,"order":0,"row":0,"pat":"7318a1e9-549e-50b5-9cd3-b07f0b1e891d"},
+  {"k":"pitch","t":0,"track":0,"inst":"01","voice":-1,"freq":65.40639132514966,"ramp":null,"src":null,"seq":2,"order":0,"row":0,"pat":"7318a1e9-549e-50b5-9cd3-b07f0b1e891d"},
+  {"k":"pitch","t":0.12,"track":0,"inst":"01","voice":-1,"freq":65.40639132514966,"ramp":null,"src":null,"seq":3,"order":0,"row":1,"pat":"7318a1e9-549e-50b5-9cd3-b07f0b1e891d"}
+ ]
+}

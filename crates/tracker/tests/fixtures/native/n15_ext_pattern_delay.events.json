@@ -1,0 +1,86 @@
+{
+ "tool": "daw-harness dump_events 1",
+ "source": "n15_ext_pattern_delay.cmod",
+ "moduleFormat": "native",
+ "options": {
+  "pitch": "daw",
+  "seconds": 5,
+  "loop": false,
+  "startSequence": 0,
+  "startRow": 0,
+  "lookahead": 0.5,
+  "clockStep": 0.1
+ },
+ "song": {
+  "title": "n15_ext_pattern_delay",
+  "author": "daw-harness",
+  "bpm": 125,
+  "initialSpeed": 6,
+  "sequence": [
+   "8df054db-f8e7-5d41-a7b4-622090b59c8f"
+  ],
+  "patterns": [
+   {
+    "id": "8df054db-f8e7-5d41-a7b4-622090b59c8f",
+    "rows": 8,
+    "tracks": 2,
+    "steps": 9
+   }
+  ],
+  "instrumentsPrepared": [
+   "01"
+  ]
+ },
+ "songEnd": {
+  "ended": true,
+  "firedAtClock": 1.4000000000000001,
+  "endTime": 1.3200000000000003,
+  "finalState": "stopped"
+ },
+ "droppedAfterWindow": 0,
+ "rows": [
+  {"t":0,"order":0,"row":0,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,11]},
+  {"t":0.12,"order":0,"row":1,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[11,17]},
+  {"t":0.24,"order":0,"row":1,"repeat":true,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[17,17]},
+  {"t":0.36,"order":0,"row":1,"repeat":true,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[17,17]},
+  {"t":0.48,"order":0,"row":2,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[17,23]},
+  {"t":0.6,"order":0,"row":3,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[23,24]},
+  {"t":0.72,"order":0,"row":3,"repeat":true,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[24,24]},
+  {"t":0.84,"order":0,"row":4,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[24,30]},
+  {"t":0.96,"order":0,"row":5,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[30,30]},
+  {"t":1.08,"order":0,"row":6,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[30,30]},
+  {"t":1.2000000000000002,"order":0,"row":7,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[30,30]}
+ ],
+ "events": [
+  {"k":"noteOn","t":0,"track":0,"inst":"01","midi":36,"vel":127,"freq":65.40639132514966,"pan":null,"offset":null,"tick":0.02,"seq":0,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":1,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0,"track":0,"inst":"01","voice":-1,"freq":65.40639132514966,"ramp":null,"src":null,"seq":2,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.02,"track":0,"inst":"01","voice":-1,"freq":65.40639132514966,"ramp":null,"src":null,"seq":3,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.04,"track":0,"inst":"01","voice":-1,"freq":63.459151517396165,"ramp":null,"src":null,"seq":4,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.06,"track":0,"inst":"01","voice":-1,"freq":63.31415528564871,"ramp":null,"src":null,"seq":5,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.08,"track":0,"inst":"01","voice":-1,"freq":64.94649619910032,"ramp":null,"src":null,"seq":6,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.1,"track":0,"inst":"01","voice":-1,"freq":67.14988256091317,"ramp":null,"src":null,"seq":7,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"noteOn","t":0,"track":1,"inst":"01","midi":48,"vel":127,"freq":130.8127826502993,"pan":null,"offset":null,"tick":0.02,"seq":8,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0,"track":1,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":9,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0,"track":1,"inst":"01","voice":-1,"freq":130.8127826502993,"ramp":null,"src":null,"seq":10,"order":0,"row":0,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"noteOn","t":0.12,"track":0,"inst":"01","midi":40,"vel":127,"freq":82.4068892282175,"pan":null,"offset":null,"tick":0.02,"seq":11,"order":0,"row":1,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0.12,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":12,"order":0,"row":1,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.12,"track":0,"inst":"01","voice":-1,"freq":82.4068892282175,"ramp":null,"src":null,"seq":13,"order":0,"row":1,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"noteOn","t":0.12,"track":1,"inst":"01","midi":52,"vel":127,"freq":164.81377845643496,"pan":null,"offset":null,"tick":0.02,"seq":14,"order":0,"row":1,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0.12,"track":1,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":15,"order":0,"row":1,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.12,"track":1,"inst":"01","voice":-1,"freq":164.81377845643496,"ramp":null,"src":null,"seq":16,"order":0,"row":1,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"noteOn","t":0.48,"track":0,"inst":"01","midi":43,"vel":127,"freq":97.99885899543733,"pan":null,"offset":null,"tick":0.02,"seq":17,"order":0,"row":2,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0.48,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":18,"order":0,"row":2,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.48,"track":0,"inst":"01","voice":-1,"freq":97.99885899543733,"ramp":null,"src":null,"seq":19,"order":0,"row":2,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"noteOn","t":0.48,"track":1,"inst":"01","midi":55,"vel":127,"freq":195.99771799087463,"pan":null,"offset":null,"tick":0.02,"seq":20,"order":0,"row":2,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0.48,"track":1,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":21,"order":0,"row":2,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.48,"track":1,"inst":"01","voice":-1,"freq":195.99771799087463,"ramp":null,"src":null,"seq":22,"order":0,"row":2,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.6,"track":0,"inst":"01","voice":-1,"freq":97.99885899543733,"ramp":null,"src":null,"seq":23,"order":0,"row":3,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"noteOn","t":0.84,"track":0,"inst":"01","midi":45,"vel":127,"freq":110,"pan":null,"offset":null,"tick":0.02,"seq":24,"order":0,"row":4,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0.84,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":25,"order":0,"row":4,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.84,"track":0,"inst":"01","voice":-1,"freq":110,"ramp":null,"src":null,"seq":26,"order":0,"row":4,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"noteOn","t":0.84,"track":1,"inst":"01","midi":57,"vel":127,"freq":220,"pan":null,"offset":null,"tick":0.02,"seq":27,"order":0,"row":4,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"volume","t":0.84,"track":1,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":28,"order":0,"row":4,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"},
+  {"k":"pitch","t":0.84,"track":1,"inst":"01","voice":-1,"freq":220,"ramp":null,"src":null,"seq":29,"order":0,"row":4,"pat":"8df054db-f8e7-5d41-a7b4-622090b59c8f"}
+ ]
+}

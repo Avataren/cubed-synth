@@ -1,0 +1,55 @@
+{
+ "tool": "daw-harness dump_events 1",
+ "source": "n74_norm_speed_string.cmod",
+ "moduleFormat": "native",
+ "options": {
+  "pitch": "daw",
+  "seconds": 2,
+  "loop": false,
+  "startSequence": 0,
+  "startRow": 0,
+  "lookahead": 0.5,
+  "clockStep": 0.1
+ },
+ "song": {
+  "title": "n74_norm_speed_string",
+  "author": "daw-harness",
+  "bpm": 125,
+  "initialSpeed": 6,
+  "sequence": [
+   "82df28d2-4983-5aa1-9468-eb8364e3c995"
+  ],
+  "patterns": [
+   {
+    "id": "82df28d2-4983-5aa1-9468-eb8364e3c995",
+    "rows": 4,
+    "tracks": 1,
+    "steps": 2
+   }
+  ],
+  "instrumentsPrepared": [
+   "01"
+  ]
+ },
+ "songEnd": {
+  "ended": true,
+  "firedAtClock": 0.5,
+  "endTime": 0.48,
+  "finalState": "stopped"
+ },
+ "droppedAfterWindow": 0,
+ "rows": [
+  {"t":0,"order":0,"row":0,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[0,3]},
+  {"t":0.12,"order":0,"row":1,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[3,3]},
+  {"t":0.24,"order":0,"row":2,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[3,6]},
+  {"t":0.36,"order":0,"row":3,"speed":6,"bpm":125,"rowSec":0.12,"tickSec":0.02,"ev":[6,6]}
+ ],
+ "events": [
+  {"k":"noteOn","t":0,"track":0,"inst":"01","midi":36,"vel":127,"freq":65.40639132514966,"pan":null,"offset":null,"tick":0.02,"seq":0,"order":0,"row":0,"pat":"82df28d2-4983-5aa1-9468-eb8364e3c995"},
+  {"k":"volume","t":0,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":1,"order":0,"row":0,"pat":"82df28d2-4983-5aa1-9468-eb8364e3c995"},
+  {"k":"pitch","t":0,"track":0,"inst":"01","voice":-1,"freq":65.40639132514966,"ramp":null,"src":null,"seq":2,"order":0,"row":0,"pat":"82df28d2-4983-5aa1-9468-eb8364e3c995"},
+  {"k":"noteOn","t":0.24,"track":0,"inst":"01","midi":40,"vel":127,"freq":82.4068892282175,"pan":null,"offset":null,"tick":0.02,"seq":3,"order":0,"row":2,"pat":"82df28d2-4983-5aa1-9468-eb8364e3c995"},
+  {"k":"volume","t":0.24,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":4,"order":0,"row":2,"pat":"82df28d2-4983-5aa1-9468-eb8364e3c995"},
+  {"k":"pitch","t":0.24,"track":0,"inst":"01","voice":-1,"freq":82.4068892282175,"ramp":null,"src":null,"seq":5,"order":0,"row":2,"pat":"82df28d2-4983-5aa1-9468-eb8364e3c995"}
+ ]
+}

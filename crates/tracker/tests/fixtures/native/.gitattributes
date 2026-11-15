@@ -1,0 +1,3 @@
+# Fixtures are parsed as JSON or compared as bytes: git must not touch their line endings.
+*.json -text
+*.cmod -text

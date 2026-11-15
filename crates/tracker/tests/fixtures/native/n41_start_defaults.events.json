@@ -1,0 +1,72 @@
+{
+ "tool": "daw-harness dump_events 1",
+ "source": "n41_start_defaults.cmod",
+ "moduleFormat": "native",
+ "options": {
+  "pitch": "daw",
+  "seconds": 6,
+  "loop": false,
+  "startSequence": 0,
+  "startRow": 0,
+  "lookahead": 0.5,
+  "clockStep": 0.1
+ },
+ "song": {
+  "title": "n41_start_defaults",
+  "author": "daw-harness",
+  "bpm": 100,
+  "initialSpeed": 4,
+  "sequence": [
+   "11295cf9-d7e3-5874-8a36-ff2b518fb2bf",
+   "a8584f4e-8666-55df-acc5-d19eaff358e4"
+  ],
+  "patterns": [
+   {
+    "id": "11295cf9-d7e3-5874-8a36-ff2b518fb2bf",
+    "rows": 4,
+    "tracks": 1,
+    "steps": 2
+   },
+   {
+    "id": "a8584f4e-8666-55df-acc5-d19eaff358e4",
+    "rows": 4,
+    "tracks": 1,
+    "steps": 2
+   }
+  ],
+  "instrumentsPrepared": [
+   "01"
+  ]
+ },
+ "songEnd": {
+  "ended": true,
+  "firedAtClock": 0.8999999999999999,
+  "endTime": 0.8472222222222223,
+  "finalState": "stopped"
+ },
+ "droppedAfterWindow": 0,
+ "rows": [
+  {"t":0,"order":0,"row":0,"speed":5,"bpm":100,"rowSec":0.125,"tickSec":0.025,"ev":[0,3]},
+  {"t":0.125,"order":0,"row":1,"speed":5,"bpm":100,"rowSec":0.125,"tickSec":0.025,"ev":[3,3]},
+  {"t":0.25,"order":0,"row":2,"speed":5,"bpm":100,"rowSec":0.125,"tickSec":0.025,"ev":[3,6]},
+  {"t":0.375,"order":0,"row":3,"speed":5,"bpm":100,"rowSec":0.125,"tickSec":0.025,"ev":[6,6]},
+  {"t":0.5,"order":1,"row":0,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[6,9]},
+  {"t":0.5868055555555556,"order":1,"row":1,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[9,9]},
+  {"t":0.6736111111111112,"order":1,"row":2,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[9,12]},
+  {"t":0.7604166666666667,"order":1,"row":3,"speed":5,"bpm":144,"rowSec":0.08680555555555555,"tickSec":0.017361111111111112,"ev":[12,12]}
+ ],
+ "events": [
+  {"k":"noteOn","t":0,"track":0,"inst":"01","midi":36,"vel":127,"freq":65.40639132514966,"pan":null,"offset":null,"tick":0.025,"seq":0,"order":0,"row":0,"pat":"11295cf9-d7e3-5874-8a36-ff2b518fb2bf"},
+  {"k":"volume","t":0,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":1,"order":0,"row":0,"pat":"11295cf9-d7e3-5874-8a36-ff2b518fb2bf"},
+  {"k":"pitch","t":0,"track":0,"inst":"01","voice":-1,"freq":65.40639132514966,"ramp":null,"src":null,"seq":2,"order":0,"row":0,"pat":"11295cf9-d7e3-5874-8a36-ff2b518fb2bf"},
+  {"k":"noteOn","t":0.25,"track":0,"inst":"01","midi":40,"vel":127,"freq":82.4068892282175,"pan":null,"offset":null,"tick":0.025,"seq":3,"order":0,"row":2,"pat":"11295cf9-d7e3-5874-8a36-ff2b518fb2bf"},
+  {"k":"volume","t":0.25,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":4,"order":0,"row":2,"pat":"11295cf9-d7e3-5874-8a36-ff2b518fb2bf"},
+  {"k":"pitch","t":0.25,"track":0,"inst":"01","voice":-1,"freq":82.4068892282175,"ramp":null,"src":null,"seq":5,"order":0,"row":2,"pat":"11295cf9-d7e3-5874-8a36-ff2b518fb2bf"},
+  {"k":"noteOn","t":0.5,"track":0,"inst":"01","midi":43,"vel":127,"freq":97.99885899543733,"pan":null,"offset":null,"tick":0.017361111111111112,"seq":6,"order":1,"row":0,"pat":"a8584f4e-8666-55df-acc5-d19eaff358e4"},
+  {"k":"volume","t":0.5,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":7,"order":1,"row":0,"pat":"a8584f4e-8666-55df-acc5-d19eaff358e4"},
+  {"k":"pitch","t":0.5,"track":0,"inst":"01","voice":-1,"freq":97.99885899543733,"ramp":null,"src":null,"seq":8,"order":1,"row":0,"pat":"a8584f4e-8666-55df-acc5-d19eaff358e4"},
+  {"k":"noteOn","t":0.6736111111111112,"track":0,"inst":"01","midi":48,"vel":127,"freq":130.8127826502993,"pan":null,"offset":null,"tick":0.017361111111111112,"seq":9,"order":1,"row":2,"pat":"a8584f4e-8666-55df-acc5-d19eaff358e4"},
+  {"k":"volume","t":0.6736111111111112,"track":0,"inst":"01","voice":-1,"vol":1,"ramp":"step","seq":10,"order":1,"row":2,"pat":"a8584f4e-8666-55df-acc5-d19eaff358e4"},
+  {"k":"pitch","t":0.6736111111111112,"track":0,"inst":"01","voice":-1,"freq":130.8127826502993,"ramp":null,"src":null,"seq":11,"order":1,"row":2,"pat":"a8584f4e-8666-55df-acc5-d19eaff358e4"}
+ ]
+}

@@ -1,0 +1,489 @@
+{
+ "metadata": {
+  "id": "123e4567-e89b-12d3-a456-426614174002",
+  "name": "E. Piano 1",
+  "created": 1763766554328,
+  "modified": 1764351316902,
+  "version": 1,
+  "category": "Factory/FM/Keys"
+ },
+ "synthState": {
+  "layout": {
+   "voiceCount": 8,
+   "canonicalVoice": {
+    "id": 0,
+    "nodes": {
+     "oscillator": [
+      {
+       "id": "610a373d-82fa-4809-9833-28681e592732",
+       "type": "oscillator",
+       "name": "Tine Carrier"
+      },
+      {
+       "id": "9842e472-7634-4b95-a83d-157c09362734",
+       "type": "oscillator",
+       "name": "Body Carrier"
+      },
+      {
+       "id": "313d4891-9512-4226-bf6b-f89a91832733",
+       "type": "oscillator",
+       "name": "Body Modulator"
+      },
+      {
+       "id": "52e5055b-4861-4608-8e89-145c264a2731",
+       "type": "oscillator",
+       "name": "Tine Modulator (Ratio 14)"
+      }
+     ],
+     "wavetable_oscillator": [],
+     "filter": [],
+     "envelope": [
+      {
+       "id": "2418e535-3c13-43c2-b14e-966967742735",
+       "type": "envelope",
+       "name": "Tine Pluck Env"
+      },
+      {
+       "id": "1259e884-2558-4545-912f-876a16622736",
+       "type": "envelope",
+       "name": "Main Piano Env"
+      }
+     ],
+     "lfo": [],
+     "mixer": [
+      {
+       "id": "74668212-3212-4522-8612-524125512737",
+       "type": "mixer",
+       "name": "Mixer"
+      }
+     ],
+     "noise": [],
+     "sampler": [],
+     "glide": [
+      {
+       "id": "92151251-2215-4661-8661-625125122739",
+       "type": "glide",
+       "name": "Glide"
+      }
+     ],
+     "global_frequency": [
+      {
+       "id": "11255211-1251-4112-8112-152215212740",
+       "type": "global_frequency",
+       "name": "Global Frequency"
+      }
+     ],
+     "global_velocity": [
+      {
+       "id": "35122551-5125-4551-8551-255125122741",
+       "type": "global_velocity",
+       "name": "Global Velocity"
+      }
+     ],
+     "convolver": [
+      {
+       "id": "10003",
+       "type": "convolver",
+       "name": "Convolver"
+      }
+     ],
+     "delay": [
+      {
+       "id": "10001",
+       "type": "delay",
+       "name": "Delay"
+      }
+     ],
+     "gatemixer": [
+      {
+       "id": "83271221-1255-4221-8221-155212512738",
+       "type": "gatemixer",
+       "name": "Gate Mixer"
+      }
+     ],
+     "arpeggiator_generator": [],
+     "chorus": [
+      {
+       "id": "10000",
+       "type": "chorus",
+       "name": "Chorus"
+      }
+     ],
+     "limiter": [
+      {
+       "id": "10004",
+       "type": "limiter",
+       "name": "Limiter"
+      }
+     ],
+     "freeverb": [
+      {
+       "id": "10002",
+       "type": "freeverb",
+       "name": "Reverb"
+      }
+     ],
+     "compressor": [
+      {
+       "id": "10005",
+       "type": "compressor",
+       "name": "Compressor"
+      }
+     ],
+     "saturation": [
+      {
+       "id": "10006",
+       "type": "saturation",
+       "name": "Saturation"
+      }
+     ],
+     "bitcrusher": [
+      {
+       "id": "10007",
+       "type": "bitcrusher",
+       "name": "Bitcrusher"
+      }
+     ]
+    },
+    "connections": [
+     {
+      "fromId": "11255211-1251-4112-8112-152215212740",
+      "toId": "92151251-2215-4661-8661-625125122739",
+      "target": 0,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "83271221-1255-4221-8221-155212512738",
+      "toId": "2418e535-3c13-43c2-b14e-966967742735",
+      "target": 26,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "52e5055b-4861-4608-8e89-145c264a2731",
+      "toId": "610a373d-82fa-4809-9833-28681e592732",
+      "target": 13,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "1259e884-2558-4545-912f-876a16622736",
+      "toId": "9842e472-7634-4b95-a83d-157c09362734",
+      "target": 17,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "92151251-2215-4661-8661-625125122739",
+      "toId": "610a373d-82fa-4809-9833-28681e592732",
+      "target": 9,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "2418e535-3c13-43c2-b14e-966967742735",
+      "toId": "52e5055b-4861-4608-8e89-145c264a2731",
+      "target": 17,
+      "amount": 2,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "83271221-1255-4221-8221-155212512738",
+      "toId": "92151251-2215-4661-8661-625125122739",
+      "target": 26,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "92151251-2215-4661-8661-625125122739",
+      "toId": "313d4891-9512-4226-bf6b-f89a91832733",
+      "target": 9,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "610a373d-82fa-4809-9833-28681e592732",
+      "toId": "74668212-3212-4522-8612-524125512737",
+      "target": 0,
+      "amount": 0.5,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "92151251-2215-4661-8661-625125122739",
+      "toId": "52e5055b-4861-4608-8e89-145c264a2731",
+      "target": 9,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "1259e884-2558-4545-912f-876a16622736",
+      "toId": "610a373d-82fa-4809-9833-28681e592732",
+      "target": 17,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "83271221-1255-4221-8221-155212512738",
+      "toId": "1259e884-2558-4545-912f-876a16622736",
+      "target": 26,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "9842e472-7634-4b95-a83d-157c09362734",
+      "toId": "74668212-3212-4522-8612-524125512737",
+      "target": 0,
+      "amount": 0.5,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "92151251-2215-4661-8661-625125122739",
+      "toId": "9842e472-7634-4b95-a83d-157c09362734",
+      "target": 9,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "35122551-5125-4551-8551-255125122741",
+      "toId": "313d4891-9512-4226-bf6b-f89a91832733",
+      "target": 17,
+      "amount": 2.5,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "1259e884-2558-4545-912f-876a16622736",
+      "toId": "74668212-3212-4522-8612-524125512737",
+      "target": 17,
+      "amount": 1,
+      "modulationType": 0,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "313d4891-9512-4226-bf6b-f89a91832733",
+      "toId": "9842e472-7634-4b95-a83d-157c09362734",
+      "target": 13,
+      "amount": 1,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "35122551-5125-4551-8551-255125122741",
+      "toId": "52e5055b-4861-4608-8e89-145c264a2731",
+      "target": 17,
+      "amount": 4,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     },
+     {
+      "fromId": "1259e884-2558-4545-912f-876a16622736",
+      "toId": "313d4891-9512-4226-bf6b-f89a91832733",
+      "target": 17,
+      "amount": 0.6000000238418579,
+      "modulationType": 2,
+      "modulationTransformation": 0
+     }
+    ]
+   },
+   "globalNodes": {}
+  },
+  "oscillators": {
+   "52e5055b-4861-4608-8e89-145c264a2731": {
+    "id": "52e5055b-4861-4608-8e89-145c264a2731",
+    "phase_mod_amount": 0,
+    "freq_mod_amount": 0,
+    "detune_oct": 3,
+    "detune_semi": 10,
+    "detune_cents": -31,
+    "detune": 4569,
+    "hard_sync": false,
+    "gain": 0,
+    "feedback_amount": 0,
+    "waveform": 0,
+    "active": true,
+    "unison_voices": 1,
+    "spread": 0,
+    "wave_index": 0
+   },
+   "610a373d-82fa-4809-9833-28681e592732": {
+    "id": "610a373d-82fa-4809-9833-28681e592732",
+    "phase_mod_amount": 4,
+    "freq_mod_amount": 0,
+    "detune_oct": 0,
+    "detune_semi": 0,
+    "detune_cents": 0,
+    "detune": 0,
+    "hard_sync": false,
+    "gain": 0,
+    "feedback_amount": 0,
+    "waveform": 0,
+    "active": true,
+    "unison_voices": 1,
+    "spread": 0,
+    "wave_index": 0
+   },
+   "313d4891-9512-4226-bf6b-f89a91832733": {
+    "id": "313d4891-9512-4226-bf6b-f89a91832733",
+    "phase_mod_amount": 0,
+    "freq_mod_amount": 0,
+    "detune_oct": 0,
+    "detune_semi": 0,
+    "detune_cents": 0,
+    "detune": 0,
+    "hard_sync": false,
+    "gain": 0,
+    "feedback_amount": 0,
+    "waveform": 0,
+    "active": true,
+    "unison_voices": 1,
+    "spread": 0,
+    "wave_index": 0
+   },
+   "9842e472-7634-4b95-a83d-157c09362734": {
+    "id": "9842e472-7634-4b95-a83d-157c09362734",
+    "phase_mod_amount": 2.5,
+    "freq_mod_amount": 0,
+    "detune_oct": 0,
+    "detune_semi": 0,
+    "detune_cents": 2,
+    "detune": 2,
+    "hard_sync": false,
+    "gain": 0,
+    "feedback_amount": 0,
+    "waveform": 0,
+    "active": true,
+    "unison_voices": 1,
+    "spread": 0,
+    "wave_index": 0
+   }
+  },
+  "wavetableOscillators": {},
+  "filters": {},
+  "envelopes": {
+   "2418e535-3c13-43c2-b14e-966967742735": {
+    "id": "2418e535-3c13-43c2-b14e-966967742735",
+    "attack": 0,
+    "decay": 0.15,
+    "sustain": 0,
+    "release": 0.1,
+    "active": true,
+    "attackCurve": 0,
+    "decayCurve": -4,
+    "releaseCurve": 0
+   },
+   "1259e884-2558-4545-912f-876a16622736": {
+    "id": "1259e884-2558-4545-912f-876a16622736",
+    "attack": 0,
+    "decay": 3.5,
+    "sustain": 0,
+    "release": 0.4,
+    "active": true,
+    "attackCurve": 0,
+    "decayCurve": -2,
+    "releaseCurve": 0
+   }
+  },
+  "lfos": {},
+  "samplers": {},
+  "glides": {
+   "92151251-2215-4661-8661-625125122739": {
+    "id": "92151251-2215-4661-8661-625125122739",
+    "time": 0,
+    "active": true
+   }
+  },
+  "convolvers": {
+   "10003": {
+    "id": "10003",
+    "wetMix": 0.1,
+    "active": false,
+    "generator": {
+     "type": "hall",
+     "decayTime": 2,
+     "size": 0.8,
+     "sampleRate": 48000
+    }
+   }
+  },
+  "delays": {},
+  "choruses": {
+   "10000": {
+    "id": "10000",
+    "active": true,
+    "baseDelayMs": 12,
+    "depthMs": 3,
+    "lfoRateHz": 0.8,
+    "feedback": 0,
+    "feedback_filter": 0.5,
+    "mix": 0.4,
+    "stereoPhaseOffsetDeg": 90
+   }
+  },
+  "reverbs": {},
+  "compressors": {
+   "10005": {
+    "id": "10005",
+    "active": true,
+    "thresholdDb": -12,
+    "ratio": 4,
+    "attackMs": 10,
+    "releaseMs": 80,
+    "makeupGainDb": 3,
+    "mix": 0.5
+   }
+  },
+  "saturations": {
+   "10006": {
+    "id": "10006",
+    "active": false,
+    "drive": 2,
+    "mix": 0.5
+   }
+  },
+  "bitcrushers": {
+   "10007": {
+    "id": "10007",
+    "active": false,
+    "bits": 12,
+    "downsampleFactor": 4,
+    "mix": 0.5
+   }
+  },
+  "noise": {
+   "noiseType": 1,
+   "cutoff": 0.5,
+   "gain": 0,
+   "is_enabled": false
+  },
+  "velocity": {
+   "sensitivity": 1,
+   "randomize": 0,
+   "active": true
+  },
+  "macros": {
+   "values": [
+    0,
+    0.5,
+    1,
+    0
+   ],
+   "routes": []
+  }
+ },
+ "audioAssets": {}
+}
