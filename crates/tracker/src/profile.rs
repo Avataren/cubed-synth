@@ -4,8 +4,11 @@
 use crate::pitch::PitchModel;
 
 /// What an effect does, independent of the format's numbering.
+///
+/// Public (through `cubed_tracker::native`) because a native song's parsed
+/// cell holds one; the playback code that acts on it stays crate-private.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EffectType {
+pub enum EffectType {
     Arpeggio,
     PortaUp,
     PortaDown,
@@ -67,7 +70,7 @@ impl EffectType {
 
 /// Extended (Exy / Sxy) subcommands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ExtSub {
+pub enum ExtSub {
     FilterToggle,
     FinePortaUp,
     FinePortaDown,
@@ -86,8 +89,75 @@ pub(crate) enum ExtSub {
     InvertLoop,
 }
 
+impl EffectType {
+    /// The DAW's name for the effect (`EffectType` in its `types.ts`), as its
+    /// step dumps spell it.
+    #[cfg_attr(not(feature = "native"), allow(dead_code))]
+    pub fn daw_name(self) -> &'static str {
+        use EffectType::*;
+        match self {
+            Arpeggio => "arpeggio",
+            PortaUp => "portaUp",
+            PortaDown => "portaDown",
+            TonePorta => "tonePorta",
+            Vibrato => "vibrato",
+            TonePortaVol => "tonePortaVol",
+            VibratoVol => "vibratoVol",
+            Tremolo => "tremolo",
+            SetPan => "setPan",
+            SampleOffset => "sampleOffset",
+            VolSlide => "volSlide",
+            PosJump => "posJump",
+            SetVolume => "setVolume",
+            PatBreak => "patBreak",
+            ExtEffect => "extEffect",
+            SetGlobalVol => "setGlobalVol",
+            GlobalVolSlide => "globalVolSlide",
+            KeyOff => "keyOff",
+            PanSlide => "panSlide",
+            RetrigVol => "retrigVol",
+            Tremor => "tremor",
+            FineVibrato => "fineVibrato",
+            SetVibratoWave => "setVibratoWave",
+            SetTremoloWave => "setTremoloWave",
+            FinePortaUp => "finePortaUp",
+            FinePortaDown => "finePortaDown",
+            ExtraFinePorta => "extraFinePorta",
+            SetEnvelopePos => "setEnvelopePos",
+            NoteCut => "noteCut",
+            NoteDelay => "noteDelay",
+            PatDelay => "patDelay",
+        }
+    }
+}
+
 impl ExtSub {
-    fn effect_type(self) -> EffectType {
+    /// The DAW's name for the subcommand (`ExtendedEffectSubtype`).
+    #[cfg_attr(not(feature = "native"), allow(dead_code))]
+    pub fn daw_name(self) -> &'static str {
+        match self {
+            ExtSub::FilterToggle => "filterToggle",
+            ExtSub::FinePortaUp => "finePortaUp",
+            ExtSub::FinePortaDown => "finePortaDown",
+            ExtSub::GlissandoCtrl => "glissandoCtrl",
+            ExtSub::VibratoWave => "vibratoWave",
+            ExtSub::SetFinetune => "setFinetune",
+            ExtSub::PatLoop => "patLoop",
+            ExtSub::TremoloWave => "tremoloWave",
+            ExtSub::SetPan => "setPan",
+            ExtSub::Retrigger => "retrigger",
+            ExtSub::FineVolUp => "fineVolUp",
+            ExtSub::FineVolDown => "fineVolDown",
+            ExtSub::NoteCut => "noteCut",
+            ExtSub::NoteDelay => "noteDelay",
+            ExtSub::PatDelay => "patDelay",
+            ExtSub::InvertLoop => "invertLoop",
+        }
+    }
+}
+
+impl ExtSub {
+    pub(crate) fn effect_type(self) -> EffectType {
         use EffectType as E;
         match self {
             ExtSub::FinePortaUp => E::FinePortaUp,
@@ -111,7 +181,7 @@ impl ExtSub {
 
 /// A decoded effect: its behaviour and the parameter's two nibbles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Effect {
+pub struct Effect {
     pub kind: EffectType,
     pub x: u8,
     pub y: u8,
@@ -119,7 +189,7 @@ pub(crate) struct Effect {
 }
 
 impl Effect {
-    pub(crate) fn param(&self) -> u8 {
+    pub fn param(&self) -> u8 {
         (self.x << 4) | self.y
     }
 }
@@ -134,7 +204,7 @@ pub(crate) enum Decoded {
 }
 
 /// The shared MOD/XM Exy numbering.
-const MOD_EXTENDED: [Option<ExtSub>; 16] = [
+pub(crate) const MOD_EXTENDED: [Option<ExtSub>; 16] = [
     Some(ExtSub::FilterToggle),
     Some(ExtSub::FinePortaUp),
     Some(ExtSub::FinePortaDown),
@@ -389,6 +459,36 @@ impl Profile {
             f00_stops_song: false,
             filter_toggle_command: false,
             ..Profile::protracker(false)
+        }
+    }
+
+    /// The native synth song (the DAW's `NATIVE_PROFILE`): ProTracker's
+    /// numbering and semantics inside three overrides (volume slides remember
+    /// their last parameter, F00 is speed 1 rather than a stop).
+    ///
+    /// `daw_quirks` is always true: it means "the DAW's semantics", which a
+    /// native song always follows, and the mirrored player code reads it for
+    /// things that have nothing to do with pitch. `daw_pitch` selects the
+    /// pitch model alone: false plays every note at its own equal-tempered
+    /// pitch ([`PitchModel::Continuous`]); true is the DAW as it was before its
+    /// commit 76a3e222 fixed this (a note from MIDI 59 up clamped to 245.22 Hz
+    /// by the Amiga period table, an arpeggio past the table at 0 Hz), kept
+    /// as the oracle for the harness's `daw` streams and for nothing else.
+    #[cfg_attr(not(feature = "native"), allow(dead_code))]
+    pub(crate) fn native(daw_pitch: bool) -> Profile {
+        Profile {
+            pitch: if daw_pitch {
+                PitchModel::Amiga {
+                    amiga_limits: true,
+                    wraps_to_dc: true,
+                }
+            } else {
+                PitchModel::Continuous
+            },
+            volume_slide_has_memory: true,
+            f00_stops_song: false,
+            daw_quirks: true,
+            ..Profile::protracker(true)
         }
     }
 

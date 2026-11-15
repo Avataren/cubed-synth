@@ -9,15 +9,43 @@ authors.workspace = true
 repository.workspace = true
 
 [features]
-default = ["adlib", "edit"]
+default = ["adlib", "edit", "native"]
 # S3M AdLib instruments, on a cubed-opl OPL2.
 adlib = ["dep:cubed-opl"]
 # The edit layer (`ModuleDoc`: operations as JSON, undo and redo).
 edit = ["dep:serde_json"]
+# The native synth song, the another_synth DAW's `.cmod`: a model that keeps
+# what it reads, the ZIP + JSON container, and what the player needs from a
+# patch (`native`). `float_roundtrip` and `raw_value` are what the model
+# needs of serde_json (exact numbers; a patch kept as the text it was read
+# as); `preserve_order` is deliberately not asked for: Cargo features unify
+# across a whole build, and it would change the key order of every
+# `serde_json::Map` in a host that links this crate.
+native = [
+    "dep:serde",
+    "dep:serde_json",
+    "serde_json/float_roundtrip",
+    "serde_json/raw_value",
+    "dep:miniz_oxide",
+]
+# The native song's edit layer (`native::edit::NativeDoc`: operations as JSON,
+# undo and redo, live edits for a playing song). It edits a patch with the
+# synth's own `PatchDoc` and says live parameter moves as `cubed_dsp`'s
+# `ParamEdit`, so it needs `cubed-dsp`. Off by default: it is the engine's
+# feature.
+native-edit = ["native", "edit", "dep:cubed-dsp"]
 
 [dependencies]
+# `PatchDoc` and `ParamEdit`: `native-edit`. With its default features: the
+# crate does not build with none (`automation.rs` names a wasm-only type), and
+# every host of this layer links cubed-dsp that way already (the mixer does).
+cubed-dsp = { path = "../dsp", optional = true }
 cubed-opl = { path = "../opl", optional = true }
+serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+# Raw DEFLATE both ways for the `.cmod` ZIP (the container is hand-written:
+# a `zip` crate would bring its own tree and a wasm32 risk for one entry).
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"], optional = true }
 
 [lints]
 workspace = true
@@ -25,3 +53,14 @@ workspace = true
 [[bench]]
 name = "module_render"
 harness = false
+
+# The edit layer's tests need the layer.
+[[test]]
+name = "native_doc"
+required-features = ["native-edit"]
+
+# Logs what the native sequencer does with a `.cmod`, in the DAW harness's
+# event schema (it needs the `native` module).
+[[example]]
+name = "native_log"
+required-features = ["native"]

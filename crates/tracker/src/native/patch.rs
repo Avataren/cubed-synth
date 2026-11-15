@@ -1,0 +1,301 @@
+//! What the player needs to know about a patch, read from its JSON text
+//! without parsing its audio.
+//!
+//! A song's patch is the DAW's `Patch` JSON (`{metadata, synthState,
+//! audioAssets}`), kept in the model as text. The sound engine reads it in full
+//! (`cubed_dsp`'s patch loader); [`PatchInfo`] is the little the sequencer and
+//! the voice bank decide *before* an engine exists: how many voices the DAW
+//! would give the instrument, how long a released note rings, whether the
+//! instrument glides, the macros' starting values, and how long the effects
+//! keep sounding after the last note (so an engine is not put to sleep with an
+//! echo still to come).
+//!
+//! The reading is lenient: a patch with an odd shape gets the defaults, not an
+//! error, and `audioAssets` is skipped (its base64 is never copied; only the
+//! `duration` of an impulse response is picked up).
+
+use std::collections::HashMap;
+use std::fmt;
+
+use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, Visitor};
+use serde::Deserialize;
+use serde_json::Value;
+
+/// A hall or plate reverb rings at most this long (the generator clamps its
+/// decay time to 0.1..=10 s; so does the estimate of every effect).
+const MAX_EFFECT_TAIL_S: f64 = 10.0;
+/// An echo or reverb is "gone" when it has fallen 60 dB.
+const DECAY_60_DB: f64 = 0.001;
+
+/// What is read of a patch: see the module docs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PatchInfo {
+    /// `metadata.id`.
+    pub id: String,
+    /// `metadata.name`.
+    pub name: String,
+    /// `metadata.instrumentType` as written (`synth`, `sampler`, legacy `mod`).
+    pub instrument_type: Option<String>,
+    /// Voices the DAW allocates: `layout.voiceCount ?? layout.voices.length ??
+    /// 8`, held to 1..=8 (one pooled engine of 8 voices is the most).
+    pub daw_voices: usize,
+    /// The longest envelope release in milliseconds, plus the DAW's 100 ms
+    /// buffer when above 0 (`PooledInstrument.maxReleaseTimeMs`); 0 for none.
+    pub max_release_ms: f64,
+    /// Whether any glide is active with a time above 0 (the DAW's
+    /// `hasActivePortamento`): a portamento instrument does not pulse its gate
+    /// when a note steals a voice.
+    pub portamento: bool,
+    /// `synthState.macros.values`, the four macros' starting values (0..=1;
+    /// missing = 0).
+    pub macro_values: [f32; 4],
+    /// How long the active effects (delay, chorus, reverb, convolver) keep
+    /// sounding after their input stops, in seconds (the longest of them, each
+    /// at most 10 s). An estimate that errs long: 0 when no effect is active.
+    pub effect_tail_s: f64,
+}
+
+impl PatchInfo {
+    /// Reads `patch_json` (a patch object). Errors only when the text is not a
+    /// JSON object; everything missing or malformed inside takes its default.
+    pub fn parse(patch_json: &str) -> Result<PatchInfo, String> {
+        // (serde would read a JSON array into the struct field by field.)
+        if !patch_json.trim_start().starts_with('{') {
+            return Err("this patch is not a patch object: expected a JSON object".to_owned());
+        }
+        let wire: Wire = serde_json::from_str(patch_json)
+            .map_err(|e| format!("this patch is not a patch object: {e}"))?;
+        let state = &wire.synth_state;
+        let meta = &wire.metadata;
+
+        let layout = state.get("layout");
+        let voices = layout
+            .and_then(|l| l.get("voiceCount"))
+            .and_then(Value::as_f64)
+            .or_else(|| {
+                layout
+                    .and_then(|l| l.get("voices"))
+                    .and_then(Value::as_array)
+                    .map(|v| v.len() as f64)
+            })
+            .unwrap_or(8.0);
+        let daw_voices = voices.clamp(1.0, 8.0).floor() as usize;
+
+        let mut max_release_ms = 0.0f64;
+        if let Some(envelopes) = state.get("envelopes").and_then(Value::as_object) {
+            for env in envelopes.values() {
+                if let Some(release) = env.get("release").and_then(Value::as_f64) {
+                    max_release_ms = max_release_ms.max(release * 1000.0);
+                }
+            }
+        }
+        if max_release_ms > 0.0 {
+            max_release_ms += 100.0;
+        }
+
+        let portamento = state
+            .get("glides")
+            .and_then(Value::as_object)
+            .is_some_and(|glides| {
+                glides.values().any(|g| {
+                    let active = g.get("active").is_some_and(truthy);
+                    let time = g.get("time").and_then(Value::as_f64).unwrap_or(0.0);
+                    active && time > 0.0
+                })
+            });
+
+        let mut macro_values = [0.0f32; 4];
+        if let Some(values) = state
+            .get("macros")
+            .and_then(|m| m.get("values"))
+            .and_then(Value::as_array)
+        {
+            for (slot, v) in macro_values.iter_mut().zip(values) {
+                *slot = v.as_f64().unwrap_or(0.0) as f32;
+            }
+        }
+
+        Ok(PatchInfo {
+            id: meta
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            name: meta
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            instrument_type: meta
+                .get("instrumentType")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            daw_voices,
+            max_release_ms,
+            portamento,
+            macro_values,
+            effect_tail_s: effect_tail(state, &wire.audio_assets),
+        })
+    }
+
+    /// How long after its last note an instrument of this patch can still be
+    /// heard: the longest release plus the effects' tails, in seconds.
+    pub fn tail_seconds(&self) -> f64 {
+        self.max_release_ms / 1000.0 + self.effect_tail_s
+    }
+}
+
+/// JavaScript truthiness of a JSON value (`!!glide.active`).
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// How many repeats of a loop with `feedback` it takes to fall 60 dB (0 when
+/// there is no feedback; capped so a feedback of 1 stays finite).
+fn repeats_to_silence(feedback: f64) -> f64 {
+    let fb = feedback.clamp(0.0, 0.99);
+    if fb <= 0.0 {
+        0.0
+    } else {
+        (DECAY_60_DB.ln() / fb.ln()).ceil()
+    }
+}
+
+fn field(v: &Value, key: &str) -> f64 {
+    v.get(key).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// The longest tail of the patch's active effects (the DAW's fixed chain:
+/// chorus 10000, delay 10001, freeverb 10002, convolver 10003; the limiter,
+/// compressor, saturation and bitcrusher ring nothing).
+fn effect_tail(state: &Value, assets: &Option<Assets>) -> f64 {
+    let mut tail = 0.0f64;
+    let each = |key: &str| {
+        state
+            .get(key)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|m| m.iter())
+            .filter(|(_, v)| v.get("active").is_some_and(truthy))
+            .map(|(id, v)| (id.clone(), v))
+            .collect::<Vec<_>>()
+    };
+    // delay: the delay line, repeated until the feedback has faded it.
+    for (_, d) in each("delays") {
+        if field(d, "wetMix") > 0.0 {
+            let t = field(d, "delayMs").max(0.0) / 1000.0;
+            tail = tail.max(t * (1.0 + repeats_to_silence(field(d, "feedback"))));
+        }
+    }
+    // chorus: its modulated delay and feedback.
+    for (_, c) in each("choruses") {
+        if field(c, "mix") > 0.0 {
+            let t = (field(c, "baseDelayMs") + field(c, "depthMs")).max(0.0) / 1000.0;
+            tail = tail.max(t * (1.0 + repeats_to_silence(field(c, "feedback"))));
+        }
+    }
+    // freeverb: eight combs of up to 1617 samples at 44.1 kHz with the room
+    // size as their feedback: a 60 dB decay of `3 * delay / -log10(feedback)`.
+    for (_, r) in each("reverbs") {
+        if field(r, "wet") > 0.0 {
+            let fb = field(r, "room_size").clamp(0.05, 0.995);
+            let comb_s = 1617.0 / 44_100.0;
+            tail = tail.max(3.0 * comb_s / -fb.log10());
+        }
+    }
+    // convolver: the generator's decay time, else the impulse response's length.
+    for (id, c) in each("convolvers") {
+        if field(c, "wetMix") > 0.0 {
+            let generated = c
+                .get("generator")
+                .and_then(|g| g.get("decayTime"))
+                .and_then(Value::as_f64);
+            let recorded = assets
+                .as_ref()
+                .and_then(|a| a.durations.get(&format!("impulse_response_{id}")))
+                .copied()
+                .flatten();
+            tail = tail.max(generated.or(recorded).unwrap_or(2.0));
+        }
+    }
+    tail.clamp(0.0, MAX_EFFECT_TAIL_S)
+}
+
+/// The patch object as read: the two small sections as values, `audioAssets`
+/// as the impulse responses' durations (the base64 is skipped).
+#[derive(Deserialize)]
+struct Wire {
+    #[serde(default)]
+    metadata: Value,
+    #[serde(default, rename = "synthState")]
+    synth_state: Value,
+    #[serde(default, rename = "audioAssets")]
+    audio_assets: Option<Assets>,
+}
+
+struct Assets {
+    /// Asset id -> `duration` seconds, when it has one.
+    durations: HashMap<String, Option<f64>>,
+}
+
+#[derive(Deserialize)]
+struct AssetWire {
+    #[serde(default, deserialize_with = "lenient")]
+    duration: Option<f64>,
+}
+
+impl<'de> Deserialize<'de> for Assets {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Assets;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object of audio assets")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Assets, A::Error> {
+                let mut durations = HashMap::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    let asset: AssetWire = map.next_value()?;
+                    durations.insert(key, asset.duration);
+                }
+                Ok(Assets { durations })
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// A field whose wrong type is not an error: it reads as `None`.
+pub(crate) fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    let value = Value::deserialize(d).map_err(de::Error::custom)?;
+    Ok(T::deserialize(value).ok())
+}
+
+/// The `metadata.instrumentType` of a patch's JSON text, without reading any
+/// of the rest (the DAW's slot-tag inference needs it for v1 files).
+pub(crate) fn peek_instrument_type(patch_json: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Peek {
+        #[serde(default)]
+        metadata: Option<Meta>,
+    }
+    #[derive(Deserialize)]
+    struct Meta {
+        #[serde(default, rename = "instrumentType", deserialize_with = "lenient")]
+        instrument_type: Option<String>,
+    }
+    serde_json::from_str::<Peek>(patch_json)
+        .ok()?
+        .metadata?
+        .instrument_type
+}

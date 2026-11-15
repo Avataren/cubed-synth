@@ -48,7 +48,7 @@
 mod cells;
 mod history;
 mod instruments;
-mod json;
+pub(crate) mod json;
 mod limits;
 mod song;
 mod wav;

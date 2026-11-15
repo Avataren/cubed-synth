@@ -36,6 +36,28 @@ in a browser AudioWorklet and in a native audio callback.
 - `edit` (`cubed-tracker`, `cubed-ahx`, `cubed-opl`, `cubed-sid`, on by default): `cubed_tracker::edit`,
   `cubed_ahx::edit`, `cubed_opl::edit` and `cubed_sid::edit`, the module, song and instrument edit layers
   (need `serde_json`; nothing in a player calls them, so a worklet drops them at link time).
+- `native` (`cubed-tracker`, on by default): `cubed_tracker::native`, the DAW's native synth song, the `.cmod`
+  (a ZIP with one `song.json`): `NativeSong`, a model that keeps what it reads (unknown keys at every level and each patch's
+  JSON text survive a read and a write), the one reader and writer (`read_cmod`, `read_cmod_json`, `write_cmod`,
+  `write_cmod_with(WriteMode::DawCanonical)`, `to_json`, `peek_cmod`) and `PatchInfo` (voices, release, glide, macros and
+  effect tails of a patch, read without parsing its audio), the cell grammar (`parse_note`, `parse_instrument`, `parse_volume`,
+  `parse_effect`: ports of the DAW's parsers, quirks included) and `NativeProgram`, the song as the steps a player walks
+  (`build`, and `set_cell` for a live edit that rebuilds one track without allocating; `LiveCell` is a cell as the numbers
+  a live edit carries), and `NativePlayer`, the sequencer: the DAW's playback engine for a native song (transport, `Bxx`
+  `Dxx` `E6x` `EEx`, loops, seeks that prime speed, tempo and instruments, a wrap or an end) that owns no voice and
+  renders nothing: it tells a `NativeObserver` what each track's voice is told to do (`NativeCommand`, with times in
+  song seconds, equal to the DAW's to the last bit), a little ahead of the audio (`advance_to(frame)`), allocating
+  nothing after `new`. Needs `serde`, `serde_json` (`float_roundtrip`, `raw_value`; never `preserve_order`) and
+  `miniz_oxide` (raw DEFLATE; no `zip` crate).
+- `native-edit` (`cubed-tracker`, off by default, the engine's): `cubed_tracker::native::edit::NativeDoc`, the native
+  song's edit layer on the `NativeSong` model: the cell as seven numbers (`note instrument volume effect param effect2
+  param2`, each column kept as the DAW's text so an `M.5` survives), `apply(json)` with the operations of the module
+  family's `ModuleDoc` (cells, ranges, rows, clips, patterns, tracks, order list, header) plus the DAW's interpolation
+  gesture (`toggle_interpolation`), instruments (130 slots, `PatchDoc` edits through `patch_op`, one undo step per
+  `group`ed drag, a patch never copied by a snapshot or an undo step), undo and redo as an inverse-change log that puts
+  every entry back where it was (an edit and its undo leave the file byte for byte as it was), and `live_edits()`: the
+  cells (`LiveCell`), parameters, macros and slot volumes a playing song takes without being built again. Needs
+  `cubed-dsp` (`PatchDoc`, `ParamEdit`).
 
 Every crate builds for `wasm32-unknown-unknown` with its default features and no JS
 glue. There `cubed-dsp` seeds its random number generators from
@@ -1288,6 +1310,20 @@ cargo bench -p cubed-opl --bench opl_render
 cargo bench -p cubed-ahx --bench ahx_render
 cargo bench -p cubed-dsp --bench patch_render
 cargo bench -p cubed-tracker --bench module_render   # CUBED_MODULES=<dir> adds yours
+cargo test -p cubed-tracker --test native_cmod      # the .cmod: CUBED_DAW_CMODS=<dir> (walked recursively) adds your songs,
+                                                     # CUBED_CMOD_OUT=<dir> writes Rust-made files for the DAW check
+cargo test -p cubed-tracker --test native_program   # cells, steps, live edits; with CUBED_DAW_CMODS=<dir> and
+                                                     # CUBED_DAW_STEPS=<dir of the DAW's <name>.steps.json> your songs' steps
+                                                     # are compared with what the DAW builds
+cargo test -p cubed-tracker --test native_player    # the sequencer against the DAW's event streams (every fixture, in both
+                                                     # pitch modes) and the transport; CUBED_DAW_STREAMS=<dir of <name>.cmod +
+                                                     # <name>.events.json (+ .ratio.events.json) from the DAW harness> holds
+                                                     # your own songs against the DAW
+cargo run -p cubed-tracker --example native_log -- song.cmod --seconds 20   # what the sequencer does with a song, as JSON lines
+cargo test -p cubed-tracker --features native-edit --test native_doc   # the native song's edit layer: cells, patterns,
+                                                     # instruments, undo, live edits, random sessions; CUBED_DAW_CMODS=<dir>
+                                                     # edits your songs and undoes them to the byte, CUBED_CMOD_OUT=<dir>
+                                                     # (test write_files_for_the_daw_check) writes files for the DAW check
 
 # The worklet in a real browser (headless Brave or Chromium):
 cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
@@ -1308,7 +1344,9 @@ Adlib Tracker II modules (`cubed-opl`), SID song files plus the instrument-visua
 parity fixture another_synth's TypeScript tests share and synthetic GoatTracker songs
 with the DAW's import of them (`cubed-sid`, `tests/fixtures/goattracker`: its
 `oracle.ts` reruns the DAW's importer over any corpus), and synthetic
-MOD, S3M and XM modules with the scripts that write them (`cubed-tracker`).
+MOD, S3M and XM modules with the scripts that write them (`cubed-tracker`), and the native `.cmod` songs
+(`cubed-tracker/tests/fixtures/native`, 76 synthetic songs plus container, version and refusal variants, each with what
+the DAW itself did with it: its event stream, its re-save and its step list; see the README there).
 
 One test fails, as it does in another_synth:
 `cubed-ahx engine::tests::the_bounded_hold_builds_every_table_the_full_hold_does`

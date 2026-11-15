@@ -14,6 +14,13 @@
 //! The replay semantics are a port of the another_synth DAW's
 //! `tracker-playback` package (TypeScript), checked against it command for
 //! command.
+//!
+//! The `native` feature (on by default) adds `native`: the DAW's own synth
+//! song, the `.cmod` (a ZIP of one `song.json`): a lossless model, the
+//! reader and writer, what a player needs from a patch, the text-cell
+//! grammar, the step builder (`NativeProgram`) and the sequencer
+//! (`NativePlayer`), which plays no sound but tells an observer what each
+//! track's voice is told to do, with the DAW's own times.
 
 #[cfg(feature = "adlib")]
 mod adlib;
@@ -22,6 +29,8 @@ pub mod edit;
 mod effects;
 mod filter;
 mod module;
+#[cfg(feature = "native")]
+pub mod native;
 mod pitch;
 mod player;
 mod probe;
