@@ -85,7 +85,7 @@ it against the loader's node types, the state structs and the ports of built nod
 `ParamEdit` for the running synth), `connect(from, from_port, to, to_port, amount,
 modulation, transform)` (an upsert; refuses unknown nodes and ports, loops, a control
 signal into an audio input and the inputs the engine wires), `disconnect`, `set_amount`,
-macro values and routes, `set_instrument_gain`, `set_voice_count`, effects
+macro values and routes, `set_instrument_gain`, `set_oversampling`, `set_voice_count`, effects
 (`add_node` of an effect type, `remove_node`, `move_effect`), `set_editor`, `validate`,
 `to_json`; `apply(&Value)` runs the same operations from a JSON description (and
 `query(&Value)` answers reads). A sampler's sample and a wavetable oscillator's table are
@@ -109,12 +109,27 @@ and brings it back: about 8 ms. The instrument gain and the macros glide per sam
 bits, or an effect's decimal id), param: u16 (the index in the catalogue), value: f32 }`; node 0
 is the patch (parameter 0 the instrument gain, 1 to 4 the macros).
 
+**Oversampling.** `synthState.oversampling` (1, 2 or 4; a patch without it has 1 and sounds as it always did) runs
+the voices, nodes and wires and all, at that multiple of the device's rate, adds them up there and filters the sum
+down once, before the effects (halfband FIRs, 100 dB; about 1 µs a block for the synth, however many voices it plays). It is for
+FM, sync and hard-driven filters: what would fold back is there and is cut. Of the Studio's 22 starter patches from C3
+to C7 the median of what folds goes from -34 dB under the sound to -62 dB at 2 and -74 dB at 4, for twice and four
+times the cost of the voices; the brightest at the top of the keyboard need the 4. The notes come out
+`AudioEngine::voice_latency_frames()` later (23 frames at 2, 26 at 4). A device at 88.2 kHz or more gives a patch that
+asks for 2 what it wants without any, and one that asks for 4 needs 2 there; `AudioEngine::oversampling()` says what
+runs. `PatchDoc::set_oversampling` changes it, which takes a new synth, like a structural change.
+
+**Patches from strangers.** A patch that is damaged or means harm is refused or played: no panic, no hang, no
+number that is none (`tests/strange_patches.rs`, which damages patches at random). A voice whose sound or pitch is no number, or absurd, is
+silenced and starts afresh with the next block; a patch gets at most 64 voices, 64 effects and 16,384 nodes in all of its voices.
+
 **An engine as a bank of tracker voices.** A host that plays one patch as the instrument of a tracker
 song (the native song's voice bank) needs four things of the engine, all additive: the DAW's way of playing an
 engine does not move by a bit. `AudioEngine::init_with_patch_voices(json, voices)` is `init_with_patch` with a
 voice count of the host's choosing (macro routes and live state reach every voice); `AudioEngine::new_empty(rate,
 voices, block)` is `new_with_block_size` without the default effect stack that loading a patch throws away (about
-4 MB and 1.6 ms per engine, measured by `cargo run --release -p cubed-dsp --example native_cost`);
+4 MB and 1.6 ms per engine, measured by `cargo run --release -p cubed-dsp --example native_cost`; `new_for_patch` is
+the same for a host that must keep the bytes it got from `new_with_block_size` under a seed);
 `enable_voice_taps()` (allocates, off the audio thread) makes every block leave `voice_peaks()` (the largest
 `|left|` or `|right|` of each voice after its gain, before the effects) and, with `set_voice_capture(true)`,
 `voice_capture(voice)` (its mono mix); and `AutomationFrame::enable_gain_lanes()` gives each voice a per-sample
@@ -169,6 +184,161 @@ native swap's `PlaySource`, `FadeVoice` and `Stop` are ordinary `'commands'`. Fo
 slice_blocks, held_count)`, `cw_warm_step(frames)` (call it ahead of `cw_process` each quantum:
 0 idle, 1 warming, 2 took over, 3 given up), `cw_swap_old`, `cw_swap_new`, `cw_swap_pending`.
 
+## The synth's nodes
+
+Beside the DAW's own nodes (`oscillator`, `wavetable_oscillator`, `sampler`, `noise`, `filter`, `envelope`, `lfo`, `mixer`,
+`arpeggiator_generator` and the four every voice has) and its eight effects there are **modules**: nodes that are written against
+one small interface, `cubed_dsp::modules`. Each file there begins with how its node works and where the method comes from.
+The DAW does not know them: a patch that uses one plays in this engine, native and wasm.
+
+| voice node | what it is |
+|---|---|
+| `va_oscillator` | an analogue synthesizer's oscillator: saw, pulse, triangle and sub from one phase, hard sync, FM through zero, unison up to 8, drift |
+| `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing |
+| `harmonic` | a tonewheel organ with drawbars, click and percussion, or 64 partials that are shaped as a whole |
+| `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
+| `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling; also a comb |
+| `modal` | bars, bells, bowls, drums, plates, blocks: 20 bodies in 7 materials, hit by a mallet or by whatever comes in |
+| `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument |
+| `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
+| `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load |
+| `blast` | gunshots, explosions, thunder, near and far |
+| `particles` | many small sounds: fire, rain, gravel, bubbles, debris |
+| `rotor` | motors, turbines, propellers, helicopters, jets, wind, a sword's swing |
+| `zdf_filter` | a clean filter, a ladder and a comb that stay in tune at any resonance and take a cutoff that moves at audio rate |
+| `formant` | vowels, and the bodies of violins, guitars, horns: resonances that stay where they are while the note moves |
+| `shaper` | clipping, folding and an octave rectifier for one voice, oversampled |
+| `ring_mod` | one sound times another |
+| `stages` | an envelope with up to eight corners that may loop, or a row of steps |
+| `performance` | what a player adds: a vibrato that waits and is never quite even, a value of the note's own, the key, slow drift |
+| `combine` | arithmetic for signals: two made one, curves, thresholds, steps on a scale, sample and hold, slew |
+
+| effect | what it is |
+|---|---|
+| `space` | rooms, chambers, plates, halls and larger, with modulated lines, shimmer and freeze |
+| `motion` | chorus, string ensemble, dimension, flanger, phaser; the dry sound is not touched |
+| `tape_delay` | an echo on tape, with its wow, its saturation and its pitch as the time changes, or a digital one |
+| `rotary` | a rotary speaker: horn and drum at their own speeds, amplifier, microphones |
+| `amp` | a guitar or bass amplifier and its cabinet, for a whole instrument |
+| `equalizer` | four bands and two cuts with the curves of analogue circuits at every sample rate |
+| `stereo_width` | width by mid and side, the bass in the middle |
+
+`PatchDoc::add_node` takes their names, `catalog_json()` lists their ports and parameters as it does for the others, and live edits
+reach them in the same way (a macro reaches voice nodes, not effects). An input named after a parameter (`ParamMod1` and up; the catalogue has the label) moves it at audio
+rate. `cargo run --release -p cubed-dsp --example module_cost` prints what each takes of a core.
+
+**Old patches sound as they did, to the last bit.** Where one of the older nodes could be better, the better way is a parameter: a
+patch without it gets what it always had, a node that `PatchDoc` or an editor adds starts with the new one (the catalogue's `fresh`
+beside `default`).
+
+| node | parameter | what the new value does |
+|---|---|---|
+| `oscillator`, `wavetable_oscillator` | `quality` Clean | tables with the harmonics a note has room for: a saw's aliasing 80 dB down and more, where it was 37 to 58; `unison_width` is how wide its unison is |
+| `sampler` | `quality` Sinc | a band-limited reader: no images when played low, no aliasing when played high; `loopMode` AttackLoop plays the start once and then loops |
+| `noise` | `quality` Clean | true pink and brown, wide, another for each voice; a cutoff that is where it says |
+| `filter` | `response` Exact | cutoff modulation in octaves, key tracking that follows the note, gains that are what they say, in tune at any sample rate; for the ladder also `drive` and `oversampling` |
+| `envelope` | `shape` Exponential, `retrigger` Level | a capacitor's curves; a new note starts from the level the last one is at |
+| `glide` | `mode` FixedTime, FixedRate | the time is that of the whole glide, or of an octave |
+| `global_velocity` | `response` Natural | the velocity to the power of `sensitivity`: 0 ignores it, 1 is the velocity, 2 its square |
+| `chorus` | `mode` Clean | the dry sound is not touched, the wet one keeps its highs, for an eighth of the cost |
+| `compressor` | `mode` Smooth | a soft knee, honest attack and release times, no distortion of bass notes |
+| `limiter` | `mode` True peak | nothing passes the ceiling, between the samples neither |
+| `freeverb`, `saturation`, `bitcrusher` | `rate_free`, `oversampling`, `quantizer` | the same decay at every sample rate; harmonics that do not fold back; silence that stays silent |
+## Game sounds
+
+`cubed_dsp::game_sounds` has 48 finished patches for a game: vehicles, weapons, struck things by material,
+footsteps, weather, signals, interface sounds and magic. `GAME_SOUNDS` lists them and `find(name)` looks one up; a
+`GameSound` holds the patch as JSON (no samples), the note to play, what its macros do, and whether it is held or a
+one-shot. It is a table in the program and nothing else: nothing runs until a synth is built from a patch.
+
+The velocity is how hard a thing is struck: a soft hit is quieter and duller. A one-shot ends by itself, however short
+its note, and its voice is free after `seconds` at the latest. A held sound goes on without a loop until its note is
+let go (`machine_gun` fires for as long; `plasma_cannon` charges, and fires when it is let go). The macros go from 0 to
+1 and may be set once a frame: the engine smooths them. No two hits are alike, but for the signals and the interface
+sounds. A held sound takes one voice (the cannon two); most hits take four, so that they may overlap.
+
+```rust
+use cubed_dsp::{game_sounds, live::ParamEdit};
+use cubed_mixer::{Command, SourceEvent, SynthSource};
+
+let sound = game_sounds::find("v8_muscle").unwrap();
+// Off the audio thread; then PrepareSource and PlaySource, as any source.
+let source = SynthSource::from_patch(sound.patch, sample_rate)?;
+// The voice's events: a note, and macro 0 ("Revs") as the car speeds up.
+let start = SourceEvent::NoteOn { note: sound.note, velocity: 1.0, duration: 0 };
+let revs = SourceEvent::Param(ParamEdit::macro_value(0, 0.8));
+mixer.apply(Command::SourceEvent { voice, event: start });
+mixer.apply(Command::SourceEvent { voice, event: revs });
+```
+
+Without the mixer it is a patch as any other: `AudioEngine::init_with_patch(sound.patch)`, a frame with the voice's
+gate, pitch and velocity, `set_macro_value`, and `process_with_frame_instrument` for each block
+(`examples/game_sounds/player.rs` does it).
+
+| Sound | Macros | Plays | % of a core |
+|---|---|---|---|
+| `v8_muscle` | Revs, Load, Muffling, Overrun pops | held | 0.4 |
+| `motorbike_vtwin` | Revs, Load, Muffling, Overrun pops | held | 0.4 |
+| `diesel_truck` | Revs, Load, Muffling, Turbo whistle | held | 0.6 |
+| `electric_car` | Speed, Load, Tyres and wind | held | 0.6 |
+| `chainsaw` | Revs, Bite, Chips | held | 0.6 |
+| `propeller_plane` | Revs, Load, Distance | held | 0.7 |
+| `helicopter` | Rotor speed, Blade slap, Distance | held | 0.6 |
+| `jet_turbine` | Throttle, Afterburner, Front to rear, Distance | held | 0.6 |
+| `rocket` | Thrust, Crackle, Distance | held | 0.8 |
+| `explosion` | Distance, Size, Debris | one-shot | 1.0 |
+| `artillery` | Intensity, Distance | held | 0.8 |
+| `gunshot` | Distance, Calibre | one-shot | 0.8 |
+| `machine_gun` | Rate of fire, Distance | held | **1.3** |
+| `laser` | Pitch, Length, Grit | one-shot | 0.9 |
+| `plasma_cannon` | Charge pitch, Instability | held | **1.5** |
+| `sword_swing` | Whistle, Weight | one-shot | 0.4 |
+| `sword_clash` | Weight, Scrape, Ring | one-shot | 1.0 |
+| `impact_wood` | Size, Splinter, Hollow | one-shot | 0.6 |
+| `impact_metal` | Size, Damping, Rattle | one-shot | 0.6 |
+| `impact_stone` | Size, Crumble | one-shot | 0.6 |
+| `impact_ceramic` | Size, Break | one-shot | 0.6 |
+| `impact_plastic` | Size, Hollow, Rattle | one-shot | 0.6 |
+| `glass_break` | Size, Shards | one-shot | 0.7 |
+| `body_thud` | Weight, Armour | one-shot | 0.5 |
+| `footstep_gravel` | Weight, Scuff | one-shot | 0.6 |
+| `footstep_wood` | Weight, Hollow | one-shot | 0.6 |
+| `footstep_stone` | Weight, Heel, Wet | one-shot | 1.0 |
+| `footstep_snow` | Weight, Frost | one-shot | 0.6 |
+| `footstep_water` | Depth, Splash | one-shot | 0.4 |
+| `campfire` | Size, Crackle, Wet wood | held | 0.9 |
+| `rain` | Intensity, Tin roof, Drops nearby | held | 0.9 |
+| `thunder` | Distance, Length | one-shot | 0.8 |
+| `wind` | Strength, Howl, Gusts | held | 0.6 |
+| `sea` | Swell, Distance | held | **1.1** |
+| `brook` | Flow, Size | held | 0.5 |
+| `siren` | Speed, Distance | held | 0.7 |
+| `sonar` | Range of the echo, Echo | one-shot | 0.8 |
+| `car_horn` | Muffling | held | 0.6 |
+| `ship_horn` | Distance | held | 0.9 |
+| `coin` | Pitch, Sparkle | one-shot | 0.5 |
+| `menu_click` | Pitch | one-shot | 0.3 |
+| `menu_confirm` | Pitch | one-shot | 0.7 |
+| `power_up` | Pitch, Sparkle | one-shot | **1.4** |
+| `fail` | Pitch | one-shot | 0.5 |
+| `force_field` | Strain, Pitch | held | 0.9 |
+| `portal` | Opening, Instability | held | **1.5** |
+| `magic_spell` | Power, Dark to light | one-shot | **1.7** |
+| `electric_arc` | Power, Flicker | held | 0.6 |
+
+The last column is one voice at 48 kHz while it sounds, its macros at 0.7, on a busy desktop machine; bold is over 1 %.
+At full strength a sound peaks under 0.95, but for a rare pile-up of chance in one hit out of some hundreds: leave
+some room on the bus.
+
+The patches are written by an example, which also plays them. Change them there; a test compares
+(`cargo test --release -p cubed-dsp --test game_sounds`):
+
+```sh
+cargo run --release -p cubed-dsp --example game_sounds -- patches         # crates/dsp/game_sounds/*.json
+cargo run --release -p cubed-dsp --example game_sounds -- listen <folder> # a WAV of each, as a game plays it
+cargo run --release -p cubed-dsp --example game_sounds -- cost
+```
+
 ## Samples and wavetables in patches
 
 A sampler node plays a sample and a wavetable oscillator plays a table of frames; both live in the
@@ -203,7 +373,8 @@ again after its sample so the root note holds (the sample's own data had lost it
   whole sample. Answers `{asset, frames, rate, channels, duration, peak, root_note, name, bytes,
   mixed, peaks?}`.
 - `clear_sample` (`{cleared}`): the node plays its built-in tone again.
-- `set_sample`: `root_note`, `loop_mode` (`off`/`loop`/`pingpong`), `loop_start`, `loop_end` (0 to 1 of
+- `set_sample`: `root_note`, `loop_mode` (`off`/`loop`/`pingpong`/`attackloop`, the start
+  of the sample and then its loop), `loop_start`, `loop_end` (0 to 1 of
   the sample, or frames with `unit: "frames"`; moving the start past the end pushes the end on and the
   end stays 0.0005 after the start, as the DAW's sliders do), `gain` (0 to 1.5), `octave`,
   `semitones`, `cents`, `trigger` (`free`/`gate`/`oneshot`), `active`. All are checked before any
@@ -299,10 +470,20 @@ a sample is stored as 16-bit.
 A bus's inserts are `cubed_mixer::EffectKind`s, plain data (a kind and its parameters in
 the order of `kind.params()`) that `Effect::build` turns into an insert off the audio thread and
 `Command::SetInsertParam` changes while it runs: `reverb`, `delay`, `low_pass`, `high_pass`,
-`compressor`, `limiter`, `chorus`, `saturation`, `bitcrusher` and `eq`. A kind's number in the byte
+`compressor`, `limiter`, `chorus`, `saturation`, `bitcrusher`, `eq`, and five of the synth's effect
+modules: `space` (rooms, halls, plates and vast spaces), `motion` (chorus, string ensemble, dimension,
+flanger, phaser), `tape_delay`, `rotary` (an organ's speaker) and `amp` (a guitar amplifier and its
+cabinet). Their parameters are the module's own (all but `active`), a choice counted from 0. A kind's number in the byte
 protocol (`EffectKind::index`) is its place in `EffectKind::ALL`, so new kinds go last. `MAX_PARAMS`
-is the most parameters any has: 6 until the equaliser, 52 now. `params()` lists each parameter's
-`name`, range, default and unit.
+is the most parameters any has, 52 (the equaliser). `params()` lists each parameter's
+`name`, range, default and unit. The last parameter of the compressor, the limiter and the chorus is
+their `mode`, 0 for the sound they have always had: 1 is the smooth compressor and the clean chorus,
+and for the limiter 1 is a brick wall and 2 one that holds between the samples too (true peak). The reverb
+(1: the same decay at any sample rate), the saturation (1: oversampled) and the bitcrusher (1: silence stays
+silent) have one too.
+
+An insert goes in and out of the sound in 11 ms: `SetInsertBypass`, and an insert that is added while the bus
+plays, are crossfades. Taking one away or replacing it cuts; bypass it first where that would be heard.
 
 **The equaliser** (`EffectKind::Eq`, `"eq"`; `cubed_mixer::eq`) is the DAW's post-fx equaliser
 (another_synth's `eq-math.ts` / `eq-stage.ts`) as an insert: ten bands in series, stereo, with the
@@ -787,6 +968,201 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
    `mixer_sid_song_control`, `mixer_native_song_control`, and the format added to `names` in `tests/worklet_songs.rs`), the worklet's own export test (`a_native_song_is_built_followed_steered_and_heard`
    in `crates/worklet/src/lib.rs`) and the worklet page's (`crates/worklet/test/index.html`, `adlibControlled`, `ahxControlled`,
    `sidControlled`, `nativeControlled`).
+
+## MIDI: a sixteen-channel synth, songs and sound banks
+
+`cubed_mixer::midi` (feature `songs`) plays MIDI on synth patches: a `.mid`, `.kar` or `.rmi` file as a song like any other, or
+messages from a keyboard or a game on a synth that is already running. `cubed-midi` reads the files and knows what the messages
+mean (General MIDI 1 and 2, the parts of GS and XG that songs use); `midi::MidiSynth` makes the sound; a **bank**, one JSON file,
+says which patch plays which program and drum.
+
+A synth builds one engine for each program on each channel and each drum that will be played, and nothing else. A song's list
+is in the file (`Sequence::patches()`); a live synth is given one. Everything is built before it plays: from then on the audio
+path allocates nothing, takes no lock and cannot panic, whatever the messages hold (`tests/midi_song_alloc.rs`, and `worklet_songs`
+in `cubed-rt-check`). The same file, bank and seed give the same samples.
+
+**Songs.** `open_song(SongFormat::Midi, ..)` and `open_controlled_song(SongFormat::Midi, ..)` play a file on the bank of the crate;
+`open_midi(bytes, &bank, rate, options, stopped, &SynthOptions)` on another. For the title, the instruments and what the bank lacks,
+make the player and wrap it yourself:
+
+```rust
+let bank = MidiBank::parse(&json)?;                      // or MidiBank::general_midi()
+let mut player = MidiSongPlayer::open(&bytes, &bank, rate, 0, &SynthOptions::default())?;
+let names: Vec<_> = player.instruments().map(|i| (i.channel, i.name.clone())).collect();
+let song = Box::new(PlayerSong::new(player, true, false)); // stopped, under SongControl; not looped
+```
+
+Of the transport (see "Live control of a playing module"): an `order` and a `pattern` are a **bar**, a `row` a **sixteenth** in
+it, a channel a MIDI channel (0 to 15). `Seek` puts every controller, program and pedal where playing up to there would have, and
+does not start notes that began before it. `Looped(true)` goes round by the file's loop points (controller 111, markers
+`loopStart` and `loopEnd`) or the whole song; `Loop` a bar or a range of sixteenths. `Timing { tempo }` sets the tempo of the
+bar the song is in, and the rest of the song keeps its proportions to it; 0 is as written. A song that does not loop ends when its last notes
+and the reverb have died away. A preview's `instrument` is an index into `instruments()`, from 1. `subsong` is the bar to start at, or the piece in a file of several (format 2).
+
+**Live.** `MidiSynthSource` is a voice of the mixer like `SynthSource`:
+
+```rust
+let sounds = LiveSounds::new()
+    .program(0, (0, 0), 4)                               // channel, bank (msb, lsb), program
+    .kit(9, 0, 1 << 36 | 1 << 38 | 1 << 42);             // channel, kit, a bit for each key
+let synth = MidiSynthSource::build(&bank, &sounds, rate, &SynthOptions::default())?;
+let missing = synth.player().missing().clone();          // read it from any thread
+// Command::PrepareSource and PlaySource, then:
+Command::SourceEvent { voice, event: SourceEvent::Midi([0x90, 60, 100]) }
+```
+
+A message takes effect with the block it reaches the audio thread in; the mixer has no times within a block. `NoteOn`, `NoteOff`
+and `AllNotesOff` play channel 0, as on any synth. A program that was not built is played by the nearest thing the channel has (another
+bank's version of it, one of its family, what played before) and a drum by nothing; both are noted in `missing()`, whose `list()` is what to build the next
+synth with. Name the keys of a kit: each different drum is an engine. Without the mixer, `MidiSynth` itself takes messages at a frame
+of the next 128-frame block (`message(frame, ..)`, `sysex`, then `render`).
+
+**In the worklet** a MIDI file is song format **7** (`{type: 'song', format: 7, bytes, ..}`, everything else as for other songs), and format
+**8** is a live synth: its `bytes` are the sounds as JSON, `{"programs": [{"channel": 0, "program": 4, "bank": 0}], "kits": [{"channel": 9,
+"program": 0, "keys": [36, 38, 42]}]}`, and it takes messages by wire tag 34 (12 bytes: the tag, the voice id as a `u64`, the three bytes of the message). Both use the bank of
+the crate, and both are built on the audio thread, in the message handler: send them before anything important plays.
+
+### The bank
+
+One JSON document. A misspelt key, a node that is not there or a value out of range is an error that names the entry.
+
+```json
+{
+  "name": "My bank",
+  "level": 1.4,
+  "patches": {
+    "strings": {"synthState": {"effectChain": [], "...": "a patch as the DAW saves it"}},
+    "metal": {"synthState": {"effectChain": [], "...": "..."}}
+  },
+  "programs": [
+    {"program": 48, "patch": "strings", "gain": 0.9, "polyphony": 12, "vibrato": {"depth": 8, "delay": 0.4}},
+    {"program": 48, "bank": 8, "name": "Slow strings", "patch": "strings", "set": [["Amp", "attack", 0.6]]}
+  ],
+  "kits": [
+    {"program": 0, "name": "Standard", "keys": [
+      {"key": 42, "patch": "metal", "note": 60, "gain": 0.4, "pan": -0.2, "set": [["Amp", "decay", 0.05]]},
+      {"key": 46, "patch": "metal", "note": 60, "gain": 0.4, "pan": -0.2, "set": [["Amp", "decay", 0.5]]}
+    ]},
+    {"program": 25, "name": "Machine", "base": 0, "keys": [{"key": 42, "patch": "metal", "note": 72}]}
+  ],
+  "reverb": {"effect": "reverb", "params": {"room_size": 0.8}, "level": 1.0}
+}
+```
+
+| key | in | default | |
+|---|---|---|---|
+| `program` | both | required; a kit's 0 | 0 to 127 |
+| `bank`, `also` | program | 0, none | a number (the most significant byte) or `[msb, lsb]`; `also` lists more banks with the same sound |
+| `key` | drum | required | the MIDI key that strikes it |
+| `name` | all | General MIDI's | |
+| `patch` | both | required | the name of a patch in `patches` |
+| `set` | both | none | parameters this use of the patch changes: `[node, key, value]`, the node by its name (if one node has it) or its id, an effect by its type too (`"amp"`); an option by its name or number |
+| `wheel` | program | none | settings of the patch's **effects** that the modulation wheel moves: `[effect, key, at rest, all the way up]`. Only settings that change without a click (`glides` in the catalogue); one without values in between, as `["rotary", "speed", "Slow", "Fast"]`, changes halfway |
+| `gain` | both | 1 | linear |
+| `dynamics` | both | 1 | how much of the velocity goes to the level: 1 is General MIDI's `(velocity / 127)²`, 0 none of it |
+| `polyphony` | both | 10; drums 2 | 1 to 32 |
+| `one_shot` | both | false; drums true | the note plays to its end however soon the key comes up |
+| `reverb`, `chorus` | both | 1 | what the channel's sends are multiplied by |
+| `transpose` | program | 0 | semitones; a fraction tunes |
+| `mono`, `legato`, `glide` | program | false, true, 0 | one note at a time; a note struck while one is held takes it over without a new attack; seconds to glide there |
+| `vibrato` | program | rate 5.5, depth 0, delay 0.3, wheel 1 | Hz, cents, seconds, and how much of the modulation wheel's vibrato is made |
+| `note` | drum | the key | the note the patch plays; a fraction tunes |
+| `pan` | drum | 0 | -1 to 1, before the channel's own pan |
+| `group` | drum | General MIDI's | drums of one group cut each other off; 0 is none |
+| `base` | kit | none | a kit above this one whose drums it has where it does not name its own |
+| `level` | bank | 1 | everything, before the output stage |
+| `reverb`, `chorus` | bank | the mixer's effects | `effect` (an `EffectKind` or an effect module of `cubed-dsp`, by name; a module's `mix` is 1 here unless `params` has it), `params`, `level` |
+
+What a bank does not have falls back as on a real module: a variation to bank 0, a program to the nearest of its family, a kit to
+kit 0; a drum that is not in the kit is silent. Drums with the same patch, `set`, pan and sends share an engine, so toms that
+differ in `note` and `gain` cost one.
+
+### What a patch in a bank must do
+
+It plays single notes, one voice each. The rest of a MIDI channel is done around it:
+
+| from the channel | reaches the patch as |
+|---|---|
+| key, `transpose`, tuning, pitch wheel, portamento, vibrato | the voice's frequency, per sample |
+| velocity | the velocity node, for the **tone** (brightness, attack); the level follows the velocity outside, by `dynamics` |
+| modulation wheel, aftertouch of the channel or the key, whichever is most | **macro 0**, 0 at rest |
+| brightness, controller 74 | **macro 1**, 0.5 at rest |
+| resonance, controller 71 | **macro 2**, 0.5 at rest |
+| breath, controller 2 | **macro 3**, 0 at rest |
+| volume, expression, pan, reverb, chorus | nothing: it is done after the patch |
+
+* A patch whose velocity node already sets its level has `"dynamics": 0`, or the velocity counts twice.
+* The macros' own values in the patch are for the editor; the synth sets all four. For a macro that rests at 0.5 use the modulation
+  type `vca` with amount 2 (a factor of 0 to 2, 1 at rest), or `bipolar`/`additive` against a base that allows for it.
+* The wheel's vibrato is made in the frequency already. A patch that does something else with macro 0 sets `"vibrato": {"wheel": 0}`.
+* The macros reach the voices, not the effects. For the wheel on an effect there is `wheel`.
+* The program's `gain` comes before the patch's effects: with an amplifier in the chain it is how hard that is driven, and the amplifier's `level` how loud it is.
+* `effectChain` must be there, and is `[]` unless the sound needs an effect of its own. A patch without the key would get the
+  DAW's fixed chain of eight, several megabytes and milliseconds an engine, so the bank refuses it.
+* **Levels:** with its `gain`, one note at velocity 127 on key 60 is about -25 LUFS (a peak of -20 to -12 dB), a bass -22, a pad -28; a bass
+  drum or a snare peaks at about -8 dB. `midi_render --levels --bank bank.json` prints them all, with what a voice costs.
+* A note starts on a voice that has been reset, at any frame of a block. An oscillator that must begin its wave with the
+  note, so that every attack is the same, has `hard_sync` on.
+* A sound that is over gives its voice back: after its release, or once it has been under -90 dB for a quarter of a second (`one_shot`) or
+  for three seconds (a key still down, a `one_shot` on a muted channel). A patch cannot be silent for longer than that and come back, unless a
+  module in it says that there is more to come (`particles` with a `delay`).
+
+### How it plays
+
+* Notes start and end on their sample. A note whose on and off fall together still opens its gate for a millisecond.
+* A note past the program's `polyphony`, or past `SynthOptions::max_voices` (64; 48 in a browser) for the whole synth, takes the voice that is missed least:
+  one that was let go, then one only the pedal holds, then the quietest; the lowest key and notes under 30 ms old come last. The taken
+  voice fades out over 2 ms on its own while the new note starts on a spare one. Of one key two notes sound at most: the one struck and the one before it, dying away.
+* Volume and expression follow the MMA's curve (`40 log10(value / 127)` dB), pan its equal-power law; all of them, the sends and the macros glide in 4 ms, the pitch wheel in 2 ms.
+* The channels are added up and pass one gentle stage: above half of full scale the level gives way by 4 to 1 (2 ms, back in
+  250 ms), and what still peaks is rounded off under 1. A song that stays under that is not touched.
+* Reverb (controller 91, 40 at the start as in GM2) and chorus (93, 0 at the start) are one effect each for all channels. They sleep when nothing rings in them.
+* A synth is built with at most 192 engines, each channel being sure of 8, whatever a file asks for. What is left out is in
+  `missing()`: a program is played by the nearest that was built, a drum is silent.
+
+**What it costs** (release, a Ryzen 9 5950X shared with other work, 48 kHz):
+
+| | voices, most and mean | engines | built in | of real time | worst block of 2667 us |
+|---|---:|---:|---:|---:|---:|
+| a jazz group, seven channels | 17, 10 | 9 | 39 ms | 3.4 % | 0.3 ms |
+| an orchestra, fourteen channels | 38, 18 | 15 | 48 ms | 5.6 % | 0.4 ms |
+| a band, eight channels | 53, 34 | 15 | 23 ms | 9.6 % | 0.6 ms |
+| all sixteen channels at once, more than songs ask for (`--dense`) | 64, 60 | 21 | 62 ms | 19.5 % | 1.3 ms |
+| the same with `max_voices` 32 | 32, 30 | 21 | 61 ms | 11.3 % | 0.9 ms |
+| the band in wasm (node, `test/native_cost.mjs`) | | | 62 ms | 15 % | 1.9 ms |
+| the orchestra in wasm | | | 90 ms | 7.5 % | 2.2 ms |
+
+At 96 kHz the shares double: the band takes 19 %, and `--dense` 38 % with a worst block of 1.29 ms out of 1.33, so give a synth fewer voices there.
+
+A voice of the bank that sounds alone in its engine takes 6 to 13 us of a 2667 us block (10 for the middle program, 6 for the middle drum), an engine with nothing to play none. The
+chorus of the mixer (oversampled) takes 150 us a block while a channel sends to it. An engine takes 1 to 4 MB (a piano 3.9, strings 2.7, an
+organ 1.9, a trumpet 0.8) and 1 to 4 ms to build at the default polyphony; the 47 drums of General MIDI are 27 MB together, the ten a song strikes some 7.
+The bank itself is read once, at the first song or synth, in about 20 ms (it is part of the wasm module's 5.7 MB, 1.6 MB gzipped).
+
+**Limits.** Attack, decay and release time (controllers 72, 73, 75) are read and not played: changing an envelope of a sounding engine
+makes a dip in the sound. The reverb and chorus *types* a GS, XG or GM2 file asks for are ignored, as are poly and mono aftertouch destinations (GM2's
+controller routing), GS drum-map edits by NRPN and XG's effect kits. Channel 10 (9 here) plays drums unless the file says otherwise by GS or XG. A file for more than
+one MIDI port has sixteen channels here: what plays on a second port moves to channels nothing else uses, while there are any. A live synth in the mixer takes three-byte messages, no system exclusives.
+
+### The bank of the crate
+
+`MidiBank::general_midi()` has all 128 programs, 74 of the variations of GS and GM2 and 164 drums in nine kits (Standard, Room, Power, Electronic,
+Analog, Dance, Jazz, Brush, Orchestra), all synthesised: there is not a sample in it.
+It is written by a program, one module for each group of instruments (`crates/mixer/examples/gm_bank/`), and a test holds the file to it: change
+the source and run
+
+```
+cargo run --release -p cubed-mixer --features songs --example gm_bank            # writes src/midi/general_midi.json
+cargo run --release -p cubed-mixer --features songs --example gm_bank -- out.json --only keys
+```
+
+The sounds were fitted by measurement, note by note, to a free sampled set (FluidR3, used for comparison only), and every program's level to its part in a
+mix (`BALANCE` in `main.rs`). Nobody's ears have been over them all. The furthest from the reference are the guitar harmonics (on purpose:
+these sound as written), the telephone, bird, helicopter and gunshot (124, 123, 125, 127), the glockenspiel, music box, clarinet and tubular bells.
+The wheel of the organs (16 to 18) is the lever of their rotary speaker. An organ's percussion sounds on every note, not only on the first of a phrase.
+
+`cargo run --release -p cubed-mixer --features songs --example midi_render -- song.mid out.wav [--bank bank.json]` renders a file and
+prints its instruments, levels, voices and cost; `--dense` plays a synthetic song on all sixteen channels. The tests play folders of real files if `CUBED_MIDI_FILES` names one.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 
@@ -1488,6 +1864,8 @@ cargo test -p cubed-tracker --test native_player    # the sequencer against the 
                                                      # pitch modes) and the transport; CUBED_DAW_STREAMS=<dir of <name>.cmod +
                                                      # <name>.events.json (+ .ratio.events.json) from the DAW harness> holds
                                                      # your own songs against the DAW
+cargo test --release -p cubed-mixer --features songs --test midi_synth --test midi_song --test midi_bank --test midi_song_alloc  # MIDI; CUBED_MIDI_FILES=<dir> plays yours
+cargo run --release -p cubed-mixer --features songs --example midi_render -- --levels   # every sound of the bank: level, cost of a voice, build
 cargo run -p cubed-tracker --example native_log -- song.cmod --seconds 20   # what the sequencer does with a song, as JSON lines
 cargo test -p cubed-tracker --features native-edit --test native_doc   # the native song's edit layer: cells, patterns,
                                                      # instruments, undo, live edits, random sessions; CUBED_DAW_CMODS=<dir>
@@ -1503,18 +1881,24 @@ cargo test -p cubed-rt-check --test no_alloc native             # the voice bank
 cargo test -p cubed-rt-check --test worklet_songs               # every song format through the worklet's exports, native songs included
 python3 -I crates/worklet/test/fixtures/make_native_demo.py     # rewrites native_demo.cmod (16 tracks, 6 instruments) and native_cold.cmod (a 7th no cell names), byte for byte
 
-# The worklet in a real browser (headless Brave or Chromium):
+# The worklet in a real browser (headless Brave or Chromium). `.cargo/config.toml` turns SIMD on for wasm32:
 cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
 node crates/worklet/test/run.mjs
-# What a native song costs in the worklet (build stall, render share), in node, on the same wasm; takes .cmod files (default: two fixtures):
-node crates/worklet/test/native_cost.mjs [song.cmod ...]
+# What a native song or a MIDI file costs in the worklet (build stall, render share), in node, on the same wasm (default: two fixtures):
+node crates/worklet/test/native_cost.mjs [song.cmod or song.mid ...]
 ```
+
+**SIMD on the web.** wasm32 has no vectors unless it is told to (`-C target-feature=+simd128`), and without
+them a native song takes 15 to 25 % more of a block and twice as long to build (node 24: 305 against 257 us a block and
+a stall of 92 against 46 ms for the worklet's demo song). `.cargo/config.toml` here sets it for builds in this
+repository; cargo reads neither that file for a host with a workspace of its own nor any config when `RUSTFLAGS` is in the
+environment, so such a host sets the flag itself. Every current browser runs it (Safari since 16.4).
 
 The benches render in 128-frame blocks (an AudioWorklet quantum) and report the cost
 of a block against its deadline. On a Ryzen 9 5950X, AHX/HVL songs take 1–3.3 µs per
 block (800–2600× realtime), and 8 held voices of a two-oscillator unison/FM patch
-through a 24 dB filter take about 270 µs dry and 365 µs with chorus, delay and
-reverb (10% and 14% of the 2.67 ms block). The stable SIMD fallback matches
+through a 24 dB filter take about 44 µs dry and 67 µs with chorus, delay and
+reverb (1.6% and 2.5% of the 2.67 ms block; 213 and 304 µs before the engine was reworked, with the same samples out). The stable SIMD fallback matches
 `std::simd` on the synth. On AHX it is about 30% slower, which is 0.01% of a block.
 Modules take about 10 µs a block for 4 channels and 20–70 µs for 8–32 (an S3M with
 AdLib channels 14–21 µs).
