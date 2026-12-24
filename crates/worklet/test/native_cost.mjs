@@ -122,6 +122,8 @@ for (const file of files) {
   const q = await instance();
   build(q, bytes, 0);
   q.receive({ type: 'commands', bytes: new Uint8Array([...setBus(1, 0), ...playSource(5, 0, 1), ...songPlay(5)]).buffer });
+  // The processor holds Play back after a long build until its quanta come at the clock's pace: here they never do.
+  while (q.settling) q.process([], [[new Float32Array(128), new Float32Array(128)]]);
   const out = [new Float32Array(128), new Float32Array(128)];
   const blocks = Math.floor((SECONDS * RATE) / 128);
   const times = new Float64Array(blocks);

@@ -108,6 +108,12 @@ const METER_FIELDS = 5;
 const TAP_FRAMES = 2048;
 const TAP_HZ = 40;
 const SONG_HZ = 60;
+// A song or synth is built on this thread, which renders nothing meanwhile. If that took this
+// long (ms), the browser may run the quanta it missed in one go and drop what they make: the
+// messages after it (the song's Play) wait until a stretch of quanta came at the clock's pace.
+const LONG_BUILD_MS = 6;
+const SETTLE_BLOCKS = 12;
+const SETTLE_TRIES = 25;
 
 class CubedMixerProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -119,6 +125,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     this.songsOn = false;
     this.warming = false;
     this.quiet = false;
+    this.settling = null;
     this.tapEvery = 1;
     this.songEvery = 1;
     this.port.onmessage = (event) => this.receive(event.data);
@@ -160,9 +167,36 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     }
   }
 
+  handle(message) {
+    if (this.settling) {
+      this.settling.held.push(message);
+      return;
+    }
+    const started = Date.now();
+    this.apply(message);
+    if ((message.type === 'song' || message.type === 'synth') && Date.now() - started >= LONG_BUILD_MS) {
+      this.settling = { held: [], blocks: 0, tries: 0, from: 0 };
+    }
+  }
+
+  // Called each quantum while messages wait after a long build (LONG_BUILD_MS).
+  settle() {
+    const s = this.settling;
+    if (s.blocks === 0) s.from = Date.now();
+    if (s.blocks++ < SETTLE_BLOCKS) return;
+    const paced = Date.now() - s.from >= (0.6 * SETTLE_BLOCKS * 128 * 1000) / sampleRate;
+    if (!paced && ++s.tries < SETTLE_TRIES) {
+      s.blocks = 0;
+      return;
+    }
+    this.settling = null;
+    // Another build among them starts the wait again, for what follows it.
+    for (const message of s.held) this.handle(message);
+  }
+
   // Memory can grow on any call that allocates, which detaches old views,
   // so every view is made right before it is used.
-  handle(message) {
+  apply(message) {
     const x = this.exports;
     try {
       if (message.type === 'commands') {
@@ -317,6 +351,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     if (!x || !out || out.length === 0) return true;
     const frames = out[0].length;
+    if (this.settling) this.settle();
     if (this.warming) this.warm(x, frames);
     x.cw_process(frames);
     const memory = x.memory.buffer;

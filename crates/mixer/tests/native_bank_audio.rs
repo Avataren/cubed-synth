@@ -398,6 +398,21 @@ fn the_first_note_of_a_voice_starts_from_silence_as_every_note_does() {
 // Gates
 // ============================================================================
 
+/// The build strikes every voice to warm it up. If their releases then ran on, a song's first seconds
+/// would cost as much as all its voices at once, and it would stutter where it only just fits.
+#[test]
+fn no_voice_runs_until_a_note_plays_it() {
+    let mut p = patch(8, 1);
+    p["synthState"]["envelopes"][ENVELOPE]["release"] = json!(3.0);
+    let slots = [slot(1, &p, 1.0), slot(2, &p, 1.0)];
+    let mut bank = VoiceBank::build(&slots, RATE, &NativeBuild::default()).unwrap();
+    assert_eq!([1, 2].map(|s| bank.running_voices(s)), [Some(0); 2]);
+    let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+    bank.restart(0);
+    bank.render_block(0, &mut left, &mut right);
+    assert_eq!([1, 2].map(|s| bank.running_voices(s)), [Some(0); 2]);
+}
+
 #[test]
 fn a_one_voice_instrument_drops_its_gate_before_the_next_note() {
     let mut rig = Rig::new(&[slot(1, &click_patch(1), 1.0)]);

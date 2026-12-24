@@ -551,8 +551,12 @@ impl Instrument {
             let mut frame = AutomationFrame::with_dimensions(n + 1, MACROS, BLOCK);
             frame.enable_gain_lanes();
             warm_up(&mut engine, &mut frame, n + 1, macro_base);
-            if info.gate_strikes {
-                (0..=n).for_each(|voice| engine.reset_voice(voice));
+            for voice in 0..=n {
+                if info.gate_strikes {
+                    engine.reset_voice(voice);
+                } else {
+                    engine.end_unheard_voice(voice);
+                }
             }
             Ok((engine, frame, macro_base))
         })
@@ -701,10 +705,15 @@ impl Instrument {
 /// silence: no attack, and up to 5 times as loud for the first 40 ms (measured on
 /// the DAW's E. Piano and SawBass patches). One sample is enough to take the
 /// engine's lazy paths (37 patches of the DAW's songs and bank: no allocation in
-/// a note afterwards) and leaves an envelope under 0.5 % of its attack. Newer
-/// envelopes and what is struck or plucked make a note of that sample too:
-/// `PatchInfo::gate_strikes`, whose voices are put to rest afterwards. (Not the
-/// others: that would change the first note of every song there is by a hair.)
+/// a note afterwards) and leaves an envelope under 0.5 % of its attack.
+///
+/// The build ends that release at once (`AudioEngine::end_unheard_voice`). Left alone, every
+/// voice of every instrument plays it out together, silent but at full cost: the first
+/// seconds of a song just opened took up to five times what they take after a stop, and
+/// a browser or a phone that can play the song stuttered at its start. Newer envelopes
+/// and what is struck or plucked make a note of that sample too
+/// (`PatchInfo::gate_strikes`): their voices start over (`AudioEngine::reset_voice`).
+/// (Not the others: their oscillators would start elsewhere, and songs sound different.)
 fn warm_up(
     engine: &mut AudioEngine,
     frame: &mut AutomationFrame,
@@ -912,6 +921,16 @@ impl VoiceBank {
             NONE => None,
             v => Some(v as usize),
         }
+    }
+
+    /// How many voices the slot's engine renders just now (tests and tools).
+    pub fn running_voices(&self, slot: u8) -> Option<usize> {
+        let inst = &self.instruments[self.index_of(slot)?];
+        Some(
+            (0..=inst.n)
+                .filter(|&v| inst.engine.voice_active(v))
+                .count(),
+        )
     }
 
     /// Whether the slot's engine is running (not asleep).

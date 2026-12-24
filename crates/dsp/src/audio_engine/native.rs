@@ -660,6 +660,15 @@ impl AudioEngine {
         }
     }
 
+    /// Ends a voice that runs on unheard (its release, with its gain lane at 0): it costs
+    /// nothing until its next note. Its oscillators and LFOs stay where they are, which
+    /// [`reset_voice`](Self::reset_voice) would start over. Allocation-free.
+    pub fn end_unheard_voice(&mut self, voice: usize) {
+        if let Some(voice) = self.voices.get_mut(voice) {
+            voice.end_unheard();
+        }
+    }
+
     /// The largest `|left|` or `|right|` each voice added to the mix in the last
     /// block, after its gain and before the effects, one value per voice (empty
     /// before `enable_voice_taps`). A voice that made no sound reads 0.
