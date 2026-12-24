@@ -1,10 +1,12 @@
-// What a native synth song (the DAW's .cmod, format 6) costs in the worklet, measured in node: the real
+// What a native synth song (the DAW's .cmod, format 6) or a MIDI file (format 7) costs in the worklet, measured in node: the real
 // AudioWorkletProcessor (js/cubed-worklet.js) on the release wasm module, driven by hand the way a browser drives it.
 // V8 runs the wasm there as a browser's audio thread does, so the numbers are the right order; a browser's audio
 // thread has a deadline and a node process does not, so read the maxima as "what a block can cost", not as glitches.
 //
 //   cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
-//   node crates/worklet/test/native_cost.mjs [song.cmod ...]          (from the repository root)
+//   node crates/worklet/test/native_cost.mjs [song.cmod or song.mid ...]          (from the repository root)
+//
+// (SIMD for wasm32 comes from .cargo/config.toml; a RUSTFLAGS in the environment turns that off.)
 //
 // With no files: the tracker's n56 fixture (2 instruments) and the worklet's demo (16 tracks on 6 instruments; two
 // of its patches carry wavetables). WASM=<file> measures another build of the module. SECONDS=<n> (default 15) is how
@@ -82,10 +84,11 @@ async function instance() {
 
 /** The 'song' message handler on `bytes`, in ms: the stall of the render callback. */
 function build(p, bytes, source) {
+  const format = String.fromCharCode(...bytes.subarray(0, 4)) === 'MThd' ? 7 : 6;
   const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   p.sent.length = 0;
   const start = performance.now();
-  p.receive({ type: 'song', source, format: 6, bytes: copy, subsong: 0, looped: true, stopped: true });
+  p.receive({ type: 'song', source, format, bytes: copy, subsong: 0, looped: true, stopped: true });
   const ms = performance.now() - start;
   const reply = p.sent.find((m) => m.type === 'song');
   if (!reply || !reply.ok) throw new Error(`the worklet refused the song: ${reply ? reply.error : 'no reply'}`);

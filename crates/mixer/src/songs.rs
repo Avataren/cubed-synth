@@ -7,6 +7,8 @@
 //! synth voice bank ([`VoiceBank`], with its automation [`Lane`]s and voice [`Pool`])
 //! plays them, one synth engine per instrument, voices handed out to the tracks as
 //! the DAW's song bank hands them out.
+//!
+//! MIDI files ([`open_midi`]) play on the synth of [`crate::midi`].
 
 use std::sync::Arc;
 
@@ -15,6 +17,7 @@ use cubed_opl::a2::player::A2Player;
 use cubed_sid::{SidSong, SidSongPlayer};
 use cubed_tracker::{Loop, Player, PlayerOptions, Probe};
 
+use crate::midi::{MidiBank, MidiSongPlayer, SynthOptions};
 use crate::song::{SongControl, SongInstrument, SongLoop, SongReader, SongStatus};
 use crate::source::{Source, SourceEvent};
 
@@ -72,6 +75,9 @@ pub enum SongFormat {
     /// The another_synth DAW's native synth songs (`.cmod`: a ZIP of one `song.json`, or that
     /// JSON), played by a synth engine per instrument ([`open_native`]).
     Native,
+    /// MIDI files (`.mid`, karaoke `.kar`, and `.rmi`), played by a synth engine per
+    /// sound ([`open_midi`]).
+    Midi,
 }
 
 impl SongFormat {
@@ -85,6 +91,7 @@ impl SongFormat {
             "s3m" => Some(SongFormat::S3m),
             "xm" => Some(SongFormat::Xm),
             "cmod" => Some(SongFormat::Native),
+            "mid" | "midi" | "kar" | "rmi" => Some(SongFormat::Midi),
             _ => None,
         }
     }
@@ -95,7 +102,9 @@ impl SongFormat {
 pub struct SongOptions {
     /// The subsong (0 is the main song) for formats that have them. For a
     /// module, the order (position in its song) to start at, for modules
-    /// that hold several tunes; a native song starts at that order too.
+    /// that hold several tunes; a native song starts at that order too. A MIDI
+    /// file starts at that bar, and one of several pieces (format 2) plays that
+    /// piece.
     pub subsong: usize,
     /// Play on round the song's own loop; otherwise the voice ends when the
     /// song comes to its end.
@@ -170,6 +179,17 @@ pub fn open_song(
         SongFormat::Native => {
             open_native_bytes(bytes, sample_rate, options, false, &NativeBuild::default())?
         }
+        SongFormat::Midi => {
+            let bank = MidiBank::general_midi();
+            open_midi(
+                bytes,
+                bank,
+                sample_rate,
+                options,
+                false,
+                &SynthOptions::default(),
+            )?
+        }
     })
 }
 
@@ -210,8 +230,9 @@ pub fn open_module_song(
 ///
 /// MOD, S3M and XM modules (see [`open_module_song`]), Adlib Tracker II songs ([`open_a2m`])
 /// AHX/HVL songs ([`open_ahx`]), SID songs ([`open_sid`]; a `.asid`), PSID/RSID tunes ([`open_psid_at`]; a
-/// `.sid`, told by its magic) and the DAW's native synth songs ([`open_native_bytes`]; a `.cmod`: a ZIP or its
-/// plain JSON, built with `NativeBuild::default()`: a host that wants another build opens it itself).
+/// `.sid`, told by its magic), the DAW's native synth songs ([`open_native_bytes`]; a `.cmod`: a ZIP or its
+/// plain JSON, built with `NativeBuild::default()`: a host that wants another build opens it itself) and MIDI
+/// files ([`open_midi`], on the bank of this crate).
 pub fn open_controlled_song(
     format: SongFormat,
     bytes: &[u8],
@@ -269,7 +290,36 @@ pub fn open_controlled_song_at(
             stopped,
             &NativeBuild::default(),
         ),
+        SongFormat::Midi => open_midi(
+            bytes,
+            MidiBank::general_midi(),
+            sample_rate,
+            options,
+            stopped,
+            &SynthOptions::default(),
+        ),
     }
+}
+
+/// A MIDI file as a song under live control (see [`open_controlled_song`]), on the sounds of
+/// `bank`. Not looped, it ends when its last notes have died away; looped, it goes round by
+/// the file's own loop points if it has any. Builds a synth engine for each sound the song
+/// uses: do it off the audio thread. A host that wants the title or the instruments makes the
+/// [`MidiSongPlayer`] itself and puts it in a [`PlayerSong`].
+pub fn open_midi(
+    bytes: &[u8],
+    bank: &MidiBank,
+    sample_rate: f32,
+    options: SongOptions,
+    stopped: bool,
+    synth: &SynthOptions,
+) -> Result<Box<dyn Source>, String> {
+    let mut player = MidiSongPlayer::open(bytes, bank, sample_rate, options.subsong, synth)?;
+    player.set_looped(options.looped);
+    if !stopped {
+        player.control(SongControl::Play);
+    }
+    Ok(Box::new(PlayerSong::new(player, stopped, options.looped)))
 }
 
 /// An Adlib Tracker II song the host already holds (an edited one) as a song under live

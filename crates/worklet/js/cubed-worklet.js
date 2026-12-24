@@ -9,7 +9,7 @@
 //   {type: 'init', wasm: ArrayBuffer, maxVoices, maxBuses, maxClips, seedLo, seedHi, tapHz?, songHz?}
 //   {type: 'commands', bytes: ArrayBuffer}  cubed_mixer::wire commands
 //   {type: 'clip', id, sampleRate, left: Float32Array, right?: Float32Array}
-//   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native synth song, a .cmod), bytes: ArrayBuffer,
+//   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native synth song, a .cmod, 7 MIDI file, 8 MIDI synth), bytes: ArrayBuffer,
 //    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, extraSlots?}  prepares source
 //    slot `source` for a PlaySource command; separation (0-1) is a module's stereo width; sidModel
 //    (0 the song's own, 1 6581, 2 8580) and sidRevision (0 the default 6581, R3; 1 gt, 2 r2, 3 r3, 4 r4,
@@ -30,10 +30,17 @@
 //    each of those slots as well as for the instruments the cells use, so a note of an instrument no cell
 //    names can be previewed (`SongControl::PreviewOn`); without it that preview is silent. It is used by
 //    this message only; a preview of a slot the song was not built with needs a new 'song' message.
+//    A MIDI file (7: .mid, .kar, .rmi) is a song like the others: a channel is a MIDI channel, an order a
+//    bar, a row a sixteenth of it. It is built here as well, one synth engine for each program and drum
+//    it uses. Format 8 is no song but a MIDI synth to play: `bytes` is JSON (UTF-8), the sounds to build,
+//    {"programs": [{"channel": 0, "program": 4, "bank": 0}], "kits": [{"channel": 9, "program": 0,
+//    "keys": [36, 38, 42]}]} (channels from 0; `bank` and a kit's `program` and `keys` can be left out:
+//    without `keys` it builds every drum). It plays the MIDI messages it is sent, wire tag 34: 12 bytes, the
+//    tag, the voice id (u64) and the message's three bytes.
 //   {type: 'effect', bus, slot, kind (EffectKind index; -1 empties the slot),
 //    params: Float32Array}  the effect's parameters in the order of
 //    `EffectKind::params()`, as many as cw_effect_param_count() (52 since the equaliser,
-//    kind 9; the other effects have at most 6); those left out are the effect's defaults
+//    kind 9; the other effects have at most 15); those left out are the effect's defaults
 //   {type: 'quiet', on}  the page is hidden (on) or shown again (off): while quiet the worklet posts no
 //    'taps', 'songpos' or 'songscope' (nothing draws them), and 'telemetry' only with events or about once a
 //    second, so a hidden page that the browser freezes does not wake to a backlog of messages. Songs keep
@@ -191,8 +198,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
             if (typeof slot === 'number') x.cw_prepare_extra_slot(slot >>> 0);
           }
         }
-        // The formats that can be put under live control: AHX/HVL, A2M, SID, MOD, S3M, XM and the native synth song (all of them).
-        const module = message.format <= 6;
+        // The formats that can be put under live control: AHX/HVL, A2M, SID, MOD, S3M, XM, the native synth song, MIDI files and the MIDI synth (all of them).
+        const module = message.format <= 8;
         let ok;
         if (module && (message.stopped || message.follow)) {
           // Where a PSID tune starts, in seconds: its code is run to there while it builds.

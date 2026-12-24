@@ -1,0 +1,520 @@
+//! One note: its gate, pitch and level, written sample by sample into the lanes
+//! the synth engine reads.
+//!
+//! A voice is written up to the frame of an event before the event changes it,
+//! so a note starts, slides and ends on its own sample. Every note starts on a
+//! voice that is at rest: a voice taken from another note is faded out and reset
+//! first (see [`part`](super::part)), so nothing of the old note is heard in the
+//! new one, and the velocity, which the engine takes once a block, never changes
+//! under a note.
+
+use cubed_dsp::AutomationFrame;
+
+use super::bank::Vibrato;
+use super::strip::{Strip, MACROS};
+use super::BLOCK;
+
+/// How fast a voice follows the pitch wheel, and a new level or aftertouch of
+/// its key: time constants.
+const PITCH_SECONDS: f32 = 0.002;
+const LEVEL_SECONDS: f32 = 0.004;
+/// The shortest time a gate is open. An envelope has to see it.
+const SHORTEST_GATE_SECONDS: f32 = 0.001;
+/// How long a program's own vibrato takes to come in.
+const VIBRATO_RISE_SECONDS: f32 = 0.25;
+/// What the vibrato controllers add at the end of their travel: semitones, and
+/// seconds of delay.
+const VIBRATO_DEPTH_REACH: f32 = 0.5;
+const VIBRATO_DELAY_REACH: f32 = 1.0;
+/// A gate that stays open until the key comes up.
+pub(super) const HELD: u32 = u32::MAX;
+
+/// The rates of a voice's glides, for a sample rate.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pace {
+    pub rate: f32,
+    pitch_keep: f32,
+    level_keep: f32,
+    /// `level_keep` for a block.
+    block_keep: f32,
+    pub shortest_gate: u32,
+}
+
+impl Pace {
+    pub(super) fn new(rate: f32) -> Pace {
+        Pace {
+            rate,
+            pitch_keep: (-1.0 / (PITCH_SECONDS * rate)).exp(),
+            level_keep: (-1.0 / (LEVEL_SECONDS * rate)).exp(),
+            block_keep: (-(BLOCK as f32) / (LEVEL_SECONDS * rate)).exp(),
+            shortest_gate: (SHORTEST_GATE_SECONDS * rate).ceil() as u32,
+        }
+    }
+
+    pub(super) fn frames(&self, seconds: f32) -> f32 {
+        (seconds * self.rate).max(1.0)
+    }
+}
+
+/// A note to start, everything about it decided.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct NoteStart {
+    pub key: u8,
+    /// The MIDI note it sounds at, tuned.
+    pub note: f32,
+    /// 1-127.
+    pub velocity: u8,
+    pub level: f32,
+    /// How far from `note` it starts, in semitones, and how long it takes to get
+    /// there.
+    pub glide: f32,
+    pub glide_frames: f32,
+    /// Plays to its end; its key's coming up means nothing.
+    pub one_shot: bool,
+    /// The exclusive group of a drum, or 0.
+    pub group: u8,
+    /// How many notes of this key may sound at once.
+    pub per_key: usize,
+    /// Frames until the gate closes by itself, or [`HELD`].
+    pub gate: u32,
+    /// Heard whatever is muted.
+    pub preview: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stage {
+    /// At rest, for any note to take.
+    Free,
+    /// The gate is open.
+    Open,
+    /// The gate is closed and the sound dies away.
+    Released,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Voice {
+    pub stage: Stage,
+    pub start: NoteStart,
+    /// Counts up over all notes of the synth: which is older.
+    pub order: u64,
+    /// Frames since the start.
+    pub age: u32,
+    /// It began in this block: nothing of it has been played yet.
+    pub fresh: bool,
+    /// Only a pedal holds it.
+    pub pedalled: bool,
+    /// The recent peak, for choosing which voice to give up.
+    pub loud: f32,
+    /// Frames it has been inaudible for with its gate open.
+    pub silent_for: u32,
+    /// A note waiting for this voice to have faded out.
+    pub next: Option<(NoteStart, u64)>,
+
+    /// 1, on its way to 0 once the voice is given up.
+    fade: f32,
+    fade_step: f32,
+    filled: usize,
+    /// Frames the gate stays open for.
+    gate_left: u32,
+    level: f32,
+    /// The frequency of `start.note`.
+    base: f32,
+    /// Where the pitch is from there, in semitones: the channel's part, and what
+    /// is left of a glide.
+    bend: f32,
+    glide: f32,
+    glide_step: f32,
+    vibrato_phase: f32,
+    /// The key's own aftertouch at both ends of this block, and where it is going.
+    pressure: (f32, f32),
+    pressure_target: f32,
+    /// The macro values in the engine's lanes, where they are the same all along.
+    written: [f32; MACROS],
+}
+
+const AT_REST: NoteStart = NoteStart {
+    key: 0,
+    note: 69.0,
+    velocity: 1,
+    level: 0.0,
+    glide: 0.0,
+    glide_frames: 1.0,
+    one_shot: false,
+    group: 0,
+    per_key: 1,
+    gate: HELD,
+    preview: false,
+};
+
+impl Voice {
+    pub(super) fn new() -> Voice {
+        Voice {
+            stage: Stage::Free,
+            start: AT_REST,
+            order: 0,
+            age: 0,
+            fresh: false,
+            pedalled: false,
+            loud: 0.0,
+            silent_for: 0,
+            next: None,
+            fade: 1.0,
+            fade_step: 0.0,
+            filled: 0,
+            gate_left: HELD,
+            level: 0.0,
+            base: 440.0,
+            bend: 0.0,
+            glide: 0.0,
+            glide_step: 0.0,
+            vibrato_phase: 0.0,
+            pressure: (0.0, 0.0),
+            pressure_target: 0.0,
+            written: [f32::NAN; MACROS],
+        }
+    }
+
+    /// Sounding, and not on its way out.
+    pub(super) fn is_sounding(&self) -> bool {
+        self.stage != Stage::Free && self.fade_step == 0.0
+    }
+
+    pub(super) fn is_fading(&self) -> bool {
+        self.stage != Stage::Free && self.fade_step != 0.0
+    }
+
+    /// Its note begins at this frame of the block.
+    pub(super) fn begins_at(&self, frame: usize) -> bool {
+        self.fresh && self.age == 0 && self.filled >= frame
+    }
+
+    /// Faded out: it can be reset.
+    pub(super) fn is_spent(&self) -> bool {
+        self.fade <= 0.0
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.stage == Stage::Open
+    }
+
+    /// Open until something ends it: not let go already, and only waiting for the
+    /// shortest gate to be over.
+    pub(super) fn is_held(&self) -> bool {
+        self.stage == Stage::Open && self.gate_left == HELD
+    }
+
+    pub(super) fn level(&self) -> f32 {
+        self.level
+    }
+
+    /// Starts a note on a voice at rest.
+    pub(super) fn begin(
+        &mut self,
+        v: usize,
+        frame: usize,
+        start: NoteStart,
+        order: u64,
+        strip: &Strip,
+        pace: &Pace,
+        lanes: &mut AutomationFrame,
+    ) {
+        let written = self.written;
+        *self = Voice {
+            stage: Stage::Open,
+            start,
+            order,
+            fresh: true,
+            loud: start.level,
+            filled: frame,
+            gate_left: match start.gate {
+                HELD => HELD,
+                frames => frames.max(pace.shortest_gate),
+            },
+            level: start.level,
+            base: frequency(start.note),
+            bend: strip.pitch_now(),
+            glide: start.glide,
+            glide_step: start.glide.abs() / start.glide_frames.max(1.0),
+            written,
+            ..Voice::new()
+        };
+        let at = v * BLOCK;
+        lanes.gates_mut()[at..at + frame].fill(0.0);
+        lanes.gain_lane_mut(v)[..frame].fill(0.0);
+        let first = self.base * exp2((self.bend + self.glide) / 12.0);
+        lanes.frequencies_mut()[at..at + frame].fill(first);
+        lanes.velocities_mut()[v] = start.velocity as f32 / 127.0;
+    }
+
+    /// Carries the note on to another key without a new attack.
+    pub(super) fn slide(&mut self, to: &NoteStart) {
+        // The pitch goes on from where it is.
+        let from = self.start.note + self.glide - to.note;
+        self.start = NoteStart {
+            velocity: self.start.velocity,
+            ..*to
+        };
+        self.base = frequency(to.note);
+        self.glide = if to.glide_frames > 1.0 { from } else { 0.0 };
+        self.glide_step = self.glide.abs() / to.glide_frames.max(1.0);
+        self.pressure_target = 0.0;
+        self.pedalled = false;
+    }
+
+    /// Closes the gate, once it has been open for long enough to be a note.
+    pub(super) fn release(&mut self, pace: &Pace) {
+        if self.stage == Stage::Open {
+            let left = pace.shortest_gate.saturating_sub(self.age);
+            self.gate_left = self.gate_left.min(left);
+            if left == 0 {
+                self.stage = Stage::Released;
+            }
+        }
+    }
+
+    /// Fades the voice out, after which it is free. A faster fade under way goes on.
+    pub(super) fn give_up(&mut self, frames: f32) {
+        if self.stage != Stage::Free {
+            self.fade_step = self.fade_step.max(1.0 / frames.max(1.0));
+        }
+    }
+
+    pub(super) fn press(&mut self, pressure: u8) {
+        self.pressure_target = pressure as f32 / 127.0;
+    }
+
+    /// The voice is at rest: its lanes stay as they are written here.
+    pub(super) fn rest(&mut self, v: usize, lanes: &mut AutomationFrame) {
+        self.stage = Stage::Free;
+        self.fade = 1.0;
+        self.fade_step = 0.0;
+        self.filled = 0;
+        let at = v * BLOCK;
+        lanes.gates_mut()[at..at + BLOCK].fill(0.0);
+        lanes.gain_lane_mut(v).fill(0.0);
+    }
+
+    pub(super) fn next_block(&mut self, pace: &Pace) {
+        self.filled = 0;
+        self.fresh = false;
+        let now = self.pressure.1;
+        let next = self.pressure_target + (now - self.pressure_target) * pace.block_keep;
+        self.pressure = (now, if next < 1e-5 { 0.0 } else { next });
+    }
+
+    /// The key's aftertouch at a frame of this block.
+    fn pressed(&self, frame: usize) -> f32 {
+        let (from, to) = self.pressure;
+        from + (to - from) * frame as f32 / BLOCK as f32
+    }
+
+    /// Writes the voice's lanes up to `to`. The strip's are written that far.
+    pub(super) fn fill(
+        &mut self,
+        v: usize,
+        to: usize,
+        strip: &Strip,
+        vibrato: &Vibrato,
+        pace: &Pace,
+        lanes: &mut AutomationFrame,
+    ) {
+        let from = self.filled;
+        if from >= to || self.stage == Stage::Free {
+            return;
+        }
+        debug_assert!(strip.filled >= to);
+        self.filled = to;
+        let at = v * BLOCK;
+        self.fill_gate(&mut lanes.gates_mut()[at + from..at + to]);
+        self.fill_gain(from, &mut lanes.gain_lane_mut(v)[from..to], strip, pace);
+        let pitch = &mut lanes.frequencies_mut()[at + from..at + to];
+        self.fill_pitch(from, pitch, strip, vibrato, pace);
+        self.age = self.age.saturating_add((to - from) as u32);
+    }
+
+    fn fill_gate(&mut self, gate: &mut [f32]) {
+        let open = match (self.stage, self.gate_left) {
+            (Stage::Open, HELD) => gate.len(),
+            (Stage::Open, left) => gate.len().min(left as usize),
+            _ => 0,
+        };
+        gate[..open].fill(1.0);
+        gate[open..].fill(0.0);
+        if self.stage == Stage::Open && self.gate_left != HELD {
+            self.gate_left -= open as u32;
+            if self.gate_left == 0 {
+                self.stage = Stage::Released;
+            }
+        }
+    }
+
+    fn fill_gain(&mut self, from: usize, gain: &mut [f32], strip: &Strip, pace: &Pace) {
+        if self.level == self.start.level {
+            gain.fill(self.level);
+        } else {
+            for x in gain.iter_mut() {
+                self.level = self.start.level + (self.level - self.start.level) * pace.level_keep;
+                *x = self.level;
+            }
+            if (self.level - self.start.level).abs() < 1e-5 {
+                self.level = self.start.level;
+            }
+        }
+        if !self.start.preview {
+            for (x, audible) in gain.iter_mut().zip(&strip.audible.at[from..]) {
+                *x *= audible;
+            }
+        }
+        if self.fade_step != 0.0 {
+            for x in gain {
+                self.fade = (self.fade - self.fade_step).max(0.0);
+                *x *= self.fade;
+            }
+        }
+    }
+
+    fn fill_pitch(
+        &mut self,
+        from: usize,
+        pitch: &mut [f32],
+        strip: &Strip,
+        vibrato: &Vibrato,
+        pace: &Pace,
+    ) {
+        let n = pitch.len();
+        let bends = &strip.pitch[from..from + n];
+        let mut away = [0.0f32; BLOCK];
+        let away = &mut away[..n];
+        let still = self.glide == 0.0 && bends.iter().all(|b| *b == self.bend);
+        if still {
+            away.fill(self.bend);
+        } else {
+            for (x, target) in away.iter_mut().zip(bends) {
+                self.bend = target + (self.bend - target) * pace.pitch_keep;
+                self.glide -= self.glide.clamp(-self.glide_step, self.glide_step);
+                *x = self.bend + self.glide;
+            }
+            // Within a hundredth of a cent.
+            if (self.bend - bends[n - 1]).abs() < 1e-4 {
+                self.bend = bends[n - 1];
+            }
+        }
+        let shaken = self.shake(from, away, strip, vibrato, pace);
+        if still && !shaken {
+            pitch.fill(self.base * exp2(self.bend / 12.0));
+        } else {
+            for (x, away) in pitch.iter_mut().zip(away.iter()) {
+                *x = self.base * exp2(away / 12.0);
+            }
+        }
+    }
+
+    /// Adds the vibrato; false if there is none now.
+    fn shake(
+        &mut self,
+        from: usize,
+        away: &mut [f32],
+        strip: &Strip,
+        vibrato: &Vibrato,
+        pace: &Pace,
+    ) -> bool {
+        let n = away.len();
+        let step = vibrato.rate * exp2(strip.vibrato_rate) / pace.rate;
+        let phase = self.vibrato_phase;
+        self.vibrato_phase = (phase + step * n as f32).fract();
+
+        // The program's own, after its delay.
+        let depth = vibrato.depth / 100.0 + strip.vibrato_depth * VIBRATO_DEPTH_REACH;
+        let delay = vibrato.delay + strip.vibrato_delay * VIBRATO_DELAY_REACH;
+        let risen = |age: u32| {
+            let since = age as f32 / pace.rate - delay.max(0.0);
+            depth.max(0.0) * (since / VIBRATO_RISE_SECONDS).clamp(0.0, 1.0)
+        };
+        let (own, own_end) = (risen(self.age), risen(self.age.saturating_add(n as u32)));
+        let own_step = (own_end - own) / n as f32;
+
+        // The wheel's and the aftertouch's.
+        let reach = strip.vibrato_reach * vibrato.wheel;
+        let wheel = &strip.macros[0];
+        let at_rest = wheel.is_flat(from, from + n) && wheel.at[from] == 0.0;
+        let wheeling = reach != 0.0 && (!at_rest || self.pressure != (0.0, 0.0));
+        if own_end == 0.0 && own == 0.0 && !wheeling {
+            return false;
+        }
+        for (i, x) in away.iter_mut().enumerate() {
+            let wheel = wheel.at[from + i].max(self.pressed(from + i));
+            let depth = own + own_step * i as f32 + reach * wheel;
+            *x += depth * sine(phase + step * i as f32);
+        }
+        true
+    }
+
+    /// Writes the macros of the whole block, once the strip's lanes are.
+    pub(super) fn fill_macros(&mut self, v: usize, strip: &Strip, lanes: &mut AutomationFrame) {
+        for (m, lane) in strip.macros.iter().enumerate() {
+            let keyed = m == 0 && self.pressure != (0.0, 0.0);
+            let flat = !keyed && lane.is_flat(0, BLOCK);
+            if flat && lane.at[0] == self.written[m] {
+                continue;
+            }
+            let at = (v * MACROS + m) * BLOCK;
+            let out = &mut lanes.macro_buffers_mut()[at..at + BLOCK];
+            out.copy_from_slice(&lane.at);
+            if keyed {
+                for (i, x) in out.iter_mut().enumerate() {
+                    *x = x.max(self.pressed(i));
+                }
+            }
+            self.written[m] = if flat { lane.at[0] } else { f32::NAN };
+        }
+    }
+}
+
+/// The frequency of a MIDI note, 69 being 440 Hz.
+pub(super) fn frequency(note: f32) -> f32 {
+    (440.0 * ((note as f64 - 69.0) / 12.0).exp2()) as f32
+}
+
+/// 2^x, to a thousandth of a cent, for |x| below 100: a loop of these becomes
+/// vector code, which the library's does not.
+pub(super) fn exp2(x: f32) -> f32 {
+    // Adding this leaves the nearest whole number in the low bits.
+    const SHIFT: f32 = 12_582_912.0;
+    let shifted = x + SHIFT;
+    let whole = shifted.to_bits().wrapping_sub(SHIFT.to_bits()) as i32;
+    let f = x - (shifted - SHIFT);
+    let power = f32::from_bits((whole.wrapping_add(127) as u32) << 23);
+    power
+        * (1.0
+            + f * (std::f32::consts::LN_2
+                + f * (0.240_226_5
+                    + f * (0.055_504_11
+                        + f * (0.009_618_129 + f * (0.001_333_355_8 + f * 0.000_154_035_3))))))
+}
+
+/// A sine of `phase` turns (0 to 2), to a thousandth.
+fn sine(phase: f32) -> f32 {
+    let phase = if phase >= 1.0 { phase - 1.0 } else { phase };
+    let x = 1.0 - 2.0 * phase;
+    let y = 4.0 * x * (1.0 - x.abs());
+    y + 0.225 * (y * y.abs() - y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_quick_maths_is_close_enough() {
+        for i in -4000..4000 {
+            let x = i as f32 * 0.0123;
+            let cents = 1200.0 * (exp2(x) as f64 / (x as f64).exp2()).log2();
+            assert!(cents.abs() < 0.002, "2^{x} is off by {cents} cents");
+        }
+        for i in 0..200 {
+            let phase = i as f32 / 100.0;
+            let exact = (phase as f64 * std::f64::consts::TAU).sin() as f32;
+            assert!((sine(phase) - exact).abs() < 0.0015, "sine at {phase}");
+        }
+    }
+}

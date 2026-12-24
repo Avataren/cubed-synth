@@ -103,7 +103,7 @@ fn the_parameters_are_the_daws_bands() {
     assert_eq!(EffectKind::from_name("eq"), Some(kind));
     assert_eq!(EffectKind::from_index(kind.index()), Some(kind));
     // New kinds go last: the other effects keep the numbers they have in the byte protocol.
-    assert_eq!(kind.index() as usize, EffectKind::ALL.len() - 1);
+    assert_eq!(kind.index(), 9);
     assert_eq!(EffectKind::Bitcrusher.index(), 8);
     let infos = kind.params();
     assert_eq!(infos.len(), PARAM_COUNT);

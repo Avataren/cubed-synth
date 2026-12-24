@@ -4,8 +4,11 @@
 //! (`Command::SetInsertParam`).
 
 use cubed_dsp::biquad::{Biquad, Filter, FilterType};
-use cubed_dsp::nodes::{Bitcrusher, Chorus, Compressor, Delay, Freeverb, Limiter, Saturation};
-use cubed_dsp::{AudioNode, StereoEffect};
+use cubed_dsp::catalog::{NodeSpec, ParamKind};
+use cubed_dsp::nodes::{
+    Bitcrusher, Chorus, Compressor, Delay, Freeverb, Limiter, LimiterMode, Saturation,
+};
+use cubed_dsp::{modules, AudioNode, StereoEffect};
 
 use crate::eq::EqInsert;
 use crate::insert::Insert;
@@ -36,6 +39,16 @@ pub enum EffectKind {
     /// A ten-band parametric equaliser (see [`crate::eq`]); added after the
     /// others so that their numbers in the byte protocol stay as they were.
     Eq,
+    /// The effect modules of `cubed-dsp`, from here on: rooms, halls and plates.
+    Space,
+    /// Chorus, string ensemble, dimension, flanger and phaser.
+    Motion,
+    /// An echo that behaves like a tape machine, or a clean one.
+    TapeDelay,
+    /// The rotating horn and drum of an organ's speaker.
+    Rotary,
+    /// A guitar amplifier with its cabinet.
+    Amp,
 }
 
 /// One of an effect's parameters.
@@ -66,13 +79,59 @@ pub(crate) const fn param(
     }
 }
 
-const REVERB: [ParamInfo; 5] = [
+const REVERB: [ParamInfo; 6] = [
     param("room_size", 0.0, 1.0, 0.8, ""),
     param("damping", 0.0, 1.0, 0.5, ""),
     param("wet", 0.0, 1.0, 0.3, ""),
     param("dry", 0.0, 1.0, 1.0, ""),
     param("width", 0.0, 1.0, 1.0, ""),
+    // 1: the decay is that of 48 kHz whatever the sample rate.
+    param("mode", 0.0, 1.0, 0.0, ""),
 ];
+/// The parameters of an effect module, from its own description. All but the first,
+/// which switches it on: an insert has its bypass for that. A switch goes from 0 to 1,
+/// a choice from 0 to the last.
+const fn of_module<const N: usize>(spec: &NodeSpec) -> [ParamInfo; N] {
+    assert!(spec.params.len() == N + 1);
+    let mut params = [param("", 0.0, 0.0, 0.0, ""); N];
+    let mut i = 0;
+    while i < N {
+        let from = &spec.params[i + 1];
+        let (min, max) = match from.kind {
+            ParamKind::Bool => (0.0, 1.0),
+            ParamKind::Enum => (0.0, from.options.len() as f32 - 1.0),
+            ParamKind::Int | ParamKind::Float => (from.min as f32, from.max as f32),
+        };
+        params[i] = param(from.key, min, max, from.default as f32, from.unit);
+        i += 1;
+    }
+    params
+}
+
+const fn module_spec(name: &str) -> &'static NodeSpec {
+    const fn same(a: &[u8], b: &[u8]) -> bool {
+        let mut i = 0;
+        while i < a.len() && i < b.len() && a[i] == b[i] {
+            i += 1;
+        }
+        i == a.len() && i == b.len()
+    }
+    let mut i = 0;
+    while !same(
+        modules::EFFECT_MODULES[i].spec.type_name.as_bytes(),
+        name.as_bytes(),
+    ) {
+        i += 1;
+    }
+    &modules::EFFECT_MODULES[i].spec
+}
+
+const SPACE: [ParamInfo; 15] = of_module(module_spec("space"));
+const MOTION: [ParamInfo; 10] = of_module(module_spec("motion"));
+const TAPE_DELAY: [ParamInfo; 10] = of_module(module_spec("tape_delay"));
+const ROTARY: [ParamInfo; 11] = of_module(module_spec("rotary"));
+const AMP: [ParamInfo; 10] = of_module(module_spec("amp"));
+
 const DELAY: [ParamInfo; 3] = [
     param("time_ms", 1.0, MAX_DELAY_MS, 350.0, "ms"),
     param("feedback", 0.0, 0.95, 0.35, ""),
@@ -86,37 +145,47 @@ const HIGH_PASS: [ParamInfo; 2] = [
     param("cutoff_hz", 20.0, 20_000.0, 200.0, "Hz"),
     param("q", 0.1, 10.0, 0.707, ""),
 ];
-const COMPRESSOR: [ParamInfo; 6] = [
+const COMPRESSOR: [ParamInfo; 7] = [
     param("threshold_db", -60.0, 0.0, -18.0, "dB"),
     param("ratio", 1.0, 20.0, 4.0, ""),
     param("attack_ms", 0.1, 200.0, 10.0, "ms"),
     param("release_ms", 5.0, 2000.0, 120.0, "ms"),
     param("makeup_db", 0.0, 24.0, 0.0, "dB"),
     param("mix", 0.0, 1.0, 1.0, ""),
+    // 0: classic, 1: smooth.
+    param("mode", 0.0, 1.0, 0.0, ""),
 ];
-const LIMITER: [ParamInfo; 2] = [
+const LIMITER: [ParamInfo; 3] = [
     param("threshold_db", -24.0, 0.0, -1.0, "dB"),
     param("release_ms", 5.0, 1000.0, 50.0, "ms"),
+    // 0: classic, 1: no sample over the threshold, 2: nor anything between them.
+    param("mode", 0.0, 2.0, 0.0, ""),
 ];
-const CHORUS: [ParamInfo; 5] = [
+const CHORUS: [ParamInfo; 6] = [
     param("delay_ms", 1.0, MAX_CHORUS_MS, 15.0, "ms"),
     param("depth_ms", 0.0, 20.0, 5.0, "ms"),
     param("rate_hz", 0.01, 10.0, 0.5, "Hz"),
     param("feedback", 0.0, 0.9, 0.2, ""),
     param("mix", 0.0, 1.0, 0.4, ""),
+    // 0: classic, 1: clean.
+    param("mode", 0.0, 1.0, 0.0, ""),
 ];
-const SATURATION: [ParamInfo; 2] = [
+const SATURATION: [ParamInfo; 3] = [
     param("drive", 0.1, 10.0, 2.0, ""),
     param("mix", 0.0, 1.0, 0.5, ""),
+    // 1: at twice the rate, so that bright sounds do not fold back harshly.
+    param("mode", 0.0, 1.0, 0.0, ""),
 ];
-const BITCRUSHER: [ParamInfo; 3] = [
+const BITCRUSHER: [ParamInfo; 4] = [
     param("bits", 1.0, 16.0, 8.0, ""),
     param("downsample", 1.0, 32.0, 4.0, ""),
     param("mix", 0.0, 1.0, 1.0, ""),
+    // 1: a step at zero, so that silence stays silent.
+    param("mode", 0.0, 1.0, 0.0, ""),
 ];
 
 impl EffectKind {
-    pub const ALL: [EffectKind; 10] = [
+    pub const ALL: [EffectKind; 15] = [
         EffectKind::Reverb,
         EffectKind::Delay,
         EffectKind::LowPass,
@@ -127,6 +196,11 @@ impl EffectKind {
         EffectKind::Saturation,
         EffectKind::Bitcrusher,
         EffectKind::Eq,
+        EffectKind::Space,
+        EffectKind::Motion,
+        EffectKind::TapeDelay,
+        EffectKind::Rotary,
+        EffectKind::Amp,
     ];
 
     /// snake_case, as saved in layouts.
@@ -142,6 +216,11 @@ impl EffectKind {
             EffectKind::Saturation => "saturation",
             EffectKind::Bitcrusher => "bitcrusher",
             EffectKind::Eq => "eq",
+            EffectKind::Space => "space",
+            EffectKind::Motion => "motion",
+            EffectKind::TapeDelay => "tape_delay",
+            EffectKind::Rotary => "rotary",
+            EffectKind::Amp => "amp",
         }
     }
 
@@ -173,6 +252,11 @@ impl EffectKind {
             EffectKind::Saturation => &SATURATION,
             EffectKind::Bitcrusher => &BITCRUSHER,
             EffectKind::Eq => &crate::eq::PARAMS,
+            EffectKind::Space => &SPACE,
+            EffectKind::Motion => &MOTION,
+            EffectKind::TapeDelay => &TAPE_DELAY,
+            EffectKind::Rotary => &ROTARY,
+            EffectKind::Amp => &AMP,
         }
     }
 
@@ -223,13 +307,18 @@ impl Effect {
         let mut insert: Box<dyn Insert> = match self.kind {
             EffectKind::Reverb => node(
                 self.kind,
-                Freeverb::new(sr, p(0), p(1), p(2), p(3), p(4)),
+                {
+                    let mut reverb = Freeverb::new(sr, p(0), p(1), p(2), p(3), p(4));
+                    reverb.set_rate_free(p(5) >= 0.5);
+                    reverb
+                },
                 |n, i, v| match i {
                     0 => n.set_room_size(v),
                     1 => n.set_damp(v),
                     2 => n.set_wet(v),
                     3 => n.set_dry(v),
-                    _ => n.set_width(v),
+                    4 => n.set_width(v),
+                    _ => n.set_rate_free(v >= 0.5),
                 },
             ),
             EffectKind::Delay => node(
@@ -246,51 +335,88 @@ impl Effect {
             }
             EffectKind::Compressor => node(
                 self.kind,
-                Compressor::new(sr, p(0), p(1), p(2), p(3), p(4), p(5)),
+                {
+                    let mut comp = Compressor::new(sr, p(0), p(1), p(2), p(3), p(4), p(5));
+                    comp.set_smooth(p(6) >= 0.5);
+                    comp
+                },
                 |n, i, v| match i {
                     0 => n.set_threshold_db(v),
                     1 => n.set_ratio(v),
                     2 => n.set_attack_ms(v),
                     3 => n.set_release_ms(v),
                     4 => n.set_makeup_gain_db(v),
-                    _ => n.set_mix(v),
+                    5 => n.set_mix(v),
+                    _ => n.set_smooth(v >= 0.5),
                 },
             ),
             EffectKind::Limiter => node(
                 self.kind,
-                Limiter::new(sr, p(0), 0.1, p(1), 1.5, true),
+                {
+                    let mut limiter = Limiter::new(sr, p(0), 0.1, p(1), 1.5, true);
+                    limiter.set_mode(LimiterMode::from_index(p(2).round() as i32));
+                    limiter
+                },
                 |n, i, v| match i {
                     0 => n.set_threshold_db(v),
-                    _ => n.set_release_ms(v),
+                    1 => n.set_release_ms(v),
+                    _ => n.set_mode(LimiterMode::from_index(v.round() as i32)),
                 },
             ),
             EffectKind::Chorus => node(
                 self.kind,
-                Chorus::new(sr, MAX_CHORUS_MS, p(0), p(1), p(2), p(3), p(4), 90.0),
+                {
+                    let mut chorus =
+                        Chorus::new(sr, MAX_CHORUS_MS, p(0), p(1), p(2), p(3), p(4), 90.0);
+                    chorus.set_clean(p(5) >= 0.5);
+                    chorus
+                },
                 |n, i, v| match i {
                     0 => n.set_base_delay_ms(v),
                     1 => n.set_depth_ms(v),
                     2 => n.set_rate_hz(v),
                     3 => n.set_feedback(v),
-                    _ => n.set_mix(v),
+                    4 => n.set_mix(v),
+                    _ => n.set_clean(v >= 0.5),
                 },
             ),
             EffectKind::Saturation => {
-                node(self.kind, Saturation::new(p(0), p(1)), |n, i, v| match i {
+                let mut saturation = Saturation::new(p(0), p(1));
+                saturation.set_oversampling(p(2).round() as u32 + 1);
+                node(self.kind, saturation, |n, i, v| match i {
                     0 => n.set_drive(v),
-                    _ => n.set_mix(v),
+                    1 => n.set_mix(v),
+                    _ => n.set_oversampling(v.round() as u32 + 1),
                 })
             }
             EffectKind::Bitcrusher => node(
                 self.kind,
-                Bitcrusher::new(p(0).round() as u8, p(1).round() as usize, p(2)),
+                {
+                    let mut crusher =
+                        Bitcrusher::new(p(0).round() as u8, p(1).round() as usize, p(2));
+                    crusher.set_centered(p(3) >= 0.5);
+                    crusher
+                },
                 |n, i, v| match i {
                     0 => n.set_bits(v.round() as u8),
                     1 => n.set_downsample_factor(v.round() as usize),
-                    _ => n.set_mix(v),
+                    2 => n.set_mix(v),
+                    _ => n.set_centered(v >= 0.5),
                 },
             ),
             EffectKind::Eq => Box::new(EqInsert::new(sr, &self.params)),
+            EffectKind::Space
+            | EffectKind::Motion
+            | EffectKind::TapeDelay
+            | EffectKind::Rotary
+            | EffectKind::Amp => {
+                let mut module = ModuleInsert::new(self.kind.name(), sr, max_block)
+                    .expect("the kind is named after its module");
+                for i in 0..self.kind.params().len() {
+                    module.set_param(i, p(i));
+                }
+                Box::new(module)
+            }
         };
         // One block of silence sizes any buffers the effect grows on first use.
         let (mut left, mut right) = (vec![0.0; max_block.max(1)], vec![0.0; max_block.max(1)]);
@@ -335,6 +461,42 @@ impl<N: AudioNode + StereoEffect + Send> Insert for NodeInsert<N> {
     fn set_param(&mut self, index: usize, value: f32) {
         if index < self.kind.params().len() {
             (self.set)(&mut self.node, index, clamp_param(self.kind, index, value));
+        }
+    }
+}
+
+/// An effect module of `cubed-dsp`. Parameter `i` is the module's `i + 1`: its
+/// first switches it on, and it stays on here.
+pub(crate) struct ModuleInsert(Box<dyn AudioNode>);
+
+// SAFETY: what is boxed is always an effect module, and those are `Send`
+// (`cubed_dsp::modules::EffectModule` asks for it); the registry's type forgets.
+unsafe impl Send for ModuleInsert {}
+
+impl ModuleInsert {
+    /// `None` if there is no effect module of that name.
+    pub(crate) fn new(name: &str, sample_rate: f32, max_block: usize) -> Option<ModuleInsert> {
+        modules::spec_of(name).filter(|spec| spec.is_effect())?;
+        modules::build(name, sample_rate, max_block).map(ModuleInsert)
+    }
+}
+
+impl Insert for ModuleInsert {
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if let Some(effect) = self.0.as_stereo_effect() {
+            effect.process_stereo(left, right);
+        }
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+
+    fn set_param(&mut self, index: usize, value: f32) {
+        if let Some(module) = self.0.as_module() {
+            if let Some(spec) = module.spec().params.get(index + 1) {
+                module.set_param(index + 1, spec.sanitize(value));
+            }
         }
     }
 }
@@ -438,6 +600,77 @@ mod tests {
         assert!(!reverb.set("cutoff_hz", 100.0));
     }
 
+    /// Layouts name a kind and its parameters, the byte protocol numbers them: both
+    /// are for good. New ones go last.
+    #[test]
+    fn names_and_numbers_stay() {
+        let names: Vec<&str> = EffectKind::ALL.iter().map(|k| k.name()).collect();
+        assert_eq!(
+            names.join(" "),
+            "reverb delay low_pass high_pass compressor limiter chorus saturation bitcrusher \
+             eq space motion tape_delay rotary amp"
+        );
+        let params = |kind: EffectKind| {
+            let names: Vec<&str> = kind.params().iter().map(|p| p.name).collect();
+            names.join(" ")
+        };
+        assert_eq!(
+            params(EffectKind::Reverb),
+            "room_size damping wet dry width mode"
+        );
+        assert_eq!(params(EffectKind::Saturation), "drive mix mode");
+        assert_eq!(params(EffectKind::Bitcrusher), "bits downsample mix mode");
+        assert_eq!(
+            params(EffectKind::Space),
+            "style size decay predelay low_decay high_decay low_cut high_cut early mod_depth \
+             mod_rate width shimmer freeze mix"
+        );
+        assert_eq!(
+            params(EffectKind::Motion),
+            "mode rate depth delay feedback stages centre spread tone mix"
+        );
+        assert_eq!(
+            params(EffectKind::TapeDelay),
+            "mode time right_time feedback ping_pong low_cut high_cut wow drive mix"
+        );
+        assert_eq!(
+            params(EffectKind::Rotary),
+            "speed horn_slow horn_fast drum_ratio inertia drive depth mic_angle balance tone mix"
+        );
+        assert_eq!(
+            params(EffectKind::Amp),
+            "character drive tight bass middle treble cabinet mono level mix"
+        );
+    }
+
+    /// The parameters reach the module they are named after.
+    #[test]
+    fn a_module_does_what_its_parameters_say() {
+        let mut space = Effect::new(EffectKind::Space);
+        assert!(space.set("mix", 1.0) && space.set("decay", 0.3) && space.set("predelay", 0.0));
+        let tail = |effect: &Effect| {
+            let mut insert = effect.build(48_000.0, 128);
+            let mut late = 0.0f32;
+            for block in 0..375 {
+                let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
+                if block == 0 {
+                    (left[0], right[0]) = (1.0, 1.0);
+                }
+                insert.process(&mut left, &mut right);
+                if block > 280 {
+                    late += left.iter().map(|x| x * x).sum::<f32>();
+                }
+            }
+            late
+        };
+        let short = tail(&space);
+        space.set("decay", 8.0);
+        assert!(tail(&space) > 1e4 * short.max(1e-12));
+        // All dry.
+        space.set("mix", 0.0);
+        assert_eq!(tail(&space), 0.0);
+    }
+
     #[test]
     fn every_effect_builds_and_processes() {
         for kind in EffectKind::ALL {
@@ -454,6 +687,61 @@ mod tests {
             }
             insert.process(&mut left, &mut right);
         }
+    }
+
+    /// A game moves every setting while a low note plays: no step, whatever it is.
+    #[test]
+    fn a_setting_moves_without_a_click() {
+        let step = std::f32::consts::TAU * 100.0 / 48_000.0;
+        let kinds = [
+            EffectKind::Reverb,
+            EffectKind::Delay,
+            EffectKind::Compressor,
+            EffectKind::Limiter,
+            EffectKind::Chorus,
+            EffectKind::Space,
+            EffectKind::Motion,
+            EffectKind::TapeDelay,
+            EffectKind::Rotary,
+            EffectKind::Amp,
+        ];
+        let mut clicks = Vec::new();
+        for kind in kinds {
+            for (index, info) in kind.params().iter().enumerate() {
+                for value in [info.min, info.max] {
+                    let mut insert = Effect::new(kind).build(48_000.0, 128);
+                    // A whole number of periods, so that it goes on without a seam.
+                    let mut out = vec![];
+                    for turn in 0..60 {
+                        if turn == 40 {
+                            insert.set_param(index, value);
+                        }
+                        let mut left: Vec<f32> =
+                            (0..1920).map(|i| 0.3 * (step * i as f32).sin()).collect();
+                        let mut right = left.clone();
+                        for (l, r) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
+                            insert.process(l, r);
+                        }
+                        out.extend(left);
+                    }
+                    let kink = |x: &[f32]| {
+                        x.windows(3)
+                            .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+                            .fold(0.0, f32::max)
+                    };
+                    let edit = 40 * 1920 - 2;
+                    let worst = kink(&out[edit..edit + 1920]);
+                    let rest = kink(&out[30 * 1920..edit]).max(kink(&out[55 * 1920..]));
+                    if worst >= 2.0 * rest + 1e-3 {
+                        clicks.push(format!(
+                            "{kind:?} {} to {value}: {worst} against {rest}",
+                            info.name
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(clicks.is_empty(), "{clicks:#?}");
     }
 
     #[test]

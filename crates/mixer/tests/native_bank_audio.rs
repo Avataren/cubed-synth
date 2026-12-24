@@ -839,6 +839,36 @@ fn the_bank_works_at_44100_hz() {
 }
 
 #[test]
+fn an_oversampled_instrument_plays_the_same_song_a_few_frames_later() {
+    // A note, a slide and an ending: the lanes are the bank's own, the
+    // voices take them at twice and four times the rate.
+    let play = |oversampling: u32| {
+        let mut p = patch(2, 0);
+        p["synthState"]["oversampling"] = json!(oversampling);
+        let mut rig = Rig::new(&[slot(1, &p, 0.8)]);
+        rig.note(1, 0, 0.0, 220.0, 127);
+        rig.pitch(1, 0, 0.2, 440.0, PitchEnd::Exponential { until: 0.3 });
+        rig.off(1, 0, 0.4);
+        rig.render_until(0.7).0
+    };
+    let plain = play(1);
+    assert!(rms(&plain[at(0.1)..at(0.4)]) > 0.1);
+    for (oversampling, late) in [(2, 23), (4, 26)] {
+        let over = play(oversampling);
+        let error: Vec<f32> = plain
+            .iter()
+            .zip(&over[late..])
+            .map(|(a, b)| a - b)
+            .collect();
+        // The oscillator starts at a pass of the voice, not at the block's sample:
+        // a hair of phase, and the rest is equal.
+        let left = rms(&error) / rms(&plain);
+        assert!(left < 0.05, "{oversampling}x: {left}");
+        assert_eq!(rms(&over[at(0.65)..]), 0.0, "and it ends");
+    }
+}
+
+#[test]
 fn a_volume_command_is_a_step_a_ramp_or_a_glide() {
     let mut rig = Rig::new(&[slot(1, &click_patch(2), 1.0)]);
     rig.note(1, 0, 0.0, 440.0, 64);
@@ -1235,6 +1265,25 @@ fn the_echo_of_a_short_note_is_heard_and_then_the_engine_sleeps() {
     assert!(rig.bank.is_awake(1));
     let (l, _) = rig.render(at(0.2) / BLOCK * BLOCK);
     assert!(peak(&l) > 0.05, "and it plays");
+}
+
+/// A bitcrusher has no step at zero: it must not hold a constant for the engine to
+/// stay awake over.
+#[test]
+fn a_crushed_engine_sleeps_too() {
+    for (bits, factor, mix) in [(10, 3, 0.18), (11, 2, 0.12), (4, 8, 1.0)] {
+        let mut p = click_patch(1);
+        p["synthState"]["bitcrushers"] = json!({"10007": {
+            "id": "10007", "active": true, "bits": bits, "downsampleFactor": factor, "mix": mix,
+        }});
+        let mut rig = Rig::new(&[slot(1, &p, 1.0)]);
+        rig.note(1, 0, 0.0, 440.0, 127);
+        rig.off(1, 0, 0.2);
+        rig.render_until(0.25);
+        assert!(rig.bank.is_awake(1));
+        rig.render_until(8.0);
+        assert!(!rig.bank.is_awake(1), "{bits} bits, mix {mix}");
+    }
 }
 
 #[test]

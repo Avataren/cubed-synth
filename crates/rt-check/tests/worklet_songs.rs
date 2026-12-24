@@ -44,6 +44,33 @@ fn oscillator_edit(patch: &str, value: f64) -> ParamEdit {
         .unwrap()
 }
 
+/// A MIDI file of twelve bars: chords, a line and drums on three channels.
+fn midi_file() -> Vec<u8> {
+    let mut events = vec![0, 0xC1, 33];
+    for beat in 0..48u8 {
+        for message in [
+            [0x90, 60 + beat % 7, 90],
+            [0x91, 40 + beat % 5, 100],
+            [0x99, 36 + beat % 3, 100],
+        ] {
+            events.push(0);
+            events.extend(message);
+        }
+        for (gap, message) in [
+            (96, [0x80, 60 + beat % 7, 64]),
+            (0, [0x81, 40 + beat % 5, 64]),
+        ] {
+            events.push(gap);
+            events.extend(message);
+        }
+    }
+    events.extend([0, 0xFF, 0x2F, 0]);
+    let mut file = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk".to_vec();
+    file.extend((events.len() as u32).to_be_bytes());
+    file.extend(events);
+    file
+}
+
 #[test]
 fn followed_songs_render_and_report_without_allocating() {
     trace_allocations(std::env::var_os("CUBED_RT_TRACE").is_some());
@@ -88,6 +115,22 @@ fn followed_songs_render_and_report_without_allocating() {
             BusId(1),
         )));
     }
+    // A MIDI file (format 7) and a MIDI synth played by messages (format 8).
+    let sounds = br#"{"programs": [{"channel": 0, "program": 0}, {"channel": 1, "program": 48}],
+        "kits": [{"channel": 9, "keys": [36, 38, 42, 46]}]}"#;
+    for (slot, format, bytes) in [(10u32, 7, &midi_file()[..]), (11, 8, &sounds[..])] {
+        put(bytes, w::cw_file_buffer(bytes.len() as u32));
+        assert_eq!(
+            w::cw_prepare_module(slot, format, 0, 1, -1.0, 1),
+            1,
+            "format {format}"
+        );
+        send(Command::PlaySource(PlaySource::new(
+            VoiceId(10 + slot as u64),
+            SourceId(slot),
+            BusId(1),
+        )));
+    }
     let song = |voice: u64, control: SongControl| {
         encode(Command::SourceEvent {
             voice: VoiceId(voice),
@@ -96,7 +139,7 @@ fn followed_songs_render_and_report_without_allocating() {
     };
     // What the page sends, one batch every 200 quanta; the encoding is the page's.
     let mut script: Vec<Vec<u8>> = Vec::new();
-    for voice in 10..20 {
+    for voice in 10..22 {
         script.push(
             [
                 song(voice, SongControl::Scopes(true)),
@@ -287,6 +330,29 @@ fn followed_songs_render_and_report_without_allocating() {
         ]
         .concat(),
     );
+    // What only MIDI takes: messages, to the file's synth (voice 20) and the one that is played (wire tag 34).
+    for round in 0..4u8 {
+        let mut batch = Vec::new();
+        for voice in [20, 21] {
+            for message in [
+                [0xB0, 64, round * 40],
+                [0xE1, 0, 30 * round],
+                [0x90, 50 + round, 100],
+                [0x91, 60 + 5 * round, 90],
+                [0x99, 42 + 4 * (round % 2), 110],
+                [0x80, 50, 64],
+                [0xD1, 80, 0],
+                [0xC1, 7 * round, 0],
+                [0xFF, 0, 0],
+            ] {
+                batch.extend(encode(Command::SourceEvent {
+                    voice: VoiceId(voice),
+                    event: SourceEvent::Midi(message),
+                }));
+            }
+        }
+        script.push(batch);
+    }
     let mut reported = 0;
     let mut scoped = 0;
     // The loudest sample the native songs' scopes (source slots 7 to 9) held when the page cut them.
@@ -338,7 +404,7 @@ fn followed_songs_render_and_report_without_allocating() {
                     let mut at = 0;
                     for (source, channels) in sources.iter().zip(channels) {
                         let size = *channels as usize * frames;
-                        if *source >= 7 {
+                        if (7..10).contains(source) {
                             native_scope = data[at..at + size]
                                 .iter()
                                 .fold(native_scope, |m, x| m.max(x.abs()));

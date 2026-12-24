@@ -13,17 +13,27 @@ default = []
 # Output to the default audio device through cpal, with lock-free rings
 # between the game thread and the audio callback (`native::NativeHost`).
 native = ["dep:cpal", "dep:rtrb"]
-# Songs as sources: AHX/HVL, Adlib Tracker II and SID songs, and MOD, S3M
-# and XM modules (`songs::open_song`).
-songs = ["dep:cubed-ahx", "dep:cubed-opl", "dep:cubed-sid", "dep:cubed-tracker"]
+# Songs as sources: AHX/HVL, Adlib Tracker II and SID songs, MOD, S3M and XM
+# modules, and MIDI files (`songs::open_song`), and a synth played by MIDI
+# messages (`midi`).
+songs = [
+    "dep:cubed-ahx",
+    "dep:cubed-midi",
+    "dep:cubed-opl",
+    "dep:cubed-sid",
+    "dep:cubed-tracker",
+    "dep:serde_json",
+]
 
 [dependencies]
 cubed-dsp = { path = "../dsp" }
 cubed-ahx = { path = "../ahx", optional = true }
+cubed-midi = { path = "../midi", optional = true }
 cubed-opl = { path = "../opl", optional = true }
 cubed-sid = { path = "../sid", optional = true }
 # `native`: the DAW's `.cmod` song (the voice bank plays what its sequencer says).
 cubed-tracker = { path = "../tracker", optional = true, features = ["native"] }
+serde_json = { workspace = true, optional = true }
 cpal = { version = "0.18", optional = true }
 rtrb = { version = "0.3", optional = true }
 
@@ -39,4 +49,12 @@ required-features = ["native"]
 
 [[example]]
 name = "native_bench"
+required-features = ["songs"]
+
+[[example]]
+name = "midi_render"
+required-features = ["songs"]
+
+[[example]]
+name = "gm_bank"
 required-features = ["songs"]

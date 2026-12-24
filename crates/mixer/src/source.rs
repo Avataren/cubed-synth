@@ -55,6 +55,12 @@ pub enum SourceEvent {
     /// A change to a module song's transport: play, seek, loop, mute, preview
     /// (see `SongControl`). Other sources ignore it.
     Song(SongControl),
+    /// A MIDI message as its bytes (status, data, data; a message of two has
+    /// anything in the third) for a synth that is played by MIDI
+    /// (`midi::MidiSynthSource`), or for the synth of a MIDI song while it plays.
+    /// Bytes that are no message, and system exclusives, do nothing. Other
+    /// sources ignore it.
+    Midi([u8; 3]),
 }
 
 /// What makes a source voice's sound.

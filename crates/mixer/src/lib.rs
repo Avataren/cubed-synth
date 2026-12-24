@@ -8,8 +8,8 @@
 //! an insert chain ([`effects`] has built-in ones whose parameters change
 //! live), sends and ducking under another bus, and feeds another bus, ending
 //! at master. A voice plays a [`Clip`] (decoded PCM) or a [`Source`], which
-//! renders as it plays: a chip-music song (the `songs` feature) or a stream
-//! (`native`). Voices can be placed in 2D or 3D and fade over any length.
+//! renders as it plays: a chip-music or MIDI song (the `songs` feature) or a
+//! stream (`native`). Voices can be placed in 2D or 3D and fade over any length.
 //! The mixer reports [`Event`]s and per-bus [`BusMeter`]s back.
 //!
 //! Everything is allocated in [`Mixer::new`]: applying commands and
@@ -29,6 +29,8 @@ pub mod effects;
 pub mod engine;
 pub mod eq;
 mod insert;
+#[cfg(feature = "songs")]
+pub mod midi;
 mod mixer;
 pub mod probe;
 pub mod sfx;

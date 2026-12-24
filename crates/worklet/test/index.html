@@ -89,7 +89,7 @@ async function song() {
     else if (m.type === 'telemetry') telemetry.push(m);
   });
   node.port.postMessage({ type: 'song', source: 0, format: 0, bytes, subsong: 0, looped: true }, [bytes]);
-  node.port.postMessage({ type: 'song', source: 1, format: 7, bytes: new ArrayBuffer(4) });
+  node.port.postMessage({ type: 'song', source: 1, format: 99, bytes: new ArrayBuffer(4) });
   node.port.postMessage({ type: 'effect', bus: 2, slot: 0, kind: 2, params: new Float32Array([800, 0.707]) });
   const commands = new Uint8Array([...setBus(2, 0), ...playSource(1, 0, 2)]);
   node.port.postMessage({ type: 'commands', bytes: commands.buffer }, [commands.buffer]);
@@ -610,7 +610,7 @@ async function nativeControlled() {
   const sentAt = performance.now();
   node.port.postMessage({ type: 'song', source: 2, format: 6, bytes, subsong: 0, looped: true, stopped: true }, [bytes]);
   node.port.postMessage({ type: 'song', source: 3, format: 6, bytes: new ArrayBuffer(8), stopped: true });
-  node.port.postMessage({ type: 'song', source: 4, format: 7, bytes: new ArrayBuffer(8), stopped: true });
+  node.port.postMessage({ type: 'song', source: 4, format: 99, bytes: new ArrayBuffer(8), stopped: true });
   send(setBus(2, 0), playSource(5, 2, 2));
   const first = await waitFor((p) => p.source === 2);
   const openedOk = replies.length === 3 && replies[0].ok && !replies[1].ok && !replies[2].ok;
@@ -977,6 +977,49 @@ async function eq() {
   return { ok: results.every((r) => r.first >= 0 && r.first < 256 && r.error < 2e-3 && r.effect > 0.2), results };
 }
 
+// Wire tag 34, 12 bytes: a MIDI message for a MIDI synth.
+function midiCommand(voice, ...message) {
+  const v = new DataView(new ArrayBuffer(12));
+  v.setUint8(0, 34); v.setBigUint64(1, BigInt(voice), true);
+  message.forEach((b, i) => v.setUint8(9 + i, b));
+  return new Uint8Array(v.buffer);
+}
+
+// A MIDI file (format 7) as a song, and a MIDI synth (format 8) that is sent a chord.
+async function midi() {
+  const events = [0, 0xc0, 16];
+  for (let i = 0; i < 8; i++) events.push(0, 0x90, 60 + i, 100, 96, 0x80, 60 + i, 64);
+  events.push(0, 0xff, 0x2f, 0);
+  const text = (s) => [...s].map((c) => c.charCodeAt(0));
+  const file = new Uint8Array([
+    ...text('MThd'), 0, 0, 0, 6, 0, 0, 0, 1, 0, 96,
+    ...text('MTrk'), 0, 0, events.length >> 8, events.length & 255, ...events,
+  ]).buffer;
+  const sounds = new TextEncoder().encode(JSON.stringify({
+    programs: [{ channel: 0, program: 16 }], kits: [{ channel: 9, keys: [36] }],
+  })).buffer;
+  const heard = async (format, bytes, ...commands) => {
+    const context = new OfflineAudioContext(2, RATE, RATE);
+    const replies = [];
+    const { node, ready } = await mixerNode(context, (m) => { if (m.type === 'song') replies.push(m); });
+    node.port.postMessage({ type: 'song', source: 0, format, bytes }, [bytes]);
+    const batch = new Uint8Array([...setBus(2, 0), ...playSource(1, 0, 2), ...commands.flatMap((c) => [...c])]);
+    node.port.postMessage({ type: 'commands', bytes: batch.buffer }, [batch.buffer]);
+    await ready;
+    const left = (await context.startRendering()).getChannelData(0);
+    return { rms: Math.sqrt(left.reduce((sum, s) => sum + s * s, 0) / left.length), replies };
+  };
+  const song = await heard(7, file);
+  const silent = await heard(8, sounds.slice(0));
+  const played = await heard(8, sounds.slice(0), midiCommand(1, 0x90, 60, 100), midiCommand(1, 0x90, 64, 100), midiCommand(1, 0x99, 36, 100));
+  const wrong = await heard(8, new ArrayBuffer(8));
+  return {
+    ok: song.replies[0]?.ok && silent.replies[0]?.ok && !wrong.replies[0]?.ok
+      && song.rms > 0.01 && silent.rms < 1e-6 && played.rms > 0.01,
+    song: song.rms, silent: silent.rms, played: played.rms, wrong: wrong.replies[0]?.error,
+  };
+}
+
 async function run() {
   const clips = await clip();
   const songs = await song();
@@ -993,11 +1036,12 @@ async function run() {
   const psid = await psidControlled();
   const native = await nativeControlled();
   const cold = await nativeColdPreview();
+  const midis = await midi();
   const equaliser = await eq();
   return {
     ok: clips.ok && songs.ok && modules.ok && synths.ok && synthEdits.ok && tapped.ok && swapped.ok
-      && bigSwapped.ok && controlled.ok && adlib.ok && ahx.ok && sid.ok && psid.ok && native.ok && cold.ok && equaliser.ok,
-    clips, songs, modules, synths, synthEdits, tapped, swapped, bigSwapped, controlled, adlib, ahx, sid, psid, native, cold, equaliser,
+      && bigSwapped.ok && controlled.ok && adlib.ok && ahx.ok && sid.ok && psid.ok && native.ok && cold.ok && midis.ok && equaliser.ok,
+    clips, songs, modules, synths, synthEdits, tapped, swapped, bigSwapped, controlled, adlib, ahx, sid, psid, native, cold, midis, equaliser,
   };
 }
 

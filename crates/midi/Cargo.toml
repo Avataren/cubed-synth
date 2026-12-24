@@ -1,0 +1,12 @@
+[package]
+name = "cubed-midi"
+description = "MIDI for a synth: Standard MIDI Files, live messages, a sequencer that allocates nothing while it plays, and the channel state of a General MIDI module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

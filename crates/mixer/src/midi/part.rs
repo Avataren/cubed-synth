@@ -1,0 +1,546 @@
+//! One synth engine and the notes it plays: a program on a channel, or a drum.
+//!
+//! The engine has a few more voices than the sound may use. A note that finds
+//! the limit reached takes the voice missed least, which fades out over two
+//! milliseconds while the new note starts at once on a spare one; the faded
+//! voice is then reset and is a spare in its turn. Only when a whole chord is
+//! taken at the same moment and the spares run out does a note wait for a fade
+//! to end, a block or so.
+
+use cubed_dsp::audio_engine::native::AudioEngine;
+use cubed_dsp::live::ParamEdit;
+use cubed_dsp::seed::with_deterministic;
+use cubed_dsp::AutomationFrame;
+
+use super::bank::{Playing, Vibrato, WheelSetting};
+use super::sends::peak;
+use super::strip::{Strip, MACROS};
+use super::voice::{NoteStart, Pace, Stage, Voice};
+use super::BLOCK;
+
+/// Voices past the polyphony, for notes that start while a taken voice fades.
+const SPARE_VOICES: usize = 3;
+/// How long a voice that is taken for another note, or silenced, takes to fade.
+pub(super) const STEAL_SECONDS: f32 = 0.002;
+/// How long a drum cut off by another of its group takes.
+pub(super) const CHOKE_SECONDS: f32 = 0.006;
+/// How long the oldest of several notes on one key takes, once there are more
+/// than it may have.
+const RESTRIKE_SECONDS: f32 = 0.03;
+/// A block louder than this is a patch that blew up, not music.
+const LOUDEST: f32 = 1e6;
+/// A voice this far under its level is not heard (-90 dB).
+const INAUDIBLE: f32 = 3e-5;
+/// An open voice that has been inaudible for this long is over: a drum that has
+/// rung out, and a plucked string with its key still down. A held note gets
+/// longer, as its patch may have a pause in it.
+const ONE_SHOT_OVER_SECONDS: f32 = 0.25;
+const HELD_OVER_SECONDS: f32 = 3.0;
+/// How long an instrument's own effects may be silent and still have an echo to
+/// come.
+const EFFECT_TAIL_SECONDS: f32 = 2.5;
+/// A note this young is not taken for another.
+const NEW_NOTE_SECONDS: f32 = 0.03;
+
+/// How little a voice would be missed: the smaller, the less. The first number
+/// is the kind of voice, the second how loud it is.
+pub(super) type Claim = (u8, f32);
+
+/// What a part is built from.
+pub(super) struct PartBuild<'a> {
+    pub channel: u8,
+    pub patch: &'a str,
+    /// What the patch is called, for messages.
+    pub name: &'a str,
+    pub playing: Playing,
+    pub polyphony: usize,
+    pub vibrato: Vibrato,
+    pub wheel: &'a [WheelSetting],
+    /// -1 to 1.
+    pub pan: f32,
+    pub seed: u64,
+}
+
+pub(super) struct Part {
+    pub channel: u8,
+    engine: AudioEngine,
+    lanes: AutomationFrame,
+    voices: Vec<Voice>,
+    polyphony: usize,
+    vibrato: Vibrato,
+    /// The effects' settings on the wheel, and where each one is.
+    wheel: Vec<(WheelSetting, f32)>,
+    /// The gains of the sides, and how far the pan narrows a stereo sound; `None`
+    /// at the centre.
+    pan: Option<(f32, f32, f32)>,
+    pub reverb: f32,
+    pub chorus: f32,
+    has_effects: bool,
+    /// The engine runs: a voice sounds, or the patch's effects ring on.
+    awake: bool,
+    quiet: u32,
+    pub left: [f32; BLOCK],
+    pub right: [f32; BLOCK],
+}
+
+impl Part {
+    /// Builds the engine and runs it a few blocks, so that whatever grows on
+    /// first use has grown. Allocates: off the audio thread.
+    pub(super) fn build(build: &PartBuild, pace: &Pace) -> Result<Part, String> {
+        let polyphony = build.polyphony.max(1);
+        let count = polyphony + SPARE_VOICES;
+        let (engine, lanes) = with_deterministic(build.seed, || -> Result<_, String> {
+            let mut engine = AudioEngine::new_empty(pace.rate, 1, BLOCK);
+            engine.init_with_patch_voices(build.patch, count)?;
+            engine.enable_voice_taps();
+            let mut lanes = AutomationFrame::with_dimensions(count, MACROS, BLOCK);
+            lanes.enable_gain_lanes();
+            warm_up(&mut engine, &mut lanes, count);
+            Ok((engine, lanes))
+        })
+        .map_err(|e| format!("patch '{}': {e}", build.name))?;
+        let has_effects = !engine.effect_ids().is_empty();
+        let pan = (build.pan != 0.0).then(|| {
+            let angle = (build.pan + 1.0) * std::f32::consts::FRAC_PI_4;
+            let (right, left) = angle.sin_cos();
+            let centre = std::f32::consts::SQRT_2;
+            (left * centre, right * centre, build.pan.abs())
+        });
+        Ok(Part {
+            channel: build.channel,
+            engine,
+            lanes,
+            voices: vec![Voice::new(); count],
+            polyphony,
+            vibrato: build.vibrato,
+            wheel: build.wheel.iter().map(|w| (*w, f32::NAN)).collect(),
+            pan,
+            reverb: build.playing.reverb,
+            chorus: build.playing.chorus,
+            has_effects,
+            awake: false,
+            quiet: 0,
+            left: [0.0; BLOCK],
+            right: [0.0; BLOCK],
+        })
+    }
+
+    pub(super) fn is_awake(&self) -> bool {
+        self.awake
+    }
+
+    /// Notes that sound and are not being faded out, and notes about to: those
+    /// that wait for a voice.
+    pub(super) fn sounding(&self) -> usize {
+        let notes = |v: &Voice| v.is_sounding() as usize + v.next.is_some() as usize;
+        self.voices.iter().map(notes).sum()
+    }
+
+    /// Writes one voice up to the frame of an event about it.
+    fn write(&mut self, v: usize, frame: usize, strip: &Strip, pace: &Pace) {
+        self.voices[v].fill(v, frame, strip, &self.vibrato, pace, &mut self.lanes);
+    }
+
+    /// Writes and gives up the voices `which` picks.
+    fn fade(
+        &mut self,
+        frame: usize,
+        seconds: f32,
+        strip: &Strip,
+        pace: &Pace,
+        which: impl Fn(&Voice) -> bool,
+    ) {
+        for v in 0..self.voices.len() {
+            if self.voices[v].stage != Stage::Free && which(&self.voices[v]) {
+                self.give_up(v, frame, seconds, strip, pace);
+            }
+        }
+    }
+
+    /// Writes a voice and fades it out. One that began at this very frame has
+    /// nothing to fade and is free at once.
+    fn give_up(&mut self, v: usize, frame: usize, seconds: f32, strip: &Strip, pace: &Pace) {
+        if self.voices[v].begins_at(frame) {
+            self.voices[v].rest(v, &mut self.lanes);
+            return;
+        }
+        self.write(v, frame, strip, pace);
+        self.voices[v].give_up(pace.frames(seconds));
+    }
+
+    /// Starts a note at `frame`, taking a voice from another if need be.
+    pub(super) fn start(
+        &mut self,
+        frame: usize,
+        note: NoteStart,
+        order: u64,
+        strip: &Strip,
+        pace: &Pace,
+    ) {
+        let same_key = |v: &Voice| v.is_sounding() && v.start.key == note.key;
+        if self.voices.iter().filter(|v| same_key(v)).count() >= note.per_key {
+            let oldest = self.voices.iter().filter(|v| same_key(v)).map(|v| v.order);
+            if let Some(oldest) = oldest.min() {
+                self.fade(frame, RESTRIKE_SECONDS, strip, pace, |v| v.order == oldest);
+            }
+        }
+        if self.sounding() >= self.polyphony {
+            self.take_one(frame, strip, pace);
+        }
+        self.awake = true;
+        self.quiet = 0;
+        // With no voice free, one that began in this block and is given up already:
+        // it has not been played yet. Else a flood of notes would have them all wait.
+        let unheard = |v: &Voice| v.is_fading() && v.fresh;
+        let free = self.voices.iter().position(|v| v.stage == Stage::Free);
+        if let Some(v) = free.or_else(|| self.voices.iter().position(unheard)) {
+            self.voices[v].begin(v, frame, note, order, strip, pace, &mut self.lanes);
+            return;
+        }
+        // It waits for a voice that is fading: one nothing waits for yet, else the
+        // one whose note has waited longest, which is then never heard.
+        let waiting = |v: &Voice| v.next.map_or(0, |(_, order)| order);
+        let next = self
+            .voices
+            .iter_mut()
+            .filter(|v| v.is_fading())
+            .min_by_key(|v| waiting(v));
+        if let Some(voice) = next {
+            voice.next = Some((note, order));
+            // Whatever it was fading for, there is a note waiting now.
+            voice.give_up(pace.frames(STEAL_SECONDS));
+        }
+    }
+
+    /// The voice of this part that would be missed least.
+    pub(super) fn least_missed(&self, strip: &Strip, pace: &Pace) -> Option<(usize, Claim)> {
+        // The lowest note carries the harmony.
+        let lowest = self
+            .voices
+            .iter()
+            .filter(|v| v.is_sounding() && v.is_open() && !v.start.one_shot)
+            .map(|v| v.start.key)
+            .min();
+        let new = pace.frames(NEW_NOTE_SECONDS) as u32;
+        let level = if strip.is_audible() {
+            strip.level()
+        } else {
+            0.0
+        };
+        self.voices
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.is_sounding())
+            .map(|(i, v)| {
+                let kind = if v.start.preview {
+                    4
+                } else if v.age < new && v.is_open() {
+                    3
+                } else if !v.is_open() || v.start.one_shot {
+                    0
+                } else if v.pedalled {
+                    1
+                } else if Some(v.start.key) == lowest {
+                    3
+                } else {
+                    2
+                };
+                (i, (kind, v.loud * level))
+            })
+            .min_by(|(i, a), (j, b)| {
+                let by_order = || self.voices[*i].order.cmp(&self.voices[*j].order);
+                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then_with(by_order)
+            })
+    }
+
+    pub(super) fn take(&mut self, v: usize, frame: usize, strip: &Strip, pace: &Pace) {
+        self.give_up(v, frame, STEAL_SECONDS, strip, pace);
+    }
+
+    fn take_one(&mut self, frame: usize, strip: &Strip, pace: &Pace) {
+        if let Some((v, _)) = self.least_missed(strip, pace) {
+            self.take(v, frame, strip, pace);
+        }
+    }
+
+    /// Lets go of a key's note.
+    pub(super) fn release(&mut self, key: u8, frame: usize, strip: &Strip, pace: &Pace) {
+        for v in 0..self.voices.len() {
+            if let Some((next, _)) = &mut self.voices[v].next {
+                if next.key == key && !next.one_shot && !next.preview {
+                    next.gate = pace.shortest_gate;
+                }
+            }
+            let voice = &self.voices[v];
+            let ours = voice.is_open() && voice.start.key == key;
+            if ours && !voice.start.one_shot && !voice.start.preview {
+                self.write(v, frame, strip, pace);
+                self.voices[v].release(pace);
+            }
+        }
+    }
+
+    /// Lets go of the note being previewed.
+    pub(super) fn release_preview(&mut self, frame: usize, strip: &Strip, pace: &Pace) {
+        for v in 0..self.voices.len() {
+            if let Some((next, _)) = &mut self.voices[v].next {
+                if next.preview {
+                    next.gate = pace.shortest_gate;
+                }
+            }
+            if self.voices[v].is_open() && self.voices[v].start.preview {
+                self.write(v, frame, strip, pace);
+                self.voices[v].release(pace);
+            }
+        }
+    }
+
+    /// Only a pedal holds this key's note from now on.
+    pub(super) fn pedal(&mut self, key: u8) {
+        for voice in &mut self.voices {
+            voice.pedalled |= voice.is_open() && voice.start.key == key;
+        }
+    }
+
+    /// Aftertouch of one key.
+    pub(super) fn press(&mut self, key: u8, pressure: u8) {
+        for voice in &mut self.voices {
+            if voice.is_open() && voice.start.key == key && !voice.start.preview {
+                voice.press(pressure);
+            }
+        }
+    }
+
+    /// The held note of a key, if the part has it.
+    fn open_note(&self, key: u8) -> Option<usize> {
+        let ours =
+            |v: &Voice| v.is_held() && v.is_sounding() && v.start.key == key && !v.start.preview;
+        self.voices.iter().position(ours)
+    }
+
+    /// Carries the note of key `from` over to `to` without a new attack; false if
+    /// there is no such note.
+    pub(super) fn slide(
+        &mut self,
+        from: u8,
+        to: &NoteStart,
+        frame: usize,
+        strip: &Strip,
+        pace: &Pace,
+    ) -> bool {
+        let Some(v) = self.open_note(from) else {
+            return false;
+        };
+        self.write(v, frame, strip, pace);
+        self.voices[v].slide(to);
+        true
+    }
+
+    /// Gives `to` the level of the note of key `from`, which it carries on.
+    pub(super) fn keep_level(&self, from: u8, to: &mut NoteStart) {
+        if let Some(v) = self.open_note(from) {
+            to.level = self.voices[v].start.level;
+        }
+    }
+
+    /// Fades out the notes that are held open, for one that takes their place. One
+    /// that still waits for a voice would start beside it, so it is dropped.
+    pub(super) fn cut_open(&mut self, frame: usize, strip: &Strip, pace: &Pace) {
+        self.drop_waiting();
+        self.fade(frame, CHOKE_SECONDS, strip, pace, |v| {
+            v.is_open() && !v.start.preview
+        });
+    }
+
+    /// Cuts the drums of a group, but not those of `key`.
+    pub(super) fn choke(&mut self, group: u8, key: u8, frame: usize, strip: &Strip, pace: &Pace) {
+        self.fade(frame, CHOKE_SECONDS, strip, pace, |v| {
+            v.start.group == group && v.start.key != key && !v.start.preview
+        });
+    }
+
+    fn drop_waiting(&mut self) {
+        for voice in &mut self.voices {
+            if voice.next.is_some_and(|(next, _)| !next.preview) {
+                voice.next = None;
+            }
+        }
+    }
+
+    /// Silences everything, notes that wait for a voice included.
+    pub(super) fn silence(&mut self, frame: usize, strip: &Strip, pace: &Pace) {
+        self.drop_waiting();
+        self.fade(frame, STEAL_SECONDS, strip, pace, |v| !v.start.preview);
+    }
+
+    fn follow_wheel(&mut self, wheel: f32) {
+        for (setting, now) in &mut self.wheel {
+            let up = if setting.steps {
+                (wheel >= 0.5) as u8 as f32
+            } else {
+                wheel
+            };
+            let to = setting.rest + (setting.full - setting.rest) * up;
+            if to != *now {
+                *now = to;
+                // (The bank was checked: the patch has it.)
+                let edit = ParamEdit::new(setting.node, setting.param, to);
+                let _ = self.engine.edit_param(edit);
+            }
+        }
+    }
+
+    /// Whether the note being previewed still sounds, and its recent peak.
+    pub(super) fn preview(&self) -> Option<f32> {
+        let ours = |v: &&Voice| v.stage != Stage::Free && v.start.preview;
+        self.voices.iter().find(ours).map(|v| v.loud)
+    }
+
+    /// Renders the block into `left` and `right`; false if there is nothing in it.
+    /// The strip's lanes are written.
+    pub(super) fn render(&mut self, strip: &Strip, pace: &Pace) -> bool {
+        if !self.awake {
+            return false;
+        }
+        for v in 0..self.voices.len() {
+            if self.voices[v].stage != Stage::Free {
+                self.write(v, BLOCK, strip, pace);
+                self.voices[v].fill_macros(v, strip, &mut self.lanes);
+            }
+        }
+        self.follow_wheel(strip.macros[0].at[BLOCK - 1]);
+        self.engine
+            .process_with_frame_instrument(&self.lanes, &mut self.left, &mut self.right);
+        let top = peak(&self.left, &self.right);
+        // (`peak` is infinite for a block with a NaN in it.)
+        if top > LOUDEST {
+            // Something in the patch blew up. The block is silent and the next
+            // note starts on a voice that was reset. (An effect of the patch's
+            // own that holds on to it keeps the part silent.)
+            self.left.fill(0.0);
+            self.right.fill(0.0);
+            for v in 0..self.voices.len() {
+                self.free(v);
+            }
+        }
+        self.settle(strip, pace);
+
+        if self.voices.iter().any(|v| v.stage != Stage::Free) || top > 1e-5 {
+            self.quiet = 0;
+        } else {
+            self.quiet += 1;
+            let tail = if self.has_effects {
+                EFFECT_TAIL_SECONDS * pace.rate / BLOCK as f32
+            } else {
+                0.0
+            };
+            self.awake = self.quiet as f32 <= tail;
+        }
+        if let Some((l, r, narrow)) = self.pan {
+            for (left, right) in self.left.iter_mut().zip(&mut self.right) {
+                let middle = 0.5 * (*left + *right);
+                *left = (*left + (middle - *left) * narrow) * l;
+                *right = (*right + (middle - *right) * narrow) * r;
+            }
+        }
+        top > 0.0
+    }
+
+    fn free(&mut self, v: usize) {
+        self.engine.reset_voice(v);
+        self.voices[v].rest(v, &mut self.lanes);
+    }
+
+    /// After a block: frees the voices that are done, and starts the notes that
+    /// waited for them.
+    fn settle(&mut self, strip: &Strip, pace: &Pace) {
+        for v in 0..self.voices.len() {
+            let voice = &mut self.voices[v];
+            if voice.stage == Stage::Free {
+                continue;
+            }
+            let peak = self.engine.voice_peaks().get(v).copied().unwrap_or(0.0);
+            voice.loud = peak.max(voice.loud * 0.9);
+            if voice.is_spent() || (!voice.is_open() && !self.engine.voice_active(v)) {
+                let next = voice.next.take();
+                self.free(v);
+                if let Some((note, order)) = next {
+                    self.voices[v].begin(v, 0, note, order, strip, pace, &mut self.lanes);
+                }
+                continue;
+            }
+            // A muted voice cannot be told from one that is over. A held one ends
+            // with its key; a one-shot has nothing else to end it, so it gets the
+            // longer time to be over.
+            let heard = strip.is_audible() || voice.start.preview;
+            let ends = heard || voice.start.one_shot;
+            let silent = voice.is_open() && ends && peak <= INAUDIBLE * voice.level();
+            if silent && !self.engine.voice_has_more(v) {
+                voice.silent_for = voice.silent_for.saturating_add(BLOCK as u32);
+                let over = if voice.start.one_shot && heard {
+                    ONE_SHOT_OVER_SECONDS
+                } else {
+                    HELD_OVER_SECONDS
+                };
+                if voice.silent_for as f32 > over * pace.rate {
+                    voice.give_up(1.0);
+                }
+            } else {
+                voice.silent_for = 0;
+            }
+            voice.next_block(pace);
+        }
+    }
+}
+
+/// Opens every voice's gate for one sample at no level, plays a few blocks and
+/// puts the voices to rest.
+fn warm_up(engine: &mut AudioEngine, lanes: &mut AutomationFrame, voices: usize) {
+    let (mut left, mut right) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+    for v in 0..voices {
+        for (m, value) in [0.0, 0.5, 0.5, 0.0].into_iter().enumerate() {
+            lanes.set_macro_value(v, m, value);
+        }
+        lanes.set_voice_values(v, 0.0, 440.0, 1.0, 1.0);
+        lanes.gain_lane_mut(v).fill(0.0);
+        lanes.gates_mut()[v * BLOCK] = 1.0;
+    }
+    for _ in 0..4 {
+        engine.process_with_frame_instrument(lanes, &mut left, &mut right);
+        lanes.gates_mut().fill(0.0);
+    }
+    for v in 0..voices {
+        engine.reset_voice(v);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cubed_dsp::patch_edit::PatchDoc;
+    use serde_json::{json, Value};
+
+    fn effects(change: impl Fn(&mut serde_json::Map<String, Value>)) -> usize {
+        let mut patch = PatchDoc::new("test").into_value();
+        change(patch["synthState"].as_object_mut().unwrap());
+        let mut engine = AudioEngine::new_empty(48_000.0, 1, BLOCK);
+        engine
+            .init_with_patch_voices(&patch.to_string(), 2)
+            .unwrap();
+        engine.effect_ids().len()
+    }
+
+    /// What a bank's patches rely on: the DAW's chain of eight is only for patches
+    /// that say nothing.
+    #[test]
+    fn a_patch_with_an_empty_chain_builds_no_effects() {
+        let none = effects(|synth| {
+            synth.insert("effectChain".into(), json!([]));
+        });
+        assert_eq!(none, 0);
+        let fixed = effects(|synth| {
+            synth.remove("effectChain");
+        });
+        assert_eq!(fixed, 8);
+    }
+}

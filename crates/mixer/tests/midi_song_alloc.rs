@@ -1,0 +1,282 @@
+//! A MIDI song and a live MIDI synth allocate nothing and free nothing once they
+//! are built: the blocks (sequencer, voices, engines, sends, output stage), the
+//! transport, every kind of message, system exclusives, notes taken from each
+//! other, programs that were not built, previews, mute and solo, the end of a
+//! song, and the reads of the status and levels. A counting allocator in a test
+//! binary of its own counts what the thread under test asks for. That nothing
+//! locks is by construction: the synth is plain data its thread owns, and what
+//! others read of it are atomics.
+
+#![cfg(feature = "songs")]
+
+#[path = "common/midi_songs.rs"]
+mod midi_songs;
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+use cubed_midi::{Event, MidiFile};
+use cubed_mixer::midi::{LiveSounds, MidiBank, MidiSynth, MidiSynthSource, SynthOptions, BLOCK};
+use cubed_mixer::songs::{open_midi, SongOptions};
+use cubed_mixer::{wire, Command, SongControl, SongLoop, Source, SourceEvent, VoiceId};
+
+thread_local! {
+    static COUNTING: Cell<bool> = const { Cell::new(false) };
+    static CALLS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts what the thread that switched counting on asks of the allocator.
+struct Counting;
+
+fn count() {
+    if COUNTING.with(Cell::get) {
+        CALLS.with(|n| n.set(n.get() + 1));
+    }
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count();
+        System.alloc(layout)
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        count();
+        System.alloc_zeroed(layout)
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        count();
+        System.realloc(ptr, layout, new_size)
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        count();
+        System.dealloc(ptr, layout)
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// Allocations, reallocations and frees while a closure ran.
+fn calls_in<R>(f: impl FnOnce() -> R) -> (R, u64) {
+    CALLS.with(|n| n.set(0));
+    COUNTING.with(|c| c.set(true));
+    let result = f();
+    COUNTING.with(|c| c.set(false));
+    (result, CALLS.with(Cell::get))
+}
+
+const RATE: f32 = 48_000.0;
+
+fn dense() -> Vec<u8> {
+    midi_songs::dense(2).write()
+}
+
+fn song(bytes: &[u8], looped: bool, stopped: bool) -> Box<dyn Source> {
+    // Few voices, so that they are taken from each other all the time.
+    let synth = SynthOptions {
+        max_voices: 24,
+        ..SynthOptions::default()
+    };
+    let options = SongOptions {
+        looped,
+        ..SongOptions::default()
+    };
+    open_midi(
+        bytes,
+        MidiBank::general_midi(),
+        RATE,
+        options,
+        stopped,
+        &synth,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_playing_song_is_driven_without_an_allocation() {
+    let mut song = song(&dense(), true, true);
+    let reader = song.song_reader().unwrap();
+    let encoded = |control: SongControl| {
+        let mut bytes = Vec::new();
+        let voice = VoiceId(3);
+        let event = SourceEvent::Song(control);
+        assert!(wire::encode(
+            &Command::SourceEvent { voice, event },
+            &mut bytes
+        ));
+        bytes
+    };
+    let controls: Vec<Vec<u8>> = [
+        SongControl::Play,
+        SongControl::Scopes(true),
+        SongControl::Mute {
+            channel: 3,
+            on: true,
+        },
+        SongControl::Solo {
+            channel: 9,
+            on: true,
+        },
+        SongControl::SoloMask(0),
+        SongControl::Seek { order: 1, row: 7 },
+        SongControl::Timing {
+            speed: 0,
+            tempo: 250,
+        },
+        SongControl::Loop(SongLoop::Pattern { order: 0 }),
+        SongControl::Loop(SongLoop::Range {
+            order: 0,
+            row0: 9,
+            row1: 3,
+        }),
+        SongControl::PreviewOn {
+            instrument: 4,
+            note: 60,
+            velocity: 0.8,
+            duration: 900,
+        },
+        SongControl::PreviewOff,
+        SongControl::Loop(SongLoop::None),
+        SongControl::Looped(false),
+        SongControl::Stop,
+        SongControl::Seek {
+            order: 9000,
+            row: 9000,
+        },
+        SongControl::Play,
+        SongControl::Looped(true),
+        SongControl::MuteMask(!0),
+        SongControl::MuteMask(0),
+        SongControl::Seek { order: 0, row: 0 },
+        SongControl::Timing { speed: 0, tempo: 0 },
+    ]
+    .into_iter()
+    .map(encoded)
+    .collect();
+    let (peak, calls) = calls_in(|| {
+        let mut peak = 0.0f32;
+        for block in 0..2_500 {
+            if block % 97 == 0 {
+                let bytes = &controls[block / 97 % controls.len()];
+                for command in wire::decode(bytes) {
+                    if let Ok(Command::SourceEvent { event, .. }) = command {
+                        song.event(event);
+                    }
+                }
+            }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            assert!(song.render(&mut left, &mut right));
+            peak = left.iter().fold(peak, |a, x| a.max(x.abs()));
+            let status = reader.status();
+            assert!(status.order <= 4095);
+        }
+        peak
+    });
+    assert!(peak > 0.01);
+    assert_eq!(calls, 0);
+}
+
+#[test]
+fn a_song_that_ends_allocates_nothing_either() {
+    let mut song = song(&dense(), false, false);
+    let (frames, calls) = calls_in(|| {
+        let mut frames = 0;
+        // Chunks of any length.
+        for n in (1..=700).cycle().step_by(37) {
+            let (mut left, mut right) = ([0.0; 700], [0.0; 700]);
+            frames += n;
+            if !song.render(&mut left[..n], &mut right[..n]) || frames > 2_000_000 {
+                break;
+            }
+        }
+        frames
+    });
+    assert!(frames < 2_000_000, "it ends");
+    assert_eq!(calls, 0);
+}
+
+/// Every status byte with every sort of data, and system exclusives.
+#[test]
+fn a_live_synth_takes_every_message_without_an_allocation() {
+    let sounds = LiveSounds::new()
+        .program(0, (0, 0), 0)
+        .program(1, (0, 0), 33)
+        .program(2, (0, 0), 80)
+        // (An organ, whose wheel changes a setting of an effect.)
+        .program(3, (0, 0), 16)
+        .kit(9, 0, 1 << 36 | 1 << 42 | 1 << 46);
+    let bank = MidiBank::general_midi();
+    let options = SynthOptions::default();
+    let mut source = MidiSynthSource::build(bank, &sounds, RATE, &options).unwrap();
+    let ((), calls) = calls_in(|| {
+        let mut dice = 7u32;
+        let mut roll = || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 24) as u8
+        };
+        for _ in 0..1_500 {
+            for _ in 0..8 {
+                source.event(SourceEvent::Midi([roll(), roll(), roll()]));
+                source.event(SourceEvent::Midi([
+                    0x90 + roll() % 4,
+                    roll() & 127,
+                    roll() & 127,
+                ]));
+            }
+            source.event(SourceEvent::NoteOn {
+                note: roll(),
+                velocity: roll() as f32 / 200.0,
+                duration: roll() as u32 * 20,
+            });
+            source.event(SourceEvent::NoteOff { note: roll() });
+            source.event(SourceEvent::Midi([0xB3, 1, roll() & 127]));
+            if roll() == 0 {
+                source.event(SourceEvent::AllNotesOff);
+            }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            source.render(&mut left, &mut right);
+            assert!(left.iter().all(|x| x.abs() < 1.0));
+        }
+    });
+    assert_eq!(calls, 0);
+
+    let mut synth = MidiSynth::new(bank, sounds.uses(), RATE, &options).unwrap();
+    let ((), calls) = calls_in(|| {
+        for head in [0x41u8, 0x43, 0x7E, 0x7F] {
+            for i in 0..=255u8 {
+                synth.sysex(3, &[head, 0x10, i, 0x12, 0x40, i, 0x7F, i, 4]);
+                synth.sysex(4, &[head, 0x7F, 0x09, i & 3]);
+                synth.sysex(5, &[]);
+                synth.event(6, Event::SysEx(&[head, 0x7F, 0x04, i & 3, 0, i]));
+            }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            synth.render(&mut left, &mut right);
+        }
+    });
+    assert_eq!(calls, 0);
+}
+
+/// Real files, where `CUBED_MIDI_FILES` names a folder of them.
+#[test]
+fn real_files_allocate_nothing() {
+    let Ok(folder) = std::env::var("CUBED_MIDI_FILES") else {
+        return;
+    };
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if MidiFile::parse(&bytes).is_err() {
+            continue;
+        }
+        let mut song = song(&bytes, false, false);
+        let ((), calls) = calls_in(|| {
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            for _ in 0..6_000 {
+                song.render(&mut left, &mut right);
+            }
+        });
+        assert_eq!(calls, 0, "{}", path.display());
+    }
+}

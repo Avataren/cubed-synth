@@ -10,9 +10,10 @@ use cubed_dsp::audio_engine::AudioEngine;
 use cubed_dsp::biquad::FilterType;
 use cubed_dsp::effect_stack::EffectStack;
 use cubed_dsp::graph::{ModulationTransformation, ModulationType};
+use cubed_dsp::impulse_generator::ImpulseResponseGenerator;
 use cubed_dsp::nodes::{
     AnalogOscillatorStateUpdate, Bitcrusher, Chorus, Compressor, Convolver, Delay, FilterSlope,
-    Freeverb, Limiter, Saturation, Waveform,
+    Freeverb, Limiter, LimiterMode, Saturation, Waveform,
 };
 use cubed_dsp::{AutomationFrame, PortId};
 use cubed_mixer::songs::{open_song, SongFormat, SongOptions};
@@ -1718,6 +1719,46 @@ fn effect_stack() {
     });
 }
 
+/// The effects' newer modes, switched to and fro, and a convolver that is switched on
+/// while it plays: whoever builds it, the audio thread does not.
+#[test]
+fn effect_modes() {
+    let rate = RATE as f32;
+    let plate = ImpulseResponseGenerator::new(rate).plate_recipe(1.0, 0.6);
+    let mut stack = EffectStack::new(BLOCK);
+    stack.add_effect(Box::new(Chorus::new(
+        rate, 65.0, 15.0, 5.0, 0.5, 0.3, 0.5, 90.0,
+    )));
+    stack.add_effect(Box::new(Limiter::new(rate, -12.0, 0.1, 50.0, 1.5, true)));
+    stack.add_effect(Box::new(Compressor::new(
+        rate, -24.0, 4.0, 10.0, 80.0, 3.0, 0.5,
+    )));
+    stack.add_effect(Box::new(Convolver::from_recipe(plate, BLOCK, rate)));
+
+    let mut input = [0f32; BLOCK];
+    let (mut left, mut right) = ([0f32; BLOCK], [0f32; BLOCK]);
+    assert_no_alloc("the effects' modes", 3, |block| {
+        let turn = block / 100;
+        let [chorus, limiter, compressor, convolver] = &mut stack.effects[..] else {
+            unreachable!()
+        };
+        let chorus = chorus.node.as_any_mut().downcast_mut::<Chorus>();
+        chorus.unwrap().set_clean(turn % 2 == 1);
+        let limiter = limiter.node.as_any_mut().downcast_mut::<Limiter>();
+        let mode = LimiterMode::from_index(turn as i32 % 3);
+        limiter.unwrap().set_mode(mode);
+        let compressor = compressor.node.as_any_mut().downcast_mut::<Compressor>();
+        compressor.unwrap().set_smooth(turn % 2 == 0);
+        // First after the warm-up.
+        convolver.node.set_active(turn > 4 && turn % 5 < 3);
+        for (i, s) in input.iter_mut().enumerate() {
+            let t = (block * BLOCK + i) as f32 / rate;
+            *s = 0.8 * (std::f32::consts::TAU * 220.0 * t).sin();
+        }
+        stack.process_audio(&input, &input, &mut left, &mut right);
+    });
+}
+
 /// The game mixer: six buses, a reverb on a return fed by sends, 48 voices
 /// of looping and one-shot clips (most of them spatial, in 2D and 3D), and
 /// every block a few plays, stops, fader moves, pan changes and listener and
@@ -2206,13 +2247,17 @@ fn mixer_stream() {
         BusId(1),
     )));
     let (mut left, mut right) = ([0f32; BLOCK], [0f32; BLOCK]);
+    // Rendering outruns a feeder that waits for a processor, so the limit is in
+    // time and not in frames.
+    let begun = std::time::Instant::now();
     // Counted on this thread only (the counter is per thread).
     let mut ended = false;
     while !ended {
         let events = allocations_during(|| mixer.process(&mut left, &mut right));
         assert_eq!(events, 0, "a stream block allocated or freed");
         mixer.drain_events(|e| ended |= e == cubed_mixer::Event::Ended(VoiceId(1)));
-        assert!(mixer.frame() < RATE as u64 * 20, "the stream never ended");
+        assert!(begun.elapsed().as_secs() < 30, "the stream never ended");
+        std::thread::yield_now();
     }
     mixer.take_returned(drop);
     feeder.join().unwrap();
@@ -2416,11 +2461,11 @@ fn synth_live_edits() {
                 }
             };
             for value in values {
-                let edit = doc
-                    .set_param(&node.id, param.key, &value)
-                    .unwrap()
-                    .edit
-                    .unwrap();
+                // (None for a parameter that needs the synth built again.)
+                let Some(edit) = doc.set_param(&node.id, param.key, &value).unwrap().edit else {
+                    assert!(param.rebuild, "{}.{}", node.type_name, param.key);
+                    continue;
+                };
                 edits.push((format!("{}.{} = {value}", node.type_name, param.key), edit));
             }
         }
@@ -2454,4 +2499,58 @@ fn synth_live_edits() {
         failures.join("\n")
     );
     assert!(edits.len() > 150);
+}
+
+/// Effects that were off since the engine was built, turned on by an edit, and a
+/// voice whose first note comes long after the start, with a macro on an output:
+/// what they need is there before the audio thread runs them.
+#[test]
+fn synth_first_uses() {
+    use cubed_dsp::audio_engine::native::AudioEngine as Native;
+    use cubed_dsp::patch_edit::PatchDoc;
+    use serde_json::json;
+
+    let mut doc = PatchDoc::new("first");
+    let osc = doc
+        .nodes()
+        .into_iter()
+        .find(|n| n.type_name == "oscillator");
+    let osc = osc.expect("an oscillator").id;
+    doc.set_macro_route(0, &osc, PortId::GainMod, 0.1, 1, 0)
+        .unwrap();
+    doc.set_voice_count(2).unwrap();
+    for effect in doc.effects() {
+        let _ = doc.set_param(&effect.id, "active", &json!(false));
+    }
+    // An older patch may have one on an output, which the editor does not offer.
+    let mut patch = doc.value().clone();
+    patch["synthState"]["macros"]["routes"][0]["targetPort"] = json!(PortId::AudioOutput0 as u32);
+    let mut engine = Native::new_with_block_size(RATE as f32, 2, BLOCK);
+    let voices = engine.init_with_patch(&patch.to_string()).unwrap();
+    let mut frame = AutomationFrame::with_dimensions(voices, 4, BLOCK);
+    let (mut left, mut right) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let mut render = |engine: &mut Native, second: f32| {
+        frame.set_voice_values(0, 1.0, 220.0, 1.0, 1.0);
+        frame.set_voice_values(1, second, 330.0, 1.0, 1.0);
+        engine.fill_macro_values(&mut frame);
+        engine.process_with_frame_instrument(&frame, &mut left, &mut right);
+    };
+    for _ in 0..100 {
+        render(&mut engine, 0.0);
+    }
+    trace_allocations(std::env::var_os("CUBED_RT_TRACE").is_some());
+    let events = allocations_during(|| render(&mut engine, 1.0));
+    assert_eq!(events, 0, "a voice's first note");
+    for effect in doc.effects() {
+        // (The limiter cannot be turned off.)
+        let Ok(set) = doc.set_param(&effect.id, "active", &json!(true)) else {
+            continue;
+        };
+        let Some(edit) = set.edit else { continue };
+        let events = allocations_during(|| {
+            engine.edit_param(edit).unwrap();
+            render(&mut engine, 1.0);
+        });
+        assert_eq!(events, 0, "{} turned on", effect.type_name);
+    }
 }

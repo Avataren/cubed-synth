@@ -27,6 +27,9 @@ pub struct Tap {
     right: Box<[AtomicU32]>,
     /// Frames written since the tap was made (never wraps in practice).
     written: AtomicU64,
+    /// Frames written once the block being written is in: the ring's oldest
+    /// frames are gone from the moment this moves, before `written` does.
+    writing: AtomicU64,
 }
 
 impl Tap {
@@ -39,6 +42,7 @@ impl Tap {
             left: ring(),
             right: ring(),
             written: AtomicU64::new(0),
+            writing: AtomicU64::new(0),
         })
     }
 
@@ -64,6 +68,8 @@ impl Tap {
         let cap = self.capacity();
         // Only the writer changes `written`, so a relaxed read of it is current.
         let start = self.written.load(Ordering::Relaxed);
+        self.writing.store(start + n as u64, Ordering::Relaxed);
+        std::sync::atomic::fence(Ordering::Release);
         let skip = n.saturating_sub(cap);
         for i in skip..n {
             let at = (start + i as u64) as usize % cap;
@@ -94,7 +100,7 @@ impl Tap {
                 right[i] = f32::from_bits(self.right[at].load(Ordering::Relaxed));
             }
             std::sync::atomic::fence(Ordering::Acquire);
-            let now = self.written.load(Ordering::Acquire);
+            let now = self.writing.load(Ordering::Relaxed);
             // The writer has overwritten frames `< now - cap`: any of ours that
             // old were read torn.
             let overwritten = (now.saturating_sub(cap as u64)).saturating_sub(first) as usize;

@@ -41,6 +41,12 @@ pub trait SongPlayer: Send + 'static {
     /// use for is ignored.
     fn control(&mut self, control: SongControl);
 
+    /// An event that is not a song control, such as a MIDI message for the synth of a MIDI
+    /// song. Must not allocate.
+    fn event(&mut self, event: SourceEvent) {
+        let _ = event;
+    }
+
     /// The host's `SongControl::Looped`: whether the song starts again from the top at its end.
     /// The adapter acts on it by itself (it stops a controlled song at the top when `ended`);
     /// a player whose own end depends on it (the native song's sequencer ends a song that is
@@ -166,6 +172,7 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
 
     fn event(&mut self, event: SourceEvent) {
         let SourceEvent::Song(control) = event else {
+            self.player.event(event);
             return;
         };
         match control {

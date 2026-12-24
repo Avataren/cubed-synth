@@ -53,6 +53,7 @@ mod tag {
     pub const SONG_CELL: u8 = 31;
     pub const SONG_INSTRUMENT: u8 = 32;
     pub const SONG_PARAM: u8 = 33;
+    pub const SOURCE_MIDI: u8 = 34;
 
     pub const ENDED: u8 = 1;
     pub const STOLEN: u8 = 2;
@@ -301,6 +302,17 @@ pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
             w.f32(value);
             w.u32(frames);
         }
+        Command::SourceEvent {
+            voice,
+            event: SourceEvent::Midi(bytes),
+        } => {
+            // 12 bytes, a layout of its own: tag, voice, the message.
+            w.u8(tag::SOURCE_MIDI);
+            w.u64(voice.0);
+            for byte in bytes {
+                w.u8(*byte);
+            }
+        }
         Command::SourceEvent { voice, event } => {
             w.u8(tag::SOURCE_EVENT);
             w.u64(voice.0);
@@ -328,7 +340,9 @@ pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
                     w.u32(0);
                 }
                 // Encoded above, with a tag of their own.
-                SourceEvent::Param(_) | SourceEvent::Song(_) => unreachable!(),
+                SourceEvent::Param(_) | SourceEvent::Song(_) | SourceEvent::Midi(_) => {
+                    unreachable!()
+                }
             }
         }
         Command::FadeVoice {
@@ -1017,6 +1031,10 @@ impl Reader<'_> {
                     },
                 }),
             },
+            tag::SOURCE_MIDI => Command::SourceEvent {
+                voice: self.voice()?,
+                event: SourceEvent::Midi([self.u8()?, self.u8()?, self.u8()?]),
+            },
             tag::FADE_VOICE => Command::FadeVoice {
                 voice: self.voice()?,
                 gain: self.f32()?,
@@ -1382,6 +1400,21 @@ mod tests {
         assert!(encode(&command, &mut bytes));
         assert_eq!((bytes.len(), bytes[0]), (24, 32));
         round_trip(command);
+        // A MIDI message: 12 bytes, a tag of its own. Any bytes cross.
+        for message in [[0x90, 60, 100], [0xC0, 5, 0], [0, 0, 0], [255, 255, 255]] {
+            let command = Command::SourceEvent {
+                voice,
+                event: SourceEvent::Midi(message),
+            };
+            let mut bytes = Vec::new();
+            assert!(encode(&command, &mut bytes));
+            assert_eq!((bytes.len(), bytes[0]), (12, 34));
+            assert_eq!(bytes[9..], message);
+            for cut in 1..12 {
+                assert!(decode(&bytes[..cut]).next().unwrap().is_err(), "{cut}");
+            }
+            round_trip(command);
+        }
         // A native song's patch parameter: 32 bytes, a tag of its own. The node is a full UUID's 128 bits.
         for edit in [
             ParamEdit::gain(1.5),

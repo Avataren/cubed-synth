@@ -335,7 +335,8 @@ pub extern "C" fn cw_file_buffer(len: u32) -> *mut u8 {
 }
 
 /// Builds the song written at `cw_file_buffer` as prepared source `source`.
-/// `format` 0 is AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 a native synth song (`.cmod`). `separation` is a module's
+/// `format` 0 is AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 a native synth song (`.cmod`), 7 a MIDI file, 8 no song
+/// but a MIDI synth to play (see `cw_prepare_module`). `separation` is a module's
 /// stereo width, 0-1; below 0 plays the module's own. Returns 1 on success;
 /// on failure 0, with the reason at `cw_error`.
 #[no_mangle]
@@ -421,7 +422,9 @@ pub extern "C" fn cw_prepare_extra_slot(slot: u32) {
 /// Builds the song written at `cw_file_buffer` as prepared source `source`, under live
 /// control, and follows it: `format` 0 is an AHX or HVL song, 1 an Adlib Tracker II module, 2 a SID song, 3 MOD,
 /// 4 S3M, 5 XM, 6 a native synth song (a `.cmod`, built with `NativeBuild::default()`: the engines of the
-/// instruments its cells use) (the formats `cubed_mixer::songs::open_controlled_song` puts under control;
+/// instruments its cells use), 7 a MIDI file (`.mid`, `.kar`, `.rmi`), 8 a MIDI synth to play live: the bytes are the list
+/// of sounds it is built with (`cubed_mixer::midi::LiveSounds::parse`), and `SourceEvent::Midi` (wire tag 34) plays it
+/// (the formats `cubed_mixer::songs::open_controlled_song` puts under control;
 /// the others are refused); `separation` as for `cw_prepare_song`, for modules. `flags` bit 0 opens it stopped and
 /// under transport control (no sound until a `SongControl::Play`; its voice never
 /// ends by itself); bit 1 plays an AHX or HVL song on the replayer's own oscillators (the reference render,
@@ -474,6 +477,7 @@ fn prepare_module(
     extra_slots: Vec<u8>,
 ) -> Result<(), String> {
     use cubed_mixer::songs::{open_controlled_song_at, open_native_bytes, NativeBuild, SongFormat};
+    let live = format == MIDI_SYNTH;
     let format = match format {
         0 => SongFormat::Ahx,
         1 => SongFormat::A2m,
@@ -482,9 +486,10 @@ fn prepare_module(
         4 => SongFormat::S3m,
         5 => SongFormat::Xm,
         6 => SongFormat::Native,
+        7 | MIDI_SYNTH => SongFormat::Midi,
         other => {
             return Err(format!(
-                "format {other} is not under live control (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native (.cmod))"
+                "format {other} is not under live control (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native (.cmod), 7 MIDI, 8 a MIDI synth)"
             ))
         }
     };
@@ -502,7 +507,9 @@ fn prepare_module(
     };
     // A PSID tune is run to where it starts, here and not on the audio thread.
     let start = std::mem::take(&mut s.prepare_start);
-    let song = if format == SongFormat::Native {
+    let song = if live {
+        midi_synth(&s.file, rate)?
+    } else if format == SongFormat::Native {
         // The engines of the instruments its cells use, and of those the page asked for (a preview of an
         // instrument no cell names).
         let build = NativeBuild {
@@ -729,6 +736,21 @@ struct SongOptions {
     sid_chip: (u8, u8),
 }
 
+/// The format of what is no song: a MIDI synth that waits for messages.
+#[cfg(feature = "songs")]
+const MIDI_SYNTH: u32 = 8;
+
+/// Builds the MIDI synth whose sounds are listed in `json`.
+#[cfg(feature = "songs")]
+fn midi_synth(json: &[u8], rate: f32) -> Result<Box<dyn cubed_mixer::Source>, String> {
+    use cubed_mixer::midi::{LiveSounds, MidiBank, MidiSynthSource, SynthOptions};
+    let json = std::str::from_utf8(json).map_err(|e| format!("the sounds are not text: {e}"))?;
+    let sounds = LiveSounds::parse(json)?;
+    let bank = MidiBank::general_midi();
+    let synth = MidiSynthSource::build(bank, &sounds, rate, &SynthOptions::default())?;
+    Ok(Box::new(synth))
+}
+
 #[cfg(feature = "songs")]
 fn prepare_song(
     s: &mut State,
@@ -738,6 +760,7 @@ fn prepare_song(
     extra_slots: Vec<u8>,
 ) -> Result<(), String> {
     use cubed_mixer::songs::{open_native_bytes, open_song, NativeBuild, SongFormat};
+    let live = format == MIDI_SYNTH;
     let format = match format {
         0 => SongFormat::Ahx,
         1 => SongFormat::A2m,
@@ -746,6 +769,7 @@ fn prepare_song(
         4 => SongFormat::S3m,
         5 => SongFormat::Xm,
         6 => SongFormat::Native,
+        7 | MIDI_SYNTH => SongFormat::Midi,
         other => return Err(format!("unknown song format {other}")),
     };
     let rate = s.mixer.config().sample_rate;
@@ -757,7 +781,9 @@ fn prepare_song(
         sid_model: options.sid_chip.0,
         sid_revision: options.sid_chip.1,
     };
-    let song = if format == SongFormat::Native {
+    let song = if live {
+        midi_synth(&s.file, rate)?
+    } else if format == SongFormat::Native {
         let build = NativeBuild {
             extra_slots,
             ..NativeBuild::default()
@@ -1012,7 +1038,7 @@ pub extern "C" fn cw_effect_defaults(kind: u32) -> u32 {
 }
 
 /// How many floats `cw_effect_params` holds (`MAX_PARAMS`: 52 since the
-/// equaliser, 6 before it; a page built for the six reads only those).
+/// equaliser; the other effects have at most 15).
 #[no_mangle]
 pub extern "C" fn cw_effect_param_count() -> u32 {
     MAX_PARAMS as u32
@@ -2274,7 +2300,7 @@ mod tests {
         );
         assert_eq!(cw_song_count(), 1);
         // Not a format, not a song: refused with a reason, and the song in slot 3 is still there.
-        assert_eq!(cw_prepare_module(4, 7, 0, 1, -1.0, 1), 0);
+        assert_eq!(cw_prepare_module(4, 99, 0, 1, -1.0, 1), 0);
         assert!(
             error_text().contains("6 native (.cmod)"),
             "the formats are listed: {}",
@@ -2403,6 +2429,93 @@ mod tests {
         assert!(energy(200) > 0.1, "a native song opened playing sounds");
         assert_eq!(cw_voices(), 2);
         assert_eq!(cw_bad_batches(), 0);
+    }
+
+    /// A MIDI file (format 7) followed and steered like any song, and a MIDI synth (format 8) played by
+    /// messages.
+    #[cfg(feature = "songs")]
+    #[test]
+    fn a_midi_file_plays_and_a_midi_synth_is_played() {
+        use cubed_mixer::{PlaySource, SongControl, SourceEvent, SourceId};
+        let energy = |quanta: usize| -> f32 { render_quanta(quanta).iter().map(|s| s * s).sum() };
+        // Eight bars of quarter notes, 96 ticks each: an organ, whose notes last.
+        let mut events = vec![0, 0xC0, 16];
+        for i in 0..32 {
+            events.extend([0, 0x90, 60 + i % 5, 100, 96, 0x80, 60 + i % 5, 64]);
+        }
+        events.extend([0, 0xFF, 0x2F, 0]);
+        let mut file = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk".to_vec();
+        file.extend((events.len() as u32).to_be_bytes());
+        file.extend(events);
+
+        let _turn = exports();
+        cw_init(48_000.0, 0, 0, 0, 9, 10);
+        send(Command::SetBus(BusId(2), BusSettings::default()));
+        put(&file);
+        assert_eq!(
+            cw_prepare_module(3, 7, 0, 1, -1.0, 1),
+            1,
+            "{}",
+            error_text()
+        );
+        put(b"this is not a song");
+        assert_eq!(cw_prepare_module(4, 7, 0, 1, -1.0, 1), 0);
+        assert!(error_text().contains("MIDI"), "{}", error_text());
+        let play = |voice: u64, source: u32| {
+            send(Command::PlaySource(PlaySource::new(
+                VoiceId(voice),
+                SourceId(source),
+                BusId(2),
+            )))
+        };
+        play(1, 3);
+        assert_eq!(energy(40), 0.0, "opened stopped: silent");
+        song_control(1, SongControl::Seek { order: 1, row: 4 });
+        song_control(1, SongControl::Play);
+        assert!(energy(300) > 0.01, "the song is heard");
+        let reports = songs_prepare();
+        let song = reports.last().unwrap();
+        assert_eq!(
+            (song.source, song.channels, song.status.playing),
+            (3, 16, true)
+        );
+        // 300 quanta are 0.8 s: six sixteenths on.
+        assert_eq!(
+            (song.status.order, song.status.row, song.status.tempo),
+            (1, 10, 120)
+        );
+        assert!(song.levels[0] > 0.0 && song.levels[1] == 0.0);
+        song_control(1, SongControl::Stop);
+        render_quanta(1500);
+        put(&file);
+        assert_eq!(cw_prepare_song(5, 7, 0, 0, -1.0), 1, "{}", error_text());
+
+        // The live synth: its own list, and nothing until a message.
+        put(br#"{"programs": [{"channel": 0, "program": 99999}]}"#);
+        assert_eq!(cw_prepare_module(6, 8, 0, 1, -1.0, 1), 0);
+        assert!(error_text().contains("program"), "{}", error_text());
+        put(br#"{"programs": [{"channel": 2, "program": 16}], "kits": [{"channel": 9, "keys": [36]}]}"#);
+        assert_eq!(
+            cw_prepare_module(6, 8, 0, 1, -1.0, 1),
+            1,
+            "{}",
+            error_text()
+        );
+        play(2, 6);
+        assert!(energy(40) < 1e-9);
+        let midi = |bytes: [u8; 3]| {
+            send(Command::SourceEvent {
+                voice: VoiceId(2),
+                event: SourceEvent::Midi(bytes),
+            })
+        };
+        midi([0x92, 60, 100]);
+        assert!(energy(100) > 0.01, "a note");
+        midi([0x82, 60, 64]);
+        render_quanta(1500);
+        midi([0x99, 36, 127]);
+        assert!(energy(20) > 0.001, "a drum");
+        assert_eq!((cw_rejected(), cw_bad_batches()), (0, 0));
     }
 
     /// The cold preview: a native song builds an engine for the instruments its cells name, so a preview

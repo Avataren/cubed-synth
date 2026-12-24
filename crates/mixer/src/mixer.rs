@@ -20,9 +20,13 @@ pub const MAX_INSERTS: usize = 8;
 /// Send slots per bus.
 pub const MAX_SENDS: usize = 4;
 
-/// How long a bus keeps running its inserts after its input falls silent,
-/// so reverb and delay tails ring out. After that an idle bus costs nothing.
-const TAIL_SECONDS: f32 = 5.0;
+/// How long a bus with no input keeps running its inserts after nothing over
+/// [`TAIL_SILENCE`] has come out of them: longer than the longest gap between two
+/// echoes (2 s). After that an idle bus costs nothing.
+const TAIL_SECONDS: f32 = 2.5;
+/// An insert's output under this (-100 dB) is silence. What is left in a sleeping
+/// bus's delay lines is quieter than that, so nothing is heard when it wakes.
+const TAIL_SILENCE: f32 = 1e-5;
 /// How fast a peak meter falls.
 const PEAK_FALL_DB_PER_SECOND: f32 = 24.0;
 /// The window of the RMS meter.
@@ -83,9 +87,100 @@ pub struct Stats {
     pub freed_on_audio_thread: u64,
 }
 
+/// How many frames switching an insert on or off takes: a crossfade between the
+/// sound with it and the sound without.
+const INSERT_FADE: f32 = 512.0;
+/// Frames of a fade done at a time.
+const FADE_CHUNK: usize = 64;
+
 struct InsertSlot {
     insert: Box<dyn Insert>,
     bypass: bool,
+    /// Whether it has yet to process its first block.
+    fresh: bool,
+    /// How far it is in, 0 to 1: how much of the bus it is given, and how much of
+    /// what it makes is heard. What is missing goes past it.
+    given: f32,
+    heard: f32,
+}
+
+impl InsertSlot {
+    fn new(insert: Box<dyn Insert>) -> InsertSlot {
+        InsertSlot {
+            insert,
+            bypass: false,
+            fresh: true,
+            given: 1.0,
+            heard: 1.0,
+        }
+    }
+
+    /// Finishes a change nobody can hear: nothing is on the bus.
+    fn settle(&mut self) {
+        if self.bypass && self.heard > 0.0 {
+            self.insert.reset();
+        }
+        self.heard = if self.bypass { 0.0 } else { 1.0 };
+        self.given = self.heard;
+        self.fresh = false;
+    }
+
+    /// `playing`: the bus was heard in the block before.
+    fn process(&mut self, left: &mut [f32], right: &mut [f32], playing: bool) {
+        if std::mem::replace(&mut self.fresh, false) {
+            if playing && !self.bypass {
+                self.given = 0.0;
+            } else {
+                self.settle();
+            }
+        }
+        if self.bypass && self.heard == 0.0 {
+            return;
+        }
+        if !self.bypass && self.heard == 1.0 && self.given == 1.0 {
+            self.insert.process(left, right);
+            return;
+        }
+        for (left, right) in left
+            .chunks_mut(FADE_CHUNK)
+            .zip(right.chunks_mut(FADE_CHUNK))
+        {
+            self.cross(left, right);
+        }
+        if self.bypass && self.heard == 0.0 {
+            // Off and gone. It is switched on again from silence, and given the bus
+            // little by little: an echo would start with a click after the fade.
+            self.insert.reset();
+            self.given = 0.0;
+        }
+    }
+
+    fn cross(&mut self, left: &mut [f32], right: &mut [f32]) {
+        // No corners where the fade starts and ends.
+        let curve = |x: f32| x * x * (3.0 - 2.0 * x);
+        let step = 1.0 / INSERT_FADE;
+        let mut past = [[0.0f32; FADE_CHUNK]; 2];
+        let mut gain = [0.0f32; FADE_CHUNK];
+        for i in 0..left.len() {
+            self.given = (self.given + step).min(1.0);
+            self.heard = if self.bypass {
+                (self.heard - step).max(0.0)
+            } else {
+                (self.heard + step).min(1.0)
+            };
+            let given = curve(self.given);
+            gain[i] = curve(self.heard);
+            let missing = 1.0 - given * gain[i];
+            (past[0][i], past[1][i]) = (left[i] * missing, right[i] * missing);
+            left[i] *= given;
+            right[i] *= given;
+        }
+        self.insert.process(left, right);
+        for i in 0..left.len() {
+            left[i] = left[i] * gain[i] + past[0][i];
+            right[i] = right[i] * gain[i] + past[1][i];
+        }
+    }
 }
 
 struct BusSend {
@@ -107,7 +202,10 @@ struct Bus {
     left: Vec<f32>,
     right: Vec<f32>,
     has_input: bool,
-    silent_frames: usize,
+    /// Frames since the bus last had input or its inserts were last heard.
+    quiet_frames: usize,
+    /// Whether there was anything on it in the last block.
+    heard: bool,
     meter: BusMeter,
     /// Mean squares behind `meter.rms`.
     mean_square: [f32; 2],
@@ -134,7 +232,8 @@ impl Bus {
             left: vec![0.0; max_block],
             right: vec![0.0; max_block],
             has_input: false,
-            silent_frames: 0,
+            quiet_frames: 0,
+            heard: false,
             meter: BusMeter::default(),
             mean_square: [0.0; 2],
             tap: None,
@@ -302,8 +401,10 @@ impl Mixer {
                     .and_then(|b| self.buses[b].inserts.get_mut(slot as usize))
                 {
                     Some(Some(insert)) => {
-                        if insert.bypass && !bypass {
-                            insert.insert.reset();
+                        if insert.bypass && !bypass && insert.heard == 0.0 {
+                            // It was off altogether: heard as it is given the bus.
+                            insert.heard = 1.0;
+                            insert.given = 0.0;
                         }
                         insert.bypass = bypass;
                     }
@@ -499,7 +600,7 @@ impl Mixer {
         if !was_used {
             slot.left.fill(0.0);
             slot.right.fill(0.0);
-            slot.silent_frames = 0;
+            slot.quiet_frames = 0;
             slot.meter = BusMeter::default();
             slot.mean_square = [0.0; 2];
             slot.level = 0.0;
@@ -576,15 +677,12 @@ impl Mixer {
             }
             return;
         };
-        let new = insert.map(|insert| InsertSlot {
-            insert,
-            bypass: false,
-        });
+        let new = insert.map(InsertSlot::new);
         if let Some(old) = std::mem::replace(&mut self.buses[index].inserts[slot as usize], new) {
             self.give_back(Returned::Insert(old.insert));
         }
         // An insert added to an idle bus starts from silence.
-        self.buses[index].silent_frames = 0;
+        self.buses[index].quiet_frames = 0;
     }
 
     fn set_send(&mut self, bus: BusId, slot: u8, send: Option<SendSettings>) {
@@ -1086,11 +1184,9 @@ impl Mixer {
         for &b in order.iter() {
             let bus = &mut buses[b];
             if bus.has_input {
-                bus.silent_frames = 0;
-            } else {
-                bus.silent_frames = bus.silent_frames.saturating_add(n);
+                bus.quiet_frames = 0;
             }
-            let idle = bus.silent_frames > tail_frames;
+            let idle = bus.quiet_frames > tail_frames;
             let (gain_start, gain_end) = bus.gain.advance(coeff);
             let (gain_start, gain_end) = if bus.settings.duck.is_some() {
                 (gain_start * bus.duck_start, gain_end * bus.duck_gain)
@@ -1106,11 +1202,19 @@ impl Mixer {
             }
 
             if !idle {
+                // One bad sample would stay in a reverb for good.
+                keep_finite(&mut bus.left[..n]);
+                keep_finite(&mut bus.right[..n]);
+                let playing = bus.heard;
                 for slot in bus.inserts.iter_mut().flatten() {
-                    if !slot.bypass {
-                        slot.insert.process(&mut bus.left[..n], &mut bus.right[..n]);
-                    }
+                    slot.process(&mut bus.left[..n], &mut bus.right[..n], playing);
                 }
+                let heard = bus.left[..n]
+                    .iter()
+                    .chain(&bus.right[..n])
+                    .any(|x| x.abs() >= TAIL_SILENCE);
+                bus.heard = heard;
+                bus.quiet_frames = if heard { 0 } else { bus.quiet_frames + n };
                 send(buses, b, n, &send_ramps, true);
                 let bus = &mut buses[b];
                 fader(
@@ -1120,6 +1224,11 @@ impl Mixer {
                     (pan_start, pan_end),
                 );
                 send(buses, b, n, &send_ramps, false);
+            } else {
+                bus.heard = false;
+                for slot in bus.inserts.iter_mut().flatten() {
+                    slot.settle();
+                }
             }
 
             let bus = &mut buses[b];
@@ -1217,6 +1326,17 @@ fn mix_into(from: &[f32], into: &mut [f32], g0: f32, g1: f32) {
     let step = (g1 - g0) / from.len() as f32;
     for (k, (o, i)) in into.iter_mut().zip(from).enumerate() {
         *o += i * (g0 + step * k as f32);
+    }
+}
+
+/// Silences the samples of a block that are no numbers, if there are any.
+fn keep_finite(block: &mut [f32]) {
+    // Zero times a finite number is zero; times anything else it is a NaN.
+    let sum: f32 = block.iter().map(|x| x * 0.0).sum();
+    if sum != 0.0 {
+        for x in block.iter_mut().filter(|x| !x.is_finite()) {
+            *x = 0.0;
+        }
     }
 }
 
