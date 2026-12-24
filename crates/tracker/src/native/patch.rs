@@ -55,6 +55,10 @@ pub struct PatchInfo {
     /// sounding after their input stops, in seconds (the longest of them, each
     /// at most 10 s). An estimate that errs long: 0 when no effect is active.
     pub effect_tail_s: f64,
+    /// Whether a gate of a single sample is a note to be heard: an envelope with a
+    /// `shape` starts at once, and a module may be struck or plucked by its gate. No
+    /// patch from before those has either, and its envelopes barely move in a sample.
+    pub gate_strikes: bool,
 }
 
 impl PatchInfo {
@@ -118,6 +122,15 @@ impl PatchInfo {
             }
         }
 
+        let any = |map: &str, test: fn(&Value) -> bool| {
+            state
+                .get(map)
+                .and_then(Value::as_object)
+                .is_some_and(|nodes| nodes.values().any(test))
+        };
+        let gate_strikes =
+            any("envelopes", |e| field(e, "shape") != 0.0) || any("modules", |_| true);
+
         Ok(PatchInfo {
             id: meta
                 .get("id")
@@ -138,6 +151,7 @@ impl PatchInfo {
             portamento,
             macro_values,
             effect_tail_s: effect_tail(state, &wire.audio_assets),
+            gate_strikes,
         })
     }
 

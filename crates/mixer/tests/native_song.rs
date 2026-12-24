@@ -365,6 +365,33 @@ fn a_song_opened_stopped_is_silent_until_played_and_keeps_its_voice() {
     assert!(rig.mixer.is_playing(VOICE), "the voice is kept");
 }
 
+/// An instrument made with today's nodes: the init patch, with a node of this type in it too.
+fn new_patch(node: Option<&str>) -> Value {
+    let mut patch = PatchDoc::new("New");
+    if let Some(node) = node {
+        let id = patch.add_node(node).unwrap();
+        let nodes = patch.nodes();
+        let mixer = &nodes.iter().find(|n| n.type_name == "mixer").unwrap().id;
+        let (from, to) = (PortId::AudioOutput0, PortId::AudioInput0);
+        patch.connect(&id, from, mixer, to, 1.0, 1, 0).unwrap();
+    }
+    patch.into_value()
+}
+
+/// The build opens every gate for a sample to warm the engines up. That is a note to an envelope that
+/// starts at once and to whatever is struck or plucked, and it must not be heard.
+#[test]
+fn what_warmed_the_instruments_up_is_not_heard() {
+    for node in [None, Some("string"), Some("percussion"), Some("modal")] {
+        let mut rig = rig(base_song_of(new_patch(node), new_patch(node)), true);
+        let quiet = peak(&rig.run(0.5));
+        assert_eq!(quiet, 0.0, "{node:?}: a stopped song");
+        rig.control(SongControl::Play);
+        let note = peak(&rig.run(0.1));
+        assert!(note > 0.01, "{node:?}: the note sounds: {note}");
+    }
+}
+
 #[test]
 fn the_position_is_the_row_that_is_heard() {
     let mut rig = rig(base_song(), true);

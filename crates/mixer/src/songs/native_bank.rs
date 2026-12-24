@@ -551,6 +551,9 @@ impl Instrument {
             let mut frame = AutomationFrame::with_dimensions(n + 1, MACROS, BLOCK);
             frame.enable_gain_lanes();
             warm_up(&mut engine, &mut frame, n + 1, macro_base);
+            if info.gate_strikes {
+                (0..=n).for_each(|voice| engine.reset_voice(voice));
+            }
             Ok((engine, frame, macro_base))
         })
         .map_err(|e| format!("{name} ({}): {e}", info.name))?;
@@ -698,7 +701,10 @@ impl Instrument {
 /// silence: no attack, and up to 5 times as loud for the first 40 ms (measured on
 /// the DAW's E. Piano and SawBass patches). One sample is enough to take the
 /// engine's lazy paths (37 patches of the DAW's songs and bank: no allocation in
-/// a note afterwards) and leaves an envelope under 0.5 % of its attack.
+/// a note afterwards) and leaves an envelope under 0.5 % of its attack. Newer
+/// envelopes and what is struck or plucked make a note of that sample too:
+/// `PatchInfo::gate_strikes`, whose voices are put to rest afterwards. (Not the
+/// others: that would change the first note of every song there is by a hair.)
 fn warm_up(
     engine: &mut AudioEngine,
     frame: &mut AutomationFrame,
