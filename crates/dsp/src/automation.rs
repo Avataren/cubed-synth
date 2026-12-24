@@ -30,6 +30,9 @@ pub struct AutomationFrame {
     /// [`AutomationFrame::enable_gain_lanes`]: a native host's way of giving a
     /// voice a gain that moves inside the block.
     gain_lanes: Vec<f32>,
+    /// Per voice, the gate and the macros the last block ended with.
+    #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
+    last: Vec<f32>,
 }
 
 impl AutomationFrame {
@@ -53,6 +56,8 @@ impl AutomationFrame {
             gains: vec![DEFAULT_GAIN; num_voices],
             macro_buffers,
             gain_lanes: Vec::new(),
+            #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
+            last: vec![0.0; num_voices * (macro_count + 1)],
         }
     }
 
@@ -197,6 +202,50 @@ impl AutomationFrame {
             .enumerate()
         {
             *slot = from + step * (i + 1) as f32;
+        }
+    }
+
+    /// Has `write` fill a macro's lane, and gives every voice that lane.
+    #[cfg(any(feature = "native-host", test))]
+    pub(crate) fn fill_macro_lanes(&mut self, macro_index: usize, write: impl FnOnce(&mut [f32])) {
+        if self.num_voices == 0 || macro_index >= self.macro_count {
+            return;
+        }
+        let len = self.macro_buffer_len;
+        let first = self.macro_offset(0, macro_index);
+        write(&mut self.macro_buffers[first..first + len]);
+        for voice in 1..self.num_voices {
+            let start = self.macro_offset(voice, macro_index);
+            self.macro_buffers.copy_within(first..first + len, start);
+        }
+    }
+
+    /// Remembers how the block that was written last ended, before the next one is.
+    #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
+    fn keep_last(&mut self) {
+        let per_voice = self.macro_count + 1;
+        self.last.resize(self.num_voices * per_voice, 0.0);
+        for voice in 0..self.num_voices {
+            let gate = self.gate_slice(voice).last().copied();
+            self.last[voice * per_voice] = gate.unwrap_or(DEFAULT_GATE);
+            for index in 0..self.macro_count {
+                let end = self.macro_offset(voice, index) + self.macro_buffer_len;
+                let value = self.macro_buffers.get(end - 1).copied();
+                self.last[voice * per_voice + 1 + index] = value.unwrap_or(0.0);
+            }
+        }
+    }
+
+    /// Sets a macro for the block, once the voice's gates are written: a note that is
+    /// held hears it glide there, one that begins has it from the start.
+    #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
+    fn move_macro(&mut self, voice: usize, index: usize, value: f32) {
+        let last = &self.last[voice * (self.macro_count + 1)..];
+        let (was_open, from) = (last[0] > 0.0, last[1 + index]);
+        if from != value && was_open && self.gate_slice(voice).iter().all(|g| *g > 0.0) {
+            self.set_macro_ramp(voice, index, from, value);
+        } else {
+            self.set_macro_value(voice, index, value);
         }
     }
 
@@ -466,6 +515,7 @@ impl AutomationFrame {
             }
         }
 
+        self.keep_last();
         self.ensure_gate_buffer_len(gate_buffer_len);
         self.ensure_frequency_buffer_len(frequency_buffer_len);
         self.ensure_macro_dimensions(self.num_voices, self.macro_count, block_len_hint);
@@ -497,7 +547,7 @@ impl AutomationFrame {
             for macro_index in 0..self.macro_count {
                 let macro_key = format!("macro_{}_{}", voice, macro_index);
                 let value = self.read_parameter_scalar(parameters, &macro_key, 0.0)?;
-                self.set_macro_value(voice, macro_index, value);
+                self.move_macro(voice, macro_index, value);
             }
         }
 
@@ -1014,5 +1064,29 @@ mod gain_lane_tests {
         assert_eq!(frame.gain_lane_mut(1).len(), 64);
         assert!(frame.gain_lanes().iter().all(|&g| g == 1.0));
         assert!(frame.gain_lane_mut(2).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod macro_lane_tests {
+    use super::*;
+
+    #[test]
+    fn a_web_host_moves_a_macro_smoothly_under_a_held_note() {
+        let mut frame = AutomationFrame::with_dimensions(1, 2, 8);
+        // A note begins: the macro is there from its first sample.
+        frame.keep_last();
+        frame.set_voice_values(0, 1.0, 330.0, 0.5, 1.0);
+        frame.move_macro(0, 1, 0.5);
+        assert!(frame.macro_slice(0, 1).iter().all(|v| *v == 0.5));
+        // It is held: the macro glides.
+        frame.keep_last();
+        frame.move_macro(0, 1, 0.9);
+        let lane = frame.macro_slice(0, 1);
+        assert!((lane[0] - 0.55).abs() < 1e-6 && (lane[7] - 0.9).abs() < 1e-6);
+        // And one that stays is that value.
+        frame.keep_last();
+        frame.move_macro(0, 1, 0.9);
+        assert!(frame.macro_slice(0, 1).iter().all(|v| *v == 0.9));
     }
 }

@@ -1,0 +1,8 @@
+# SIMD on the web. Without it wasm32 has no vectors: a native song costs 15 to
+# 25 % more to play and twice as much to build. Every current browser runs it
+# (Safari since 16.4).
+#
+# RUSTFLAGS in the environment replaces this, and a host with a workspace of its
+# own does not read it: set the flag there too.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

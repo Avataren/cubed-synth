@@ -12,6 +12,41 @@ use uuid::Uuid;
 /// Result type that can be adapted for different error types
 pub type PatchLoaderResult<T> = Result<T, String>;
 
+/// The most nodes and wires the voices of a patch may have, all together, and the
+/// most effects: hundreds of times what a patch of this world has, and what still
+/// loads in a second. A file that asks for more is damaged or means harm.
+const MAX_NODES: usize = 16_384;
+const MAX_WIRES: usize = 131_072;
+const MAX_EFFECTS: usize = 64;
+
+/// Whether a patch of this size may be built with `voices` voices.
+pub fn check_size(
+    synth: &crate::audio_engine::patch::SynthState,
+    voices: usize,
+) -> PatchLoaderResult<()> {
+    let Some(voice) = synth.layout.canonical_voice() else {
+        return Ok(());
+    };
+    let nodes: usize = voice.nodes.values().map(Vec::len).sum();
+    let routes = synth.macros.as_ref().map_or(0, |m| m.routes.len());
+    let wires = voice.connections.len() + routes;
+    let effects = synth.effect_chain.as_ref().map_or(0, Vec::len);
+    let too_many = |what: &str, count: usize, most: usize| {
+        Err(format!(
+            "Patch too large: {count} {what}, at most {most} are allowed"
+        ))
+    };
+    if effects > MAX_EFFECTS {
+        too_many("effects", effects, MAX_EFFECTS)
+    } else if nodes.saturating_mul(voices) > MAX_NODES {
+        too_many("nodes in a voice", nodes, MAX_NODES / voices.max(1))
+    } else if wires.saturating_mul(voices) > MAX_WIRES {
+        too_many("connections in a voice", wires, MAX_WIRES / voices.max(1))
+    } else {
+        Ok(())
+    }
+}
+
 /// Parse a node ID string as a UUID
 pub fn parse_node_id(id_str: &str) -> PatchLoaderResult<NodeId> {
     Uuid::parse_str(id_str)
@@ -21,36 +56,7 @@ pub fn parse_node_id(id_str: &str) -> PatchLoaderResult<NodeId> {
 
 /// Parse a port ID from u32
 pub fn port_id_from_u32(value: u32) -> PatchLoaderResult<PortId> {
-    match value {
-        0 => Ok(PortId::AudioInput0),
-        1 => Ok(PortId::AudioInput1),
-        2 => Ok(PortId::AudioInput2),
-        3 => Ok(PortId::AudioInput3),
-        4 => Ok(PortId::AudioOutput0),
-        5 => Ok(PortId::AudioOutput1),
-        6 => Ok(PortId::AudioOutput2),
-        7 => Ok(PortId::AudioOutput3),
-        8 => Ok(PortId::GlobalGate),
-        9 => Ok(PortId::GlobalFrequency),
-        10 => Ok(PortId::GlobalVelocity),
-        11 => Ok(PortId::Frequency),
-        12 => Ok(PortId::FrequencyMod),
-        13 => Ok(PortId::PhaseMod),
-        14 => Ok(PortId::ModIndex),
-        15 => Ok(PortId::CutoffMod),
-        16 => Ok(PortId::ResonanceMod),
-        17 => Ok(PortId::GainMod),
-        18 => Ok(PortId::EnvelopeMod),
-        19 => Ok(PortId::StereoPan),
-        20 => Ok(PortId::FeedbackMod),
-        21 => Ok(PortId::DetuneMod),
-        22 => Ok(PortId::WavetableIndex),
-        23 => Ok(PortId::WetDryMix),
-        24 => Ok(PortId::AttackMod),
-        25 => Ok(PortId::ArpGate),
-        26 => Ok(PortId::CombinedGate),
-        _ => Err(format!("Unknown port id value {}", value)),
-    }
+    PortId::try_from_u32(value).ok_or_else(|| format!("Unknown port id value {}", value))
 }
 
 /// Parse modulation type from i32
@@ -136,14 +142,14 @@ pub fn is_effect_id(id: &str) -> bool {
 /// else from its place in the fixed chain; one with neither is left out.
 #[allow(dead_code)] // the native engine's; the wasm engine keeps the DAW's fixed chain
 pub fn effect_chain(synth: &crate::audio_engine::patch::SynthState) -> Vec<(usize, &'static str)> {
-    use crate::catalog::{effect_spec, EFFECTS, EFFECT_ID_BASE};
+    use crate::catalog::{effect_spec, DEFAULT_CHAIN, EFFECT_ID_BASE};
     let by_slot = |id: usize| {
         id.checked_sub(EFFECT_ID_BASE)
-            .and_then(|slot| EFFECTS.get(slot))
+            .and_then(|slot| DEFAULT_CHAIN.get(slot))
             .map(|spec| spec.type_name)
     };
     let Some(chain) = synth.effect_chain.as_ref() else {
-        return EFFECTS
+        return DEFAULT_CHAIN
             .iter()
             .enumerate()
             .map(|(slot, spec)| (EFFECT_ID_BASE + slot, spec.type_name))
@@ -198,22 +204,17 @@ pub fn parse_audio_asset_id(asset_id: &str) -> Option<(String, String)> {
     None
 }
 
-/// Node creation order - ensures dependencies are created first
-pub const NODE_CREATION_ORDER: [&str; 13] = [
-    "global_frequency",
-    "glide",
-    "global_velocity",
-    "gatemixer",
-    "mixer",
-    "filter",
-    "oscillator",
-    "wavetable_oscillator",
-    "sampler",
-    "envelope",
-    "lfo",
-    "noise",
-    "arpeggiator_generator",
-];
+/// Node creation order - ensures dependencies are created first: the catalogue's.
+pub const NODE_CREATION_ORDER: [&str; NODE_TYPES] = {
+    let mut order = [""; NODE_TYPES];
+    let mut i = 0;
+    while i < NODE_TYPES {
+        order[i] = crate::catalog::node_type_name(i);
+        i += 1;
+    }
+    order
+};
+const NODE_TYPES: usize = crate::catalog::NODE_TYPES;
 
 /// Iterate nodes in creation order, invoking the callback for each node.
 /// Shared by native and wasm loaders to keep ordering in sync.

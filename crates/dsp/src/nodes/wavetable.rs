@@ -1,9 +1,11 @@
 // wavetable.rs
 
+use rustc_hash::FxHashMap;
 use rustfft::{num_complex::Complex, FftPlanner};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::*;
 // #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -333,6 +335,29 @@ impl WavetableBank {
         generate_mipmapped_bank_dynamic(base_samples, max_table_size, sample_rate)
     }
 
+    /// The index of the table [`select_table`](Self::select_table) picks.
+    pub fn select_index(&self, frequency: f32) -> usize {
+        self.tables
+            .iter()
+            .position(|t| frequency <= t.top_freq_hz)
+            .unwrap_or(self.tables.len() - 1)
+    }
+
+    /// [`select_index`](Self::select_index), with a look at the table of the last
+    /// call (`near`) first: a frequency that moves seldom leaves its table.
+    #[inline(always)]
+    pub(crate) fn select_near(&self, near: &mut usize, frequency: f32) -> usize {
+        let above = |i: usize| {
+            self.tables
+                .get(i)
+                .is_some_and(|t| frequency <= t.top_freq_hz)
+        };
+        if !above(*near) || (*near > 0 && above(*near - 1)) {
+            *near = self.select_index(frequency);
+        }
+        *near
+    }
+
     /// Select the first table whose `top_freq_hz` is greater than or equal to the given frequency.
     /// If no such table exists, the last (lowest–quality) table is returned.
     pub fn select_table(&self, frequency: f32) -> &Wavetable {
@@ -342,5 +367,72 @@ impl WavetableBank {
             }
         }
         self.tables.last().unwrap()
+    }
+}
+
+/// The banks of the four basic waveforms, by waveform.
+pub type BasicBanks = FxHashMap<Waveform, Arc<WavetableBank>>;
+
+/// Samples in a cycle of the basic waveforms' tables.
+const BASIC_TABLE_SIZE: usize = 2048;
+
+/// How many rates [`basic_banks`] keeps the banks of (280 kB each).
+const RATES_KEPT: usize = 6;
+
+/// The sine, triangle, saw and square for a rate, one copy for every engine: they
+/// never change, and building them is most of a millisecond of FFTs. The banks of
+/// the last few rates are kept for the next engine. Not for the audio thread.
+pub fn basic_banks(sample_rate: f32) -> Arc<BasicBanks> {
+    static KEPT: Mutex<Vec<(u32, Arc<BasicBanks>)>> = Mutex::new(Vec::new());
+    let key = sample_rate.to_bits();
+    // A build that panicked left the list as it was.
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, banks)) = kept.iter().find(|(rate, _)| *rate == key) {
+        return banks.clone();
+    }
+    let banks: BasicBanks = [
+        Waveform::Sine,
+        Waveform::Triangle,
+        Waveform::Saw,
+        Waveform::Square,
+    ]
+    .into_iter()
+    .map(|waveform| {
+        let bank = WavetableBank::new(waveform, BASIC_TABLE_SIZE, sample_rate)
+            .expect("a basic waveform has harmonics");
+        (waveform, Arc::new(bank))
+    })
+    .collect();
+    let banks = Arc::new(banks);
+    if kept.len() >= RATES_KEPT {
+        kept.remove(0);
+    }
+    kept.push((key, banks.clone()));
+    banks
+}
+
+#[cfg(test)]
+mod shared_banks {
+    use super::*;
+
+    #[test]
+    fn engines_of_one_rate_share_the_basic_banks() {
+        let a = basic_banks(31_234.0);
+        let b = basic_banks(31_234.0);
+        assert!(Arc::ptr_eq(&a, &b));
+        let other = basic_banks(62_468.0);
+        assert!(!Arc::ptr_eq(&a, &other));
+        for (waveform, bank) in a.iter() {
+            let built = WavetableBank::new(*waveform, BASIC_TABLE_SIZE, 31_234.0).unwrap();
+            assert_eq!(bank.tables.len(), built.tables.len());
+            for (kept, new) in bank.tables.iter().zip(&built.tables) {
+                assert_eq!(kept.samples, new.samples);
+                assert_eq!(kept.top_freq_hz, new.top_freq_hz);
+            }
+            assert_eq!(
+                other[waveform].tables[0].top_freq_hz,
+                2.0 * bank.tables[0].top_freq_hz
+            );
+        }
     }
 }

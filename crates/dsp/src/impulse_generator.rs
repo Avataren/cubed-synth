@@ -215,6 +215,39 @@ pub fn process_impulse_response(mut ir: Vec<f32>) -> Vec<f32> {
     ir
 }
 
+/// What an impulse response is made from: its settings, and the random numbers it was
+/// given. Making it takes milliseconds; it comes out the same whenever that is.
+#[derive(Clone, Copy, Debug)]
+pub struct ImpulseRecipe {
+    sample_rate: f32,
+    seed: [u8; 32],
+    space: Space,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Space {
+    Plate { decay_time: f32, diffusion: f32 },
+    Hall { decay_time: f32, room_size: f32 },
+}
+
+impl ImpulseRecipe {
+    /// Makes the impulse response.
+    pub fn render(&self) -> Vec<f32> {
+        let rng = StdRng::from_seed(self.seed);
+        let generator = ImpulseResponseGenerator::new(self.sample_rate);
+        match self.space {
+            Space::Plate {
+                decay_time,
+                diffusion,
+            } => generator.render_plate(rng, decay_time, diffusion),
+            Space::Hall {
+                decay_time,
+                room_size,
+            } => generator.render_hall(rng, decay_time, room_size),
+        }
+    }
+}
+
 /// The impulse response generator.
 pub struct ImpulseResponseGenerator {
     sample_rate: f32,
@@ -225,19 +258,46 @@ impl ImpulseResponseGenerator {
         Self { sample_rate }
     }
 
-    /// Generate an enhanced plate reverb impulse response.
-    pub fn plate(&self, decay_time: f32, diffusion: f32) -> Vec<f32> {
-        let decay_time = decay_time.clamp(0.1, 10.0);
-        let diffusion = diffusion.clamp(0.0, 1.0);
-        let sample_rate = self.sample_rate.clamp(1.0, 192_000.0);
-        let num_samples = ((decay_time * sample_rate) as usize).clamp(1, 60 * 48000);
-
+    /// Draws the random numbers for a response, which is all of it that must happen now.
+    fn recipe(&self, space: Space) -> ImpulseRecipe {
         let mut seed = [0u8; 32];
         if let Err(e) = fill_seed(&mut seed) {
             log_error(&format!("failed to generate random seed: {}", e));
             panic!("failed to generate random seed: {}", e);
         }
-        let mut rng = StdRng::from_seed(seed);
+        ImpulseRecipe {
+            sample_rate: self.sample_rate,
+            seed,
+            space,
+        }
+    }
+
+    /// [`plate`](Self::plate), to be made later.
+    pub fn plate_recipe(&self, decay_time: f32, diffusion: f32) -> ImpulseRecipe {
+        self.recipe(Space::Plate {
+            decay_time,
+            diffusion,
+        })
+    }
+
+    /// [`hall`](Self::hall), to be made later.
+    pub fn hall_recipe(&self, decay_time: f32, room_size: f32) -> ImpulseRecipe {
+        self.recipe(Space::Hall {
+            decay_time,
+            room_size,
+        })
+    }
+
+    /// Generate an enhanced plate reverb impulse response.
+    pub fn plate(&self, decay_time: f32, diffusion: f32) -> Vec<f32> {
+        self.plate_recipe(decay_time, diffusion).render()
+    }
+
+    fn render_plate(&self, mut rng: StdRng, decay_time: f32, diffusion: f32) -> Vec<f32> {
+        let decay_time = decay_time.clamp(0.1, 10.0);
+        let diffusion = diffusion.clamp(0.0, 1.0);
+        let sample_rate = self.sample_rate.clamp(1.0, 192_000.0);
+        let num_samples = ((decay_time * sample_rate) as usize).clamp(1, 60 * 48000);
 
         let mut ir: Vec<f32> = (0..num_samples)
             .map(|i| {
@@ -292,17 +352,14 @@ impl ImpulseResponseGenerator {
     /// Generate a hall reverb impulse response using parallel comb filters
     /// and a series all‑pass filter chain for diffusion.
     pub fn hall(&self, decay_time: f32, room_size: f32) -> Vec<f32> {
+        self.hall_recipe(decay_time, room_size).render()
+    }
+
+    fn render_hall(&self, mut rng: StdRng, decay_time: f32, room_size: f32) -> Vec<f32> {
         let decay_time = decay_time.clamp(0.1, 10.0);
         let room_size = room_size.clamp(0.1, 1.0);
         let sample_rate = self.sample_rate.clamp(1.0, 192_000.0);
         let num_samples = ((decay_time * sample_rate) as usize).clamp(1, 60 * 48000);
-
-        let mut seed = [0u8; 32];
-        if let Err(e) = fill_seed(&mut seed) {
-            log_error(&format!("failed to generate random seed: {}", e));
-            panic!("failed to generate random seed: {}", e);
-        }
-        let mut rng = StdRng::from_seed(seed);
 
         let noise: Vec<f32> = (0..num_samples)
             .map(|i| {

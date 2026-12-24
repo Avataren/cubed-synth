@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::nodes::{
-    AnalogOscillatorStateUpdate, EnvelopeConfig, FilterSlope, WavetableOscillatorStateUpdate,
+    AnalogOscillatorStateUpdate, EnvelopeConfig, FilterSlope, OscillatorState,
+    WavetableOscillatorStateUpdate,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -32,9 +33,9 @@ pub struct PatchMetadata {
 pub struct SynthState {
     pub layout: Layout,
     #[serde(default)]
-    pub oscillators: HashMap<String, AnalogOscillatorStateUpdate>,
+    pub oscillators: HashMap<String, OscillatorState<AnalogOscillatorStateUpdate>>,
     #[serde(default, rename = "wavetableOscillators")]
-    pub wavetable_oscillators: HashMap<String, WavetableOscillatorStateUpdate>,
+    pub wavetable_oscillators: HashMap<String, OscillatorState<WavetableOscillatorStateUpdate>>,
     #[serde(default)]
     pub envelopes: HashMap<String, EnvelopeConfig>,
     #[serde(default)]
@@ -59,16 +60,31 @@ pub struct SynthState {
     pub saturations: HashMap<String, SaturationState>,
     #[serde(default)]
     pub bitcrushers: HashMap<String, BitcrusherState>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub limiters: HashMap<String, LimiterState>,
     #[serde(default)]
     pub noise: Option<NoiseState>,
     #[serde(default)]
     pub velocity: Option<VelocityState>,
+    /// The settings of the nodes and effects that are
+    /// [`modules`](crate::modules), by node id: the keys of the type's
+    /// parameters in the catalogue.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub modules: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The macros' values and what they drive.
     #[serde(default)]
     pub macros: Option<MacroState>,
     /// The instrument's output gain (1 when absent).
     #[serde(default, rename = "instrumentGain")]
     pub instrument_gain: Option<f32>,
+    /// How many times the device's rate the voices run at: 1 (also when absent),
+    /// 2 or 4 (see [`oversample`](super::oversample)).
+    #[serde(
+        default,
+        deserialize_with = "number_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub oversampling: Option<f64>,
     /// The effects in processing order, as ids (`"10003"`); absent, the fixed
     /// chain of ten thousand and up that the DAW has.
     #[serde(default, rename = "effectChain")]
@@ -102,6 +118,13 @@ pub struct MacroRoute {
     pub modulation_transform: i32,
 }
 
+/// A number, or nothing for anything else: a setting no patch should fail over.
+fn number_or_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<f64>, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?.as_f64())
+}
+
 fn additive_modulation() -> i32 {
     2
 }
@@ -133,10 +156,19 @@ pub struct VoiceLayout {
     pub connections: Vec<PatchConnection>,
 }
 
+/// The most voices a patch gets by its own word, four times what an editor
+/// allows: a file that asks for a million must not take the memory for them.
+pub const MAX_PATCH_VOICES: usize = 64;
+
 impl Layout {
     /// Returns the declared voice count, falling back to legacy serialized voices
-    /// or to 1 if we have a canonical voice but no explicit count.
+    /// or to 1 if we have a canonical voice but no explicit count; at most
+    /// [`MAX_PATCH_VOICES`].
     pub fn resolved_voice_count(&self) -> usize {
+        self.declared_voice_count().min(MAX_PATCH_VOICES)
+    }
+
+    fn declared_voice_count(&self) -> usize {
         if let Some(count) = self.voice_count {
             if count > 0 {
                 return count;
@@ -211,6 +243,14 @@ pub struct LfoState {
     pub loop_start: f32,
     #[serde(rename = "loopEnd")]
     pub loop_end: f32,
+    /// Seconds from the gate until the LFO begins, and until it is all there.
+    #[serde(default)]
+    pub delay: f32,
+    #[serde(default)]
+    pub fade: f32,
+    /// How far apart the voices' phases are, 0 to 1 of a cycle.
+    #[serde(default, rename = "phaseSpread")]
+    pub phase_spread: f32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -230,8 +270,19 @@ pub struct FilterState {
     pub filter_type: i32,
     #[serde(rename = "filter_slope")]
     pub filter_slope: FilterSlope,
-    #[serde(default)]
+    /// Off, the sound passes as it is.
+    #[serde(default = "switched_on")]
     pub active: bool,
+    /// How far the ladder is overdriven, 0 to 1.
+    #[serde(default)]
+    pub drive: f32,
+    /// 1 is [`FilterResponse::Exact`](crate::nodes::FilterResponse::Exact).
+    #[serde(default)]
+    pub response: u8,
+}
+
+fn switched_on() -> bool {
+    true
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -269,6 +320,9 @@ pub struct SamplerState {
     pub detune_cents: f32,
     #[serde(default)]
     pub detune: f32,
+    /// 0 the classic sound, 1 the sinc one (see [`Sampler::set_quality`](crate::nodes::Sampler::set_quality)).
+    #[serde(default)]
+    pub quality: u8,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -306,6 +360,9 @@ pub struct ChorusState {
     pub mix: f32,
     #[serde(rename = "stereoPhaseOffsetDeg")]
     pub stereo_phase_offset_deg: f32,
+    /// 0: classic, 1: clean.
+    #[serde(default)]
+    pub mode: u8,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -322,6 +379,24 @@ pub struct CompressorState {
     #[serde(rename = "makeupGainDb")]
     pub makeup_gain_db: f32,
     pub mix: f32,
+    /// 0: classic, 1: smooth.
+    #[serde(default)]
+    pub mode: u8,
+}
+
+/// The limiter's settings. A patch from before it had any plays the classic one, always
+/// on, at -0.5 dB and 50 ms.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LimiterState {
+    pub id: String,
+    pub active: bool,
+    #[serde(rename = "ceilingDb")]
+    pub ceiling_db: f32,
+    #[serde(rename = "releaseMs")]
+    pub release_ms: f32,
+    /// 0: classic, 1: brickwall, 2: true peak.
+    #[serde(default)]
+    pub mode: u8,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -330,6 +405,9 @@ pub struct SaturationState {
     pub active: bool,
     pub drive: f32,
     pub mix: f32,
+    /// How many times the sample rate it runs at: 2 is twice, less is once.
+    #[serde(default)]
+    pub oversampling: u32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -340,6 +418,9 @@ pub struct BitcrusherState {
     #[serde(rename = "downsampleFactor")]
     pub downsample_factor: usize,
     pub mix: f32,
+    /// 1 has a step at zero, 0 has none.
+    #[serde(default)]
+    pub quantizer: u8,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -352,6 +433,9 @@ pub struct ReverbState {
     pub wet: f32,
     pub dry: f32,
     pub width: f32,
+    /// Whether the damping sounds the same at every sample rate.
+    #[serde(default)]
+    pub rate_free: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -362,6 +446,10 @@ pub struct NoiseState {
     pub gain: f32,
     #[serde(rename = "is_enabled")]
     pub is_enabled: bool,
+    /// 0 the classic sound, 1 the clean one, where `cutoff` runs from 20 Hz to open
+    /// (see [`NoiseGenerator`](crate::nodes::NoiseGenerator)).
+    #[serde(default)]
+    pub quality: u8,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -369,6 +457,9 @@ pub struct VelocityState {
     pub sensitivity: f32,
     pub randomize: f32,
     pub active: bool,
+    /// What the sensitivity does: `RESPONSE_CLASSIC` or `RESPONSE_NATURAL`.
+    #[serde(default)]
+    pub response: u8,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -383,6 +474,16 @@ pub struct GlideState {
     pub fall_time: Option<f32>,
     #[serde(default)]
     pub active: bool,
+    /// How it glides: `GLIDE_CLASSIC`, `GLIDE_FIXED_TIME` or `GLIDE_FIXED_RATE`.
+    #[serde(default)]
+    pub mode: u8,
+    /// Only a note played while the last one is held glides.
+    #[serde(default = "yes")]
+    pub legato: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl GlideState {

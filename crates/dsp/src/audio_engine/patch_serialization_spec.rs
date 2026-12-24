@@ -83,12 +83,14 @@ mod tests {
             choruses: Default::default(),
             reverbs: Default::default(),
             compressors: Default::default(),
+            limiters: Default::default(),
             saturations: Default::default(),
             bitcrushers: Default::default(),
             noise: Default::default(),
             velocity: Default::default(),
             macros: Default::default(),
             instrument_gain: Default::default(),
+            oversampling: Default::default(),
             effect_chain: Default::default(),
         };
 

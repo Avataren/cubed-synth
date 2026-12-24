@@ -1,17 +1,29 @@
 use crate::traits::{Inputs, Outputs};
-use cubed_simd::f32x4;
 use std::any::Any;
 
 use rustc_hash::FxHashMap;
 
-use super::copy_input;
+use super::oversample::StereoOversample2;
+use super::{copy_input, BlockGlide};
+use crate::modules::kit;
 use crate::traits::{AudioNode, PortId, StereoEffect};
+
+/// Frames worked on at once.
+const FRAMES: usize = 128;
+/// Below this it is as good as linear; above, a square wave.
+const DRIVE: (f32, f32) = (0.0001, 64.0);
 
 /// A saturation node implementing soft clipping using tanh.
 pub struct Saturation {
     enabled: bool,
-    drive: f32, // Determines the amount of saturation. Higher values result in more saturation.
-    mix: f32,   // Mix amount: 0.0 = fully dry, 1.0 = fully saturated (wet)
+    /// Determines the amount of saturation. Higher values result in more saturation.
+    drive: BlockGlide,
+    /// Mix amount: 0.0 = fully dry, 1.0 = fully saturated (wet).
+    mix: BlockGlide,
+    /// Runs at twice the sample rate: what the curve adds above half the rate is
+    /// taken out instead of folding back into the sound.
+    oversampled: bool,
+    oversampler: StereoOversample2,
 }
 
 impl Saturation {
@@ -20,74 +32,110 @@ impl Saturation {
     /// * `drive` - The drive amount for the saturation effect.
     /// * `mix` - The mix amount (0.0 = fully dry, 1.0 = fully saturated).
     pub fn new(drive: f32, mix: f32) -> Self {
-        Self {
+        let mut saturation = Self {
             enabled: true,
-            drive,
-            mix: mix.clamp(0.0, 1.0),
-        }
+            drive: BlockGlide::new(1.0),
+            mix: BlockGlide::new(0.0),
+            oversampled: false,
+            oversampler: StereoOversample2::new(),
+        };
+        saturation.set_drive(drive);
+        saturation.set_mix(mix);
+        saturation
     }
 
-    /// Sets the drive amount.
+    /// Sets the drive amount. (Its sign makes no difference.)
     pub fn set_drive(&mut self, drive: f32) {
-        self.drive = drive;
+        if !drive.is_nan() {
+            self.drive.set(drive.abs().clamp(DRIVE.0, DRIVE.1));
+        }
     }
 
     /// Sets the mix amount (0.0 = fully dry, 1.0 = fully saturated).
     pub fn set_mix(&mut self, mix: f32) {
-        self.mix = mix.clamp(0.0, 1.0);
+        if !mix.is_nan() {
+            self.mix.set(mix.clamp(0.0, 1.0));
+        }
+    }
+
+    /// Runs at twice the rate from a `factor` of 2 on: the same curve and level
+    /// without the aliasing.
+    pub fn set_oversampling(&mut self, factor: u32) {
+        if (factor >= 2) != self.oversampled {
+            self.oversampled = factor >= 2;
+            self.oversampler.reset();
+        }
+    }
+}
+
+/// The settings over a block, each a start and a step per frame.
+#[derive(Clone, Copy)]
+struct Curve {
+    drive: (f32, f32),
+    dry: (f32, f32),
+    /// What keeps a full-scale input at full scale: 1 / tanh(drive).
+    level: (f32, f32),
+}
+
+impl Curve {
+    /// Drive, dry share and wet gain at a frame.
+    #[inline(always)]
+    fn at(&self, i: usize) -> (f32, f32, f32) {
+        let at = |(from, step): (f32, f32)| from + step * (i + 1) as f32;
+        let dry = at(self.dry);
+        (at(self.drive), dry, at(self.level) * (1.0 - dry))
     }
 }
 
 impl StereoEffect for Saturation {
     fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
-        // Avoid division by zero: if drive is nearly zero, clamp it.
-        let drive = if self.drive.abs() < 0.0001 {
-            0.0001
-        } else {
-            self.drive
-        };
-        // Normalization factor to keep the output within -1.0 to 1.0.
-        let norm = drive.tanh();
-
-        // Precompute dry/wet levels.
-        let dry_level = f32x4::splat(1.0 - self.mix);
-        let wet_level = f32x4::splat(self.mix);
-
-        // Process the buffer in chunks of 4 samples (SIMD width).
-        let buffer_size = left.len().min(right.len());
-        let mut i = 0;
-        while i < buffer_size {
-            let chunk_len = (buffer_size - i).min(4);
-
-            // Load up to 4 samples from left and right inputs.
-            let mut in_left_arr = [0.0; 4];
-            let mut in_right_arr = [0.0; 4];
-            in_left_arr[..chunk_len].copy_from_slice(&left[i..i + chunk_len]);
-            in_right_arr[..chunk_len].copy_from_slice(&right[i..i + chunk_len]);
-            let in_left_vec = f32x4::from_array(in_left_arr);
-            let in_right_vec = f32x4::from_array(in_right_arr);
-
-            // Apply soft clipping per sample.
-            let mut sat_left_arr = [0.0; 4];
-            let mut sat_right_arr = [0.0; 4];
-            for j in 0..chunk_len {
-                // Soft saturation: y = tanh(x * drive) / tanh(drive)
-                sat_left_arr[j] = ((in_left_arr[j] * drive).tanh()) / norm;
-                sat_right_arr[j] = ((in_right_arr[j] * drive).tanh()) / norm;
+        for (left, right) in left.chunks_mut(FRAMES).zip(right.chunks_mut(FRAMES)) {
+            let frames = left.len();
+            let (drive, drive_step) = self.drive.next(frames);
+            let (mix, mix_step) = self.mix.next(frames);
+            let steady = drive_step == 0.0 && mix_step == 0.0;
+            if steady && !self.oversampled {
+                // y = tanh(x * drive) / tanh(drive)
+                let norm = drive.tanh();
+                let dry = 1.0 - mix;
+                for x in left.iter_mut().chain(right) {
+                    *x = *x * dry + (*x * drive).tanh() / norm * mix;
+                }
+                continue;
             }
-            let sat_left_vec = f32x4::from_array(sat_left_arr);
-            let sat_right_vec = f32x4::from_array(sat_right_arr);
 
-            // Mix the dry (original) and wet (saturated) signals.
-            let mixed_left_vec = in_left_vec * dry_level + sat_left_vec * wet_level;
-            let mixed_right_vec = in_right_vec * dry_level + sat_right_vec * wet_level;
-            let mixed_left_arr = mixed_left_vec.to_array();
-            let mixed_right_arr = mixed_right_vec.to_array();
-            left[i..i + chunk_len].copy_from_slice(&mixed_left_arr[..chunk_len]);
-            right[i..i + chunk_len].copy_from_slice(&mixed_right_arr[..chunk_len]);
-
-            i += chunk_len;
+            let level = 1.0 / drive.tanh();
+            let level_after = 1.0 / self.drive.target().tanh();
+            let curve = Curve {
+                drive: (drive, drive_step),
+                dry: (1.0 - mix, -mix_step),
+                level: (level, (level_after - level) / frames as f32),
+            };
+            if !self.oversampled {
+                for (i, (l, r)) in left.iter_mut().zip(right).enumerate() {
+                    let (drive, dry, wet) = curve.at(i);
+                    *l = *l * dry + (*l * drive).tanh() * wet;
+                    *r = *r * dry + (*r * drive).tanh() * wet;
+                }
+                continue;
+            }
+            // The dry sound takes the same way, so that the two stay in step.
+            let mut wide = [0.0; 4 * FRAMES];
+            self.oversampler.up(left, right, &mut wide);
+            for (i, frame) in wide.chunks_exact_mut(4).enumerate().take(frames) {
+                let (drive, dry, wet) = curve.at(i);
+                for x in frame {
+                    *x = *x * dry + kit::tanh(*x * drive) * wet;
+                }
+            }
+            self.oversampler.down(&wide, left, right);
         }
+    }
+
+    fn memory_samples(&self) -> Option<usize> {
+        // The half-band filters ring for a while (their slowest all-pass falls to
+        // -180 dB in that time); the curve itself has no memory.
+        Some(if self.oversampled { 512 } else { 0 })
     }
 }
 
@@ -126,7 +174,9 @@ impl AudioNode for Saturation {
     }
 
     fn reset(&mut self) {
-        // No internal buffers to reset.
+        self.oversampler.reset();
+        self.drive.snap();
+        self.mix.snap();
     }
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
@@ -142,10 +192,11 @@ impl AudioNode for Saturation {
     }
 
     fn set_active(&mut self, active: bool) {
-        self.enabled = active;
-        if active {
+        // An engine says so with every edit: only a change starts it afresh.
+        if active && !self.enabled {
             self.reset();
         }
+        self.enabled = active;
     }
 
     fn name(&self) -> &'static str {

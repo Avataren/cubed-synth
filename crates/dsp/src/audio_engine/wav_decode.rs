@@ -11,7 +11,10 @@ pub(crate) fn read_wav_samples_f32<R: std::io::Read>(
 ) -> Result<Vec<f32>, String> {
     let spec = reader.spec();
     let samples: Result<Vec<f32>, hound::Error> = match (spec.bits_per_sample, spec.sample_format) {
-        (32, hound::SampleFormat::Float) => reader.samples::<f32>().collect(),
+        (32, hound::SampleFormat::Float) => reader
+            .samples::<f32>()
+            .map(|s| s.map(crate::wav::number))
+            .collect(),
         (16, hound::SampleFormat::Int) => reader
             .samples::<i16>()
             .map(|s| s.map(|s| s as f32 / i16::MAX as f32))
@@ -39,12 +42,20 @@ pub(crate) fn read_wav_samples_f32<R: std::io::Read>(
 
 /// A WAV file's samples (interleaved f32), channel count and sample rate.
 pub(crate) fn decode_wav(data: &[u8]) -> Result<(Vec<f32>, usize, u32), String> {
+    if let Some((samples, spec)) = crate::wav::plain_samples(data, i16::MAX as f32) {
+        return Ok((samples, spec.channels as usize, spec.sample_rate));
+    }
     let mut reader =
         hound::WavReader::new(std::io::Cursor::new(data)).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     let samples = read_wav_samples_f32(&mut reader)?;
     Ok((samples, spec.channels as usize, spec.sample_rate))
 }
+
+/// The longest impulse response that is used, in seconds, and the lowest sample
+/// rate one may have: a header that says 1 Hz makes hours of three samples.
+const MAX_IMPULSE_SECONDS: usize = 60;
+const MIN_IMPULSE_RATE: u32 = 1_000;
 
 /// An impulse response from a WAV file: its channels averaged to mono and
 /// resampled to `target_rate` (windowed sinc) when the rates differ.
@@ -66,6 +77,12 @@ pub(crate) fn impulse_from_wav(data: &[u8], target_rate: f32) -> Result<Vec<f32>
     if ir.is_empty() {
         return Err("Impulse response is empty".into());
     }
+    if rate < MIN_IMPULSE_RATE {
+        return Err(format!(
+            "An impulse response at {rate} Hz: at least {MIN_IMPULSE_RATE} Hz is needed"
+        ));
+    }
+    ir.truncate(MAX_IMPULSE_SECONDS.saturating_mul(rate as usize));
     if rate as f32 == target_rate {
         return Ok(ir);
     }
@@ -105,7 +122,7 @@ pub(crate) fn impulse_from_wav(data: &[u8], target_rate: f32) -> Result<Vec<f32>
 
 #[cfg(test)]
 mod tests {
-    use super::read_wav_samples_f32;
+    use super::{decode_wav, read_wav_samples_f32};
     use std::io::Cursor;
 
     /// Minimal mono 16-bit PCM WAV whose `data` chunk declares `declared_bytes`
@@ -127,6 +144,33 @@ mod tests {
         wav.extend_from_slice(&declared_bytes.to_le_bytes());
         wav.extend_from_slice(payload);
         wav
+    }
+
+    /// A file read as one piece is what it is read sample by sample; one that is cut
+    /// short is refused as ever, and one with boxes wider than its samples goes the
+    /// slow way.
+    #[test]
+    fn reading_in_one_piece_changes_nothing() {
+        let sound: Vec<u8> = (0..4_000u32).map(|i| ((i * 7919) >> 3) as u8).collect();
+        let short = wav_16bit_mono(4_000, &sound);
+        let mut float = short.clone();
+        float[20] = 3; // IEEE float in boxes of 32 bits.
+        float[28..32].copy_from_slice(&176_400u32.to_le_bytes());
+        float[32] = 4;
+        float[34] = 32;
+        for wav in [&short, &float] {
+            let mut reader = hound::WavReader::new(Cursor::new(&wav[..])).expect("header parses");
+            let each = read_wav_samples_f32(&mut reader).unwrap();
+            let bits = |x: &[f32]| x.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            let (whole, _) = crate::wav::plain_samples(wav, i16::MAX as f32).expect("one piece");
+            assert_eq!(bits(&whole), bits(&each));
+            assert!(decode_wav(wav).unwrap().0 == whole);
+            assert!(decode_wav(&wav[..wav.len() - 3]).is_err());
+        }
+        let mut wide = float;
+        wide[20] = 1;
+        wide[34] = 16;
+        assert!(crate::wav::plain_samples(&wide, 32768.0).is_none());
     }
 
     #[test]

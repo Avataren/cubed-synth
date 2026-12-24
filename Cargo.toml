@@ -28,7 +28,7 @@ base64 = "0.22"
 getrandom = "0.3.3"
 rustc-hash = "2.1.1"
 uuid = { version = "1.11", features = ["serde"] }
-fft-convolver = "0.2.0"
+realfft = "3.5.0"
 rubato = "0.16.2"
 
 [workspace.lints.clippy]

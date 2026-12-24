@@ -1,4 +1,5 @@
 use super::copy_input;
+use super::effect_kit::{held, ramp_frames, Ramp};
 use crate::traits::{AudioNode, PortId, StereoEffect};
 use crate::traits::{Inputs, Outputs};
 use cubed_simd::f32x4;
@@ -6,111 +7,222 @@ use cubed_simd::num::SimdFloat;
 use rustc_hash::FxHashMap;
 use std::any::Any;
 
-/// A single comb filter with a one-pole lowpass in the feedback loop.
-struct CombFilter {
-    buffer: Vec<f32>,
-    buffer_size: usize,
-    index: usize,
-    feedback: f32,
-    filter_store: f32,
-    damp1: f32, // Usually equal to the damp parameter (0..1)
-    damp2: f32, // 1 - damp1
+/// Combs that run side by side.
+const LANES: usize = 4;
+/// The most samples handled in one go.
+const CHUNK: usize = 128;
+/// The rate the damping is meant for when it is `rate_free`.
+const HOME_RATE: f32 = 48_000.0;
+/// The longest a `rate_free` room rings: at a feedback of 1 anything steady in the
+/// input would pile up for ever.
+const MAX_ROOM: f32 = 0.998;
+/// Below this wet level the output does not show what still rings.
+const HIDDEN: f32 = 1e-3;
+
+/// A comb's feedback and its damping, one-pole coefficient: numbers that stand
+/// still, or a value per sample while they move.
+#[derive(Clone, Copy)]
+enum Loss<'a> {
+    Still(f32, f32),
+    Moving(&'a [f32], &'a [f32]),
 }
 
-impl CombFilter {
-    /// Create a new comb filter.
-    pub fn new(delay_samples: usize, feedback: f32, damp: f32) -> Self {
-        let damp1 = damp.clamp(0.0, 1.0);
-        let damp2 = 1.0 - damp1;
+/// Four comb filters with a one-pole lowpass in the feedback loop, side by side.
+struct Combs {
+    buffers: [Vec<f32>; LANES],
+    index: [usize; LANES],
+    /// The low-passes' memory.
+    store: f32x4,
+}
+
+impl Combs {
+    fn new(delays: [usize; LANES]) -> Self {
         Self {
-            buffer: vec![0.0; delay_samples],
-            buffer_size: delay_samples,
-            index: 0,
-            feedback,
-            filter_store: 0.0,
-            damp1,
-            damp2,
+            buffers: delays.map(|n| vec![0.0; n.max(1)]),
+            index: [0; LANES],
+            store: f32x4::splat(0.0),
         }
     }
 
-    /// Process a single sample.
-    #[inline(always)]
-    pub fn process(&mut self, input: f32) -> f32 {
-        let output = self.buffer[self.index];
-        // One-pole lowpass for internal damping.
-        self.filter_store = output * self.damp2 + self.filter_store * self.damp1;
-        // Write back new input plus feedback.
-        self.buffer[self.index] = input + self.filter_store * self.feedback;
-        self.index = (self.index + 1) % self.buffer_size;
-        output
+    fn longest(&self) -> usize {
+        self.buffers.iter().map(Vec::len).max().unwrap_or(0)
     }
 
-    /// Reset internal state.
-    pub fn reset(&mut self) {
-        self.buffer.fill(0.0);
-        self.filter_store = 0.0;
-        self.index = 0;
+    /// Adds the four combs' outputs for `input` to `out`.
+    #[inline(always)]
+    fn run(&mut self, input: &[f32], out: &mut [f32], loss: Loss<'_>) {
+        let mut at = 0;
+        while at < input.len() {
+            // As far as no buffer wraps.
+            let mut n = input.len() - at;
+            for (buffer, index) in self.buffers.iter().zip(self.index) {
+                n = n.min(buffer.len() - index);
+            }
+            let (x, sum) = (&input[at..at + n], &mut out[at..at + n]);
+            match loss {
+                Loss::Still(feedback, damp) => self.straight(x, sum, |_| (feedback, damp)),
+                Loss::Moving(feedback, damp) => {
+                    let (feedback, damp) = (&feedback[at..at + n], &damp[at..at + n]);
+                    self.straight(x, sum, |i| (feedback[i], damp[i]));
+                }
+            }
+            for (buffer, index) in self.buffers.iter().zip(&mut self.index) {
+                *index += n;
+                if *index == buffer.len() {
+                    *index = 0;
+                }
+            }
+            at += n;
+        }
+    }
+
+    #[inline(always)]
+    fn straight(&mut self, input: &[f32], out: &mut [f32], loss: impl Fn(usize) -> (f32, f32)) {
+        let n = input.len();
+        let [b0, b1, b2, b3] = &mut self.buffers;
+        let [i0, i1, i2, i3] = self.index;
+        let (b0, b1) = (&mut b0[i0..i0 + n], &mut b1[i1..i1 + n]);
+        let (b2, b3) = (&mut b2[i2..i2 + n], &mut b3[i3..i3 + n]);
+        let mut store = self.store;
+        for i in 0..n {
+            let (feedback, damp) = loss(i);
+            let output = f32x4::from_array([b0[i], b1[i], b2[i], b3[i]]);
+            // One-pole lowpass for internal damping.
+            store = output * f32x4::splat(1.0 - damp) + store * f32x4::splat(damp);
+            // Write back new input plus feedback.
+            let back = f32x4::splat(input[i]) + store * f32x4::splat(feedback);
+            [b0[i], b1[i], b2[i], b3[i]] = back.to_array();
+            out[i] += output.reduce_sum();
+        }
+        self.store = store;
+    }
+
+    fn reset(&mut self) {
+        for buffer in &mut self.buffers {
+            buffer.fill(0.0);
+        }
+        self.index = [0; LANES];
+        self.store = f32x4::splat(0.0);
     }
 }
 
 /// A single allpass filter.
 struct AllpassFilter {
     buffer: Vec<f32>,
-    buffer_size: usize,
     index: usize,
     feedback: f32, // Typically 0.5 in Freeverb.
 }
 
 impl AllpassFilter {
-    /// Create a new allpass filter.
-    pub fn new(delay_samples: usize, feedback: f32) -> Self {
+    fn new(delay_samples: usize, feedback: f32) -> Self {
         Self {
-            buffer: vec![0.0; delay_samples],
-            buffer_size: delay_samples,
+            buffer: vec![0.0; delay_samples.max(1)],
             index: 0,
             feedback,
         }
     }
 
-    /// Process one sample.
+    /// Filters a run of samples in place.
     #[inline(always)]
-    pub fn process(&mut self, input: f32) -> f32 {
-        let bufout = self.buffer[self.index];
-        let output = bufout - input;
-        self.buffer[self.index] = input + bufout * self.feedback;
-        self.index = (self.index + 1) % self.buffer_size;
-        output
+    fn run(&mut self, io: &mut [f32]) {
+        let mut at = 0;
+        while at < io.len() {
+            let n = (io.len() - at).min(self.buffer.len() - self.index);
+            let line = &mut self.buffer[self.index..self.index + n];
+            for (x, slot) in io[at..at + n].iter_mut().zip(line) {
+                let (input, buffered) = (*x, *slot);
+                *x = buffered - input;
+                *slot = input + buffered * self.feedback;
+            }
+            self.index += n;
+            if self.index == self.buffer.len() {
+                self.index = 0;
+            }
+            at += n;
+        }
     }
 
-    /// Reset the filter.
-    pub fn reset(&mut self) {
+    fn reset(&mut self) {
         self.buffer.fill(0.0);
         self.index = 0;
+    }
+}
+
+/// One side of the reverb: eight combs next to each other, four allpasses in a row.
+struct Side {
+    combs: [Combs; 2],
+    allpasses: [AllpassFilter; 4],
+}
+
+impl Side {
+    /// `spread`: how much longer the combs are, in samples at 44.1 kHz.
+    fn new(sample_rate: f32, spread: i32) -> Self {
+        // The original Freeverb's delay lengths (for 44.1 kHz).
+        const COMBS: [i32; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+        const ALLPASSES: [i32; 4] = [556, 441, 341, 225];
+        let scale = sample_rate / 44100.0;
+        let samples = |t: i32| ((t as f32) * scale).round() as usize;
+        let four =
+            |from: usize| Combs::new(std::array::from_fn(|i| samples(COMBS[from + i] + spread)));
+        Self {
+            combs: [four(0), four(LANES)],
+            allpasses: ALLPASSES.map(|t| AllpassFilter::new(samples(t), 0.5)),
+        }
+    }
+
+    #[inline(always)]
+    fn run(&mut self, input: &[f32], out: &mut [f32], loss: Loss<'_>) {
+        // Fixed gain constant to scale down each channel.
+        const FIXED_GAIN: f32 = 0.015;
+        let mut scaled = [0.0f32; CHUNK];
+        let scaled = &mut scaled[..input.len()];
+        for (s, x) in scaled.iter_mut().zip(input) {
+            *s = held(*x) * FIXED_GAIN;
+        }
+        out.fill(0.0);
+        for combs in &mut self.combs {
+            combs.run(scaled, out, loss);
+        }
+        for allpass in &mut self.allpasses {
+            allpass.run(out);
+        }
+    }
+
+    /// How long one sound stays in it if nothing feeds back.
+    fn longest(&self) -> usize {
+        self.combs.iter().map(Combs::longest).max().unwrap_or(0)
+            + self.allpasses.iter().map(|a| a.buffer.len()).sum::<usize>()
+    }
+
+    fn reset(&mut self) {
+        self.combs.iter_mut().for_each(Combs::reset);
+        self.allpasses.iter_mut().for_each(AllpassFilter::reset);
     }
 }
 
 /// The Freeverb reverb node.
 pub struct Freeverb {
     enabled: bool,
+    sample_rate: f32,
 
     // Parameters
     room_size: f32, // 0..1; controls comb filter feedback.
     damp: f32,      // 0..1; dampening inside comb filters.
     wet: f32,       // Wet mix level.
-    dry: f32,       // Dry mix level.
     width: f32,     // Stereo width (0 = narrow, 1 = wide).
+    /// The damping is the same to the ear at every sample rate.
+    rate_free: bool,
 
-    // 8 comb filters per channel.
-    comb_filters_l: Vec<CombFilter>,
-    comb_filters_r: Vec<CombFilter>,
+    sides: [Side; 2],
 
-    // 4 allpass filters per channel.
-    allpass_filters_l: Vec<AllpassFilter>,
-    allpass_filters_r: Vec<AllpassFilter>,
-
-    // Precomputed stereo wet mix coefficients.
-    wet1: f32,
-    wet2: f32,
+    // The settings as they are heard.
+    feedback: Ramp,
+    damping: Ramp,
+    dry: Ramp,
+    wet1: Ramp,
+    wet2: Ramp,
+    /// It has sounded since it was reset: a new setting may not jump.
+    running: bool,
 }
 
 impl Freeverb {
@@ -130,226 +242,198 @@ impl Freeverb {
         dry: f32,
         width: f32,
     ) -> Self {
-        let room_size = room_size.clamp(0.0, 1.0);
-        let damp = damp.clamp(0.0, 1.0);
-        let wet = wet.clamp(0.0, 1.0);
-        let dry = dry.clamp(0.0, 1.0);
-        let width = width.clamp(0.0, 1.0);
-
-        // Original Freeverb delay lengths (for 44.1kHz)
-        let comb_tunings_l = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
-        // Right channel: slightly offset delays for stereo.
-        let comb_tunings_r: Vec<i32> = comb_tunings_l.iter().map(|&t| t + 23).collect();
-        let scale = sample_rate / 44100.0;
-        let comb_filters_l: Vec<CombFilter> = comb_tunings_l
-            .iter()
-            .map(|&t| {
-                let delay_samples = ((t as f32) * scale).round() as usize;
-                CombFilter::new(delay_samples, room_size, damp)
-            })
-            .collect();
-        let comb_filters_r: Vec<CombFilter> = comb_tunings_r
-            .iter()
-            .map(|&t| {
-                let delay_samples = ((t as f32) * scale).round() as usize;
-                CombFilter::new(delay_samples, room_size, damp)
-            })
-            .collect();
-
-        let allpass_tunings = [556, 441, 341, 225];
-        let allpass_filters_l: Vec<AllpassFilter> = allpass_tunings
-            .iter()
-            .map(|&t| {
-                let delay_samples = ((t as f32) * scale).round() as usize;
-                AllpassFilter::new(delay_samples, 0.5)
-            })
-            .collect();
-        let allpass_filters_r: Vec<AllpassFilter> = allpass_tunings
-            .iter()
-            .map(|&t| {
-                let delay_samples = ((t as f32) * scale).round() as usize;
-                AllpassFilter::new(delay_samples, 0.5)
-            })
-            .collect();
-
-        // Stereo wet mix coefficients.
-        let wet1 = wet * (width / 2.0 + 0.5);
-        let wet2 = wet * (0.5 - width / 2.0);
-
-        Self {
+        let still = Ramp::new(0.0);
+        let mut reverb = Self {
             enabled: true,
-            room_size,
-            damp,
-            wet,
-            dry,
-            width,
-            comb_filters_l,
-            comb_filters_r,
-            allpass_filters_l,
-            allpass_filters_r,
-            wet1,
-            wet2,
+            sample_rate,
+            room_size: 0.0,
+            damp: 0.0,
+            wet: 0.0,
+            width: 0.0,
+            rate_free: false,
+            // Right channel: slightly longer delays for stereo.
+            sides: [Side::new(sample_rate, 0), Side::new(sample_rate, 23)],
+            feedback: still,
+            damping: still,
+            dry: still,
+            wet1: still,
+            wet2: still,
+            running: false,
+        };
+        reverb.set_room_size(room_size);
+        reverb.set_damp(damp);
+        reverb.set_wet(wet);
+        reverb.set_dry(dry);
+        reverb.set_width(width);
+        reverb
+    }
+
+    fn ramp(&self) -> u32 {
+        if self.running {
+            ramp_frames(self.sample_rate)
+        } else {
+            0
         }
     }
 
     /// Adjust the room size (affecting comb filter feedback).
     pub fn set_room_size(&mut self, room_size: f32) {
-        self.room_size = room_size.clamp(0.0, 1.0);
-        for comb in self.comb_filters_l.iter_mut() {
-            comb.feedback = self.room_size;
-        }
-        for comb in self.comb_filters_r.iter_mut() {
-            comb.feedback = self.room_size;
+        if room_size.is_finite() {
+            self.room_size = room_size.clamp(0.0, 1.0);
+            self.update_loss();
         }
     }
 
     /// Adjust the damping.
     pub fn set_damp(&mut self, damp: f32) {
-        self.damp = damp.clamp(0.0, 1.0);
-        for comb in self.comb_filters_l.iter_mut() {
-            comb.damp1 = self.damp;
-            comb.damp2 = 1.0 - self.damp;
+        if damp.is_finite() {
+            self.damp = damp.clamp(0.0, 1.0);
+            self.update_loss();
         }
-        for comb in self.comb_filters_r.iter_mut() {
-            comb.damp1 = self.damp;
-            comb.damp2 = 1.0 - self.damp;
+    }
+
+    /// Makes the damping mean the same at every sample rate: what it is at 48 kHz.
+    /// Without it, a device at 96 kHz plays a brighter and longer reverb. It also
+    /// keeps the largest room from ringing for ever.
+    pub fn set_rate_free(&mut self, rate_free: bool) {
+        if rate_free != self.rate_free {
+            self.rate_free = rate_free;
+            self.update_loss();
         }
+    }
+
+    fn update_loss(&mut self) {
+        let (mut feedback, mut damp) = (self.room_size, self.damp);
+        if self.rate_free {
+            feedback = feedback.min(MAX_ROOM);
+            // The same time constant in seconds.
+            damp = damp.powf(HOME_RATE / self.sample_rate);
+        }
+        let frames = self.ramp();
+        self.feedback.set(feedback, frames);
+        self.damping.set(damp, frames);
     }
 
     /// Adjust the wet mix.
     pub fn set_wet(&mut self, wet: f32) {
-        self.wet = wet.clamp(0.0, 1.0);
-        self.update_wet_mix();
+        if wet.is_finite() {
+            self.wet = wet.clamp(0.0, 1.0);
+            self.update_wet_mix();
+        }
     }
 
     /// Adjust the dry mix.
     pub fn set_dry(&mut self, dry: f32) {
-        self.dry = dry.clamp(0.0, 1.0);
+        self.dry.set(dry.clamp(0.0, 1.0), self.ramp());
     }
 
     /// Adjust the stereo width.
     pub fn set_width(&mut self, width: f32) {
-        self.width = width.clamp(0.0, 1.0);
-        self.update_wet_mix();
+        if width.is_finite() {
+            self.width = width.clamp(0.0, 1.0);
+            self.update_wet_mix();
+        }
     }
 
     fn update_wet_mix(&mut self) {
-        self.wet1 = self.wet * (self.width / 2.0 + 0.5);
-        self.wet2 = self.wet * (0.5 - self.width / 2.0);
+        let frames = self.ramp();
+        let (wet, width) = (self.wet, self.width);
+        self.wet1.set(wet * (width / 2.0 + 0.5), frames);
+        self.wet2.set(wet * (0.5 - width / 2.0), frames);
+    }
+
+    /// The settings a new value is on its way for.
+    fn moving(&self) -> bool {
+        [self.feedback, self.damping, self.dry, self.wet1, self.wet2]
+            .iter()
+            .any(Ramp::moving)
     }
 
     /// Reset all filters.
     pub fn reset_filters(&mut self) {
-        for comb in self.comb_filters_l.iter_mut() {
-            comb.reset();
+        // Untouched buffers are clean, and most reverbs of a synth never sound.
+        if self.running {
+            self.sides.iter_mut().for_each(Side::reset);
         }
-        for comb in self.comb_filters_r.iter_mut() {
-            comb.reset();
+        self.running = false;
+        for ramp in [
+            &mut self.feedback,
+            &mut self.damping,
+            &mut self.dry,
+            &mut self.wet1,
+            &mut self.wet2,
+        ] {
+            ramp.snap();
         }
-        for ap in self.allpass_filters_l.iter_mut() {
-            ap.reset();
+    }
+
+    /// At most `CHUNK` samples.
+    fn chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len();
+        let mut reverb = [[0.0f32; CHUNK]; 2];
+        let [reverb_l, reverb_r] = &mut reverb;
+        let (reverb_l, reverb_r) = (&mut reverb_l[..n], &mut reverb_r[..n]);
+        let mut lanes = [[0.0f32; CHUNK]; 2];
+        let loss = if self.feedback.moving() || self.damping.moving() {
+            let [feedback, damp] = &mut lanes;
+            self.feedback.fill(&mut feedback[..n]);
+            self.damping.fill(&mut damp[..n]);
+            Loss::Moving(&feedback[..n], &damp[..n])
+        } else {
+            Loss::Still(self.feedback.value(), self.damping.value())
+        };
+        let [side_l, side_r] = &mut self.sides;
+        side_l.run(left, reverb_l, loss);
+        side_r.run(right, reverb_r, loss);
+
+        // Phase decorrelation of the two sides.
+        const PHASE_SHIFT: f32 = 0.02;
+        for (l, r) in reverb_l.iter_mut().zip(reverb_r.iter_mut()) {
+            *r += *l * PHASE_SHIFT;
+            *l -= *r * PHASE_SHIFT;
         }
-        for ap in self.allpass_filters_r.iter_mut() {
-            ap.reset();
+
+        let wet = reverb_l.iter().zip(reverb_r.iter());
+        let io = left.iter_mut().zip(right).zip(wet);
+        if self.dry.moving() || self.wet1.moving() || self.wet2.moving() {
+            for ((l, r), (wet_l, wet_r)) in io {
+                let (dry, wet1, wet2) = (self.dry.next(), self.wet1.next(), self.wet2.next());
+                *l = *l * dry + wet1 * wet_l + wet2 * wet_r;
+                *r = *r * dry + wet1 * wet_r + wet2 * wet_l;
+            }
+        } else {
+            let (dry, wet1, wet2) = (self.dry.value(), self.wet1.value(), self.wet2.value());
+            for ((l, r), (wet_l, wet_r)) in io {
+                *l = *l * dry + wet1 * wet_l + wet2 * wet_r;
+                *r = *r * dry + wet1 * wet_r + wet2 * wet_l;
+            }
         }
     }
 }
 
 impl StereoEffect for Freeverb {
+    fn memory_samples(&self) -> Option<usize> {
+        let longest = self.sides.iter().map(Side::longest).max().unwrap_or(0);
+        let hidden = self.wet1.value() < HIDDEN;
+        if self.moving() || (hidden && self.feedback.value() > 0.999) {
+            return Some(usize::MAX);
+        }
+        if !hidden {
+            return Some(longest);
+        }
+        // It rings on although it is not heard, until it has died away.
+        let rounds = (HIDDEN * 1e-6).ln() / self.feedback.value().max(0.5).ln();
+        Some((rounds.ceil() as usize + 1) * longest)
+    }
+
     fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let buffer_size = left.len().min(right.len());
-        // Fixed gain constant to scale down each channel.
-        let fixed_gain = 0.015;
-
-        let simd_block = 4;
-        let mut i = 0;
-        while i < buffer_size {
-            let block_size = if buffer_size - i >= simd_block {
-                simd_block
-            } else {
-                buffer_size - i
-            };
-
-            let mut temp_reverb_l = [0.0f32; 4];
-            let mut temp_reverb_r = [0.0f32; 4];
-
-            // Process per sample in the current block.
-            for j in 0..block_size {
-                let idx = i + j;
-                // Apply fixed gain to each channel separately.
-                let input_l = left[idx] * fixed_gain;
-                let input_r = right[idx] * fixed_gain;
-
-                // --- Comb Filter Processing for Left Channel ---
-                let c0 = self.comb_filters_l[0].process(input_l);
-                let c1 = self.comb_filters_l[1].process(input_l);
-                let c2 = self.comb_filters_l[2].process(input_l);
-                let c3 = self.comb_filters_l[3].process(input_l);
-                let c4 = self.comb_filters_l[4].process(input_l);
-                let c5 = self.comb_filters_l[5].process(input_l);
-                let c6 = self.comb_filters_l[6].process(input_l);
-                let c7 = self.comb_filters_l[7].process(input_l);
-                let vec_l1 = f32x4::from_array([c0, c1, c2, c3]);
-                let vec_l2 = f32x4::from_array([c4, c5, c6, c7]);
-                let comb_sum_l = vec_l1.reduce_sum() + vec_l2.reduce_sum();
-
-                // --- Comb Filter Processing for Right Channel ---
-                let cr0 = self.comb_filters_r[0].process(input_r);
-                let cr1 = self.comb_filters_r[1].process(input_r);
-                let cr2 = self.comb_filters_r[2].process(input_r);
-                let cr3 = self.comb_filters_r[3].process(input_r);
-                let cr4 = self.comb_filters_r[4].process(input_r);
-                let cr5 = self.comb_filters_r[5].process(input_r);
-                let cr6 = self.comb_filters_r[6].process(input_r);
-                let cr7 = self.comb_filters_r[7].process(input_r);
-                let vec_r1 = f32x4::from_array([cr0, cr1, cr2, cr3]);
-                let vec_r2 = f32x4::from_array([cr4, cr5, cr6, cr7]);
-                let comb_sum_r = vec_r1.reduce_sum() + vec_r2.reduce_sum();
-
-                // --- Allpass Filter Processing ---
-                let mut reverb_l = comb_sum_l;
-                for ap in self.allpass_filters_l.iter_mut() {
-                    reverb_l = ap.process(reverb_l);
-                }
-                let mut reverb_r = comb_sum_r;
-                for ap in self.allpass_filters_r.iter_mut() {
-                    reverb_r = ap.process(reverb_r);
-                }
-
-                // --- Apply phase decorrelation to the reverb outputs ---
-                let phase_shift = 0.02;
-                let new_reverb_r = reverb_r + reverb_l * phase_shift;
-                let new_reverb_l = reverb_l - new_reverb_r * phase_shift;
-                temp_reverb_l[j] = new_reverb_l;
-                temp_reverb_r[j] = new_reverb_r;
-            }
-
-            // --- Final Mixing of Dry and Wet Signals ---
-            if block_size == simd_block {
-                let in_left_block = f32x4::from_slice(&left[i..i + simd_block]);
-                let in_right_block = f32x4::from_slice(&right[i..i + simd_block]);
-                let dry_left = in_left_block * f32x4::splat(self.dry);
-                let dry_right = in_right_block * f32x4::splat(self.dry);
-                let reverb_l_vec = f32x4::from_array(temp_reverb_l);
-                let reverb_r_vec = f32x4::from_array(temp_reverb_r);
-                let wet1_vec = f32x4::splat(self.wet1);
-                let wet2_vec = f32x4::splat(self.wet2);
-
-                let mixed_left = dry_left + wet1_vec * reverb_l_vec + wet2_vec * reverb_r_vec;
-                let mixed_right = dry_right + wet1_vec * reverb_r_vec + wet2_vec * reverb_l_vec;
-                mixed_left.copy_to_slice(&mut left[i..i + simd_block]);
-                mixed_right.copy_to_slice(&mut right[i..i + simd_block]);
-            } else {
-                for j in 0..block_size {
-                    let idx = i + j;
-                    let dry_l = left[idx] * self.dry;
-                    let dry_r = right[idx] * self.dry;
-                    left[idx] = dry_l + self.wet1 * temp_reverb_l[j] + self.wet2 * temp_reverb_r[j];
-                    right[idx] =
-                        dry_r + self.wet1 * temp_reverb_r[j] + self.wet2 * temp_reverb_l[j];
-                }
-            }
-            i += block_size;
+        let n = left.len().min(right.len());
+        self.running = true;
+        for (left, right) in left[..n]
+            .chunks_mut(CHUNK)
+            .zip(right[..n].chunks_mut(CHUNK))
+        {
+            self.chunk(left, right);
         }
     }
 }
@@ -414,10 +498,8 @@ impl AudioNode for Freeverb {
     }
 
     fn set_active(&mut self, active: bool) {
+        // Not a reset: this comes with every edit, and would cut what still sounds.
         self.enabled = active;
-        if active {
-            self.reset();
-        }
     }
 
     fn name(&self) -> &'static str {
@@ -588,11 +670,16 @@ mod tests {
         let delay_samples = 100;
         let feedback = 0.5;
         let damp = 0.5;
-        let mut comb = CombFilter::new(delay_samples, feedback, damp);
+        let mut combs = Combs::new([delay_samples; LANES]);
+        let mut process = |input: f32| {
+            let mut out = [0.0];
+            combs.run(&[input], &mut out, Loss::Still(feedback, damp));
+            out[0]
+        };
 
         // For the first delay_samples calls the buffer (initialized with zeros) returns 0.
         for i in 0..delay_samples {
-            let output = comb.process(1.0);
+            let output = process(1.0);
             assert!(
                 (output - 0.0).abs() < 1e-6,
                 "Comb filter at sample {} expected 0 but got {}",
@@ -601,12 +688,8 @@ mod tests {
             );
         }
         // After the initial delay, the filter state should be nontrivial.
-        let output = comb.process(1.0);
-        // We don't know the exact value, but it should be a finite number.
-        assert!(
-            !output.is_nan(),
-            "Comb filter output after delay wrapping should be a valid number"
-        );
+        let output = process(1.0);
+        assert_eq!(output, 4.0, "four combs give the first sample back");
     }
 
     /// Test the allpass filter's response in isolation.
@@ -616,10 +699,15 @@ mod tests {
         let delay_samples = 50;
         let feedback = 0.5;
         let mut allpass = AllpassFilter::new(delay_samples, feedback);
+        let mut process = |input: f32| {
+            let mut io = [input];
+            allpass.run(&mut io);
+            io[0]
+        };
 
         // For the first delay_samples calls, the allpass filter outputs -1 (since each element is initially 0).
         for i in 0..delay_samples {
-            let output = allpass.process(1.0);
+            let output = process(1.0);
             assert!(
                 (output + 1.0).abs() < 1e-6,
                 "Allpass filter at sample {} expected -1 but got {}",
@@ -630,7 +718,7 @@ mod tests {
         // After a full cycle, the buffer has been warmed up:
         // At this point, the index wraps around. Now the output should be 1.0 (stored in the buffer)
         // minus the input 1.0, i.e. 0.
-        let output = allpass.process(1.0);
+        let output = process(1.0);
         assert!(
             (output - 0.0).abs() < 1e-6,
             "Allpass filter at sample {} expected 0 but got {}",

@@ -45,6 +45,7 @@ fn envelope_preview_directly_matches_expected_shape() {
         release_curve: 0.0,
         active: true,
         attack_smoothing_samples: 16,
+        ..Default::default()
     };
     let envelope = Envelope::new(48_000.0, config);
     let preview = envelope.preview(0.5);

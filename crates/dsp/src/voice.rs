@@ -1,7 +1,8 @@
 use crate::{
     graph::{ModulationTransformation, ModulationType},
-    nodes::{EnvelopePhase, Lfo, LfoRetriggerMode},
-    AudioGraph, AudioNode, Envelope, MacroManager, ModulationTarget, NodeId, PortId,
+    nodes::{GlobalVelocityNode, Lfo},
+    traits::Note,
+    AudioGraph, AudioNode, MacroManager, ModulationTarget, NodeId, PortId,
 };
 
 #[derive(Debug)]
@@ -17,12 +18,78 @@ pub struct Voice {
     pub current_velocity: f32,
     pub active: bool,
     macro_manager: MacroManager,
+    /// An envelope was in its release when the last block ended.
+    was_releasing: bool,
+    /// The gate was up when the last block ended.
+    was_gated: bool,
+    ring: Ring,
+}
+
+/// How loud a voice rings that only its sound keeps running, to tell one that
+/// dies away from one that never will.
+#[derive(Debug)]
+struct Ring {
+    frames: usize,
+    loudest: f32,
+    /// The loudest of the stretch before.
+    before: f32,
+}
+
+impl Ring {
+    /// About 4 s: longer than a slow beating takes to come round.
+    const STRETCH: usize = 192_000;
+    const NEW: Ring = Ring {
+        frames: 0,
+        loudest: 0.0,
+        before: f32::INFINITY,
+    };
+
+    /// Takes a block's level; whether the sound has stopped falling.
+    fn goes_on(&mut self, level: f32, frames: usize) -> bool {
+        self.loudest = self.loudest.max(level);
+        self.frames += frames;
+        if self.frames < Self::STRETCH {
+            return false;
+        }
+        // Under half a decibel in a whole stretch.
+        let steady = self.loudest > 0.95 * self.before;
+        *self = Ring {
+            before: self.loudest,
+            ..Self::NEW
+        };
+        steady
+    }
+}
+
+/// Whether every sample is a number and below +120 dBFS (a pitch: below 1 MHz):
+/// anything else comes from a broken host or settings no filter stands.
+fn sounds_sane(samples: &[f32]) -> bool {
+    const ABSURD: f32 = 1e6;
+    // Without its sign a sample's bits order as its size does, with the infinities
+    // and what is no number above all others.
+    let size = |x: &f32| (x.to_bits() & 0x7fff_ffff) as i32;
+    samples.iter().map(size).fold(0, i32::max) < ABSURD.to_bits() as i32
 }
 
 impl Voice {
     pub fn new(id: usize, buffer_size: usize) -> Self {
         let buffer_size = buffer_size.max(1);
-        let mut graph = AudioGraph::new(buffer_size);
+        Self::with_graph(id, buffer_size, AudioGraph::new(buffer_size))
+    }
+
+    /// A voice with nothing in it, for a patch to fill: [`new`](Self::new) and
+    /// [`clear`](Self::clear), without building the nodes that are thrown away.
+    pub(crate) fn new_empty(id: usize, buffer_size: usize) -> Self {
+        let buffer_size = buffer_size.max(1);
+        // The velocity node of `new` would have drawn its table here, and what is
+        // built after it is seeded by what comes next.
+        crate::seed::skip_deterministic(GlobalVelocityNode::SEED_BYTES);
+        let mut voice = Self::with_graph(id, buffer_size, AudioGraph::new_empty(buffer_size));
+        voice.graph.output_node = None;
+        voice
+    }
+
+    fn with_graph(id: usize, buffer_size: usize, mut graph: AudioGraph) -> Self {
         let macro_manager = MacroManager::new(4, &mut graph.buffer_pool, buffer_size);
         let output_node = NodeId::default();
         graph.set_output_node(output_node);
@@ -37,6 +104,9 @@ impl Voice {
             current_velocity: 1.0,
             active: false,
             macro_manager,
+            was_releasing: false,
+            was_gated: false,
+            ring: Ring::NEW,
         }
     }
 
@@ -51,9 +121,22 @@ impl Voice {
         self.current_gate = 0.0;
         self.current_frequency = 440.0;
         self.active = false;
+        self.was_releasing = false;
+        self.was_gated = false;
 
         // Clear macro manager
         self.macro_manager.clear(&mut self.graph.buffer_pool);
+    }
+
+    /// Forgets the note: envelopes closed, filters and strings still, oscillators at
+    /// the start of their cycle. Settings stay.
+    pub fn silence(&mut self) {
+        for node in self.graph.nodes.values_mut() {
+            node.reset();
+        }
+        self.active = false;
+        self.was_releasing = false;
+        self.was_gated = false;
     }
 
     pub fn set_output_node(&mut self, node: NodeId) {
@@ -80,57 +163,80 @@ impl Voice {
 
         let gate_active = self.current_gate > 0.0;
         let has_active_envelopes = self.has_active_envelopes();
-        let has_audio_output = self.has_significant_audio_output();
-
-        self.active = gate_active || has_active_envelopes || has_audio_output;
-    }
-
-    // Simple check for active envelopes (same as your original implementation)
-    fn has_active_envelopes(&self) -> bool {
-        self.graph.nodes.iter().any(|(_id, node)| {
-            if let Some(env) = node.as_any().downcast_ref::<Envelope>() {
-                env.is_active() && env.get_phase() == EnvelopePhase::Release
+        // The block in which the last release ends: a voice its envelope has closed
+        // is exactly zero by now and stops here, one that rings on (a string, a
+        // comb behind the envelope) does not. So does one whose envelopes have no
+        // release, where the gate ends; a sample that plays on may be zero for a
+        // moment there.
+        let released = std::mem::replace(&mut self.was_releasing, has_active_envelopes);
+        let gated = std::mem::replace(&mut self.was_gated, gate_active);
+        let endless = self.graph.drones || self.graph.macro_drones;
+        let has_audio_output = !endless
+            && if released {
+                self.end_sounds(1)
+            } else if gated {
+                self.end_sounds(4)
             } else {
-                false
-            }
-        })
+                self.has_significant_audio_output()
+            };
+
+        let held = gate_active || has_active_envelopes;
+        self.active = held || has_audio_output;
+        if held || !has_audio_output {
+            self.ring = Ring::NEW;
+        }
     }
 
-    // Check if the voice is still producing significant audio output
-    fn has_significant_audio_output(&self) -> bool {
-        // This is a new method to detect if the voice is still producing sound
-        // even after envelopes have completed
-
-        // If we don't have an output node, we can't check
-        if self.output_node == NodeId::default() {
-            return false;
+    /// Ends a voice that only its sound keeps running once that no longer dies
+    /// away (a filter that oscillates by itself): its host would never get it back.
+    fn end_endless_ring(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if !self.active || self.was_gated || self.was_releasing {
+            return;
         }
-
-        // Get the output buffer indices
-        if let Some(&left_buffer_idx) = self
-            .graph
-            .node_buffers
-            .get(&(self.output_node, PortId::AudioOutput0))
-        {
-            // Analyze the buffer to see if it contains significant audio
-            let output_buffer = self.graph.buffer_pool.copy_out(left_buffer_idx);
-
-            // Check if the output has any significant audio content
-            // Using RMS to detect if there's still meaningful audio
-            let mut sum_squared = 0.0;
-            for &sample in output_buffer {
-                sum_squared += sample * sample;
+        if self.ring.goes_on(self.output_level(), self.buffer_size) {
+            for side in [left, right] {
+                let step = 1.0 / side.len().max(1) as f32;
+                for (i, x) in side.iter_mut().enumerate() {
+                    *x *= 1.0 - (i + 1) as f32 * step;
+                }
             }
-
-            let rms = (sum_squared / output_buffer.len() as f32).sqrt();
-
-            // -80dB threshold (very quiet but still audible)
-            const SILENCE_THRESHOLD: f32 = 0.0001; // approximately -80dB
-
-            return rms > SILENCE_THRESHOLD;
+            self.active = false;
+            self.ring = Ring::NEW;
         }
+    }
 
-        false
+    /// Whether a node has more to say after the gate: an envelope in its release.
+    pub(crate) fn has_active_envelopes(&self) -> bool {
+        self.graph.nodes.values().any(|node| node.keeps_sounding())
+    }
+
+    /// The left and right buffers the output node last wrote.
+    fn output_buffers(&self) -> impl Iterator<Item = &[f32]> {
+        [PortId::AudioOutput0, PortId::AudioOutput1]
+            .into_iter()
+            .filter_map(|port| self.graph.node_buffers.get(&(self.output_node, port)))
+            .map(|&index| self.graph.buffer_pool.copy_out(index))
+    }
+
+    /// Whether one of the block's last `count` samples is anything but zero.
+    fn end_sounds(&self, count: usize) -> bool {
+        self.output_buffers()
+            .any(|buffer| buffer.iter().rev().take(count).any(|x| *x != 0.0))
+    }
+
+    /// Whether the voice is still heard, envelopes or not (a string, a comb).
+    fn has_significant_audio_output(&self) -> bool {
+        // -80 dB
+        const SILENCE_THRESHOLD: f32 = 0.0001;
+        self.output_level() > SILENCE_THRESHOLD
+    }
+
+    /// The RMS of the block the output node last wrote, of the louder side.
+    fn output_level(&self) -> f32 {
+        self.output_buffers().fold(0.0, |level: f32, buffer| {
+            let sum_squared: f32 = buffer.iter().map(|x| x * x).sum();
+            level.max((sum_squared / buffer.len() as f32).sqrt())
+        })
     }
 
     //this doesn't quite work yet, dont use
@@ -193,6 +299,7 @@ impl Voice {
             modulation_type,
             modulation_transform,
         );
+        self.graph.make_room_for_macros(&self.macro_manager);
 
         Ok(())
     }
@@ -219,8 +326,16 @@ impl Voice {
     }
 
     pub fn update_macro(&mut self, macro_index: usize, values: &[f32]) -> Result<(), String> {
+        if self.follows_macro(macro_index) && !sounds_sane(values) {
+            return Ok(());
+        }
         self.macro_manager
             .update_macro(macro_index, values, &mut self.graph.buffer_pool)
+    }
+
+    /// Whether macro `index` drives anything.
+    pub(crate) fn follows_macro(&self, index: usize) -> bool {
+        self.macro_manager.has_targets(index)
     }
 
     pub fn process_audio(
@@ -234,6 +349,19 @@ impl Voice {
         // has_significant_audio_output to have valid output buffers to analyze
 
         let gate_present = gate_buffer.iter().any(|&g| g > 0.0);
+
+        // A pitch that is no number would stay in what follows the pitch: it is no
+        // note at all.
+        let played = [
+            self.current_gate,
+            self.current_frequency,
+            self.current_velocity,
+        ];
+        let lanes = [gate_buffer, frequency_buffer, &played];
+        if !lanes.into_iter().all(sounds_sane) {
+            self.break_off(output_left, output_right);
+            return;
+        }
 
         if self.is_active() || gate_present {
             // Normal processing path for active voices
@@ -255,23 +383,33 @@ impl Voice {
 
             self.graph.set_frequency(frequency_slice);
             self.graph.set_velocity(&[self.current_velocity]);
+            let note = Note {
+                frequency: frequency_slice,
+            };
+            for node in self.graph.nodes.values_mut() {
+                node.note(&note);
+            }
             self.graph.process_audio_with_macros(
                 Some(&self.macro_manager),
                 output_left,
                 output_right,
             );
-        } else {
-            // Only update free-running LFOs if we have them
-            if self.has_free_running_lfos() {
-                self.update_free_running_lfos();
+            if !sounds_sane(output_left) || !sounds_sane(output_right) {
+                // It would go round in a filter or a feedback loop for good.
+                self.break_off(output_left, output_right);
+                return;
             }
+        } else {
+            self.rest(1);
             // Clear the output
             output_left.fill(0.0);
             output_right.fill(0.0);
+            return;
         }
 
         // Update the active state for the next cycle
         self.update_active_state();
+        self.end_endless_ring(output_left, output_right);
 
         // Debug info can be helpful during development
         // if self.is_active() {
@@ -285,27 +423,24 @@ impl Voice {
         // }
     }
 
-    fn has_free_running_lfos(&self) -> bool {
-        self.graph.nodes.iter().any(|(_id, node)| {
-            if let Some(lfo) = node.as_any().downcast_ref::<Lfo>() {
-                lfo.retrigger_mode == LfoRetriggerMode::FreeRunning
-            } else {
-                false
-            }
-        })
+    /// A block that went wrong: silence, and nothing of it stays.
+    fn break_off(&mut self, output_left: &mut [f32], output_right: &mut [f32]) {
+        output_left.fill(0.0);
+        output_right.fill(0.0);
+        self.silence();
+        self.graph.clear_sound();
     }
 
-    // New method to only update LFO phases
-    fn update_free_running_lfos(&mut self) {
-        for node in self.graph.nodes.values_mut() {
-            if let Some(lfo) = node.as_any_mut().downcast_mut::<Lfo>() {
-                if lfo.retrigger_mode == LfoRetriggerMode::FreeRunning {
-                    // web_sys::console::log_1(&format!("LFO state advancing phase",).into());
-                    // Only advance the phase
-                    lfo.advance_phase_for_buffer(self.buffer_size);
-                }
-            }
+    /// Blocks of the voice's in which it has nothing to play (it is not active and
+    /// its gate is closed): only what runs on regardless moves, a free-running LFO.
+    pub(crate) fn rest(&mut self, blocks: usize) {
+        for _ in 0..blocks {
+            self.graph.rest(self.buffer_size);
         }
+        // Not rendered: the nodes' buffers hold an older block.
+        self.active = false;
+        self.was_releasing = false;
+        self.was_gated = false;
     }
 
     pub fn buffer_size(&self) -> usize {

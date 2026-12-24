@@ -2053,6 +2053,78 @@ mod patch_info {
     }
 
     #[test]
+    fn what_rings_by_itself_counts_unless_an_envelope_closes_behind_it() {
+        // ring -> after -> mixer, and an envelope on the level of `closed`.
+        let release = |node_type: &str, state: Value, closed: Option<&str>| {
+            let map = if node_type == "filter" {
+                "filters"
+            } else {
+                "modules"
+            };
+            let mut wires = vec![
+                json!({"fromId": "ring", "toId": "after", "target": 0, "amount": 1, "modulationType": 2}),
+                json!({"fromId": "after", "toId": "out", "target": 0, "amount": 1, "modulationType": 2}),
+                // Round in a circle, as feedback goes.
+                json!({"fromId": "after", "toId": "ring", "target": 14, "amount": 1, "modulationType": 2}),
+            ];
+            if let Some(closed) = closed {
+                wires.push(json!({"fromId": "env", "toId": closed, "target": 17, "amount": 1, "modulationType": 0}));
+            }
+            let mut patch = json!({
+                "layout": {"canonicalVoice": {"id": 0, "nodes": {
+                    node_type: [{"id": "ring", "type": node_type, "name": "R"}],
+                    "ring_mod": [{"id": "after", "type": "ring_mod", "name": "A"}],
+                    "mixer": [{"id": "out", "type": "mixer", "name": "M"}],
+                    "envelope": [{"id": "env", "type": "envelope", "name": "E"}],
+                }, "connections": wires}},
+                "envelopes": {"env": {"id": "env", "release": 0.1, "active": true}},
+            });
+            patch[map] = json!({ "ring": state });
+            PatchInfo::parse(&patch_with(patch))
+                .unwrap()
+                .max_release_ms
+                .round()
+        };
+        let comb = |resonance: f64, tracking: f64| json!({"id": "ring", "filter_type": 7, "resonance": resonance, "keytracking": tracking, "comb_frequency": 220});
+        // ln 0.001 / ln 0.98 = 342 rounds at 220 Hz: 1.554 s.
+        assert_eq!(release("filter", comb(0.98, 0.0), None), 1654.0);
+        assert_eq!(
+            release("filter", comb(0.98, 1.0), None),
+            6317.0,
+            "a low note"
+        );
+        assert_eq!(
+            release("filter", comb(1.0, 1.0), None),
+            10_100.0,
+            "10 s at most"
+        );
+        assert_eq!(release("filter", comb(0.0, 0.0), None), 200.0);
+        // Behind an envelope the comb is not heard after it, wherever that sits.
+        for closed in ["after", "out"] {
+            assert_eq!(release("filter", comb(0.98, 0.0), Some(closed)), 200.0);
+        }
+        let mut other = comb(0.98, 0.0);
+        other["filter_type"] = json!(0);
+        assert_eq!(
+            release("filter", other, None),
+            200.0,
+            "a filter that is no comb"
+        );
+
+        let string = json!({"release": 0.4, "decay": 7, "active": true});
+        assert_eq!(release("string", string.clone(), None), 500.0);
+        assert_eq!(release("string", string, Some("ring")), 200.0);
+        let struck = json!({"damper": false, "release": 0.2, "decay": 3});
+        assert_eq!(release("modal", struck, None), 3100.0, "nothing damps it");
+        let drum = json!({"tone_decay": 0.5, "noise_decay": 1.5, "active": true});
+        assert_eq!(release("percussion", drum, None), 1600.0);
+        let off = json!({"release": 5, "active": false});
+        assert_eq!(release("string", off, None), 200.0);
+        assert_eq!(release("string", json!({"release": "x"}), None), 200.0);
+        assert_eq!(release("string", json!(null), None), 200.0);
+    }
+
+    #[test]
     fn effect_tails_are_estimated_from_the_active_effects() {
         let tail = |state: Value| PatchInfo::parse(&patch_with(state)).unwrap().effect_tail_s;
         // A 300 ms delay at feedback 0.5 repeats until -60 dB: ceil(ln 0.001 / ln 0.5) = 10 repeats.

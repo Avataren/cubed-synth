@@ -10,7 +10,7 @@ pub const PORT_COUNT: usize = PortId::ALL.len();
 
 impl PortId {
     /// Every port, in declaration order.
-    pub const ALL: [PortId; 28] = [
+    pub const ALL: [PortId; 32] = [
         PortId::AudioInput0,
         PortId::AudioInput1,
         PortId::AudioInput2,
@@ -39,6 +39,10 @@ impl PortId {
         PortId::ArpGate,
         PortId::CombinedGate,
         PortId::SampleOffset,
+        PortId::ParamMod1,
+        PortId::ParamMod2,
+        PortId::ParamMod3,
+        PortId::ParamMod4,
     ];
 
     /// The port's slot in a [`PortMap`].
@@ -78,6 +82,10 @@ impl PortId {
             PortId::ArpGate => "ArpGate",
             PortId::CombinedGate => "CombinedGate",
             PortId::SampleOffset => "SampleOffset",
+            PortId::ParamMod1 => "ParamMod1",
+            PortId::ParamMod2 => "ParamMod2",
+            PortId::ParamMod3 => "ParamMod3",
+            PortId::ParamMod4 => "ParamMod4",
         }
     }
 

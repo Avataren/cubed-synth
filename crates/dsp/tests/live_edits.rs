@@ -80,6 +80,13 @@ fn every_parameter_of_every_node_takes_every_probe_value() {
             continue;
         };
         for (index, param) in spec.params.iter().enumerate() {
+            if param.rebuild {
+                // It takes a new build of the patch: there is no live edit.
+                let stored = doc.get_param(&node.id, param.key).unwrap();
+                let set = doc.set_param(&node.id, param.key, &stored).unwrap();
+                assert!(set.edit.is_none(), "{}.{}", node.type_name, param.key);
+                continue;
+            }
             for value in probes(param) {
                 let set = doc
                     .set_param(&node.id, param.key, &value)

@@ -1,5 +1,4 @@
 use crate::traits::{Inputs, Outputs};
-use cubed_simd::Simd;
 use rustc_hash::FxHashMap;
 use rustfft::num_traits::Float;
 use std::any::Any;
@@ -8,10 +7,14 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::*;
-#[cfg(all(feature = "wasm", target_arch = "wasm32"))]
-use web_sys::console;
 
-use super::morph_wavetable::{WavetableMorphCollection, WavetableSynthBank};
+use super::analog_oscillator::{
+    glide, glide_from, set_finite, unison_vec, wrap01, MAX_UNISON_VOICES,
+};
+use super::morph_wavetable::{
+    lookup_block, CleanMorph, Morph, PairReader, WavetableMorphCollection, WavetableSynthBank,
+};
+use super::unison::{CleanVoices, Controls, OscillatorTone};
 use crate::graph::ModulationProcessor;
 use crate::{AudioNode, PortId};
 use serde::{Deserialize, Serialize};
@@ -96,6 +99,17 @@ pub struct WavetableOscillator {
     smoothed_phase_mod_amount: f32,
     smoothed_spread: f32,
     smoothed_wavetable_index: f32,
+    /// The spread the voices' offsets were made for, and whether they follow every
+    /// change of it (see `AnalogOscillator`).
+    offsets_spread: f32,
+    follow_spread: bool,
+    /// The gain, feedback, phase modulation amount and wavetable index that were set
+    /// in the last block, if there was one.
+    last_settings: Option<[f32; 4]>,
+
+    // the clean quality
+    tone: OscillatorTone,
+    clean: CleanVoices,
 
     // live state
     active: bool,
@@ -133,11 +147,46 @@ pub struct WavetableOscillator {
     scratch_wavetable_index: Vec<f32>,
     scratch_detune_mod: Vec<f32>,
     global_freq_buffer: Vec<f32>,
-    /// The single-voice path's mono block, kept between blocks.
-    mono_buffer: Vec<f32>,
+    /// Where each sample reads the wavetable's frames.
+    morph: Morph,
+    /// Up to [`LANES`] voices' blocks, one after the other: their frequency, their
+    /// phase in the cycle (one voice's), their sound.
+    voice_freq: Vec<f32>,
+    voice_phase: Vec<f32>,
+    voice_wave: Vec<f32>,
+    /// The side a host does not take.
+    spare_buffer: Vec<f32>,
 }
 
 impl ModulationProcessor for WavetableOscillator {}
+
+/// Unison voices that run side by side.
+const LANES: usize = 4;
+
+/// What the voices of a block in the classic quality have in common.
+struct ClassicBlock {
+    /// The oscillator's own detune, as a ratio.
+    base_detune: f32,
+    feeds_back: bool,
+    /// Whether the gate opens in this block and starts the phases over, and the
+    /// gate just before it.
+    restarts: bool,
+    gate_before: f32,
+}
+
+/// Equal power pan gains of unison voice `v` of `total`, the first on the right.
+fn pan_gains(v: usize, total: f32, width: f32) -> (f32, f32) {
+    let pan = if total > 1.0 {
+        (v as f32 / (total - 1.0)) * 2.0 - 1.0
+    } else {
+        0.0
+    };
+    let pan_norm = (pan * width + 1.0) * 0.5; // Normalize to 0..1
+    (
+        ((1.0 - pan_norm) * std::f32::consts::FRAC_PI_2).cos(),
+        (pan_norm * std::f32::consts::FRAC_PI_2).cos(),
+    )
+}
 
 impl WavetableOscillator {
     pub fn new(sample_rate: f32, bank: Rc<RefCell<WavetableSynthBank>>) -> Self {
@@ -174,6 +223,13 @@ impl WavetableOscillator {
             smoothed_phase_mod_amount: initial_phase_mod,
             smoothed_spread: initial_spread.clamp(0.0, max_spread_cents),
             smoothed_wavetable_index: initial_wt_index,
+            offsets_spread: initial_spread,
+            follow_spread: false,
+            last_settings: None,
+
+            tone: OscillatorTone::default(),
+            // A single voice is as loud on each side as in the classic quality.
+            clean: CleanVoices::new(sample_rate, 1.0),
 
             active: true,
             hard_sync: false,
@@ -181,10 +237,10 @@ impl WavetableOscillator {
             frequency: initial_frequency,
 
             unison_voices: 1,
-            voice_phases: super::analog_oscillator::unison_vec(1, 0.0),
-            voice_last_outputs: super::analog_oscillator::unison_vec(1, 0.0),
-            voice_weights: super::analog_oscillator::unison_vec(0, 1.0),
-            voice_offsets: super::analog_oscillator::unison_vec(0, 0.0),
+            voice_phases: unison_vec(1, 0.0),
+            voice_last_outputs: unison_vec(1, 0.0),
+            voice_weights: unison_vec(0, 1.0),
+            voice_offsets: unison_vec(0, 0.0),
 
             collection_name: "default".to_string(),
             wavetable_bank: bank,
@@ -206,7 +262,11 @@ impl WavetableOscillator {
             scratch_wavetable_index: vec![initial_wt_index; initial_capacity],
             scratch_detune_mod: vec![0.0; initial_capacity],
             global_freq_buffer: vec![initial_frequency; initial_capacity],
-            mono_buffer: vec![0.0; initial_capacity],
+            morph: Morph::with_capacity(initial_capacity),
+            voice_freq: vec![0.0; LANES * initial_capacity],
+            voice_phase: vec![0.0; initial_capacity],
+            voice_wave: vec![0.0; LANES * initial_capacity],
+            spare_buffer: Vec::new(),
         };
 
         osc.update_voice_unison_values(initial_spread);
@@ -237,6 +297,12 @@ impl WavetableOscillator {
         );
         resize_if_needed(&mut self.scratch_detune_mod, 0.0);
         resize_if_needed(&mut self.global_freq_buffer, self.frequency);
+        resize_if_needed(&mut self.voice_phase, 0.0);
+        for buf in [&mut self.voice_freq, &mut self.voice_wave] {
+            if buf.len() < LANES * size {
+                buf.resize(LANES * size, 0.0);
+            }
+        }
     }
 
     pub fn set_current_wavetable(&mut self, collection_name: &str) {
@@ -244,23 +310,24 @@ impl WavetableOscillator {
     }
 
     pub fn update_params(&mut self, params: &WavetableOscillatorStateUpdate) {
-        self.target_gain = params.gain;
-        self.target_feedback_amount = params.feedback_amount;
-        self.target_phase_mod_amount = params.phase_mod_amount;
-        self.target_detune = params.detune;
+        set_finite(&mut self.target_gain, params.gain);
+        set_finite(&mut self.target_feedback_amount, params.feedback_amount);
+        set_finite(&mut self.target_phase_mod_amount, params.phase_mod_amount);
+        set_finite(&mut self.target_detune, params.detune);
 
         let max_spread_cents = 100.0;
-        self.target_spread = params.spread.clamp(0.0, max_spread_cents);
+        let spread = self.target_spread;
+        set_finite(
+            &mut self.target_spread,
+            params.spread.clamp(0.0, max_spread_cents),
+        );
+        self.follow_spread |= self.last_settings.is_some() && spread != self.target_spread;
 
-        self.target_wavetable_index = params.wavetable_index;
+        set_finite(&mut self.target_wavetable_index, params.wavetable_index);
         self.hard_sync = params.hard_sync;
         self.active = params.active;
 
-        let new_voice_count = if params.unison_voices == 0 {
-            1
-        } else {
-            params.unison_voices as usize
-        };
+        let new_voice_count = params.unison_voices.clamp(1, MAX_UNISON_VOICES as u32) as usize;
         if new_voice_count != self.unison_voices {
             self.unison_voices = new_voice_count;
             self.voice_phases.resize(new_voice_count, 0.0);
@@ -269,7 +336,19 @@ impl WavetableOscillator {
         }
     }
 
+    /// Sets the quality and the unison's width.
+    pub fn set_tone(&mut self, tone: OscillatorTone) {
+        if tone.quality != self.tone.quality {
+            self.clean.reset();
+        }
+        self.tone = OscillatorTone {
+            quality: tone.quality,
+            unison_width: tone.width(),
+        };
+    }
+
     fn update_voice_unison_values(&mut self, spread_cents: f32) {
+        self.offsets_spread = spread_cents;
         let n = self.unison_voices;
         let half = spread_cents / 2.0;
 
@@ -284,157 +363,82 @@ impl WavetableOscillator {
         }
     }
 
-    /// Original scalar gate‑check (for multi‑voice path).
-    #[inline(always)]
-    fn check_gate(&mut self, gate: f32) {
-        if self.hard_sync && gate > 0.0 && self.last_gate_value <= 0.0 {
-            for phase in self.voice_phases.iter_mut() {
-                *phase = 0.0;
-            }
-        }
-        self.last_gate_value = gate;
-    }
-
-    /// New SIMD gate‑check: also resets the local `phase`.
-    #[inline(always)]
-    fn check_gate_simd(&mut self, gate: f32, phase: &mut f32) {
-        if self.hard_sync && gate > 0.0 && self.last_gate_value <= 0.0 {
-            for ph in self.voice_phases.iter_mut() {
-                *ph = 0.0;
-            }
-            *phase = 0.0;
-        }
-        self.last_gate_value = gate;
-    }
-
-    #[inline(always)]
-    fn process_simd_single_voice(
+    /// Renders the `L` unison voices from `first` on in the classic quality into
+    /// `voice_wave`, a block each, with the frequency before their detune in
+    /// `scratch_freq` and the phase modulation in cycles in `scratch_phase_mod`.
+    /// Voices that feed back take turns (each sample waits for the one before), so
+    /// they run side by side; the others go one by one, four samples at a time.
+    fn render_voices<const L: usize>(
         &mut self,
-        output: &mut [f32],
-        buf_size: usize,
-        max_wt_index: f32,
-        sr_recip: f32,
-        sem_ratio: f32,
-        two_pi_recip: f32,
-        fb_div: f32,
-        base_detune: f32,
-        gate_buf: &[f32],
-        coll: &Rc<WavetableMorphCollection>,
+        first: usize,
+        collection: &WavetableMorphCollection,
+        size: usize,
+        block: &ClassicBlock,
     ) {
-        type F32x4 = Simd<f32, 4>;
-
-        let mut phase = self.voice_phases[0];
-        let mut last_out = self.voice_last_outputs[0];
-        let lanes = 4;
-        let chunks = buf_size / lanes;
-
-        for chunk in 0..chunks {
-            let base = chunk * lanes;
-
-            // load SIMD lanes
-            let freq_v = F32x4::from_array([
-                self.scratch_freq[base],
-                self.scratch_freq[base + 1],
-                self.scratch_freq[base + 2],
-                self.scratch_freq[base + 3],
-            ]);
-            let pm_v = F32x4::from_array([
-                self.scratch_phase_mod[base],
-                self.scratch_phase_mod[base + 1],
-                self.scratch_phase_mod[base + 2],
-                self.scratch_phase_mod[base + 3],
-            ]);
-            let idx_v = F32x4::from_array([
-                self.scratch_mod_index[base],
-                self.scratch_mod_index[base + 1],
-                self.scratch_mod_index[base + 2],
-                self.scratch_mod_index[base + 3],
-            ]);
-            let gain_v = F32x4::from_array([
-                self.scratch_gain_mod[base],
-                self.scratch_gain_mod[base + 1],
-                self.scratch_gain_mod[base + 2],
-                self.scratch_gain_mod[base + 3],
-            ]);
-            let fb_v = F32x4::from_array([
-                self.scratch_feedback_mod[base],
-                self.scratch_feedback_mod[base + 1],
-                self.scratch_feedback_mod[base + 2],
-                self.scratch_feedback_mod[base + 3],
-            ]);
-            let wt_v = F32x4::from_array([
-                self.scratch_wavetable_index[base].clamp(0.0, max_wt_index),
-                self.scratch_wavetable_index[base + 1].clamp(0.0, max_wt_index),
-                self.scratch_wavetable_index[base + 2].clamp(0.0, max_wt_index),
-                self.scratch_wavetable_index[base + 3].clamp(0.0, max_wt_index),
-            ]);
-            let det_v = F32x4::from_array([
-                self.scratch_detune_mod[base],
-                self.scratch_detune_mod[base + 1],
-                self.scratch_detune_mod[base + 2],
-                self.scratch_detune_mod[base + 3],
-            ]);
-
-            // compute semitone offsets
-            let total_det = F32x4::splat(self.voice_offsets[0]) + det_v;
-            let mut sems = [0.0; 4];
-            for j in 0..lanes {
-                sems[j] = sem_ratio.powf(total_det[j]);
+        let voices = first..first + L;
+        for (v, freq) in voices.clone().zip(self.voice_freq.chunks_exact_mut(size)) {
+            let offset = self.voice_offsets[v];
+            let mut known = (f32::NAN, 1.0);
+            for ((f, &base), &detune) in freq
+                .iter_mut()
+                .zip(&self.scratch_freq[..size])
+                .zip(&self.scratch_detune_mod[..size])
+            {
+                if detune != known.0 {
+                    known = (detune, self.semitone_ratio.powf(offset + detune));
+                }
+                *f = base * block.base_detune * known.1;
             }
-            let sem_v = F32x4::from_array(sems);
-
-            // effective frequency & increment
-            let eff_freq = freq_v * F32x4::splat(base_detune) * sem_v;
-            let inc = eff_freq * F32x4::splat(sr_recip);
-
-            let mut out_chunk = [0.0; 4];
-            for j in 0..lanes {
-                self.check_gate_simd(gate_buf[base + j], &mut phase);
-                phase = (phase + inc[j]).rem_euclid(1.0);
-
-                let offset = (pm_v[j] * idx_v[j]) * two_pi_recip;
-                let voice_fb = (last_out * fb_v[j]) / fb_div;
-                let lookup = (phase + offset + voice_fb).rem_euclid(1.0);
-
-                let sample = coll.lookup_sample(lookup, wt_v[j], eff_freq[j]);
-                last_out = sample;
-                out_chunk[j] = sample * gain_v[j];
+        }
+        let gate = &self.gate_buffer[..size];
+        let bend = &self.scratch_phase_mod[..size];
+        let starts = |i: usize| {
+            let before = if i == 0 {
+                block.gate_before
+            } else {
+                gate[i - 1]
+            };
+            block.restarts && gate[i] > 0.0 && before <= 0.0
+        };
+        let freq = &self.voice_freq[..L * size];
+        let wave = &mut self.voice_wave[..L * size];
+        let mut phase: [f32; L] = std::array::from_fn(|k| self.voice_phases[first + k]);
+        if block.feeds_back || L > 1 {
+            let mut reader = PairReader::new(collection);
+            let mut last: [f32; L] = std::array::from_fn(|k| self.voice_last_outputs[first + k]);
+            for i in 0..size {
+                if starts(i) {
+                    phase = [0.0; L];
+                }
+                let hz: [f32; L] = std::array::from_fn(|k| freq[k * size + i]);
+                let mut at = [0.0; L];
+                for k in 0..L {
+                    phase[k] = wrap01(phase[k] + hz[k] * self.sample_rate_recip);
+                    let fed = (last[k] * self.scratch_feedback_mod[i]) / self.feedback_divisor;
+                    at[k] = wrap01(phase[k] + bend[i] + fed);
+                }
+                last = reader.read(&self.morph, hz, [i; L], at);
+                for k in 0..L {
+                    wave[k * size + i] = last[k];
+                }
             }
-
-            output[base..base + lanes].copy_from_slice(&out_chunk);
+        } else {
+            let look = &mut self.voice_phase[..size];
+            for i in 0..size {
+                if starts(i) {
+                    phase = [0.0; L];
+                }
+                phase[0] = wrap01(phase[0] + freq[i] * self.sample_rate_recip);
+                look[i] = wrap01(phase[0] + bend[i]);
+            }
+            lookup_block(collection, &self.morph, freq, look, wave);
         }
-
-        // handle remainder
-        let rem_base = chunks * lanes;
-        for i in 0..(buf_size % lanes) {
-            let idx = rem_base + i;
-            self.check_gate_simd(gate_buf[idx], &mut phase);
-
-            let cf = self.scratch_freq[idx];
-            let pm = self.scratch_phase_mod[idx];
-            let idx_mod = self.scratch_mod_index[idx];
-            let fb = self.scratch_feedback_mod[idx];
-            let gain = self.scratch_gain_mod[idx];
-            let wt_i = self.scratch_wavetable_index[idx].clamp(0.0, max_wt_index);
-            let det = self.scratch_detune_mod[idx];
-
-            let total_det = self.voice_offsets[0] + det;
-            let sem = sem_ratio.powf(total_det);
-            let ef = cf * base_detune * sem;
-            let inc = ef * sr_recip;
-
-            phase = (phase + inc).rem_euclid(1.0);
-            let offset = (pm * idx_mod) * two_pi_recip;
-            let voice_fb = (last_out * fb) / fb_div;
-            let lookup = (phase + offset + voice_fb).rem_euclid(1.0);
-
-            let sample = coll.lookup_sample(lookup, wt_i, ef);
-            last_out = sample;
-            output[idx] = sample * gain;
+        for (k, v) in voices.enumerate() {
+            // A frequency or a modulation that was no number must not stay.
+            let kept = |x: f32| if x.is_finite() { x } else { 0.0 };
+            self.voice_phases[v] = kept(phase[k]);
+            self.voice_last_outputs[v] = kept(wave[(k + 1) * size - 1]);
         }
-
-        self.voice_phases[0] = phase;
-        self.voice_last_outputs[0] = last_out;
     }
 
     pub fn process<'a>(
@@ -459,7 +463,7 @@ impl WavetableOscillator {
         // Check that we have at least one output
         let has_out0 = outputs.contains_key(&PortId::AudioOutput0);
         let has_out1 = outputs.contains_key(&PortId::AudioOutput1);
-        if !has_out0 && !has_out1 {
+        if (!has_out0 && !has_out1) || buffer_size == 0 {
             return;
         }
 
@@ -470,64 +474,90 @@ impl WavetableOscillator {
             alpha * (self.target_feedback_amount - self.smoothed_feedback_amount);
         self.smoothed_phase_mod_amount +=
             alpha * (self.target_phase_mod_amount - self.smoothed_phase_mod_amount);
-        let prev_spread = self.smoothed_spread;
+        let spread_before = self.smoothed_spread;
         self.smoothed_spread += alpha * (self.target_spread - self.smoothed_spread);
         self.smoothed_wavetable_index +=
             alpha * (self.target_wavetable_index - self.smoothed_wavetable_index);
 
-        // only recalc offsets on >0.5 cents change or voice‑count mismatch
-        if (self.smoothed_spread - prev_spread).abs() > 0.5
-            || self.voice_offsets.len() != self.unison_voices
+        if (self.smoothed_spread - spread_before).abs() > 0.5
+            || (self.follow_spread && self.smoothed_spread != self.offsets_spread)
         {
             self.update_voice_unison_values(self.smoothed_spread);
         }
 
         // — Per‑port modulation helper —
-        let mut process_mod_input = |port: PortId, base: f32, target: &mut [f32]| {
-            self.mod_scratch_add[..buffer_size].fill(0.0);
-            self.mod_scratch_mult[..buffer_size].fill(1.0);
-
-            if let Some(srcs) = inputs.get(&port).filter(|s| !s.is_empty()) {
+        let settings = [
+            self.target_gain,
+            self.target_feedback_amount,
+            self.target_phase_mod_amount,
+            self.target_wavetable_index,
+        ];
+        let before = self.last_settings.replace(settings).unwrap_or(settings);
+        let from = |i: usize, range: f32| {
+            // Blocks too short to take a setting over at once smooth it already.
+            let whole = alpha >= 1.0;
+            whole.then(|| glide_from(before[i], settings[i], range))?
+        };
+        let mut process_mod_input =
+            |port: PortId, from: Option<f32>, base: f32, target: &mut [f32]| {
+                let target = &mut target[..buffer_size];
+                if let Some(from) = from {
+                    glide(target, from, base);
+                }
+                let Some(srcs) = inputs.get(&port).filter(|s| !s.is_empty()) else {
+                    if from.is_none() {
+                        target.fill(base);
+                    }
+                    return;
+                };
                 Self::accumulate_modulations_inplace(
                     buffer_size,
                     Some(srcs),
                     &mut self.mod_scratch_add,
                     &mut self.mod_scratch_mult,
                 );
+                if from.is_some() {
+                    let moved = self.mod_scratch_add.iter().zip(&self.mod_scratch_mult);
+                    for (t, (add, mult)) in target.iter_mut().zip(moved) {
+                        *t = (*t + add) * mult;
+                    }
+                    return;
+                }
                 Self::combine_modulation_inplace(
-                    &mut target[..buffer_size],
+                    target,
                     buffer_size,
                     base,
                     &self.mod_scratch_add,
                     &self.mod_scratch_mult,
                 );
-            } else {
-                target[..buffer_size].fill(base);
-            }
-        };
+            };
 
-        process_mod_input(PortId::PhaseMod, 0.0, &mut self.scratch_phase_mod);
+        process_mod_input(PortId::PhaseMod, None, 0.0, &mut self.scratch_phase_mod);
         process_mod_input(
             PortId::GainMod,
+            from(0, 1.0),
             self.smoothed_gain,
             &mut self.scratch_gain_mod,
         );
         process_mod_input(
             PortId::FeedbackMod,
+            from(1, 1.0),
             self.smoothed_feedback_amount,
             &mut self.scratch_feedback_mod,
         );
         process_mod_input(
             PortId::ModIndex,
+            from(2, 30.0),
             self.smoothed_phase_mod_amount,
             &mut self.scratch_mod_index,
         );
         process_mod_input(
             PortId::WavetableIndex,
+            from(3, 1.0),
             self.smoothed_wavetable_index,
             &mut self.scratch_wavetable_index,
         );
-        process_mod_input(PortId::DetuneMod, 0.0, &mut self.scratch_detune_mod);
+        process_mod_input(PortId::DetuneMod, None, 0.0, &mut self.scratch_detune_mod);
 
         // — Gate / hard‑sync —
         self.gate_buffer[..buffer_size].fill(0.0);
@@ -592,163 +622,150 @@ impl WavetableOscillator {
             );
         }
 
-        // Correct unison if mismatched
-        if self.voice_offsets.len() != self.unison_voices {
-            #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
-            console::warn_1(
-                &format!(
-                    "Correcting voice offset count ({} vs {})",
-                    self.voice_offsets.len(),
-                    self.unison_voices
-                )
-                .into(),
-            );
-            #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
-            eprintln!(
-                "Correcting voice offset count ({} vs {})",
-                self.voice_offsets.len(),
-                self.unison_voices
-            );
-            self.update_voice_unison_values(self.smoothed_spread);
-        }
-
-        // Taken for the block (the per-voice paths borrow `self` mutably) and
-        // put back at the end, so nothing is allocated.
-        let gate_buf = std::mem::take(&mut self.gate_buffer);
-
-        // Precompute constants & fetch collection
         // Gracefully handle missing wavetable (output silence until it's loaded)
         let collection = {
             let bank_ref = self.wavetable_bank.borrow();
-            match bank_ref.get_collection(&self.collection_name) {
-                Some(coll) => coll.clone(),
-                None => {
-                    // Wavetable not loaded yet - output silence
-                    if let Some(buf) = outputs.get_mut(&PortId::AudioOutput0) {
-                        buf[..buffer_size].fill(0.0);
-                    }
-                    if let Some(buf) = outputs.get_mut(&PortId::AudioOutput1) {
-                        buf[..buffer_size].fill(0.0);
-                    }
-                    self.gate_buffer = gate_buf;
-                    return;
-                }
-            }
+            bank_ref.get_collection(&self.collection_name)
         };
+        let Some(collection) = collection.filter(|c| c.num_tables() > 0) else {
+            if let Some(buf) = outputs.get_mut(&PortId::AudioOutput0) {
+                buf[..buffer_size].fill(0.0);
+            }
+            if let Some(buf) = outputs.get_mut(&PortId::AudioOutput1) {
+                buf[..buffer_size].fill(0.0);
+            }
+            return;
+        };
+
+        // The phase modulation in cycles, before a voice's own phase.
+        for (pm, index) in self.scratch_phase_mod[..buffer_size]
+            .iter_mut()
+            .zip(&self.scratch_mod_index)
+        {
+            *pm = (*pm * index) * self.two_pi_recip;
+        }
+
+        let [out0, out1] = outputs.get_disjoint_mut([&PortId::AudioOutput0, &PortId::AudioOutput1]);
+        let mut spare = std::mem::take(&mut self.spare_buffer);
+        if (out0.is_none() || out1.is_none()) && spare.len() < buffer_size {
+            spare.resize(buffer_size, 0.0);
+        }
+        let (left, right) = match (out0, out1) {
+            (Some(l), Some(r)) => (&mut l[..], &mut r[..]),
+            (Some(l), None) => (&mut l[..], &mut spare[..]),
+            (None, Some(r)) => (&mut spare[..], &mut r[..]),
+            (None, None) => return,
+        };
+        let (left, right) = (&mut left[..buffer_size], &mut right[..buffer_size]);
+        if self.tone.quality != 0 {
+            let modulated = |port: PortId| inputs.get(&port).is_some_and(|s| !s.is_empty());
+            self.render_clean(&collection, modulated, left, right);
+        } else {
+            self.render_classic(&collection, left, right);
+        }
+        self.spare_buffer = spare;
+    }
+
+    fn render_classic(
+        &mut self,
+        collection: &WavetableMorphCollection,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        let size = left.len();
         // A table of one frame has nowhere to morph to (and `clamp` panics for max < min).
         let max_wt_index = (collection.num_tables() as f32 - 1.0001).max(0.0);
-        let base_detune_factor = self.cent_ratio.powf(self.target_detune);
-        let sr_recip = self.sample_rate_recip;
-        let semitone_ratio = self.semitone_ratio;
-        let two_pi_recip = self.two_pi_recip;
-        let feedback_divisor = self.feedback_divisor;
+        let index = self.scratch_wavetable_index[..size].iter();
+        self.morph.fill(
+            index.map(|w| w.clamp(0.0, max_wt_index)),
+            collection.num_tables(),
+        );
+        let gate = &self.gate_buffer[..size];
+        let opens = |i: usize| gate[i] > 0.0 && (i == 0 || gate[i - 1] <= 0.0);
+        let block = ClassicBlock {
+            base_detune: self.cent_ratio.powf(self.target_detune),
+            feeds_back: self.scratch_feedback_mod[..size].iter().any(|f| *f != 0.0),
+            restarts: self.hard_sync && (0..size).any(opens),
+            gate_before: self.last_gate_value,
+        };
+        self.last_gate_value = gate[size - 1];
 
+        if self.unison_voices == 1 {
+            self.render_voices::<1>(0, collection, size, &block);
+            let wave = self.voice_wave.iter().zip(&self.scratch_gain_mod);
+            for ((l, r), (wave, gain)) in left.iter_mut().zip(right).zip(wave) {
+                *l = wave * gain;
+                *r = *l;
+            }
+            return;
+        }
+
+        left.fill(0.0);
+        right.fill(0.0);
+        let mut first = 0;
+        while first < self.unison_voices {
+            let voices = if block.feeds_back && first + LANES <= self.unison_voices {
+                self.render_voices::<LANES>(first, collection, size, &block);
+                LANES
+            } else {
+                self.render_voices::<1>(first, collection, size, &block);
+                1
+            };
+            for (k, wave) in self.voice_wave.chunks_exact(size).take(voices).enumerate() {
+                let v = first + k;
+                let (gain_l, gain_r) =
+                    pan_gains(v, self.unison_voices as f32, self.tone.unison_width);
+                let weight = self.voice_weights[v];
+                for ((l, r), s) in left.iter_mut().zip(&mut *right).zip(wave) {
+                    *l += s * weight * gain_l;
+                    *r += s * weight * gain_r;
+                }
+            }
+            first += voices;
+        }
         let total_weight: f32 = self.voice_weights.iter().sum();
         let norm_weight = if total_weight == 0.0 {
             1.0
         } else {
             1.0 / total_weight
         };
-
-        // Initialize output buffers
-        if let Some(buf) = outputs.get_mut(&PortId::AudioOutput0) {
-            buf[..buffer_size].fill(0.0);
+        for ((l, r), gain) in left.iter_mut().zip(right).zip(&self.scratch_gain_mod) {
+            *l = *l * norm_weight * gain;
+            *r = *r * norm_weight * gain;
         }
-        if let Some(buf) = outputs.get_mut(&PortId::AudioOutput1) {
-            buf[..buffer_size].fill(0.0);
-        }
-
-        // Hot‑path
-        if self.unison_voices == 1 {
-            // For single voice, use a temporary buffer then copy to both channels
-            let mut temp_buffer = std::mem::take(&mut self.mono_buffer);
-            temp_buffer.clear();
-            temp_buffer.resize(buffer_size, 0.0);
-            self.process_simd_single_voice(
-                &mut temp_buffer,
-                buffer_size,
-                max_wt_index,
-                sr_recip,
-                semitone_ratio,
-                two_pi_recip,
-                feedback_divisor,
-                base_detune_factor,
-                &gate_buf[..buffer_size],
-                &collection,
-            );
-            // Copy mono to both stereo channels
-            if let Some(buf) = outputs.get_mut(&PortId::AudioOutput0) {
-                buf[..buffer_size].copy_from_slice(&temp_buffer);
-            }
-            if let Some(buf) = outputs.get_mut(&PortId::AudioOutput1) {
-                buf[..buffer_size].copy_from_slice(&temp_buffer);
-            }
-            self.mono_buffer = temp_buffer;
-        } else {
-            // Multi-voice: pan voices across stereo field
-            let total_voices = self.unison_voices as f32;
-
-            for i in 0..buffer_size {
-                self.check_gate(gate_buf[i]);
-
-                let cf = self.scratch_freq[i];
-                let pm = self.scratch_phase_mod[i];
-                let idx_mod = self.scratch_mod_index[i];
-                let fb_amt = self.scratch_feedback_mod[i];
-                let gain = self.scratch_gain_mod[i];
-                let wt_i = self.scratch_wavetable_index[i].clamp(0.0, max_wt_index);
-                let det_mod = self.scratch_detune_mod[i];
-
-                let mut sum_l = 0.0;
-                let mut sum_r = 0.0;
-
-                for v in 0..self.unison_voices {
-                    let offset = self.voice_offsets[v];
-                    let sem_off = semitone_ratio.powf(offset + det_mod);
-                    let eff_freq = cf * base_detune_factor * sem_off;
-                    let inc = eff_freq * sr_recip;
-
-                    let new_phase = (self.voice_phases[v] + inc).rem_euclid(1.0);
-                    let fb_val = (self.voice_last_outputs[v] * fb_amt) / feedback_divisor;
-                    let lookup =
-                        (new_phase + (pm * idx_mod) * two_pi_recip + fb_val).rem_euclid(1.0);
-
-                    let s = collection.lookup_sample(lookup, wt_i, eff_freq);
-
-                    // Calculate pan position for this voice: -1 (left) to +1 (right)
-                    let pan = if total_voices > 1.0 {
-                        (v as f32 / (total_voices - 1.0)) * 2.0 - 1.0
-                    } else {
-                        0.0
-                    };
-
-                    // Equal power panning
-                    let pan_norm = (pan + 1.0) * 0.5; // Normalize to 0..1
-                    let gain_l = ((1.0 - pan_norm) * std::f32::consts::FRAC_PI_2).cos();
-                    let gain_r = (pan_norm * std::f32::consts::FRAC_PI_2).cos();
-
-                    sum_l += s * self.voice_weights[v] * gain_l;
-                    sum_r += s * self.voice_weights[v] * gain_r;
-
-                    self.voice_phases[v] = new_phase;
-                    self.voice_last_outputs[v] = s;
-                }
-
-                let final_l = sum_l * norm_weight * gain;
-                let final_r = sum_r * norm_weight * gain;
-
-                if let Some(buf) = outputs.get_mut(&PortId::AudioOutput0) {
-                    buf[i] = final_l;
-                }
-                if let Some(buf) = outputs.get_mut(&PortId::AudioOutput1) {
-                    buf[i] = final_r;
-                }
-            }
-        }
-        self.gate_buffer = gate_buf;
     }
 
+    fn render_clean(
+        &mut self,
+        collection: &WavetableMorphCollection,
+        modulated: impl Fn(PortId) -> bool,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        let size = left.len();
+        let index = self.scratch_wavetable_index[..size].iter();
+        self.morph.fill(index.copied(), collection.num_tables());
+        self.clean.place(
+            self.unison_voices,
+            self.smoothed_spread,
+            self.tone.unison_width,
+        );
+        let controls = Controls {
+            freq: &self.scratch_freq[..size],
+            tuning: self.cent_ratio.powf(self.target_detune),
+            detune: modulated(PortId::DetuneMod).then_some(&self.scratch_detune_mod[..size]),
+            phase: modulated(PortId::PhaseMod).then_some(&self.scratch_phase_mod[..size]),
+            feedback: &self.scratch_feedback_mod[..size],
+            sync: self.hard_sync.then_some(&self.gate_buffer[..size]),
+            gain: &self.scratch_gain_mod[..size],
+        };
+        let waves = CleanMorph::new(collection, &self.morph, 1.0 / self.sample_rate_recip);
+        self.clean.render(&waves, &controls, left, right);
+    }
+
+    /// Back to the start of a note. Settings stay.
     pub fn reset(&mut self) {
+        self.clean.reset();
         self.last_gate_value = 0.0;
         for ph in &mut self.voice_phases {
             *ph = 0.0;
@@ -756,29 +773,6 @@ impl WavetableOscillator {
         for out in &mut self.voice_last_outputs {
             *out = 0.0;
         }
-
-        let initial_gain = 1.0;
-        let initial_feedback = 0.0;
-        let initial_phase_mod = 0.0;
-        let initial_detune = 0.0;
-        let initial_spread = 10.0;
-        let initial_wt_index = 0.0;
-        let max_spread_cents = 100.0;
-
-        self.target_gain = initial_gain;
-        self.target_feedback_amount = initial_feedback;
-        self.target_phase_mod_amount = initial_phase_mod;
-        self.target_detune = initial_detune;
-        self.target_spread = initial_spread.clamp(0.0, max_spread_cents);
-        self.target_wavetable_index = initial_wt_index;
-
-        self.smoothed_gain = initial_gain;
-        self.smoothed_feedback_amount = initial_feedback;
-        self.smoothed_phase_mod_amount = initial_phase_mod;
-        self.smoothed_spread = initial_spread.clamp(0.0, max_spread_cents);
-        self.smoothed_wavetable_index = initial_wt_index;
-
-        self.update_voice_unison_values(self.smoothed_spread);
     }
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
@@ -827,6 +821,10 @@ impl AudioNode for WavetableOscillator {
     fn process<'a>(&mut self, inputs: &Inputs<'a>, outputs: &mut Outputs<'_>, buffer_size: usize) {
         // call our internal process()
         self.process(inputs, outputs, buffer_size);
+    }
+
+    fn is_endless(&self) -> bool {
+        true
     }
 
     fn reset(&mut self) {

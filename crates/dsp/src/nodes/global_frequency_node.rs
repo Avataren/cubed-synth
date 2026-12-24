@@ -110,7 +110,16 @@ impl AudioNode for GlobalFrequencyNode {
 
         // --- 1) Process Detune Modulation ---
         let detune_mod_sources = inputs.get(&PortId::DetuneMod);
-        if detune_mod_sources.is_some_and(|s| !s.is_empty()) {
+        let detune_moves = detune_mod_sources.is_some_and(|s| !s.is_empty());
+        if !detune_moves && buffer_size.is_multiple_of(4) {
+            // One factor for the whole block, by the operations below.
+            let factor = ((self.detune + 0.0) * (1.0 / 1200.0)).exp2();
+            for (out, base) in output.iter_mut().zip(&self.base_frequency[..buffer_size]) {
+                *out = base * factor;
+            }
+            return;
+        }
+        if detune_moves {
             // Accumulate modulation into shared scratch buffers
             Self::accumulate_modulations_inplace(
                 buffer_size,

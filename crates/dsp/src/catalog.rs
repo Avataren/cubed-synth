@@ -1,6 +1,6 @@
 //! A catalogue of the synth's node types: what a patch editor needs to know to
 //! offer them (ports with their numbers and kinds, parameters with their
-//! ranges, defaults and units, the eight effects, the modulation types).
+//! ranges, defaults and units, the effects, the modulation types).
 //!
 //! The data is Rust: port numbers come from [`PortId`], parameter keys are the
 //! serde field names of the patch's state structs, and tests check both against
@@ -17,6 +17,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::modules::{Module, EFFECT_MODULES, VOICE_MODULES};
 use crate::traits::PortId;
 
 /// Bumped when the shape of [`catalog_json`] changes.
@@ -134,12 +135,15 @@ pub struct PortSpec {
     pub modulatable: bool,
     /// The engine wires it itself (gate, global pitch): an editor does not offer it.
     pub system: bool,
+    /// What comes in is a factor, on a port whose number does not say so.
+    pub scales: bool,
 }
 
 impl PortSpec {
     /// How a connection into this port is made unless the user chooses.
     pub fn default_modulation(&self) -> ModulationType {
         match self.port {
+            _ if self.scales => ModulationType::Vca,
             PortId::FrequencyMod => ModulationType::Bipolar,
             PortId::GainMod | PortId::FeedbackMod => ModulationType::Vca,
             _ => ModulationType::Additive,
@@ -147,49 +151,60 @@ impl PortSpec {
     }
 }
 
-const fn audio_in(port: PortId, label: &'static str) -> PortSpec {
+pub(crate) const fn audio_in(port: PortId, label: &'static str) -> PortSpec {
     PortSpec {
         port,
         label,
         kind: PortKind::Audio,
         modulatable: false,
         system: false,
+        scales: false,
     }
 }
 
-const fn audio_out(port: PortId, label: &'static str) -> PortSpec {
+pub(crate) const fn audio_out(port: PortId, label: &'static str) -> PortSpec {
     audio_in(port, label)
 }
 
-const fn control_out(port: PortId, label: &'static str) -> PortSpec {
+pub(crate) const fn control_out(port: PortId, label: &'static str) -> PortSpec {
     PortSpec {
         port,
         label,
         kind: PortKind::Control,
         modulatable: false,
         system: false,
+        scales: false,
     }
 }
 
 /// A control input a source can drive.
-const fn modulated(port: PortId, label: &'static str) -> PortSpec {
+pub(crate) const fn modulated(port: PortId, label: &'static str) -> PortSpec {
     PortSpec {
         port,
         label,
         kind: PortKind::Control,
         modulatable: true,
         system: false,
+        scales: false,
     }
 }
 
+/// A control input whose source scales something (an amount, a level).
+pub(crate) const fn scaled(port: PortId, label: &'static str) -> PortSpec {
+    let mut spec = modulated(port, label);
+    spec.scales = true;
+    spec
+}
+
 /// A control input the engine wires itself.
-const fn system(port: PortId, label: &'static str) -> PortSpec {
+pub(crate) const fn system(port: PortId, label: &'static str) -> PortSpec {
     PortSpec {
         port,
         label,
         kind: PortKind::Control,
         modulatable: false,
         system: true,
+        scales: false,
     }
 }
 
@@ -241,14 +256,24 @@ pub struct ParamSpec {
     /// Float and int ranges; unused for bool and enum.
     pub min: f64,
     pub max: f64,
-    /// A bool is 0 or 1; an enum is an index into `options`.
+    /// What a state without the key means. A bool is 0 or 1; an enum is an index
+    /// into `options`.
     pub default: f64,
+    /// What a new node starts with, when that is not `default`: a better sound than
+    /// the one that patches from before the parameter must keep.
+    pub fresh: Option<f64>,
     pub step: f64,
     pub unit: &'static str,
     pub curve: Curve,
     /// The input port that modulates this parameter.
     pub modulated_by: Option<PortId>,
     pub options: &'static [&'static str],
+    /// Changing it means building something: no live edit, the host rebuilds the
+    /// synth as for a change of structure.
+    pub rebuild: bool,
+    /// The node goes to a new value smoothly by itself: a live edit just sets it,
+    /// however far it moves, with no ramp and no dip of the output around it.
+    pub glides: bool,
 }
 
 impl ParamSpec {
@@ -260,15 +285,18 @@ impl ParamSpec {
             min: 0.0,
             max: 1.0,
             default: 0.0,
+            fresh: None,
             step: 0.0,
             unit: "",
             curve: Curve::Linear,
             modulated_by: None,
             options: &[],
+            rebuild: false,
+            glides: false,
         }
     }
 
-    const fn float(
+    pub(crate) const fn float(
         key: &'static str,
         label: &'static str,
         min: f64,
@@ -282,7 +310,7 @@ impl ParamSpec {
         p
     }
 
-    const fn int(
+    pub(crate) const fn int(
         key: &'static str,
         label: &'static str,
         min: f64,
@@ -297,13 +325,17 @@ impl ParamSpec {
         p
     }
 
-    const fn boolean(key: &'static str, label: &'static str, default: bool) -> ParamSpec {
+    pub(crate) const fn boolean(
+        key: &'static str,
+        label: &'static str,
+        default: bool,
+    ) -> ParamSpec {
         let mut p = ParamSpec::base(key, label, ParamKind::Bool);
         p.default = if default { 1.0 } else { 0.0 };
         p
     }
 
-    const fn choice(
+    pub(crate) const fn enumeration(
         key: &'static str,
         label: &'static str,
         options: &'static [&'static str],
@@ -316,23 +348,42 @@ impl ParamSpec {
         p
     }
 
-    const fn unit(mut self, unit: &'static str) -> ParamSpec {
+    pub(crate) const fn unit(mut self, unit: &'static str) -> ParamSpec {
         self.unit = unit;
         self
     }
 
-    const fn log(mut self) -> ParamSpec {
+    pub(crate) const fn log(mut self) -> ParamSpec {
         self.curve = Curve::Log;
         self
     }
 
-    const fn step(mut self, step: f64) -> ParamSpec {
+    pub(crate) const fn step(mut self, step: f64) -> ParamSpec {
         self.step = step;
         self
     }
 
-    const fn modulated_by(mut self, port: PortId) -> ParamSpec {
+    pub(crate) const fn modulated_by(mut self, port: PortId) -> ParamSpec {
         self.modulated_by = Some(port);
+        self
+    }
+
+    /// See [`ParamSpec::fresh`].
+    #[allow(dead_code)]
+    pub(crate) const fn fresh(mut self, value: f64) -> ParamSpec {
+        self.fresh = Some(value);
+        self
+    }
+
+    #[allow(dead_code)] // for modules that build tables
+    pub(crate) const fn rebuild(mut self) -> ParamSpec {
+        self.rebuild = true;
+        self
+    }
+
+    /// See [`glides`](ParamSpec::glides).
+    pub(crate) const fn glides(mut self) -> ParamSpec {
+        self.glides = true;
         self
     }
 
@@ -376,12 +427,59 @@ impl ParamSpec {
         }
     }
 
+    /// The value as the patch would keep it: a number clamped to its range, an int
+    /// rounded, a bool 0 or 1, an enum within its options; the default for a NaN.
+    pub fn sanitize(&self, value: f32) -> f32 {
+        if !value.is_finite() {
+            return self.default as f32;
+        }
+        match self.kind {
+            ParamKind::Float => value.clamp(self.min as f32, self.max as f32),
+            ParamKind::Int => value.round().clamp(self.min as f32, self.max as f32),
+            ParamKind::Bool => (value != 0.0) as u8 as f32,
+            ParamKind::Enum => value
+                .round()
+                .clamp(0.0, self.options.len().saturating_sub(1) as f32),
+        }
+    }
+
+    /// Where `value` is in the parameter's range, 0 to 1 along its curve.
+    #[allow(clippy::manual_clamp)] // `clamp` keeps a NaN
+    pub fn position(&self, value: f32) -> f32 {
+        let (min, max) = (self.min as f32, self.max as f32);
+        let at = match self.curve {
+            Curve::Linear => (value - min) / (max - min),
+            Curve::Log => (value / min).log2() / (max / min).log2(),
+        };
+        // `max` first: a NaN is the bottom of the range.
+        at.max(0.0).min(1.0)
+    }
+
+    /// The value at `position` of the range: the inverse of
+    /// [`position`](ParamSpec::position).
+    pub fn value_at(&self, position: f32) -> f32 {
+        let (min, max) = (self.min as f32, self.max as f32);
+        match self.curve {
+            Curve::Linear => min + position * (max - min),
+            Curve::Log => min * ((max / min).log2() * position).exp2(),
+        }
+    }
+
     /// The default as the patch stores it.
     pub fn default_value(&self) -> Value {
+        self.stored(self.default)
+    }
+
+    /// What a new node starts with, as the patch stores it.
+    pub fn fresh_value(&self) -> Value {
+        self.stored(self.fresh.unwrap_or(self.default))
+    }
+
+    fn stored(&self, value: f64) -> Value {
         match self.kind {
-            ParamKind::Bool => Value::Bool(self.default != 0.0),
-            ParamKind::Int | ParamKind::Enum => json!(self.default as i64),
-            ParamKind::Float => number(self.default),
+            ParamKind::Bool => Value::Bool(value != 0.0),
+            ParamKind::Int | ParamKind::Enum => json!(value as i64),
+            ParamKind::Float => number(value),
         }
     }
 }
@@ -453,7 +551,16 @@ impl NodeSpec {
         self.category == Category::Effect
     }
 
-    /// The node's state when it is created: every parameter at its default (the
+    /// The state of a node that is created now (the `id` is the caller's).
+    pub fn new_state(&self, id: &str) -> Map<String, Value> {
+        let mut state = self.default_state(id);
+        for param in self.params.iter().filter(|p| p.fresh.is_some()) {
+            state.insert(param.key.into(), param.fresh_value());
+        }
+        state
+    }
+
+    /// The state that means the same as none: every parameter at its default (the
     /// `id` is the caller's).
     pub fn default_state(&self, id: &str) -> Map<String, Value> {
         let mut state = Map::new();
@@ -478,9 +585,22 @@ impl NodeSpec {
 // Option lists
 
 const WAVEFORMS: &[&str] = &["Sine", "Triangle", "Saw", "Square"];
-const LFO_WAVEFORMS: &[&str] = &["Sine", "Triangle", "Square", "Saw", "InverseSaw"];
+const LFO_WAVEFORMS: &[&str] = &[
+    "Sine",
+    "Triangle",
+    "Square",
+    "Saw",
+    "InverseSaw",
+    "SampleHold",
+    "SmoothRandom",
+];
+const ENVELOPE_SHAPES: &[&str] = &["Classic", "Exponential"];
+const ENVELOPE_STARTS: &[&str] = &["Zero", "Level"];
+const GLIDE_MODES: &[&str] = &["Classic", "FixedTime", "FixedRate"];
+const VELOCITY_RESPONSES: &[&str] = &["Classic", "Natural"];
 const LFO_TRIGGERS: &[&str] = &["FreeRunning", "StartOnGate", "Retrigger", "OneShot"];
 const LOOP_MODES: &[&str] = &["Off", "Loop", "PingPong"];
+const SAMPLER_LOOP_MODES: &[&str] = &["Off", "Loop", "PingPong", "AttackLoop"];
 const SAMPLER_TRIGGERS: &[&str] = &["FreeRunning", "Gate", "OneShot"];
 const FILTER_TYPES: &[&str] = &[
     "LowPass",
@@ -495,6 +615,8 @@ const FILTER_TYPES: &[&str] = &[
 ];
 const FILTER_SLOPES: &[&str] = &["Db12", "Db24"];
 const NOISE_TYPES: &[&str] = &["White", "Pink", "Brownian"];
+/// How the sources sound: as they did when the first patches were made, or right.
+const CLEAN_QUALITY: &[&str] = &["Classic", "Clean"];
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -550,6 +672,8 @@ const ARPEGGIATOR_OUTPUTS: &[PortSpec] = &[
 const ENVELOPE_INPUTS: &[PortSpec] = &[
     system(PortId::CombinedGate, "Gate"),
     modulated(PortId::AttackMod, "Attack"),
+    scaled(PortId::ParamMod1, "Level"),
+    modulated(PortId::ParamMod2, "Rate"),
 ];
 const CONTROL_OUT: &[PortSpec] = &[control_out(PortId::AudioOutput0, "Out")];
 
@@ -572,6 +696,8 @@ const MIXER_INPUTS: &[PortSpec] = &[
     audio_in(PortId::AudioInput0, "In"),
     modulated(PortId::GainMod, "Gain"),
     modulated(PortId::StereoPan, "Pan"),
+    audio_in(PortId::AudioInput1, "Right in"),
+    modulated(PortId::ParamMod1, "Pan offset"),
 ];
 
 const GLOBAL_FREQUENCY_INPUTS: &[PortSpec] = &[modulated(PortId::DetuneMod, "Detune")];
@@ -595,7 +721,7 @@ const GATEMIXER_OUTPUTS: &[PortSpec] = &[control_out(PortId::CombinedGate, "Gate
 
 const OSCILLATOR_PARAMS: &[ParamSpec] = &[
     ParamSpec::boolean("active", "Active", true),
-    ParamSpec::choice("waveform", "Waveform", WAVEFORMS, 0),
+    ParamSpec::enumeration("waveform", "Waveform", WAVEFORMS, 0),
     ParamSpec::float("gain", "Gain", 0.0, 1.0, 0.5).modulated_by(PortId::GainMod),
     ParamSpec::float("phase_mod_amount", "Mod index", 0.0, 30.0, 0.0)
         .modulated_by(PortId::ModIndex),
@@ -611,6 +737,8 @@ const OSCILLATOR_PARAMS: &[ParamSpec] = &[
         .unit("cents")
         .step(1.0),
     ParamSpec::boolean("hard_sync", "Hard sync", false),
+    ParamSpec::enumeration("quality", "Quality", CLEAN_QUALITY, 0).fresh(1.0),
+    ParamSpec::float("unison_width", "Width", 0.0, 1.0, 1.0).fresh(0.5),
 ];
 
 const WAVETABLE_PARAMS: &[ParamSpec] = &[
@@ -632,6 +760,8 @@ const WAVETABLE_PARAMS: &[ParamSpec] = &[
         .unit("cents")
         .step(1.0),
     ParamSpec::boolean("hard_sync", "Hard sync", false),
+    ParamSpec::enumeration("quality", "Quality", CLEAN_QUALITY, 0).fresh(1.0),
+    ParamSpec::float("unison_width", "Width", 0.0, 1.0, 1.0).fresh(0.5),
 ];
 
 const SAMPLER_PARAMS: &[ParamSpec] = &[
@@ -643,17 +773,19 @@ const SAMPLER_PARAMS: &[ParamSpec] = &[
         .unit("cents")
         .step(1.0),
     ParamSpec::int("rootNote", "Root note", 0.0, 127.0, 60.0),
-    ParamSpec::choice("loopMode", "Loop mode", LOOP_MODES, 0),
+    ParamSpec::enumeration("loopMode", "Loop mode", SAMPLER_LOOP_MODES, 0),
     ParamSpec::float("loopStart", "Loop start", 0.0, 1.0, 0.0),
     ParamSpec::float("loopEnd", "Loop end", 0.0, 1.0, 1.0),
-    ParamSpec::choice("triggerMode", "Trigger", SAMPLER_TRIGGERS, 1),
+    ParamSpec::enumeration("triggerMode", "Trigger", SAMPLER_TRIGGERS, 1),
+    ParamSpec::enumeration("quality", "Quality", &["Classic", "Sinc"], 0).fresh(1.0),
 ];
 
 const NOISE_PARAMS: &[ParamSpec] = &[
     ParamSpec::boolean("is_enabled", "Enabled", false),
-    ParamSpec::choice("noiseType", "Noise type", NOISE_TYPES, 0),
+    ParamSpec::enumeration("noiseType", "Noise type", NOISE_TYPES, 0),
     ParamSpec::float("cutoff", "Cutoff", 0.0, 1.0, 1.0).modulated_by(PortId::CutoffMod),
     ParamSpec::float("gain", "Gain", 0.0, 1.0, 1.0).modulated_by(PortId::GainMod),
+    ParamSpec::enumeration("quality", "Quality", CLEAN_QUALITY, 0).fresh(1.0),
 ];
 
 const ENVELOPE_PARAMS: &[ParamSpec] = &[
@@ -663,15 +795,22 @@ const ENVELOPE_PARAMS: &[ParamSpec] = &[
         .modulated_by(PortId::AttackMod),
     ParamSpec::float("decay", "Decay", 0.0, 10.0, 0.1).unit("s"),
     ParamSpec::float("sustain", "Sustain", 0.0, 1.0, 0.5),
-    ParamSpec::float("release", "Release", 0.0, 3.0, 0.1).unit("s"),
+    // An exponential release is heard for half as long as a straight one.
+    ParamSpec::float("release", "Release", 0.0, 10.0, 0.1)
+        .unit("s")
+        .fresh(0.2),
     ParamSpec::float("attackCurve", "Attack curve", -10.0, 10.0, 0.0),
-    ParamSpec::float("decayCurve", "Decay curve", -10.0, 10.0, 0.0),
-    ParamSpec::float("releaseCurve", "Release curve", -10.0, 10.0, 0.0),
+    ParamSpec::float("decayCurve", "Decay curve", -10.0, 10.0, 0.0).fresh(-5.0),
+    ParamSpec::float("releaseCurve", "Release curve", -10.0, 10.0, 0.0).fresh(-5.0),
+    ParamSpec::enumeration("shape", "Shape", ENVELOPE_SHAPES, 0).fresh(1.0),
+    ParamSpec::float("delay", "Delay", 0.0, 5.0, 0.0).unit("s"),
+    ParamSpec::float("hold", "Hold", 0.0, 5.0, 0.0).unit("s"),
+    ParamSpec::enumeration("retrigger", "Retrigger from", ENVELOPE_STARTS, 0).fresh(1.0),
 ];
 
 const LFO_PARAMS: &[ParamSpec] = &[
     ParamSpec::boolean("active", "Active", true),
-    ParamSpec::choice("waveform", "Waveform", LFO_WAVEFORMS, 0),
+    ParamSpec::enumeration("waveform", "Waveform", LFO_WAVEFORMS, 0),
     ParamSpec::float("frequency", "Frequency", 0.01, 20.0, 1.0)
         .unit("Hz")
         .log()
@@ -680,16 +819,22 @@ const LFO_PARAMS: &[ParamSpec] = &[
     ParamSpec::float("phaseOffset", "Phase", 0.0, 1.0, 0.0),
     ParamSpec::boolean("useAbsolute", "Absolute", false),
     ParamSpec::boolean("useNormalized", "Normalized", false),
-    ParamSpec::choice("triggerMode", "Trigger", LFO_TRIGGERS, 0),
-    ParamSpec::choice("loopMode", "Loop mode", LOOP_MODES, 0),
+    ParamSpec::enumeration("triggerMode", "Trigger", LFO_TRIGGERS, 0),
+    ParamSpec::enumeration("loopMode", "Loop mode", LOOP_MODES, 0),
     ParamSpec::float("loopStart", "Loop start", 0.0, 1.0, 0.5),
     ParamSpec::float("loopEnd", "Loop end", 0.0, 1.0, 1.0),
+    ParamSpec::float("delay", "Delay", 0.0, 5.0, 0.0).unit("s"),
+    ParamSpec::float("fade", "Fade in", 0.0, 5.0, 0.0).unit("s"),
+    ParamSpec::float("phaseSpread", "Voice spread", 0.0, 1.0, 0.0),
 ];
+
+/// [`FilterResponse`](crate::nodes::FilterResponse).
+const FILTER_RESPONSES: &[&str] = &["Classic", "Exact"];
 
 const FILTER_PARAMS: &[ParamSpec] = &[
     ParamSpec::boolean("active", "Active", true),
-    ParamSpec::choice("filter_type", "Type", FILTER_TYPES, 0),
-    ParamSpec::choice("filter_slope", "Slope", FILTER_SLOPES, 0),
+    ParamSpec::enumeration("filter_type", "Type", FILTER_TYPES, 0),
+    ParamSpec::enumeration("filter_slope", "Slope", FILTER_SLOPES, 0),
     ParamSpec::float("cutoff", "Cutoff", 20.0, 20_000.0, 20_000.0)
         .unit("Hz")
         .log()
@@ -701,17 +846,29 @@ const FILTER_PARAMS: &[ParamSpec] = &[
         .unit("Hz")
         .log(),
     ParamSpec::float("comb_dampening", "Comb damping", 0.0, 1.0, 0.5),
+    ParamSpec::float("drive", "Ladder drive", 0.0, 1.0, 0.0),
+    ParamSpec::enumeration("response", "Response", FILTER_RESPONSES, 0).fresh(1.0),
+    ParamSpec::int("oversampling", "Ladder oversampling", 1.0, 2.0, 1.0),
 ];
 
 const GLIDE_PARAMS: &[ParamSpec] = &[
     ParamSpec::boolean("active", "Portamento", false),
-    ParamSpec::float("time", "Time", 0.0, 1.0, 0.0).unit("s"),
+    ParamSpec::float("time", "Time", 0.0, 1.0, 0.0)
+        .unit("s")
+        .fresh(0.08),
+    ParamSpec::enumeration("mode", "Mode", GLIDE_MODES, 0).fresh(1.0),
+    ParamSpec::boolean("legato", "Legato only", true).fresh(0.0),
 ];
 
 const VELOCITY_PARAMS: &[ParamSpec] = &[
     ParamSpec::float("sensitivity", "Sensitivity", 0.0, 2.0, 1.0),
     ParamSpec::float("randomize", "Randomize", 0.0, 1.0, 0.0),
+    ParamSpec::enumeration("response", "Response", VELOCITY_RESPONSES, 0).fresh(1.0),
 ];
+
+const CHORUS_MODES: &[&str] = &["Classic", "Clean"];
+const COMPRESSOR_MODES: &[&str] = &["Classic", "Smooth"];
+const LIMITER_MODES: &[&str] = &["Classic", "Brickwall", "True peak"];
 
 const CHORUS_PARAMS: &[ParamSpec] = &[
     ParamSpec::boolean("active", "Enabled", false),
@@ -724,6 +881,7 @@ const CHORUS_PARAMS: &[ParamSpec] = &[
     ParamSpec::float("feedback_filter", "Filter", 0.0, 1.0, 0.5),
     ParamSpec::float("mix", "Mix", 0.0, 1.0, 0.5),
     ParamSpec::float("stereoPhaseOffsetDeg", "Stereo phase", 0.0, 360.0, 90.0).unit("deg"),
+    ParamSpec::enumeration("mode", "Mode", CHORUS_MODES, 0).fresh(1.0),
 ];
 
 const DELAY_PARAMS: &[ParamSpec] = &[
@@ -740,6 +898,7 @@ const REVERB_PARAMS: &[ParamSpec] = &[
     ParamSpec::float("wet", "Wet", 0.0, 1.0, 0.3),
     ParamSpec::float("dry", "Dry", 0.0, 1.0, 0.7),
     ParamSpec::float("width", "Width", 0.0, 1.0, 1.0),
+    ParamSpec::boolean("rate_free", "Same at any rate", false).fresh(1.0),
 ];
 
 const CONVOLVER_PARAMS: &[ParamSpec] = &[
@@ -759,12 +918,23 @@ const COMPRESSOR_PARAMS: &[ParamSpec] = &[
         .log(),
     ParamSpec::float("makeupGainDb", "Makeup", 0.0, 24.0, 3.0).unit("dB"),
     ParamSpec::float("mix", "Mix", 0.0, 1.0, 0.5),
+    ParamSpec::enumeration("mode", "Mode", COMPRESSOR_MODES, 0).fresh(1.0),
+];
+
+const LIMITER_PARAMS: &[ParamSpec] = &[
+    ParamSpec::boolean("active", "Enabled", true),
+    ParamSpec::float("ceilingDb", "Ceiling", -24.0, 0.0, -0.5).unit("dB"),
+    ParamSpec::float("releaseMs", "Release", 5.0, 500.0, 50.0)
+        .unit("ms")
+        .log(),
+    ParamSpec::enumeration("mode", "Mode", LIMITER_MODES, 0).fresh(2.0),
 ];
 
 const SATURATION_PARAMS: &[ParamSpec] = &[
     ParamSpec::boolean("active", "Enabled", false),
     ParamSpec::float("drive", "Drive", 0.5, 8.0, 2.0),
     ParamSpec::float("mix", "Mix", 0.0, 1.0, 0.5),
+    ParamSpec::int("oversampling", "Oversampling", 1.0, 2.0, 1.0).fresh(2.0),
 ];
 
 const BITCRUSHER_PARAMS: &[ParamSpec] = &[
@@ -772,6 +942,7 @@ const BITCRUSHER_PARAMS: &[ParamSpec] = &[
     ParamSpec::int("bits", "Bits", 2.0, 24.0, 12.0),
     ParamSpec::int("downsampleFactor", "Downsample", 1.0, 32.0, 4.0),
     ParamSpec::float("mix", "Mix", 0.0, 1.0, 0.5),
+    ParamSpec::enumeration("quantizer", "Quantizer", &["Classic", "Centered"], 0).fresh(1.0),
 ];
 
 // ---------------------------------------------------------------------------
@@ -805,6 +976,28 @@ const fn node(
 }
 
 impl NodeSpec {
+    /// A node type of [`modules`](crate::modules), whose settings are in
+    /// `synthState.modules`.
+    pub(crate) const fn module(
+        type_name: &'static str,
+        title: &'static str,
+        category: Category,
+        inputs: &'static [PortSpec],
+        outputs: &'static [PortSpec],
+        params: &'static [ParamSpec],
+    ) -> NodeSpec {
+        node(
+            type_name,
+            title,
+            category,
+            Some(crate::modules::STATE_MAP),
+            StateShape::Map,
+            inputs,
+            outputs,
+            params,
+        )
+    }
+
     const fn singleton(mut self) -> NodeSpec {
         self.singleton = true;
         self
@@ -828,8 +1021,42 @@ impl NodeSpec {
     }
 }
 
-/// The node types of a voice, in the order the loader creates them.
-pub static NODES: &[NodeSpec] = &[
+/// `built_in` followed by the specs of `modules`.
+const fn with_modules<const N: usize>(built_in: &[NodeSpec], modules: &[Module]) -> [NodeSpec; N] {
+    let mut all = [built_in[0]; N];
+    let mut i = 0;
+    while i < N {
+        all[i] = if i < built_in.len() {
+            built_in[i]
+        } else {
+            modules[i - built_in.len()].spec
+        };
+        i += 1;
+    }
+    all
+}
+
+/// The node types of a voice, in the order the loader creates them: the built-in
+/// ones, then the [`modules`](crate::modules).
+pub static NODES: &[NodeSpec] = &with_modules::<NODE_TYPES>(BUILT_IN_NODES, VOICE_MODULES);
+/// How many node types a voice can have.
+pub const NODE_TYPES: usize = BUILT_IN_NODES.len() + VOICE_MODULES.len();
+
+/// The name of node type `index` of [`NODES`], in a constant.
+pub(crate) const fn node_type_name(index: usize) -> &'static str {
+    if index < BUILT_IN_NODES.len() {
+        BUILT_IN_NODES[index].type_name
+    } else {
+        VOICE_MODULES[index - BUILT_IN_NODES.len()].spec.type_name
+    }
+}
+
+/// The effects: the default chain's, in its order (slot 0 first), then the
+/// [`modules`](crate::modules), which are in no patch that does not name them.
+pub static EFFECTS: &[NodeSpec] =
+    &with_modules::<{ DEFAULT_CHAIN.len() + EFFECT_MODULES.len() }>(DEFAULT_CHAIN, EFFECT_MODULES);
+
+const BUILT_IN_NODES: &[NodeSpec] = &[
     node(
         "global_frequency",
         "Global frequency",
@@ -895,8 +1122,7 @@ pub static NODES: &[NodeSpec] = &[
         FILTER_INPUTS,
         AUDIO_OUT,
         FILTER_PARAMS,
-    )
-    .extra(&[("oversampling", Extra::Num(0.0))]),
+    ),
     node(
         "oscillator",
         "Oscillator",
@@ -988,8 +1214,8 @@ pub static NODES: &[NodeSpec] = &[
     .singleton(),
 ];
 
-/// The effects, in the default chain's order (slot 0 first).
-pub static EFFECTS: &[NodeSpec] = &[
+/// The effects a patch has unless it says otherwise, in processing order.
+pub const DEFAULT_CHAIN: &[NodeSpec] = &[
     node(
         "chorus",
         "Chorus",
@@ -1038,11 +1264,11 @@ pub static EFFECTS: &[NodeSpec] = &[
         "limiter",
         "Limiter",
         Category::Effect,
-        None,
-        StateShape::None,
+        Some("limiters"),
+        StateShape::Map,
         &[],
         &[],
-        &[],
+        LIMITER_PARAMS,
     )
     .slot(4),
     node(
@@ -1083,8 +1309,16 @@ pub static EFFECTS: &[NodeSpec] = &[
 /// A patch-level parameter: the instrument's output gain.
 pub const INSTRUMENT_GAIN: ParamSpec = ParamSpec::float("instrumentGain", "Volume", 0.0, 2.0, 1.0);
 
-/// The patch-level parameters (not a node's).
-pub static PATCH_PARAMS: &[ParamSpec] = &[INSTRUMENT_GAIN];
+/// A patch-level parameter: how many times the device's rate the voices run at, 1,
+/// 2 or 4 (3 is stored as 2). It takes the harsh, out of tune edge off phase
+/// modulation, feedback and anything else that makes partials above the range,
+/// and costs the voices as many times over. The synth is built anew for it.
+pub const OVERSAMPLING: ParamSpec =
+    ParamSpec::int("oversampling", "Oversampling", 1.0, 4.0, 1.0).rebuild();
+
+/// The patch-level parameters (not a node's). A live edit does not name them by
+/// their place here but by the numbers in [`live`](crate::live).
+pub static PATCH_PARAMS: &[ParamSpec] = &[INSTRUMENT_GAIN, OVERSAMPLING];
 
 /// A macro's value.
 pub const MACRO_VALUE: ParamSpec = ParamSpec::float("macro", "Macro", 0.0, 1.0, 0.0);
@@ -1158,6 +1392,12 @@ fn param_json(spec: &ParamSpec) -> Value {
     if let Some(port) = spec.modulated_by {
         param["modulated_by"] = json!(port.name());
     }
+    if spec.fresh.is_some() {
+        param["fresh"] = spec.fresh_value();
+    }
+    if spec.rebuild {
+        param["rebuild"] = json!(true);
+    }
     param
 }
 
@@ -1210,6 +1450,7 @@ pub fn catalog_json() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio_engine::patch::LimiterState;
     use crate::audio_engine::patch::{
         BitcrusherState, ChorusState, CompressorState, ConvolverState, DelayState, FilterState,
         GlideState, LfoState, NoiseState, ReverbState, SamplerState, SaturationState,
@@ -1217,7 +1458,8 @@ mod tests {
     };
     use crate::audio_engine::patch_loader::NODE_CREATION_ORDER;
     use crate::nodes::{
-        AnalogOscillatorStateUpdate, EnvelopeConfig, WavetableOscillatorStateUpdate,
+        AnalogOscillatorStateUpdate, EnvelopeConfig, OscillatorState,
+        WavetableOscillatorStateUpdate,
     };
     use serde::de::DeserializeOwned;
     use serde::Serialize;
@@ -1249,8 +1491,8 @@ mod tests {
 
     #[test]
     fn every_param_key_is_a_field_of_its_state_struct() {
-        check_state::<AnalogOscillatorStateUpdate>("oscillator");
-        check_state::<WavetableOscillatorStateUpdate>("wavetable_oscillator");
+        check_state::<OscillatorState<AnalogOscillatorStateUpdate>>("oscillator");
+        check_state::<OscillatorState<WavetableOscillatorStateUpdate>>("wavetable_oscillator");
         check_state::<EnvelopeConfig>("envelope");
         check_state::<LfoState>("lfo");
         check_state::<FilterState>("filter");
@@ -1261,6 +1503,7 @@ mod tests {
         check_state::<ReverbState>("freeverb");
         check_state::<ConvolverState>("convolver");
         check_state::<CompressorState>("compressor");
+        check_state::<LimiterState>("limiter");
         check_state::<SaturationState>("saturation");
         check_state::<BitcrusherState>("bitcrusher");
         check_state::<NoiseState>("noise");
@@ -1284,11 +1527,13 @@ mod tests {
         }
         let order: Vec<_> = NODES.iter().map(|n| n.type_name).collect();
         assert_eq!(order, NODE_CREATION_ORDER, "same order as the loader");
+        let names: BTreeSet<_> = all_specs().map(|n| n.type_name).collect();
+        assert_eq!(names.len(), all_specs().count(), "a type name twice");
     }
 
     #[test]
     fn the_eight_effects_are_the_default_chain() {
-        let names: Vec<_> = EFFECTS.iter().map(|e| e.type_name).collect();
+        let names: Vec<_> = DEFAULT_CHAIN.iter().map(|e| e.type_name).collect();
         assert_eq!(
             names,
             [
@@ -1303,7 +1548,7 @@ mod tests {
             ]
         );
         for (i, effect) in EFFECTS.iter().enumerate() {
-            assert_eq!(effect.slot, Some(i));
+            assert_eq!(effect.slot, (i < DEFAULT_CHAIN.len()).then_some(i));
             assert!(effect.is_effect());
             assert!(effect.inputs.is_empty() && effect.outputs.is_empty());
         }
@@ -1346,7 +1591,10 @@ mod tests {
         use crate::audio_engine::native::AudioEngine;
         let engine = AudioEngine::new(48_000.0, 1);
         let kinds = engine.effect_kinds();
-        let expected: Vec<_> = EFFECTS.iter().map(|e| e.type_name.to_string()).collect();
+        let expected: Vec<_> = DEFAULT_CHAIN
+            .iter()
+            .map(|e| e.type_name.to_string())
+            .collect();
         assert_eq!(kinds, expected);
     }
 
@@ -1406,6 +1654,32 @@ mod tests {
                         spec.type_name,
                         p.key,
                         port
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn modules_follow_the_rules() {
+        for module in VOICE_MODULES.iter().chain(EFFECT_MODULES) {
+            let spec = &module.spec;
+            let name = spec.type_name;
+            assert_eq!(spec.state_map, Some(crate::modules::STATE_MAP), "{name}");
+            assert_eq!(spec.params[0].key, "active", "{name}");
+            assert_eq!(spec.params[0].kind, ParamKind::Bool, "{name}");
+            for p in spec.params {
+                // A patch keeps the node's id beside its parameters.
+                assert_ne!(p.key, "id", "{name}");
+                if p.curve == Curve::Log {
+                    assert!(p.min > 0.0, "{name}.{}: a log range starts above 0", p.key);
+                }
+                for at in [0.0, 0.3, 1.0] {
+                    let back = p.position(p.value_at(at));
+                    assert!(
+                        p.min == p.max || (back - at).abs() < 1e-5,
+                        "{name}.{}",
+                        p.key
                     );
                 }
             }
@@ -1493,7 +1767,7 @@ mod tests {
         assert_eq!(filter_type["options"][0], "LowPass");
         assert_eq!(filter_type["default"], 0);
         let effects = json["effects"].as_array().unwrap();
-        assert_eq!(effects.len(), 8);
+        assert_eq!(effects.len(), EFFECTS.len());
         assert_eq!(effects[0]["default_id"], "10000");
         assert_eq!(effects[7]["default_id"], "10007");
         assert_eq!(effects[0]["category"], "effect");

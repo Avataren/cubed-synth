@@ -28,6 +28,8 @@ pub struct Biquad {
     pub frequency: f32,
     pub q: f32,
     pub gain_db: f32,
+    /// The gain the last design had, as a factor, and its square root.
+    gain: (f32, f64, f64),
     b0: f32,
     b1: f32,
     b2: f32,
@@ -53,6 +55,7 @@ impl Biquad {
             frequency: frequency.clamp(10.0, sample_rate * 0.4999),
             q: q.max(0.01),
             gain_db,
+            gain: (0.0, 1.0, 1.0),
             b0: 1.0,
             b1: 0.0,
             b2: 0.0,
@@ -83,17 +86,49 @@ impl Biquad {
         }
     }
 
+    /// [`update_coefficients`](Self::update_coefficients), taking them from
+    /// `twin` when they are the same (the stages of a cascade, whose gains only
+    /// matter to a shelf or a peak).
+    pub fn update_coefficients_from(&mut self, twin: &Biquad) {
+        let gain_matters = matches!(
+            self.filter_type,
+            FilterType::Peaking | FilterType::LowShelf | FilterType::HighShelf
+        );
+        if self.filter_type == twin.filter_type
+            && self.sample_rate == twin.sample_rate
+            && self.frequency == twin.frequency
+            && self.q == twin.q
+            && (!gain_matters || self.gain_db == twin.gain_db)
+        {
+            (self.b0, self.b1, self.b2) = (twin.b0, twin.b1, twin.b2);
+            (self.a1, self.a2) = (twin.a1, twin.a2);
+        } else {
+            self.update_coefficients();
+        }
+    }
+
     pub fn update_coefficients(&mut self) {
         let sr64 = self.sample_rate as f64;
         let freq64 = self.frequency.clamp(1.0, self.sample_rate * 0.49999) as f64;
         let q64 = self.q.max(0.001) as f64;
-        let gain_db64 = self.gain_db as f64;
-        let a_lin64 = 10.0_f64.powf(gain_db64 / 20.0);
-        let a_sqrt64 = 10.0_f64.powf(gain_db64 / 40.0);
+        // Only the shelves and the peak have a gain.
+        if self.gain_db != self.gain.0
+            && matches!(
+                self.filter_type,
+                FilterType::Peaking | FilterType::LowShelf | FilterType::HighShelf
+            )
+        {
+            let gain_db64 = self.gain_db as f64;
+            self.gain = (
+                self.gain_db,
+                10.0_f64.powf(gain_db64 / 20.0),
+                10.0_f64.powf(gain_db64 / 40.0),
+            );
+        }
+        let (_, a_lin64, a_sqrt64) = self.gain;
 
         let omega64 = 2.0 * PI64 * freq64 / sr64;
-        let sn64 = omega64.sin();
-        let cs64 = omega64.cos();
+        let (sn64, cs64) = omega64.sin_cos();
         let alpha64 = sn64 / (2.0 * q64);
         let two_cs64 = 2.0 * cs64;
 
@@ -263,6 +298,251 @@ impl Biquad {
         self.y1 = 0.0;
         self.y2 = 0.0;
     }
+
+    fn coefs(&self) -> [f32; 5] {
+        [self.b0, self.b1, self.b2, self.a1, self.a2]
+    }
+
+    fn state(&self) -> [f32; 4] {
+        [self.x1, self.x2, self.y1, self.y2]
+    }
+
+    fn set_state(&mut self, state: [f32; 4]) {
+        [self.x1, self.x2, self.y1, self.y2] = state;
+    }
+
+    /// The sum of what the filter remembers: not finite if any of it is not.
+    pub(crate) fn state_sum(&self) -> f32 {
+        self.state().iter().sum()
+    }
+
+    /// Whether the coefficients are those of this design, near enough.
+    pub(crate) fn is_at(
+        &self,
+        filter_type: FilterType,
+        sample_rate: f32,
+        frequency: f32,
+        q: f32,
+        gain_db: f32,
+    ) -> bool {
+        self.sample_rate == sample_rate
+            && near(self.frequency, frequency)
+            && near(self.q, q)
+            && self.filter_type == filter_type
+            && near(self.gain_db, gain_db)
+    }
+
+    /// A new design, the sound going on.
+    pub(crate) fn redesign(
+        &mut self,
+        filter_type: FilterType,
+        sample_rate: f32,
+        frequency: f32,
+        q: f32,
+        gain_db: f32,
+    ) {
+        self.filter_type = filter_type;
+        self.sample_rate = sample_rate;
+        self.frequency = frequency;
+        self.q = q;
+        self.gain_db = gain_db;
+        self.update_coefficients();
+    }
+
+    /// [`process`](Self::process) for a block, in place.
+    pub(crate) fn run(&mut self, block: &mut [f32]) {
+        let (coefs, mut state) = (self.coefs(), self.state());
+        for x in block {
+            *x = tick(coefs, &mut state, *x);
+        }
+        self.set_state(state);
+    }
+
+    /// The same with a design per frame.
+    pub(crate) fn run_moving(&mut self, designs: &Designs, block: &mut [f32]) {
+        let mut state = self.state();
+        for (i, x) in block.iter_mut().enumerate().take(DESIGN_FRAMES) {
+            *x = tick(designs.at(i), &mut state, *x);
+        }
+        self.set_state(state);
+        self.take_last(designs, block.len());
+    }
+
+    /// Ends a block of moving designs: the last one is the filter's.
+    fn take_last(&mut self, designs: &Designs, frames: usize) {
+        if let Some(last) = frames.min(DESIGN_FRAMES).checked_sub(1) {
+            [self.b0, self.b1, self.b2, self.a1, self.a2] = designs.at(last);
+            self.frequency = designs.frequency[last];
+            self.q = designs.q[last];
+        }
+    }
+}
+
+/// A design closer to the wanted one than this (in Hz, Q and dB) is kept.
+const NEAR: f32 = 1e-4;
+
+#[inline(always)]
+fn near(a: f32, b: f32) -> bool {
+    // Not `<=`: a NaN leaves the design as it is.
+    !((a - b).abs() > NEAR)
+}
+
+/// One sample through a direct form 1 section.
+#[inline(always)]
+fn tick([b0, b1, b2, a1, a2]: [f32; 5], [x1, x2, y1, y2]: &mut [f32; 4], x: f32) -> f32 {
+    let output = b0 * x + b1 * *x1 + b2 * *x2 - a1 * *y1 - a2 * *y2;
+    *x2 = *x1;
+    *x1 = x;
+    *y2 = *y1;
+    *y1 = if output.abs() < 1e-18 { 0.0 } else { output };
+    *y1
+}
+
+/// How many frames [`Designs`] holds.
+pub(crate) const DESIGN_FRAMES: usize = 128;
+
+/// The designs of a filter whose cutoff or resonance moves within a block, one
+/// per frame: what [`Biquad::update_coefficients`] gives, to the bit, for a
+/// fraction of its cost. For the types without a gain.
+pub(crate) struct Designs {
+    /// In: the cutoff (Hz) and the Q per frame.
+    pub frequency: [f32; DESIGN_FRAMES],
+    pub q: [f32; DESIGN_FRAMES],
+    b0: [f32; DESIGN_FRAMES],
+    a1: [f32; DESIGN_FRAMES],
+    a2: [f32; DESIGN_FRAMES],
+    /// b1 is so many times b0 and a1, b2 so many times b0.
+    b1_of: (f32, f32),
+    b2_of: f32,
+}
+
+impl Designs {
+    pub fn new() -> Designs {
+        Designs {
+            frequency: [0.0; DESIGN_FRAMES],
+            q: [0.0; DESIGN_FRAMES],
+            b0: [0.0; DESIGN_FRAMES],
+            a1: [0.0; DESIGN_FRAMES],
+            a2: [0.0; DESIGN_FRAMES],
+            b1_of: (0.0, 0.0),
+            b2_of: 0.0,
+        }
+    }
+
+    /// Whether [`work_out`](Self::work_out) knows the type.
+    pub fn knows(filter_type: FilterType) -> bool {
+        matches!(
+            filter_type,
+            FilterType::LowPass | FilterType::HighPass | FilterType::BandPass | FilterType::Notch
+        )
+    }
+
+    #[inline(always)]
+    fn at(&self, i: usize) -> [f32; 5] {
+        let (b0, a1) = (self.b0[i], self.a1[i]);
+        let b1 = b0 * self.b1_of.0 + a1 * self.b1_of.1;
+        [b0, b1, b0 * self.b2_of, a1, self.a2[i]]
+    }
+
+    /// Works out the first `frames` designs from `frequency` and `q`.
+    pub fn work_out(&mut self, filter_type: FilterType, sample_rate: f32, frames: usize) {
+        let frames = frames.min(DESIGN_FRAMES);
+        (self.b1_of, self.b2_of) = match filter_type {
+            FilterType::HighPass => ((-2.0, 0.0), 1.0),
+            FilterType::BandPass => ((0.0, 0.0), -1.0),
+            FilterType::Notch => ((0.0, 1.0), 1.0),
+            _ => ((2.0, 0.0), 1.0),
+        };
+        // b0 over 2Q is the square of the half angle's sine or cosine, alpha, or 1.
+        let sure = match filter_type {
+            FilterType::HighPass => {
+                self.pass(sample_rate, frames, |_, cos, _, two_q| cos * cos * two_q)
+            }
+            FilterType::BandPass => self.pass(sample_rate, frames, |_, _, sin_w, _| sin_w),
+            FilterType::Notch => self.pass(sample_rate, frames, |_, _, _, two_q| two_q),
+            _ => self.pass(sample_rate, frames, |sin, _, _, two_q| sin * sin * two_q),
+        };
+        if !sure {
+            for i in 0..frames {
+                let exact =
+                    Biquad::new(filter_type, sample_rate, self.frequency[i], self.q[i], 0.0);
+                (self.b0[i], self.a1[i], self.a2[i]) = (exact.b0, exact.a1, exact.a2);
+            }
+        }
+    }
+
+    /// The cookbook's formulas over 2Q (so there is one division a frame), written
+    /// to vectorize. `numerator` takes the sine and cosine of half the angle, the
+    /// sine of the angle, and 2Q.
+    ///
+    /// The sines here and the library's differ in the last bit now and then, which
+    /// only shows where a coefficient lies within that much of the middle between
+    /// two `f32`s. False if one does (about one block in ten thousand).
+    #[inline(always)]
+    fn pass(
+        &mut self,
+        sample_rate: f32,
+        frames: usize,
+        numerator: impl Fn(f64, f64, f64, f64) -> f64,
+    ) -> bool {
+        /// More than ten times what the two ways can differ by.
+        const DOUBT: f64 = 2e-14;
+        let rate = sample_rate as f64;
+        let highest = sample_rate * 0.49999;
+        let mut unsure = 0;
+        for i in 0..frames {
+            let frequency = self.frequency[i].max(1.0).min(highest) as f64;
+            let two_q = 2.0 * self.q[i].max(0.001) as f64;
+            let (sin, cos) = sin_cos_quarter(2.0 * PI64 * frequency / rate / 2.0);
+            let sin_w = 2.0 * sin * cos;
+            let cos_w = 1.0 - 2.0 * sin * sin;
+            let scale = 1.0 / (two_q + sin_w);
+            let b0 = numerator(sin, cos, sin_w, two_q) * scale;
+            let a1 = -2.0 * cos_w * two_q * scale;
+            let a2 = (two_q - sin_w) * scale;
+            let (b0_low, b0_high) = ((b0 - b0 * DOUBT) as f32, (b0 + b0 * DOUBT) as f32);
+            let (a1_low, a1_high) = ((a1 - DOUBT) as f32, (a1 + DOUBT) as f32);
+            let (a2_low, a2_high) = ((a2 - DOUBT) as f32, (a2 + DOUBT) as f32);
+            unsure |= b0_low.to_bits() ^ b0_high.to_bits();
+            unsure |= a1_low.to_bits() ^ a1_high.to_bits();
+            unsure |= a2_low.to_bits() ^ a2_high.to_bits();
+            (self.b0[i], self.a1[i], self.a2[i]) = (b0_low, a1_low, a2_low);
+        }
+        unsure == 0
+    }
+}
+
+/// The sine and cosine of `x` in 0..PI/2, within an ulp or so (fdlibm's kernels,
+/// the angle taken from the nearer end).
+#[inline(always)]
+fn sin_cos_quarter(x: f64) -> (f64, f64) {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+    /// What PI/2 is more than its f64.
+    const PI_2_REST: f64 = 6.123_233_995_736_766e-17;
+    let upper = x > FRAC_PI_4;
+    let y = if upper {
+        (FRAC_PI_2 - x) + PI_2_REST
+    } else {
+        x
+    };
+    let z = y * y;
+    let s = -2.505_076_025_340_686_3e-8 + z * 1.589_690_995_211_55e-10;
+    let s = 2.755_731_370_707_006_8e-6 + z * s;
+    let s = -1.984_126_982_985_795e-4 + z * s;
+    let s = 8.333_333_333_322_49e-3 + z * s;
+    let s = -1.666_666_666_666_663_2e-1 + z * s;
+    let s = y + y * z * s;
+    let c = 2.087_572_321_298_175e-9 + z * -1.135_964_755_778_819_5e-11;
+    let c = -2.755_731_435_139_066_3e-7 + z * c;
+    let c = 2.480_158_728_947_673e-5 + z * c;
+    let c = -1.388_888_888_887_411e-3 + z * c;
+    let c = 4.166_666_666_666_66e-2 + z * c;
+    let c = 1.0 - 0.5 * z + z * z * c;
+    if upper {
+        (c, s)
+    } else {
+        (s, c)
+    }
 }
 
 impl Filter for Biquad {
@@ -309,6 +589,33 @@ impl CascadedBiquad {
             first: Biquad::new(filter_type, sample_rate, frequency, q_stage, gain_db1),
             second: Biquad::new(filter_type, sample_rate, frequency, q_stage, gain_db2),
         }
+    }
+}
+
+impl CascadedBiquad {
+    /// Both stages over a block, in place. One loop: the second stage works on a
+    /// sample while the first is at the next.
+    pub(crate) fn run(&mut self, block: &mut [f32]) {
+        let (coefs1, coefs2) = (self.first.coefs(), self.second.coefs());
+        let (mut state1, mut state2) = (self.first.state(), self.second.state());
+        for x in block {
+            *x = tick(coefs2, &mut state2, tick(coefs1, &mut state1, *x));
+        }
+        self.first.set_state(state1);
+        self.second.set_state(state2);
+    }
+
+    /// The same with a design per frame, one for both stages.
+    pub(crate) fn run_moving(&mut self, designs: &Designs, block: &mut [f32]) {
+        let (mut state1, mut state2) = (self.first.state(), self.second.state());
+        for (i, x) in block.iter_mut().enumerate().take(DESIGN_FRAMES) {
+            let coefs = designs.at(i);
+            *x = tick(coefs, &mut state2, tick(coefs, &mut state1, *x));
+        }
+        self.first.set_state(state1);
+        self.second.set_state(state2);
+        self.first.take_last(designs, block.len());
+        self.second.take_last(designs, block.len());
     }
 }
 

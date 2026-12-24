@@ -41,6 +41,8 @@ pub struct PatchInfo {
     pub daw_voices: usize,
     /// The longest envelope release in milliseconds, plus the DAW's 100 ms
     /// buffer when above 0 (`PooledInstrument.maxReleaseTimeMs`); 0 for none.
+    /// A string or a comb that no envelope closes rings on by itself: longer
+    /// than any release, it is what counts.
     pub max_release_ms: f64,
     /// Whether any glide is active with a time above 0 (the DAW's
     /// `hasActivePortamento`): a portamento instrument does not pulse its gate
@@ -89,6 +91,7 @@ impl PatchInfo {
                 }
             }
         }
+        max_release_ms = max_release_ms.max(own_ring(state) * 1000.0);
         if max_release_ms > 0.0 {
             max_release_ms += 100.0;
         }
@@ -169,6 +172,149 @@ fn repeats_to_silence(feedback: f64) -> f64 {
 
 fn field(v: &Value, key: &str) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// The seconds a loop that keeps `gain` of the sound each round, `rounds` times a
+/// second, takes to fall 60 dB.
+fn loop_ring(gain: f64, rounds: f64) -> f64 {
+    let gain = gain.clamp(0.0, 0.995);
+    if gain <= 0.0 {
+        0.0
+    } else {
+        DECAY_60_DB.ln() / gain.ln() / rounds.max(1.0)
+    }
+}
+
+/// How long the filter with this state rings by itself: a comb.
+fn filter_ring(state: &Value) -> f64 {
+    const COMB: f64 = 7.0;
+    if field(state, "filter_type") != COMB {
+        return 0.0;
+    }
+    // A comb that follows the keys rings longer the lower the note: as if for an
+    // A two octaves under the one it is tuned at.
+    let tracking = field(state, "keytracking").clamp(0.0, 1.0);
+    let pitch = field(state, "comb_frequency") * (1.0 - 0.75 * tracking);
+    loop_ring(field(state, "resonance"), pitch)
+}
+
+/// How long the module of this type and state rings by itself. One that does says
+/// so with a parameter in seconds: `release`, after the gate, or else a `decay` (or
+/// several, `noise_decay`) from the start of the note.
+fn module_ring(node_type: &str, state: &Value) -> f64 {
+    let Some(settings) = state.as_object() else {
+        return 0.0;
+    };
+    if node_type == "zdf_filter" {
+        // Its two combs: 10 ms to 30 s over the range of the resonance.
+        return if field(state, "model") >= 4.0 {
+            0.01 * (11.55 * field(state, "resonance").clamp(0.0, 1.0)).exp2()
+        } else {
+            0.0
+        };
+    }
+    let undamped = settings.get("damper").is_some_and(|d| !truthy(d));
+    match settings.get("release").and_then(Value::as_f64) {
+        Some(release) if !undamped => release,
+        _ => settings
+            .iter()
+            .filter(|(key, _)| *key == "decay" || key.ends_with("_decay"))
+            .filter_map(|(_, value)| value.as_f64())
+            .fold(0.0, f64::max),
+    }
+}
+
+/// How long a voice is heard after its gate through what rings in it, in seconds
+/// (at most 10; 0 when nothing does, or an envelope closes behind it). An estimate:
+/// it decides when a released voice counts as free, not when it stops.
+fn own_ring(state: &Value) -> f64 {
+    const GAIN: u64 = 17;
+    let layout = state.get("layout");
+    let voice = layout.and_then(|l| {
+        l.get("canonicalVoice")
+            .filter(|v| v.is_object())
+            .or_else(|| l.get("voices")?.get(0))
+    });
+    let Some(nodes) = voice
+        .and_then(|v| v.get("nodes"))
+        .and_then(Value::as_object)
+    else {
+        return 0.0;
+    };
+    let of = |map: &str, id: &str| state.get(map).and_then(|m| m.get(id));
+    let mut ringing = Vec::new();
+    for (node_type, list) in nodes {
+        for id in list.as_array().into_iter().flatten().filter_map(id_of) {
+            let ring = match of("filters", id).or_else(|| of("modules", id)) {
+                Some(s) if s.get("active").is_some_and(|a| !truthy(a)) => 0.0,
+                Some(s) if node_type == "filter" => filter_ring(s),
+                Some(s) => module_ring(node_type, s),
+                None => 0.0,
+            };
+            if ring > 0.0 && ring.is_finite() {
+                ringing.push((id, ring));
+            }
+        }
+    }
+    if ringing.is_empty() {
+        return 0.0;
+    }
+
+    let edges: Vec<(&str, &str, bool)> = voice
+        .and_then(|v| v.get("connections"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let from = c.get("fromId").and_then(Value::as_str)?;
+            let to = c.get("toId").and_then(Value::as_str)?;
+            // An envelope that multiplies a node's level (`VCA`, 0).
+            let closes = c.get("target").and_then(Value::as_u64) == Some(GAIN)
+                && c.get("modulationType").and_then(Value::as_i64) == Some(0)
+                && of("envelopes", from).is_some_and(|e| e.get("active").is_none_or(truthy));
+            Some((from, to, closes))
+        })
+        .collect();
+    let closed = |id: &str| edges.iter().any(|(_, to, closes)| *closes && *to == id);
+    let mixers: Vec<&str> = nodes
+        .get("mixer")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(id_of)
+        .collect();
+    // Whether the sound of a node gets out: along the wires, not through a level
+    // that an envelope closes.
+    let heard = |start: &str| {
+        let mut reached = vec![start];
+        let mut next = 0;
+        while let Some(&node) = reached.get(next) {
+            next += 1;
+            // (The classic filter has no level to close.)
+            if closed(node) && of("filters", node).is_none() {
+                continue;
+            }
+            if mixers.contains(&node) {
+                return true;
+            }
+            for (_, to, _) in edges.iter().filter(|(from, _, _)| *from == node) {
+                if !reached.contains(to) {
+                    reached.push(to);
+                }
+            }
+        }
+        false
+    };
+    ringing
+        .into_iter()
+        .filter(|(id, _)| heard(id))
+        .map(|(_, ring)| ring)
+        .fold(0.0, f64::max)
+        .min(MAX_EFFECT_TAIL_S)
+}
+
+fn id_of(node: &Value) -> Option<&str> {
+    node.get("id").and_then(Value::as_str)
 }
 
 /// The longest tail of the patch's active effects (the DAW's fixed chain:

@@ -1,6 +1,7 @@
+use super::oversample::{self, Oversampler, VoiceBlock};
 use super::patch::{AudioAsset, PatchFile, VoiceLayout as PatchVoiceLayout};
 use super::patch_loader::{
-    filter_type_from_i32, find_node_id, for_each_node_in_creation_order,
+    check_size, filter_type_from_i32, find_node_id, for_each_node_in_creation_order,
     modulation_transform_from_i32, modulation_type_from_i32, parse_audio_asset_id, parse_node_id,
     port_id_from_u32, source_port,
 };
@@ -12,13 +13,14 @@ use crate::impulse_generator::ImpulseResponseGenerator;
 use crate::nodes::morph_wavetable::{
     MipmappedWavetable, WavetableMorphCollection, WavetableSynthBank,
 };
+use crate::nodes::LimiterMode;
 use crate::nodes::{
     generate_mipmapped_bank_dynamic, AnalogOscillator, AnalogOscillatorStateUpdate,
     ArpeggiatorGenerator, Bitcrusher, Chorus, Compressor, Convolver, Delay, Envelope,
-    EnvelopeConfig, FilterCollection, FilterSlope, Freeverb, GateMixer, Glide, GlobalFrequencyNode,
-    GlobalVelocityNode, Lfo, LfoLoopMode, LfoRetriggerMode, LfoWaveform, Limiter, Mixer,
-    NoiseGenerator, NoiseType, NoiseUpdate, SampleData, Sampler, SamplerLoopMode,
-    SamplerTriggerMode, Saturation, Waveform, WavetableBank, WavetableOscillator,
+    EnvelopeConfig, FilterCollection, FilterResponse, FilterSlope, Freeverb, GateMixer, Glide,
+    GlobalFrequencyNode, GlobalVelocityNode, Lfo, LfoLoopMode, LfoRetriggerMode, LfoWaveform,
+    Limiter, Mixer, NoiseGenerator, NoiseType, NoiseUpdate, OscillatorTone, SampleData, Sampler,
+    SamplerLoopMode, SamplerTriggerMode, Saturation, Waveform, WavetableBank, WavetableOscillator,
     WavetableOscillatorStateUpdate,
 };
 use crate::traits::{AudioNode, PortId};
@@ -51,10 +53,11 @@ fn log_console(_message: &str) {}
 fn import_wav_hound_reader<R: std::io::Read>(
     reader: R,
     base_size: usize,
+    oversampling: usize,
 ) -> Result<WavetableMorphCollection, Box<dyn Error>> {
     let mut wav_reader = hound::WavReader::new(reader)?;
     let spec = wav_reader.spec();
-    let sample_rate = spec.sample_rate as f32;
+    let sample_rate = spec.sample_rate as f32 * oversampling as f32;
 
     // Read samples from the WAV (handling various bit depths/formats).
     let samples = read_wav_samples_f32(&mut wav_reader)?;
@@ -119,6 +122,12 @@ struct JsEnvelopeConfig {
     decay_curve: f32,
     #[serde(rename = "releaseCurve")]
     release_curve: f32,
+    #[serde(default)]
+    shape: u8,
+    #[serde(default)]
+    delay: f32,
+    #[serde(default)]
+    hold: f32,
 }
 impl From<JsEnvelopeConfig> for EnvelopeConfig {
     fn from(js_conf: JsEnvelopeConfig) -> Self {
@@ -132,6 +141,10 @@ impl From<JsEnvelopeConfig> for EnvelopeConfig {
             release_curve: js_conf.release_curve,
             attack_smoothing_samples: 16, // a sensible default
             active: js_conf.active,
+            shape: js_conf.shape,
+            delay: js_conf.delay,
+            hold: js_conf.hold,
+            ..Default::default()
         }
     }
 }
@@ -193,6 +206,10 @@ impl From<ModulationType> for WasmModulationType {
 pub struct AudioEngine {
     voices: Vec<Voice>,
     sample_rate: f32,
+    /// The rate the voices run at: `sample_rate`, or a multiple of it.
+    voice_rate: f32,
+    /// The voices' way down from `voice_rate`, when it is a multiple.
+    oversampler: Option<Oversampler>,
     num_voices: usize,
     wavetable_synthbank: Rc<RefCell<WavetableSynthBank>>,
     wavetable_banks: Arc<FxHashMap<Waveform, Arc<WavetableBank>>>,
@@ -332,52 +349,19 @@ impl AudioEngine {
     #[cfg_attr(feature = "wasm", wasm_bindgen(constructor))]
     pub fn new(sample_rate: f32) -> Self {
         let num_voices = 8;
-        let max_table_size = 2048;
         let buffer_size = 128;
         log_console(&format!(
             "INITIALIZING AUDIO ENGINE WITH {} VOICES",
             num_voices
         ));
-        log_console("Creating WavetableSynthBank");
-        let wavetable_synthbank = Rc::new(RefCell::new(WavetableSynthBank::new(sample_rate)));
-        let mut banks = FxHashMap::default();
-        log_console("Creating Sine");
-        banks.insert(
-            Waveform::Sine,
-            Arc::new(
-                WavetableBank::new(Waveform::Sine, max_table_size, sample_rate)
-                    .expect("Failed to create Sine wavetable bank"),
-            ),
-        );
-        log_console("Creating Saw");
-        banks.insert(
-            Waveform::Saw,
-            Arc::new(
-                WavetableBank::new(Waveform::Saw, max_table_size, sample_rate)
-                    .expect("Failed to create Saw wavetable bank"),
-            ),
-        );
-        banks.insert(
-            Waveform::Square,
-            Arc::new(
-                WavetableBank::new(Waveform::Square, max_table_size, sample_rate)
-                    .expect("Failed to create Square wavetable bank"),
-            ),
-        );
-        banks.insert(
-            Waveform::Triangle,
-            Arc::new(
-                WavetableBank::new(Waveform::Triangle, max_table_size, sample_rate)
-                    .expect("Failed to create Triangle wavetable bank"),
-            ),
-        );
-
         Self {
             voices: Vec::new(),
             sample_rate,
+            voice_rate: sample_rate,
+            oversampler: None,
             num_voices,
-            wavetable_synthbank,
-            wavetable_banks: Arc::new(banks),
+            wavetable_synthbank: Rc::new(RefCell::new(WavetableSynthBank::new(sample_rate))),
+            wavetable_banks: crate::nodes::basic_banks(sample_rate),
             effect_stack: EffectStack::new(buffer_size),
             ir_generator: ImpulseResponseGenerator::new(sample_rate),
             cpu_time_accum: 0.0,
@@ -394,6 +378,7 @@ impl AudioEngine {
     #[cfg_attr(feature = "wasm", wasm_bindgen)]
     pub fn init(&mut self, sample_rate: f32, num_voices: usize) {
         self.sample_rate = sample_rate;
+        self.set_oversampling(1);
         self.num_voices = num_voices;
 
         self.voices = (0..num_voices)
@@ -410,6 +395,33 @@ impl AudioEngine {
         self.add_bitcrusher(12, 4, 0.5, false).unwrap();
         //self.add_hall_reverb(2.0, 0.8, sample_rate).unwrap();
         log_console("plate reverb added");
+    }
+
+    /// Puts the voices, which must be built after this, at the rate a patch that
+    /// asks for `requested` times gets on this device.
+    fn set_oversampling(&mut self, requested: usize) {
+        let factor = oversample::factor_at(requested, self.sample_rate);
+        self.oversampler = Oversampler::new(factor, self.block_size);
+        let voice_rate = self.sample_rate * factor as f32;
+        if voice_rate != self.voice_rate {
+            self.voice_rate = voice_rate;
+            self.wavetable_banks = crate::nodes::basic_banks(voice_rate);
+            self.wavetable_synthbank = Rc::new(RefCell::new(WavetableSynthBank::new(voice_rate)));
+        }
+    }
+
+    /// How many times the device's rate the voices run at: the patch's
+    /// `oversampling`, or less where the device's rate is high enough by itself.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn oversampling(&self) -> usize {
+        self.oversampler.as_ref().map_or(1, Oversampler::factor)
+    }
+
+    /// How many frames after its gate an oversampled patch's note comes out, on
+    /// top of what the patch itself takes: 23 at 2x, 26 at 4x, 0 without.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn voice_latency_frames(&self) -> usize {
+        oversample::latency(self.oversampling())
     }
 
     #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = initWithPatch))]
@@ -517,6 +529,8 @@ impl AudioEngine {
                         rise_time: None,
                         fall_time: None,
                         active: false,
+                        mode: crate::nodes::GLIDE_CLASSIC,
+                        legato: true,
                     },
                 );
             }
@@ -527,18 +541,13 @@ impl AudioEngine {
         if voice_count == 0 {
             return Err(JsValue::from_str("Patch contains no voices"));
         }
+        check_size(&patch.synth_state, voice_count).map_err(|e| JsValue::from_str(&e))?;
 
         self.num_voices = voice_count;
+        self.set_oversampling(oversample::sanitize(patch.synth_state.oversampling));
         self.voices = (0..voice_count)
-            .map(|id| Voice::new(id, self.block_size))
+            .map(|id| Voice::new_empty(id, self.block_size))
             .collect();
-
-        for voice in &mut self.voices {
-            voice.clear();
-            voice.graph.global_frequency_node = None;
-            voice.graph.global_velocity_node = None;
-            voice.graph.global_gatemixer_node = None;
-        }
 
         self.effect_stack = EffectStack::new(self.block_size);
         self.ir_generator = ImpulseResponseGenerator::new(self.sample_rate);
@@ -555,8 +564,16 @@ impl AudioEngine {
             .canonical_voice()
             .ok_or_else(|| JsValue::from_str("Patch layout missing voice data"))?;
 
-        self.build_nodes_from_canonical_voice(canonical_voice)?;
-        self.connect_from_canonical_voice(canonical_voice)?;
+        for voice in &mut self.voices {
+            voice.graph.begin_edit();
+        }
+        let built = self
+            .build_nodes_from_canonical_voice(canonical_voice)
+            .and_then(|()| self.connect_from_canonical_voice(canonical_voice));
+        for voice in &mut self.voices {
+            voice.graph.end_edit();
+        }
+        built?;
 
         // DEBUG: inspect sampler-related connections after building from patch
         if let (Some(sampler_id_str), Some(filter_id_str)) = (
@@ -781,6 +798,11 @@ impl AudioEngine {
         };
         let voice_macro_stride = 4 * macro_buffer_len;
 
+        let mut oversampler = self.oversampler.as_mut();
+        if let Some(oversampler) = oversampler.as_deref_mut() {
+            oversampler.begin();
+        }
+
         // Process all voices and mix them
         for (i, voice) in self.voices.iter_mut().enumerate() {
             let gate_slice = if gate_buffer_len > 0 && i < param_voice_count {
@@ -816,7 +838,7 @@ impl AudioEngine {
             voice.current_velocity = velocity;
 
             // Update macro values
-            if macro_buffer_len > 0 && i < param_voice_count {
+            if macro_buffer_len > 0 && i < param_voice_count && oversampler.is_none() {
                 for macro_idx in 0..4 {
                     let macro_start = i * voice_macro_stride + (macro_idx * macro_buffer_len);
                     if macro_start + macro_buffer_len <= macro_values.len() {
@@ -826,8 +848,11 @@ impl AudioEngine {
                 }
             }
 
-            self.voice_left.fill(0.0);
-            self.voice_right.fill(0.0);
+            // Closed and rung out: only a free-running LFO has anything to do.
+            if gate <= 0.0 && !voice.is_active() {
+                voice.rest(oversampler.as_deref().map_or(1, Oversampler::factor));
+                continue;
+            }
 
             // Process voice audio
             let zero_gate = [0.0_f32];
@@ -842,6 +867,25 @@ impl AudioEngine {
             } else {
                 frequency_slice
             };
+
+            if let Some(oversampler) = oversampler.as_deref_mut() {
+                let macros_end = ((i + 1) * voice_macro_stride).min(macro_values.len());
+                let block = VoiceBlock {
+                    gates: gate_buffer,
+                    frequencies: frequency_buffer,
+                    macros: macro_values
+                        .get(i * voice_macro_stride..macros_end)
+                        .unwrap_or(&[]),
+                    macro_len: macro_buffer_len,
+                    gain,
+                    gain_lane: None,
+                };
+                oversampler.render_voice(voice, &block, None);
+                continue;
+            }
+
+            self.voice_left.fill(0.0);
+            self.voice_right.fill(0.0);
 
             voice.process_audio(
                 gate_buffer,
@@ -860,6 +904,10 @@ impl AudioEngine {
                 self.mix_left[i] += left * gain;
                 self.mix_right[i] += right * gain;
             }
+        }
+
+        if let Some(oversampler) = oversampler {
+            oversampler.finish(&mut self.mix_left, &mut self.mix_right);
         }
 
         // Process through effect stack
@@ -1001,14 +1049,10 @@ impl AudioEngine {
         let decay_time = decay_time.clamp(0.1, 10.0);
         let diffusion = diffusion.clamp(0.0, 1.0);
         // Generate plate reverb impulse response
-        let ir = self.ir_generator.plate(decay_time, diffusion);
+        let ir = self.ir_generator.plate_recipe(decay_time, diffusion);
 
-        if ir.is_empty() {
-            return Err(JsValue::from_str("Generated impulse response is empty"));
-        }
-
-        // Create convolver with bounds checking
-        let mut convolver = Convolver::new(ir, 128, sample_rate);
+        // Made when the convolver is switched on: few patches do.
+        let mut convolver = Convolver::from_recipe(ir, 128, sample_rate);
         convolver.set_wet_level(0.1);
         convolver.set_enabled(false);
         Ok(self.effect_stack.add_effect(Box::new(convolver)))
@@ -1143,15 +1187,22 @@ impl AudioEngine {
         let noise_node_id = NodeId::from_string(noise_id)
             .map_err(|e| JsValue::from_str(&format!("Invalid noise_id UUID: {}", e)))?;
 
+        let (opening, makeup) = oversample::noise_settings(
+            params.noise_type.into(),
+            params.cutoff,
+            self.oversampling(),
+        );
         for voice in &mut self.voices {
             if let Some(node) = voice.graph.get_node_mut(noise_node_id) {
                 if let Some(noise) = node.as_any_mut().downcast_mut::<NoiseGenerator>() {
+                    noise.set_makeup(makeup);
                     noise.update(NoiseUpdate {
                         noise_type: params.noise_type.into(),
-                        cutoff: params.cutoff * self.sample_rate,
+                        cutoff: opening * self.voice_rate,
                         gain: params.gain,
                         enabled: params.enabled,
                     });
+                    noise.set_cutoff_position(params.cutoff);
                 } else {
                     return Err(JsValue::from_str("Node is not a NoiseGenerator"));
                 }
@@ -1160,6 +1211,59 @@ impl AudioEngine {
             }
         }
         Ok(())
+    }
+
+    /// The quality of a noise node: 0 the classic sound, 1 the clean one. Every voice
+    /// gets noise of its own. The other updates of the node leave it as it is.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn update_noise_quality(&mut self, noise_id: &str, quality: u8) -> Result<(), JsValue> {
+        let noise_id = NodeId::from_string(noise_id)
+            .map_err(|e| JsValue::from_str(&format!("Invalid noise_id UUID: {}", e)))?;
+        for (index, voice) in self.voices.iter_mut().enumerate() {
+            let noise = voice
+                .graph
+                .get_node_mut(noise_id)
+                .and_then(|node| node.as_any_mut().downcast_mut::<NoiseGenerator>())
+                .ok_or_else(|| JsValue::from_str("Node is not a NoiseGenerator"))?;
+            noise.set_quality(quality, index, noise_id.0.as_u128());
+        }
+        Ok(())
+    }
+
+    /// The quality of a sampler: 0 the classic sound, 1 the sinc one. The other
+    /// updates of the node leave it as it is.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn update_sampler_quality(&mut self, sampler_id: &str, quality: u8) -> Result<(), JsValue> {
+        let sampler_id = NodeId::from_string(sampler_id)
+            .map_err(|e| JsValue::from_str(&format!("Invalid sampler_id UUID: {}", e)))?;
+        for voice in &mut self.voices {
+            let sampler = voice
+                .graph
+                .get_node_mut(sampler_id)
+                .and_then(|node| node.as_any_mut().downcast_mut::<Sampler>())
+                .ok_or_else(|| JsValue::from_str("Node is not a Sampler"))?;
+            sampler.set_quality(quality);
+        }
+        Ok(())
+    }
+
+    /// The quality of an oscillator, analog or wavetable (0 the classic sound, 1 the
+    /// clean one), and how far apart its unison voices pan (0 to 1). The other
+    /// updates of an oscillator leave them as they are.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn update_oscillator_tone(
+        &mut self,
+        oscillator_id: &str,
+        quality: u8,
+        unison_width: f32,
+    ) -> Result<(), JsValue> {
+        self.set_oscillator_tone(
+            oscillator_id,
+            OscillatorTone {
+                quality,
+                unison_width,
+            },
+        )
     }
 
     #[cfg_attr(feature = "wasm", wasm_bindgen)]
@@ -1245,6 +1349,9 @@ impl AudioEngine {
                         release_curve,
                         attack_smoothing_samples: 16,
                         active,
+                        // What the interface has no control for stays as the patch
+                        // has it.
+                        ..env.config().clone()
                     };
                     env.update_config(config);
                     env.set_active(active);
@@ -1360,7 +1467,7 @@ impl AudioEngine {
         let collection_name = format!("wt_{}", node_id);
         // Wrap the incoming data in a Cursor and call the hound helper.
         let cursor = Cursor::new(data);
-        let collection = import_wav_hound_reader(cursor, base_size)
+        let collection = import_wav_hound_reader(cursor, base_size, self.oversampling())
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         // Keep existing collections (including the default) and register this one by node.
         {
@@ -1368,7 +1475,7 @@ impl AudioEngine {
             if !bank.collections.contains_key("default") {
                 bank.add_collection(
                     "default",
-                    WavetableMorphCollection::generate_test_collection(self.sample_rate),
+                    WavetableMorphCollection::generate_test_collection(self.voice_rate),
                 );
             }
             bank.add_collection(&collection_name, collection);
@@ -1506,6 +1613,30 @@ impl AudioEngine {
             }
         } else {
             log_console(&format!("No effect found at index {}", effect_id));
+        }
+    }
+
+    /// Runs a saturation at `factor` times the sample rate: 2, or less for once.
+    pub fn update_saturation_oversampling(&mut self, node_id: usize, factor: u32) {
+        let effect = node_id
+            .checked_sub(EFFECT_NODE_ID_OFFSET)
+            .and_then(|index| self.effect_stack.effects.get_mut(index));
+        if let Some(saturation) =
+            effect.and_then(|effect| effect.node.as_any_mut().downcast_mut::<Saturation>())
+        {
+            saturation.set_oversampling(factor);
+        }
+    }
+
+    /// A bitcrusher's quantiser: 1 has a step at zero, 0 has none.
+    pub fn update_bitcrusher_quantizer(&mut self, node_id: usize, quantizer: u8) {
+        let effect = node_id
+            .checked_sub(EFFECT_NODE_ID_OFFSET)
+            .and_then(|index| self.effect_stack.effects.get_mut(index));
+        if let Some(bitcrusher) =
+            effect.and_then(|effect| effect.node.as_any_mut().downcast_mut::<Bitcrusher>())
+        {
+            bitcrusher.set_centered(quantizer == 1);
         }
     }
 
@@ -1690,13 +1821,61 @@ impl AudioEngine {
         }
     }
 
+    /// Runs `set` on the effect with this patch id, if it is a `T`.
+    fn with_effect<T: 'static>(&mut self, node_id: usize, set: impl FnOnce(&mut T)) {
+        let effect = node_id
+            .checked_sub(EFFECT_NODE_ID_OFFSET)
+            .and_then(|index| self.effect_stack.effects.get_mut(index))
+            .and_then(|effect| effect.node.as_any_mut().downcast_mut::<T>());
+        match effect {
+            Some(effect) => set(effect),
+            None => log_console(&format!("No such effect at id {}", node_id)),
+        }
+    }
+
+    /// The chorus's `mode`: 0 classic, 1 clean.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn set_chorus_mode(&mut self, node_id: usize, mode: u8) {
+        self.with_effect::<Chorus>(node_id, |chorus| chorus.set_clean(mode == 1));
+    }
+
+    /// The compressor's `mode`: 0 classic, 1 smooth.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn set_compressor_mode(&mut self, node_id: usize, mode: u8) {
+        self.with_effect::<Compressor>(node_id, |comp| comp.set_smooth(mode == 1));
+    }
+
+    /// Whether the reverb's damping sounds the same at every sample rate.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn set_reverb_rate_free(&mut self, node_id: usize, rate_free: bool) {
+        self.with_effect::<Freeverb>(node_id, |reverb| reverb.set_rate_free(rate_free));
+    }
+
+    /// `mode`: 0 classic, 1 brickwall, 2 true peak.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn update_limiter(
+        &mut self,
+        node_id: usize,
+        active: bool,
+        ceiling_db: f32,
+        release_ms: f32,
+        mode: u8,
+    ) {
+        self.with_effect::<Limiter>(node_id, |limiter| {
+            limiter.set_threshold_db(ceiling_db);
+            limiter.set_release_ms(release_ms);
+            limiter.set_mode(LimiterMode::from_index(mode as i32));
+            limiter.set_active(active);
+        });
+    }
+
     #[cfg_attr(feature = "wasm", wasm_bindgen)]
     pub fn create_envelope(&mut self) -> Result<JsValue, JsValue> {
         let envelope_id = NodeId::new();
         for voice in &mut self.voices {
             voice.graph.add_node_with_id(
                 envelope_id,
-                Box::new(Envelope::new(self.sample_rate, EnvelopeConfig::default())),
+                Box::new(Envelope::new(self.voice_rate, EnvelopeConfig::default())),
             );
         }
         let obj = js_sys::Object::new();
@@ -1714,7 +1893,7 @@ impl AudioEngine {
         let arp_id = NodeId::new();
         for voice in &mut self.voices {
             let mut arp = ArpeggiatorGenerator::new();
-            arp.create_test_pattern(self.sample_rate, 0.225);
+            arp.create_test_pattern(self.voice_rate, 0.225);
             voice.graph.add_node_with_id(arp_id, Box::new(arp));
 
             if let Some(gate_mixer_id) = voice.graph.global_gatemixer_node {
@@ -1751,7 +1930,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(lfo_id, Box::new(Lfo::new(self.sample_rate)));
+                .add_node_with_id(lfo_id, Box::new(Lfo::new(self.voice_rate)));
         }
         let obj = js_sys::Object::new();
         js_sys::Reflect::set(
@@ -1769,7 +1948,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(filter_id, Box::new(FilterCollection::new(self.sample_rate)));
+                .add_node_with_id(filter_id, Box::new(FilterCollection::new(self.voice_rate)));
         }
         Ok(filter_id.to_string())
     }
@@ -1780,7 +1959,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(noise_id, Box::new(NoiseGenerator::new(self.sample_rate)));
+                .add_node_with_id(noise_id, Box::new(NoiseGenerator::new(self.voice_rate)));
         }
         Ok(noise_id.to_string())
     }
@@ -1792,7 +1971,7 @@ impl AudioEngine {
             voice.graph.add_node_with_id(
                 osc_id,
                 Box::new(AnalogOscillator::new(
-                    self.sample_rate,
+                    self.voice_rate,
                     Waveform::Sine,
                     self.wavetable_banks.clone(), // pass the shared banks
                 )),
@@ -1808,7 +1987,7 @@ impl AudioEngine {
             voice.graph.add_node_with_id(
                 osc_id,
                 Box::new(WavetableOscillator::new(
-                    self.sample_rate,
+                    self.voice_rate,
                     self.wavetable_synthbank.clone(),
                 )),
             );
@@ -1827,7 +2006,7 @@ impl AudioEngine {
         }
         let sampler_id = NodeId::new();
         for voice in &mut self.voices {
-            let mut sampler = Sampler::new(self.sample_rate);
+            let mut sampler = Sampler::new(self.voice_rate);
             sampler.set_sample_data(sample_data.clone());
             voice.graph.add_node_with_id(sampler_id, Box::new(sampler));
         }
@@ -1945,6 +2124,7 @@ impl AudioEngine {
             0 => SamplerLoopMode::Off,
             1 => SamplerLoopMode::Loop,
             2 => SamplerLoopMode::PingPong,
+            3 => SamplerLoopMode::AttackLoop,
             _ => SamplerLoopMode::Off,
         };
 
@@ -2172,7 +2352,7 @@ impl AudioEngine {
         key_tracking: f32,
         comb_frequency: f32,
         comb_dampening: f32,
-        _oversampling: u32,
+        oversampling: u32,
         filter_type: FilterType,
         filter_slope: FilterSlope,
     ) -> Result<(), JsValue> {
@@ -2195,13 +2375,40 @@ impl AudioEngine {
                     //log key_tracking
                     // log_console(&format!("key_tracking is {}", key_tracking));
                     filter.set_keyboard_tracking_sensitivity(key_tracking);
-                    //filter.set_oversampling_factor(oversampling);
+                    filter.set_oversampling(oversampling);
                 } else {
                     return Err(JsValue::from_str("Node is not a Filter"));
                 }
             } else {
                 return Err(JsValue::from_str("Node not found"));
             }
+        }
+        Ok(())
+    }
+
+    /// Whether a filter filters, how it answers to its settings (0 classic, 1 exact)
+    /// and how far its ladder is driven.
+    #[cfg_attr(feature = "wasm", wasm_bindgen)]
+    pub fn update_filter_mode(
+        &mut self,
+        filter_id: &str,
+        active: bool,
+        response: u8,
+        drive: f32,
+    ) -> Result<(), JsValue> {
+        let filter_id = NodeId::from_string(filter_id)
+            .map_err(|e| JsValue::from_str(&format!("Invalid filter_id UUID: {}", e)))?;
+        for voice in &mut self.voices {
+            let filter = voice
+                .graph
+                .get_node_mut(filter_id)
+                .ok_or_else(|| JsValue::from_str("Node not found"))?
+                .as_any_mut()
+                .downcast_mut::<FilterCollection>()
+                .ok_or_else(|| JsValue::from_str("Node is not a Filter"))?;
+            filter.set_bypassed(!active);
+            filter.set_response(FilterResponse::from_code(response));
+            filter.set_drive(drive);
         }
         Ok(())
     }
@@ -2246,14 +2453,7 @@ impl AudioEngine {
                 if let Some(lfo) = node.as_any_mut().downcast_mut::<Lfo>() {
                     // Convert u8 to LfoWaveform
                     //log_console(&format!("waveform is {}", params.waveform));
-                    let waveform = match params.waveform {
-                        0 => LfoWaveform::Sine,
-                        1 => LfoWaveform::Triangle,
-                        2 => LfoWaveform::Square,
-                        3 => LfoWaveform::Saw,
-                        4 => LfoWaveform::InverseSaw,
-                        _ => LfoWaveform::Sine,
-                    };
+                    let waveform = LfoWaveform::from_u8(params.waveform);
 
                     let loopmode = match params.loop_mode {
                         0 => LfoLoopMode::Off,
@@ -2273,6 +2473,7 @@ impl AudioEngine {
                     lfo.set_loop_mode(loopmode);
                     lfo.set_loop_start(params.loop_start);
                     lfo.set_loop_end(params.loop_end);
+                    lfo.set_voice(voice.id, lfo_id.0.as_u128());
                 }
             }
         }
@@ -2289,11 +2490,7 @@ impl AudioEngine {
         use_normalized: bool,
     ) -> Result<Vec<f32>, JsValue> {
         let waveform = match waveform {
-            0 => LfoWaveform::Sine,
-            1 => LfoWaveform::Triangle,
-            2 => LfoWaveform::Square,
-            3 => LfoWaveform::Saw,
-            4 => LfoWaveform::InverseSaw,
+            0..=6 => LfoWaveform::from_u8(waveform),
             _ => return Err(JsValue::from_str("Invalid waveform type")),
         };
 
@@ -2450,7 +2647,7 @@ impl AudioEngine {
             }
             "glide" => {
                 for voice in &mut self.voices {
-                    let mut glide = Glide::new(self.sample_rate, 0.0);
+                    let mut glide = Glide::new(self.voice_rate, 0.0);
                     glide.set_active(false); // default bypass
                     voice.graph.add_node_with_id(node_id, Box::new(glide));
                     voice.graph.global_glide_node = Some(node_id);
@@ -2501,7 +2698,7 @@ impl AudioEngine {
                     voice.graph.add_node_with_id(
                         node_id,
                         Box::new(AnalogOscillator::new(
-                            self.sample_rate,
+                            self.voice_rate,
                             Waveform::Sine,
                             self.wavetable_banks.clone(),
                         )),
@@ -2513,7 +2710,7 @@ impl AudioEngine {
                     voice.graph.add_node_with_id(
                         node_id,
                         Box::new(WavetableOscillator::new(
-                            self.sample_rate,
+                            self.voice_rate,
                             self.wavetable_synthbank.clone(),
                         )),
                     );
@@ -2532,7 +2729,7 @@ impl AudioEngine {
                     node_id
                 ));
                 for voice in &mut self.voices {
-                    let mut sampler = Sampler::new(self.sample_rate);
+                    let mut sampler = Sampler::new(self.voice_rate);
                     sampler.set_sample_data(data.clone());
                     voice.graph.add_node_with_id(node_id, Box::new(sampler));
                 }
@@ -2541,7 +2738,7 @@ impl AudioEngine {
                 for voice in &mut self.voices {
                     voice.graph.add_node_with_id(
                         node_id,
-                        Box::new(Envelope::new(self.sample_rate, EnvelopeConfig::default())),
+                        Box::new(Envelope::new(self.voice_rate, EnvelopeConfig::default())),
                     );
                 }
             }
@@ -2549,14 +2746,14 @@ impl AudioEngine {
                 for voice in &mut self.voices {
                     voice
                         .graph
-                        .add_node_with_id(node_id, Box::new(Lfo::new(self.sample_rate)));
+                        .add_node_with_id(node_id, Box::new(Lfo::new(self.voice_rate)));
                 }
             }
             "filter" => {
                 for voice in &mut self.voices {
                     voice.graph.add_node_with_id(
                         node_id,
-                        Box::new(FilterCollection::new(self.sample_rate)),
+                        Box::new(FilterCollection::new(self.voice_rate)),
                     );
                 }
             }
@@ -2572,20 +2769,30 @@ impl AudioEngine {
                 for voice in &mut self.voices {
                     voice
                         .graph
-                        .add_node_with_id(node_id, Box::new(NoiseGenerator::new(self.sample_rate)));
+                        .add_node_with_id(node_id, Box::new(NoiseGenerator::new(self.voice_rate)));
                 }
             }
             "arpeggiator_generator" => {
                 for voice in &mut self.voices {
                     let mut arp = ArpeggiatorGenerator::new();
-                    arp.create_test_pattern(self.sample_rate, 0.225);
+                    arp.create_test_pattern(self.voice_rate, 0.225);
                     voice.graph.add_node_with_id(node_id, Box::new(arp));
                 }
             }
             // Effect nodes exist in the effect stack.
             "chorus" | "delay" | "freeverb" | "convolver" | "limiter" | "compressor"
             | "saturation" | "bitcrusher" => {}
-            other => log_console(&format!("Skipping unsupported node type {}", other)),
+            other => {
+                for voice in &mut self.voices {
+                    match crate::modules::build(other, self.voice_rate, self.block_size) {
+                        Some(node) => voice.graph.add_node_with_id(node_id, node),
+                        None => {
+                            log_console(&format!("Skipping unsupported node type {}", other));
+                            break;
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -2638,17 +2845,54 @@ impl AudioEngine {
         Ok(())
     }
 
+    /// Hands a node to `change` in every voice that has it.
+    fn with_nodes<N: AudioNode + 'static>(&mut self, id: &str, mut change: impl FnMut(&mut N)) {
+        let Ok(id) = parse_node_id(id) else {
+            return;
+        };
+        for voice in &mut self.voices {
+            let node = voice.graph.get_node_mut(id);
+            if let Some(node) = node.and_then(|n| n.as_any_mut().downcast_mut::<N>()) {
+                change(node);
+            }
+        }
+    }
+
+    fn set_oscillator_tone(
+        &mut self,
+        oscillator_id: &str,
+        tone: OscillatorTone,
+    ) -> Result<(), JsValue> {
+        let oscillator_id = NodeId::from_string(oscillator_id)
+            .map_err(|e| JsValue::from_str(&format!("Invalid oscillator_id UUID: {}", e)))?;
+        for voice in &mut self.voices {
+            let node = voice
+                .graph
+                .get_node_mut(oscillator_id)
+                .ok_or_else(|| JsValue::from_str("Node not found in one of the voices"))?
+                .as_any_mut();
+            if let Some(osc) = node.downcast_mut::<AnalogOscillator>() {
+                osc.set_tone(tone);
+            } else if let Some(osc) = node.downcast_mut::<WavetableOscillator>() {
+                osc.set_tone(tone);
+            }
+        }
+        Ok(())
+    }
+
     fn apply_patch_states(
         &mut self,
         patch: &PatchFile,
         canonical_voice: &PatchVoiceLayout,
     ) -> Result<(), JsValue> {
         for (id, state) in &patch.synth_state.oscillators {
-            self.update_oscillator(id, state)?;
+            self.update_oscillator(id, &state.params)?;
+            self.set_oscillator_tone(id, state.tone)?;
         }
 
         for (id, state) in &patch.synth_state.wavetable_oscillators {
-            self.update_wavetable_oscillator(id, state)?;
+            self.update_wavetable_oscillator(id, &state.params)?;
+            self.set_oscillator_tone(id, state.tone)?;
         }
 
         for (id, config) in &patch.synth_state.envelopes {
@@ -2663,8 +2907,32 @@ impl AudioEngine {
                 config.release_curve,
                 config.active,
             )?;
+            self.with_nodes(id, |env: &mut Envelope| {
+                env.update_config(EnvelopeConfig {
+                    attack_smoothing_samples: 16,
+                    ..config.clone()
+                });
+            });
         }
 
+        for (id, state) in &patch.synth_state.modules {
+            // The effects among them are not in this engine's fixed chain.
+            let Ok(node_id) = NodeId::from_string(id) else {
+                continue;
+            };
+            for voice in &mut self.voices {
+                let node = voice.graph.get_node_mut(node_id);
+                if let Some(module) = node.and_then(|n| n.as_module()) {
+                    let values = crate::modules::values_from_state(module.spec(), Some(state));
+                    for (index, value) in values.into_iter().enumerate() {
+                        module.set_param(index, value);
+                    }
+                }
+            }
+        }
+        for voice in &mut self.voices {
+            voice.graph.nodes.values_mut().for_each(|n| n.prepare());
+        }
         for state in patch.synth_state.lfos.values() {
             let params = WasmLfoUpdateParams::new(
                 state.lfo_id.clone(),
@@ -2681,11 +2949,16 @@ impl AudioEngine {
                 state.loop_end,
             );
             self.update_lfos(params);
+            self.with_nodes(&state.lfo_id, |lfo: &mut Lfo| {
+                lfo.set_onset(state.delay, state.fade);
+                lfo.set_phase_spread(state.phase_spread);
+            });
         }
 
         for filter in patch.synth_state.filters.values() {
             let filter_type =
                 filter_type_from_i32(filter.filter_type).map_err(|e| JsValue::from_str(&e))?;
+            self.update_filter_mode(&filter.id, filter.active, filter.response, filter.drive)?;
             self.update_filters(
                 &filter.id,
                 filter.cutoff,
@@ -2712,10 +2985,14 @@ impl AudioEngine {
                 sampler.trigger_mode,
                 sampler.active,
             )?;
+            self.update_sampler_quality(&sampler.id, sampler.quality)?;
         }
 
         for glide in patch.synth_state.glides.values() {
             self.update_glide(&glide.glide_id, glide.resolved_time(), glide.active)?;
+            self.with_nodes(&glide.glide_id, |node: &mut Glide| {
+                node.set_mode(glide.mode, glide.legato);
+            });
         }
 
         for chorus in patch.synth_state.choruses.values() {
@@ -2731,6 +3008,7 @@ impl AudioEngine {
                     chorus.mix,
                     chorus.stereo_phase_offset_deg,
                 );
+                self.set_chorus_mode(node_id, chorus.mode);
             }
         }
 
@@ -2757,6 +3035,7 @@ impl AudioEngine {
                     reverb.dry,
                     reverb.width,
                 );
+                self.set_reverb_rate_free(node_id, reverb.rate_free);
             }
         }
 
@@ -2772,6 +3051,19 @@ impl AudioEngine {
                     compressor.makeup_gain_db,
                     compressor.mix,
                 );
+                self.set_compressor_mode(node_id, compressor.mode);
+            }
+        }
+
+        for limiter in patch.synth_state.limiters.values() {
+            if let Ok(node_id) = limiter.id.parse::<usize>() {
+                self.update_limiter(
+                    node_id,
+                    limiter.active,
+                    limiter.ceiling_db,
+                    limiter.release_ms,
+                    limiter.mode,
+                );
             }
         }
 
@@ -2783,6 +3075,7 @@ impl AudioEngine {
                     saturation.mix,
                     saturation.active,
                 );
+                self.update_saturation_oversampling(node_id, saturation.oversampling);
             }
         }
 
@@ -2795,6 +3088,7 @@ impl AudioEngine {
                     bitcrusher.mix,
                     bitcrusher.active,
                 );
+                self.update_bitcrusher_quantizer(node_id, bitcrusher.quantizer);
             }
         }
 
@@ -2817,6 +3111,7 @@ impl AudioEngine {
                     noise_state.is_enabled,
                 );
                 self.update_noise(&noise_id, &params)?;
+                self.update_noise_quality(&noise_id, noise_state.quality)?;
             }
         }
 
@@ -2827,6 +3122,9 @@ impl AudioEngine {
                     velocity_state.sensitivity,
                     velocity_state.randomize,
                 )?;
+                self.with_nodes(&velocity_id, |node: &mut GlobalVelocityNode| {
+                    node.set_response(velocity_state.response);
+                });
             }
         }
 

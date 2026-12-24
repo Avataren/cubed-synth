@@ -132,3 +132,32 @@ fn taps_and_lanes_cost_no_allocation_per_block() {
         "reading the taps and switching capture allocate nothing"
     );
 }
+
+#[test]
+fn oversampled_voices_allocate_nothing_either() {
+    let mut patch = basic_patch(1);
+    for (factor, block) in [(2, BLOCK), (4, BLOCK), (2, 32)] {
+        patch["synthState"]["oversampling"] = factor.into();
+        let mut engine = AudioEngine::new_empty(RATE, 1, block);
+        engine
+            .init_with_patch_voices(&patch.to_string(), 9)
+            .unwrap();
+        engine.enable_voice_taps();
+        engine.set_voice_capture(true);
+        assert_eq!(engine.oversampling(), factor);
+        let mut frame = AutomationFrame::with_dimensions(9, 4, block);
+        frame.enable_gain_lanes();
+        let (mut l, mut r) = (vec![0.0; block], vec![0.0; block]);
+        // From the first block on: notes, their ends, and silence.
+        let ((), count) = allocations_in(|| {
+            for at in 0..600 {
+                for v in 0..8 {
+                    let gate = (at < 200 + 10 * v) as u32 as f32;
+                    frame.set_voice_values(v, gate, 110.0 * (v + 1) as f32, 1.0, 0.5);
+                }
+                engine.process_with_frame(&frame, 1.0, &mut l, &mut r);
+            }
+        });
+        assert_eq!(count, 0, "{factor}x in blocks of {block}");
+    }
+}

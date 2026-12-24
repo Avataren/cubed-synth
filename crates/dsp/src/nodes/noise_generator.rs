@@ -1,4 +1,5 @@
 use crate::graph::ModulationProcessor;
+use crate::modules::kit;
 use crate::traits::{AudioNode, PortId};
 use crate::traits::{Inputs, Outputs};
 use cubed_simd::num::SimdFloat;
@@ -55,6 +56,8 @@ pub struct NoiseGenerator {
     sample_rate: f32,
     enabled: bool,
     base_gain: f32,
+    /// See [`set_makeup`](Self::set_makeup).
+    makeup: f32,
     noise_type: NoiseType,
     base_cutoff_normalized: f32,
     dc_offset: f32,
@@ -77,6 +80,10 @@ pub struct NoiseGenerator {
     pink_b_scalar_r: [f32; 6],
     brown_state_r: f32x4,
     brown_state_scalar_r: f32,
+
+    /// The clean quality, and whether it is the one that plays.
+    clean: CleanNoise,
+    is_clean: bool,
 
     // Scratch buffers for modulation
     scratch_cutoff_add: Vec<f32>,
@@ -110,6 +117,7 @@ impl NoiseGenerator {
             sample_rate,
             enabled: true,
             base_gain: 1.0,
+            makeup: 1.0,
             noise_type: NoiseType::White,
             base_cutoff_normalized: norm,
             dc_offset: 0.0,
@@ -126,11 +134,19 @@ impl NoiseGenerator {
             pink_b_scalar_r: [0.0; 6],
             brown_state_r: f32x4::splat(0.0),
             brown_state_scalar_r: 0.0,
+            clean: CleanNoise::new(sample_rate),
+            is_clean: false,
             scratch_cutoff_add: vec![0.0; cap],
             scratch_cutoff_mult: vec![1.0; cap],
             scratch_gain_add: vec![0.0; cap],
             scratch_gain_vca: vec![1.0; cap],
         }
+    }
+
+    /// What the noise is scaled by where the voices run at a multiple of the rate
+    /// and part of it is above hearing (1 where they do not).
+    pub(crate) fn set_makeup(&mut self, makeup: f32) {
+        self.makeup = makeup;
     }
 
     fn ensure_scratch(&mut self, size: usize) {
@@ -148,11 +164,33 @@ impl NoiseGenerator {
     pub fn update(&mut self, upd: NoiseUpdate) {
         let old = self.noise_type;
         self.noise_type = upd.noise_type;
-        self.base_cutoff_normalized = Self::hz_to_normalized(upd.cutoff, self.sample_rate);
+        if upd.cutoff.is_finite() {
+            self.base_cutoff_normalized = Self::hz_to_normalized(upd.cutoff, self.sample_rate);
+        }
         self.base_gain = upd.gain.max(0.0);
         self.enabled = upd.enabled;
         if old != self.noise_type {
             self.reset_noise_state();
+        }
+    }
+
+    /// Quality 0 is the classic sound, any other the clean one: true pink and brown
+    /// spectra, a cutoff where [`set_cutoff_position`](Self::set_cutoff_position)
+    /// says it is, and noise of its own for each side of every `voice` and `node`.
+    /// The same two numbers are the same noise.
+    pub fn set_quality(&mut self, quality: u8, voice: usize, node: u128) {
+        self.is_clean = quality != 0;
+        let node = (node >> 64) as u64 ^ node as u64;
+        self.clean
+            .set_stream(node.wrapping_add((voice as u64 + 1).wrapping_mul(0x2545_f491_4f6c_dd1d)));
+    }
+
+    /// The cutoff of the clean quality, along its range: 0 is 20 Hz, 0.5 632 Hz, and
+    /// every 0.1 a little under an octave; 1 is no filter at all. The same position
+    /// is the same frequency at any sample rate.
+    pub fn set_cutoff_position(&mut self, position: f32) {
+        if position.is_finite() {
+            self.clean.position = position.clamp(0.0, 1.0);
         }
     }
 
@@ -409,6 +447,11 @@ impl NoiseGenerator {
             &mut self.scratch_gain_vca,
         );
 
+        if self.is_clean {
+            self.process_clean(outputs, buffer_size, cs.is_some_and(|s| !s.is_empty()));
+            return;
+        }
+
         // 2) Combine
         // Combine cutoff:
         for i in 0..buffer_size {
@@ -421,7 +464,7 @@ impl NoiseGenerator {
         for i in 0..buffer_size {
             let base = self.base_gain + self.scratch_gain_add[i];
             let vca = self.scratch_gain_vca[i];
-            self.scratch_gain_vca[i] = base * vca;
+            self.scratch_gain_vca[i] = base * vca * self.makeup;
         }
 
         // 3) Pick noise fns once for left and right
@@ -514,6 +557,201 @@ impl NoiseGenerator {
                 buf[i] = out_r;
             }
         }
+
+        // A cutoff modulation that was no number must not stay in the filters.
+        let sum = (self.lp_state + self.lp_state_r).reduce_sum();
+        if !(sum + self.lp_state_scalar + self.lp_state_scalar_r).is_finite() {
+            self.reset_noise_state();
+        }
+    }
+}
+
+/// What makes white noise pink, by Paul Kellet: poles and weights that fall 3 dB
+/// an octave to within 0.05 dB from 9 Hz up at 44.1 kHz. A slope that is the same
+/// everywhere stays when a higher rate moves the poles up.
+const PINK_POLES: [f32; 6] = [PINK_P0, PINK_P1, PINK_P2, PINK_P3, PINK_P4, PINK_P5];
+const PINK_WEIGHTS: [f32; 6] = [PINK_W0, PINK_W1, PINK_W2, PINK_W3, PINK_W4, -PINK_W5];
+
+/// Below here brown noise stops growing: it would only push speakers around.
+const BROWN_CORNER_HZ: f32 = 20.0;
+/// The level of brown noise at any rate, RMS: its peaks just reach 1.
+const BROWN_RMS: f32 = 0.25;
+/// The RMS of numbers spread evenly over -1 to 1.
+const UNIFORM_RMS: f32 = 0.577_350_3;
+
+/// One side's noise in the clean quality.
+struct Side {
+    rng: kit::Rng,
+    pink: [f32; 6],
+    /// The white sample before.
+    before: f32,
+    brown: f32,
+    low: f32,
+}
+
+impl Side {
+    /// A side that sounds as if it had been running forever: started from silence,
+    /// the low end of a note's noise would come in late.
+    fn new(seed: u64) -> Side {
+        let mut rng = kit::Rng::new(seed);
+        let pink = std::array::from_fn(|k| {
+            let (p, w) = (PINK_POLES[k], PINK_WEIGHTS[k]);
+            rng.bipolar() * w / (1.0 - p * p).sqrt()
+        });
+        let brown = rng.bipolar() * BROWN_RMS / UNIFORM_RMS;
+        Side {
+            rng,
+            pink,
+            before: 0.0,
+            brown,
+            low: 0.0,
+        }
+    }
+}
+
+/// The noise of the clean quality.
+struct CleanNoise {
+    sample_rate: f32,
+    stream: u64,
+    sides: [Side; 2],
+    position: f32,
+    /// The cutoff position and the gain at the end of the last block, if there was
+    /// one.
+    last: Option<(f32, f32)>,
+    /// Per sample: the filter's coefficient, then the gain.
+    open: Vec<f32>,
+    gain: Vec<f32>,
+}
+
+impl CleanNoise {
+    fn new(sample_rate: f32) -> CleanNoise {
+        CleanNoise {
+            sample_rate,
+            stream: 0,
+            sides: [Side::new(1), Side::new(2)],
+            position: 1.0,
+            last: None,
+            open: vec![1.0; 128],
+            gain: vec![1.0; 128],
+        }
+    }
+
+    fn set_stream(&mut self, stream: u64) {
+        if self.stream != stream {
+            self.stream = stream;
+            self.sides = [Side::new(stream), Side::new(!stream)];
+        }
+    }
+
+    /// Renders a side through the filter: `next` makes a sample of its noise.
+    #[inline(always)]
+    fn render(
+        side: &mut Side,
+        open: &[f32],
+        gain: &[f32],
+        dc: f32,
+        out: &mut [f32],
+        mut next: impl FnMut(&mut Side) -> f32,
+    ) {
+        let mut low = side.low;
+        for ((out, open), gain) in out.iter_mut().zip(open).zip(gain) {
+            low += open * (next(side) - low);
+            *out = (low + dc) * gain;
+        }
+        side.low = low;
+        kit::flush(std::slice::from_mut(&mut side.low));
+    }
+
+    fn render_side(&mut self, side: usize, kind: NoiseType, dc: f32, out: &mut [f32]) {
+        let (open, gain) = (&self.open[..out.len()], &self.gain[..out.len()]);
+        let side = &mut self.sides[side];
+        // As much noise per Hz at any rate: pink is by its nature, white spreads its
+        // power over the band there is, and brown is set to its level below.
+        let white = (self.sample_rate / 48_000.0).sqrt();
+        match kind {
+            NoiseType::White => {
+                Self::render(side, open, gain, dc, out, |s| s.rng.bipolar() * white)
+            }
+            NoiseType::Pink => Self::render(side, open, gain, dc, out, |s| {
+                let w = s.rng.bipolar();
+                let mut sum = w * PINK_FINAL_WHITE_FACTOR + s.before * PINK_W6_FACTOR;
+                for k in 0..6 {
+                    s.pink[k] = PINK_POLES[k] * s.pink[k] + PINK_WEIGHTS[k] * w;
+                    sum += s.pink[k];
+                }
+                s.before = w;
+                sum * PINK_OUTPUT_SCALE
+            }),
+            NoiseType::Brownian => {
+                let keep = (-std::f32::consts::TAU * BROWN_CORNER_HZ / self.sample_rate).exp();
+                let add = BROWN_RMS / UNIFORM_RMS * (1.0 - keep * keep).sqrt();
+                Self::render(side, open, gain, dc, out, |s| {
+                    s.brown = keep * s.brown + add * s.rng.bipolar();
+                    s.brown
+                })
+            }
+        }
+    }
+
+    /// The coefficient of a one-pole low-pass (`y += c * (x - y)`) that is 3 dB down
+    /// at `position`: exactly there, also near Nyquist, where the usual formula is
+    /// an octave off.
+    #[inline(always)]
+    fn coefficient(position: f32, sample_rate: f32) -> f32 {
+        // NaN is 0.
+        #[allow(clippy::manual_clamp)]
+        let position = position.max(0.0).min(1.0);
+        let hz = 20.0 * kit::exp2(position * 9.965_784);
+        let s = kit::sin_cycle((hz / sample_rate).min(0.5) * 0.5);
+        // c - 1 for c = 2 - cos w.
+        let c = 2.0 * s * s;
+        let closed = (c * (c + 2.0)).sqrt() - c;
+        // Over the last twentieth the filter goes away.
+        let away = (position * 20.0 - 19.0).max(0.0);
+        closed + (1.0 - closed) * away
+    }
+}
+
+impl NoiseGenerator {
+    /// The block in the clean quality; the modulation is in the scratch buffers.
+    fn process_clean(&mut self, outputs: &mut Outputs<'_>, size: usize, cutoff_moves: bool) {
+        let clean = &mut self.clean;
+        for buffer in [&mut clean.open, &mut clean.gain] {
+            if buffer.len() < size {
+                buffer.resize(size, 1.0);
+            }
+        }
+        let to = (clean.position, self.base_gain);
+        let from = clean.last.replace(to).unwrap_or(to);
+        let step = 1.0 / size.max(1) as f32;
+        let rate = clean.sample_rate;
+        let open = &mut clean.open[..size];
+        if !cutoff_moves && from.0 == to.0 {
+            open.fill(CleanNoise::coefficient(to.0, rate));
+        } else {
+            let moved = self
+                .scratch_cutoff_add
+                .iter()
+                .zip(&self.scratch_cutoff_mult);
+            for (i, (open, (add, mult))) in open.iter_mut().zip(moved).enumerate() {
+                let setting = from.0 + (to.0 - from.0) * ((i + 1) as f32 * step);
+                *open = CleanNoise::coefficient((setting + add) * mult, rate);
+            }
+        }
+        let gain = &mut clean.gain[..size];
+        let moved = self.scratch_gain_add.iter().zip(&self.scratch_gain_vca);
+        for (i, (gain, (add, vca))) in gain.iter_mut().zip(moved).enumerate() {
+            let setting = from.1 + (to.1 - from.1) * ((i + 1) as f32 * step);
+            *gain = ((setting + add) * vca).max(0.0);
+        }
+        for (side, port) in [PortId::AudioOutput0, PortId::AudioOutput1]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(out) = outputs.get_mut(&port) {
+                clean.render_side(side, self.noise_type, self.dc_offset, &mut out[..size]);
+            }
+        }
     }
 }
 
@@ -534,10 +772,13 @@ impl AudioNode for NoiseGenerator {
         self.process_block(inputs, outputs, buffer_size);
     }
 
+    fn is_endless(&self) -> bool {
+        true
+    }
+
     fn reset(&mut self) {
+        // The clean noise has no start to go back to: it goes on.
         self.reset_noise_state();
-        let hf = self.sample_rate * Self::MAX_FREQUENCY_HZ_FACTOR;
-        self.base_cutoff_normalized = Self::hz_to_normalized(hf, self.sample_rate);
     }
 
     fn as_any(&self) -> &dyn Any {

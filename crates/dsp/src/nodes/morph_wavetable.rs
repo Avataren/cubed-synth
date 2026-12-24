@@ -17,27 +17,311 @@ fn log_console(message: &str) {
 #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
 fn log_console(_message: &str) {}
 
+use super::bandlimited::{cubic, cycle_fraction};
+use super::unison::Waves;
 use super::{generate_mipmapped_bank_dynamic, Waveform, Wavetable, WavetableBank};
 // Import the FFT-based mipmapping types (adjust the module path as needed)
 
 /// Cubic interpolation helper. Assumes the samples slice is cyclic.
+#[inline]
 pub fn cubic_interp(samples: &[f32], pos: f32) -> f32 {
     let n = samples.len();
-    let i = pos.floor() as isize;
-    let frac = pos - i as f32;
-    let idx = |j: isize| -> f32 {
-        let index = ((i + j).rem_euclid(n as isize)) as usize;
-        samples[index]
+    // `as` truncates, which is the floor of a position in the table.
+    let near = pos as i32;
+    let (p0, p1, p2, p3, frac) = if pos >= 1.0 && (near as usize) + 2 < n {
+        let w = &samples[near as usize - 1..near as usize + 3];
+        (w[0], w[1], w[2], w[3], pos - near as f32)
+    } else {
+        let i = pos.floor() as isize;
+        let idx = |j: isize| -> f32 {
+            let index = ((i + j).rem_euclid(n as isize)) as usize;
+            samples[index]
+        };
+        (idx(-1), idx(0), idx(1), idx(2), pos - i as f32)
     };
-    let p0 = idx(-1);
-    let p1 = idx(0);
-    let p2 = idx(1);
-    let p3 = idx(2);
     let a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
     let b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
     let c = -0.5 * p0 + 0.5 * p2;
     let d = p1;
     a * frac * frac * frac + b * frac * frac + c * frac + d
+}
+
+/// The four samples around `phase` (0 to 1) of a cycle as [`cubic_interp`] has them,
+/// and where between the middle two it is.
+#[inline(always)]
+fn neighbours(table: &Wavetable, phase: f32) -> ([f32; 4], f32) {
+    let samples = &table.samples[..];
+    let n = samples.len();
+    let pos = phase * table.table_size as f32;
+    let i = pos as usize;
+    let frac = pos - i as f32;
+    let p = if i >= 1 && i + 2 < n {
+        let w = &samples[i - 1..i + 3];
+        [w[0], w[1], w[2], w[3]]
+    } else {
+        let w = |j: usize| samples[j % n];
+        [w(i + n - 1), w(i), w(i + 1), w(i + 2)]
+    };
+    (p, frac)
+}
+
+/// [`cubic_interp`] at the phases of `N` lanes, a table each.
+#[inline(always)]
+fn read_lanes<const N: usize>(tables: [&Wavetable; N], phase: [f32; N]) -> [f32; N] {
+    let mut p = [[0f32; N]; 4];
+    let mut frac = [0f32; N];
+    for k in 0..N {
+        let (w, f) = neighbours(tables[k], phase[k]);
+        frac[k] = f;
+        for j in 0..4 {
+            p[j][k] = w[j];
+        }
+    }
+    let mut out = [0f32; N];
+    for k in 0..N {
+        let (p0, p1, p2, p3, frac) = (p[0][k], p[1][k], p[2][k], p[3][k], frac[k]);
+        let a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+        let b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+        let c = -0.5 * p0 + 0.5 * p2;
+        let d = p1;
+        out[k] = a * frac * frac * frac + b * frac * frac + c * frac + d;
+    }
+    out
+}
+
+/// Where a wavetable is read over a block: for each sample the lower of the two
+/// frames it is between, and how far it is on the way to the upper one.
+#[derive(Default)]
+pub struct Morph {
+    lower: Vec<u32>,
+    mix: Vec<f32>,
+    /// The frames read, the lowest and the highest (of the lower ones).
+    range: (usize, usize),
+}
+
+impl Morph {
+    pub fn with_capacity(size: usize) -> Morph {
+        Morph {
+            lower: vec![0; size],
+            mix: vec![0.0; size],
+            range: (0, 0),
+        }
+    }
+
+    /// Follows `position` (0 the first of `frames`, 1 the last) over a block.
+    pub fn fill(&mut self, position: impl ExactSizeIterator<Item = f32>, frames: usize) {
+        let n = position.len();
+        if self.lower.len() < n {
+            self.lower.resize(n, 0);
+            self.mix.resize(n, 0.0);
+        }
+        let (mut low, mut high) = (u32::MAX, 0);
+        for ((lower, mix), position) in self.lower.iter_mut().zip(&mut self.mix).zip(position) {
+            // `max` first: a NaN is the first frame.
+            #[allow(clippy::manual_clamp)]
+            let at = position.max(0.0).min(1.0) * (frames as f32 - 1.0);
+            *lower = at as u32;
+            *mix = at - *lower as f32;
+            low = low.min(*lower);
+            high = high.max(*lower);
+        }
+        self.range = (low.min(high) as usize, high as usize);
+    }
+}
+
+/// One voice's block in the classic sound: what [`WavetableMorphCollection::lookup_sample`]
+/// gives for each sample at its phase (0 to 1), frame and frequency. Every sample
+/// is known before the first is read, so four are read at a time.
+pub(crate) fn lookup_block(
+    collection: &WavetableMorphCollection,
+    morph: &Morph,
+    frequency: &[f32],
+    phase: &[f32],
+    out: &mut [f32],
+) {
+    let mut reader = PairReader::new(collection);
+    let n = out.len();
+    let whole = n - n % 4;
+    for i in (0..whole).step_by(4) {
+        let at: [usize; 4] = std::array::from_fn(|k| i + k);
+        let y = reader.read(morph, at.map(|i| frequency[i]), at, at.map(|i| phase[i]));
+        out[i..i + 4].copy_from_slice(&y);
+    }
+    for i in whole..n {
+        out[i] = reader.read(morph, [frequency[i]], [i], [phase[i]])[0];
+    }
+}
+
+/// Reads a collection between two frames, remembering their last mip levels.
+pub(crate) struct PairReader<'a> {
+    frames: &'a [MipmappedWavetable],
+    near: [usize; 2],
+}
+
+impl<'a> PairReader<'a> {
+    pub(crate) fn new(collection: &'a WavetableMorphCollection) -> PairReader<'a> {
+        PairReader {
+            frames: &collection.wavetables,
+            near: [0; 2],
+        }
+    }
+
+    /// The sound at each lane's frequency, sample of the block and phase (0 to 1).
+    #[inline(always)]
+    pub(crate) fn read<const N: usize>(
+        &mut self,
+        morph: &Morph,
+        frequency: [f32; N],
+        at: [usize; N],
+        phase: [f32; N],
+    ) -> [f32; N] {
+        let last = self.frames.len() - 1;
+        let mut tables = [[&self.frames[0].bank.tables[0]; N]; 2];
+        let mut mix = [0f32; N];
+        for k in 0..N {
+            let lower = morph.lower[at[k]] as usize;
+            let f = frequency[k];
+            for (side, frame) in [lower, (lower + 1).min(last)].into_iter().enumerate() {
+                let bank = &self.frames[frame].bank;
+                tables[side][k] = &bank.tables[bank.select_near(&mut self.near[side], f)];
+            }
+            mix[k] = morph.mix[at[k]];
+        }
+        let lower = read_lanes(tables[0], phase);
+        let upper = read_lanes(tables[1], phase);
+        let mut out = [0f32; N];
+        for k in 0..N {
+            out[k] = lower[k] + mix[k] * (upper[k] - lower[k]);
+        }
+        out
+    }
+}
+
+/// A block of a collection in the clean quality: read right across the ends of a
+/// cycle, from tables that leave nothing to fold into what can be heard.
+pub(crate) struct CleanMorph<'a> {
+    frames: &'a [MipmappedWavetable],
+    morph: &'a Morph,
+    /// A speed in the terms of the tables' own limits: they were made to be read up
+    /// to where their highest harmonic is at 2/3 of the sample rate.
+    scale: f32,
+}
+
+/// Up to here a table's highest harmonic may fold: a user's wavetable has a table
+/// an octave, and one that kept strictly below Nyquist would be missing up to
+/// half of what can be heard. What folds lands above this.
+const HEARD_HZ: f32 = 18_000.0;
+
+impl<'a> CleanMorph<'a> {
+    pub(crate) fn new(
+        collection: &'a WavetableMorphCollection,
+        morph: &'a Morph,
+        rate: f32,
+    ) -> CleanMorph<'a> {
+        let limit = (rate - HEARD_HZ).max(0.5 * rate);
+        CleanMorph {
+            frames: &collection.wavetables,
+            morph,
+            scale: 2.0 / 3.0 * rate / limit,
+        }
+    }
+
+    /// The table of `frame` for a speed in the tables' terms.
+    #[inline(always)]
+    fn table(&self, frame: usize, speed: f32) -> &'a Wavetable {
+        self.frames[frame].bank.select_table(speed)
+    }
+}
+
+/// The tables of one speed: the first two frames' of the block, and the speed for
+/// any other.
+#[derive(Clone, Copy)]
+pub(crate) struct MorphLevel<'a> {
+    speed: f32,
+    pair: [&'a Wavetable; 2],
+}
+
+impl<'a> Waves for CleanMorph<'a> {
+    type Level = MorphLevel<'a>;
+
+    fn level(&self, speed: f32) -> MorphLevel<'a> {
+        let speed = speed * self.scale;
+        let (first, last) = (self.morph.range.0, self.frames.len() - 1);
+        MorphLevel {
+            speed,
+            pair: [
+                self.table(first, speed),
+                self.table((first + 1).min(last), speed),
+            ],
+        }
+    }
+
+    fn same(&self, a: MorphLevel<'a>, b: MorphLevel<'a>) -> bool {
+        let same = |a: &Wavetable, b: &Wavetable| std::ptr::eq(a, b);
+        // Moving through frames, the others are not looked up: they fade.
+        let one_pair = self.morph.range.0 == self.morph.range.1;
+        a.speed == b.speed || (one_pair && (0..2).all(|i| same(a.pair[i], b.pair[i])))
+    }
+
+    #[inline(always)]
+    fn read<const N: usize>(
+        &self,
+        level: &[MorphLevel<'a>; N],
+        at: [usize; N],
+        x: [f32; N],
+    ) -> [f32; N] {
+        let x = cycle_fraction(x);
+        let (first, last) = (self.morph.range.0, self.frames.len() - 1);
+        let mut p = [[[0f32; N]; 4]; 2];
+        let mut frac = [[0f32; N]; 2];
+        let mut mix = [0f32; N];
+        for k in 0..N {
+            let lower = self.morph.lower[at[k]] as usize;
+            let tables = if lower == first {
+                level[k].pair
+            } else {
+                let speed = level[k].speed;
+                [
+                    self.table(lower, speed),
+                    self.table((lower + 1).min(last), speed),
+                ]
+            };
+            for side in 0..2 {
+                let (w, f) = seamless(tables[side], x[k]);
+                frac[side][k] = f;
+                for j in 0..4 {
+                    p[side][j][k] = w[j];
+                }
+            }
+            mix[k] = self.morph.mix[at[k]];
+        }
+        let lower = cubic(&p[0], frac[0]);
+        let upper = cubic(&p[1], frac[1]);
+        let mut out = [0f32; N];
+        for k in 0..N {
+            out[k] = lower[k] + mix[k] * (upper[k] - lower[k]);
+        }
+        out
+    }
+}
+
+/// The four samples around `phase` (0 to 1) of a cycle, the last of which is
+/// followed by the first (a table holds that one twice).
+#[inline(always)]
+fn seamless(table: &Wavetable, phase: f32) -> ([f32; 4], f32) {
+    let n = table.table_size;
+    let samples = &table.samples[..];
+    let pos = phase * n as f32;
+    let i = pos as usize;
+    let frac = pos - i as f32;
+    let p = if i >= 1 && i + 2 <= n {
+        let w = &samples[i - 1..i + 3];
+        [w[0], w[1], w[2], w[3]]
+    } else {
+        let w = |j: usize| samples[j % n];
+        [w(i + n - 1), w(i), w(i + 1), w(i + 2)]
+    };
+    (p, frac)
 }
 
 /// A mipmapped wavetable that contains a bank of band-limited tables. The bank
@@ -76,28 +360,18 @@ impl WavetableMorphCollection {
 
     /// Generate a test morph collection containing basic waveforms.
     pub fn generate_test_collection(sample_rate: f32) -> Self {
-        let max_table_size = 2048;
+        let banks = super::basic_banks(sample_rate);
         let mut collection = Self::new();
-        collection.add_wavetable(generate_mipmapped_bank(
+        for waveform in [
             Waveform::Sine,
-            sample_rate,
-            max_table_size,
-        ));
-        collection.add_wavetable(generate_mipmapped_bank(
             Waveform::Triangle,
-            sample_rate,
-            max_table_size,
-        ));
-        collection.add_wavetable(generate_mipmapped_bank(
             Waveform::Saw,
-            sample_rate,
-            max_table_size,
-        ));
-        collection.add_wavetable(generate_mipmapped_bank(
             Waveform::Square,
-            sample_rate,
-            max_table_size,
-        ));
+        ] {
+            collection.add_wavetable(MipmappedWavetable {
+                bank: banks[&waveform].clone(),
+            });
+        }
         collection
     }
 
@@ -112,7 +386,8 @@ impl WavetableMorphCollection {
         }
         let clamped = morph.clamp(0.0, 1.0);
         let float_index = clamped * (num_tables as f32 - 1.0);
-        let lower_index = float_index.floor() as usize;
+        // Never negative: `as` is the floor.
+        let lower_index = float_index as usize;
         let upper_index = if lower_index < num_tables - 1 {
             lower_index + 1
         } else {
@@ -128,6 +403,7 @@ impl WavetableMorphCollection {
 
     /// Lookup a sample given a phase (0.0–1.0), a morph value, and the effective frequency.
     /// This selects the appropriate mipmap level for each waveform based on frequency.
+    #[inline]
     pub fn lookup_sample(&self, phase: f32, morph: f32, frequency: f32) -> f32 {
         let (wavetable1, wavetable2, mix) = self.select_pair_by_morph(morph);
         let table1 = wavetable1.bank.select_table(frequency);

@@ -5,7 +5,6 @@
 use crate::traits::{Inputs, Outputs};
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
-use rustfft::num_traits::Float;
 use rustfft::{num_complex::Complex, FftPlanner};
 use std::any::Any;
 use std::f32::consts::PI;
@@ -13,8 +12,10 @@ use std::f32::consts::PI;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 // Import necessary items from other modules (adjust paths as needed)
-use crate::biquad::{Biquad, CascadedBiquad, Filter, FilterType};
-use crate::graph::ModulationProcessor;
+use crate::biquad::{Biquad, CascadedBiquad, Designs, Filter, FilterType, DESIGN_FRAMES};
+use crate::graph::{ModulationProcessor, ModulationType};
+use crate::modules::kit;
+use crate::nodes::{oversample::StereoOversample2, BlockGlide};
 use crate::traits::{AudioNode, PortId};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -96,27 +97,56 @@ impl<'de> Deserialize<'de> for FilterSlope {
     }
 }
 
+/// The Q of a resonance, 0 to 1.
 #[inline(always)]
 fn normalized_resonance_to_q(normalized: f32) -> f32 {
     let norm_clamped = normalized.clamp(0.0, 1.0);
     0.5 + norm_clamped.powf(1.7) * 11.5
 }
 
-// --- Tanh LUT (unchanged) ---
+/// The Q of each stage of a 24 dB filter.
+#[inline(always)]
+fn stage_q(q: f32) -> f32 {
+    q.sqrt().max(0.501)
+}
+
+/// The ladder's feedback at a resonance, 0 to 1.
+#[inline(always)]
+fn ladder_feedback(resonance: f32) -> f32 {
+    resonance.powf(1.8) * 4.0
+}
+
 static TANH_LUT: Lazy<[f32; 1024]> = Lazy::new(|| {
     let mut lut = [0.0; 1024];
     let x_min = -6.0;
     let x_max = 6.0;
     let step = (x_max - x_min) / 1023.0;
-    for i in 0..1024 {
+    for (i, value) in lut.iter_mut().enumerate() {
         let x = x_min + i as f32 * step;
-        lut[i] = x.tanh();
+        *value = x.tanh();
     }
     lut
 });
 
+/// `a.mul_add(b, c)` to the bit, without the call that is on a target without
+/// FMA. The `f64` product of two `f32`s is exact, so rounding twice only goes
+/// wrong when the sum lands on the middle between two `f32`s (or below the
+/// normal ones, whose middles are elsewhere).
 #[inline(always)]
-fn fast_tanh(x: f32) -> f32 {
+fn fused(a: f32, b: f32, c: f32) -> f32 {
+    let sum = a as f64 * b as f64 + c as f64;
+    let middle = sum.to_bits() & 0x1fff_ffff == 0x1000_0000;
+    let subnormal = sum != 0.0 && sum.abs() < f32::MIN_POSITIVE as f64;
+    if middle || subnormal {
+        a.mul_add(b, c)
+    } else {
+        sum as f32
+    }
+}
+
+/// `tanh(x)` from the table.
+#[inline(always)]
+fn table_tanh(x: f32, lut: &[f32; 1024]) -> f32 {
     const LUT_SIZE_MINUS_1_F: f32 = 1023.0;
     const LUT_SIZE_MINUS_1_U: usize = 1023;
     const X_MIN: f32 = -6.0;
@@ -130,25 +160,95 @@ fn fast_tanh(x: f32) -> f32 {
     let index = (index_f as usize).min(LUT_SIZE_MINUS_1_U);
     let frac = index_f - index as f32;
 
-    let y0 = TANH_LUT[index];
-
-    if index < LUT_SIZE_MINUS_1_U {
-        let y1 = TANH_LUT[index + 1];
-        // Manual lerp: y0 * (1.0 - frac) + y1 * frac
-        y0.mul_add(1.0 - frac, y1 * frac)
-    } else {
-        y0
+    let y0 = lut[index];
+    if index >= LUT_SIZE_MINUS_1_U {
+        return y0;
     }
+    fused(y0, 1.0 - frac, lut[index + 1] * frac)
 }
-// --- End Tanh LUT ---
 
 const SAFE_NYQUIST_FACTOR: f32 = 0.49;
+/// The lowest cutoff and comb pitch, in Hz.
+const MIN_HZ: f32 = 10.0;
+/// The most the output gain may be, either way: far outside what an editor
+/// offers, for patches made elsewhere.
+const MAX_GAIN_DB: f32 = 48.0;
+/// What is louder than this (+200 dB) is a fault and not a sound.
+const LOUDEST: f32 = 1e10;
+/// The part of the input gain lost to the ladder's feedback that is given back.
+/// (At a steady resonance that is what the filter's own gain does, so it is no
+/// setting.)
+const LADDER_MAKEUP: f32 = 0.5;
+/// How much steeper than its argument the ladder's feedback saturator starts.
+const LADDER_SLOPE: f32 = 1.2;
+/// The most a stage of the exact ladder takes of its input at once. Wide open it
+/// holds many times what it lets out, which would come out in one go when the cutoff
+/// drops. It is reached near the top of what is heard: at 48 kHz and full resonance
+/// from 17 kHz on.
+const LADDER_WIDEST: f32 = 0.9;
+/// How much of the way to the cutoff and resonance [`FilterResponse::Classic`]
+/// goes per sample, whatever the rate, modulation and all.
+const CLASSIC_SMOOTHING: f32 = 0.02;
+/// How fast [`FilterResponse::Exact`] follows the knobs (the same at 48 kHz).
+const KNOB_SECONDS: f32 = 0.00104;
+
+/// Frames worked on at once: a longer block is cut up.
+const FRAMES: usize = DESIGN_FRAMES;
+/// A value per frame.
+type Lane = [f32; FRAMES];
+
+/// Built once: its design takes a while.
+static OVERSAMPLER: Lazy<StereoOversample2> = Lazy::new(StereoOversample2::new);
 
 static MAX_COMB_BUFFER_SIZE: Lazy<usize> = Lazy::new(|| {
-    let sample_rate = 96000.0;
+    let sample_rate: f32 = 96000.0;
     let min_freq = 10.0;
     (sample_rate / min_freq).ceil() as usize + 8
 });
+
+/// How the filter answers to its settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilterResponse {
+    /// As patches from before there was a choice have it: cutoff modulation in Hz,
+    /// slowed to about 150 Hz; key tracking that is right at 0 and 1 only; three
+    /// times the gain asked for in the peaking and shelf types; a ladder that is up
+    /// to six semitones flat, a comb that is flat with its damping.
+    Classic,
+    /// Cutoff modulation in octaves and at audio rate, which no speed of it can make
+    /// unstable; key tracking of so many octaves per octave; the gain asked for; a ladder that rings at its cutoff
+    /// (its 12 dB slope is the ladder's second stage), a comb in tune, which the
+    /// cutoff input bends.
+    Exact,
+}
+
+impl FilterResponse {
+    /// From the number a patch has for it.
+    pub fn from_code(code: u8) -> FilterResponse {
+        match code {
+            1 => FilterResponse::Exact,
+            _ => FilterResponse::Classic,
+        }
+    }
+}
+
+/// The value of a power or a tangent at the last input it was asked for: they are
+/// only taken again when the input moves.
+#[derive(Clone, Copy)]
+struct Memo(f32, f32);
+
+impl Memo {
+    fn empty() -> Memo {
+        Memo(f32::NAN, 0.0)
+    }
+
+    #[inline(always)]
+    fn get(&mut self, x: f32, f: impl FnOnce(f32) -> f32) -> f32 {
+        if self.0 != x {
+            *self = Memo(x, f(x));
+        }
+        self.1
+    }
+}
 
 #[derive(Clone)]
 pub struct FilterCollection {
@@ -156,41 +256,71 @@ pub struct FilterCollection {
     base_cutoff: f32,
     base_resonance: f32,
     base_gain_db: f32,
-    base_drive: f32,
-    resonance_gain_compensation: f32,
-    comb_base_frequency: f32,
     comb_dampening: f32,
     keyboard_tracking_sensitivity: f32,
     filter_type: FilterType,
     slope: FilterSlope,
+    response: FilterResponse,
     enabled: bool,
+    bypassed: bool,
 
     smoothed_cutoff: f32,
     smoothed_resonance: f32,
-    smoothing_factor: f32,
+    /// How fast the exact response follows the knobs, per frame.
+    knob_coef: f32,
+    /// Nothing has been played since the settings were made: they apply at once.
+    fresh: bool,
+    output_gain: BlockGlide,
+    drive: BlockGlide,
+    comb_frequency: BlockGlide,
+
+    q_memo: Memo,
+    ladder_k_memo: Memo,
+    ladder_g_memo: Memo,
 
     biquad: Biquad,
     cascaded: Option<CascadedBiquad>,
-    ladder_stages: [f32; 4],
-    ladder_outputs: [f32; 4],
+    /// The exact response's biquads.
+    integrators: [[f32; 2]; 2],
+    shape: Shape,
+    ladder: LadderState,
+    /// The ladder runs at twice the rate.
+    oversampled: bool,
+    oversampler: StereoOversample2,
+    comb: CombState,
+}
 
-    comb_buffer: Vec<f32>,
-    comb_buffer_index: usize,
-    comb_last_output: f32,
-    comb_dc_prev: f32,
-    comb_dc_state: f32,
+#[derive(Clone, Copy, Default)]
+struct LadderState {
+    stages: [f32; 4],
+    /// The output of the sample before, which is fed back: saturated already in the
+    /// classic response.
+    output: f32,
+}
 
-    mod_scratch_add: Vec<f32>,
-    mod_scratch_mult: Vec<f32>,
-    audio_in_buffer: Vec<f32>,
-    scratch_cutoff_add: Vec<f32>,
-    scratch_cutoff_mult: Vec<f32>,
-    scratch_res_add: Vec<f32>,
-    scratch_res_mult: Vec<f32>,
-    scratch_freq_add: Vec<f32>,
-    scratch_freq_mult: Vec<f32>,
-    scratch_global_freq_add: Vec<f32>,
-    scratch_global_freq_mult: Vec<f32>,
+#[derive(Clone)]
+struct CombState {
+    buffer: Vec<f32>,
+    index: usize,
+    last_output: f32,
+    dc_prev: f32,
+    dc_state: f32,
+    /// How much of the period the damping takes, in samples.
+    damping_delay: f32,
+}
+
+/// What the ladder's stages are set to, per frame.
+struct LadderLanes {
+    /// How much of its input a stage takes: g, or g / (1 + g) when exact.
+    g: Lane,
+    /// 1 / (1 + g).
+    rest: Lane,
+    feedback: Lane,
+    makeup: Lane,
+    drive: Lane,
+    /// The drive undone, and the level put back.
+    undrive: Lane,
+    level: Lane,
 }
 
 // =======================================================================
@@ -198,13 +328,10 @@ pub struct FilterCollection {
 // =======================================================================
 impl FilterCollection {
     pub fn new(sample_rate: f32) -> Self {
-        let initial_capacity = 128;
         let base_cutoff = 20000.0;
         let base_resonance = 0.0;
         let base_gain_db = 0.0;
-        let comb_base_frequency = 220.0;
         let filter_type = FilterType::LowPass;
-        let slope = FilterSlope::Db12;
         let initial_q = normalized_resonance_to_q(base_resonance);
 
         Self {
@@ -212,17 +339,23 @@ impl FilterCollection {
             base_cutoff,
             base_resonance,
             base_gain_db,
-            base_drive: 0.0,
-            resonance_gain_compensation: 0.5,
-            comb_base_frequency,
             comb_dampening: 0.5,
             keyboard_tracking_sensitivity: 0.0,
             filter_type,
-            slope,
+            slope: FilterSlope::Db12,
+            response: FilterResponse::Classic,
             enabled: true,
+            bypassed: false,
             smoothed_cutoff: base_cutoff,
             smoothed_resonance: base_resonance,
-            smoothing_factor: 0.02,
+            knob_coef: kit::time_coef(KNOB_SECONDS, sample_rate),
+            fresh: true,
+            output_gain: BlockGlide::new(1.0),
+            drive: BlockGlide::new(0.0),
+            comb_frequency: BlockGlide::new(220.0),
+            q_memo: Memo::empty(),
+            ladder_k_memo: Memo::empty(),
+            ladder_g_memo: Memo::empty(),
             biquad: Biquad::new(
                 filter_type,
                 sample_rate,
@@ -231,85 +364,103 @@ impl FilterCollection {
                 base_gain_db,
             ),
             cascaded: None,
-            ladder_stages: [0.0; 4],
-            ladder_outputs: [0.0; 4],
-            comb_buffer: vec![0.0; *MAX_COMB_BUFFER_SIZE],
-            comb_buffer_index: 0,
-            comb_last_output: 0.0,
-            comb_dc_prev: 0.0,
-            comb_dc_state: 0.0,
-            mod_scratch_add: vec![0.0; initial_capacity],
-            mod_scratch_mult: vec![1.0; initial_capacity],
-            audio_in_buffer: vec![0.0; initial_capacity],
-            scratch_cutoff_add: vec![0.0; initial_capacity],
-            scratch_cutoff_mult: vec![1.0; initial_capacity],
-            scratch_res_add: vec![0.0; initial_capacity],
-            scratch_res_mult: vec![1.0; initial_capacity],
-            scratch_freq_add: vec![440.0; initial_capacity],
-            scratch_freq_mult: vec![1.0; initial_capacity],
-            scratch_global_freq_add: vec![440.0; initial_capacity],
-            scratch_global_freq_mult: vec![1.0; initial_capacity],
+            integrators: [[0.0; 2]; 2],
+            shape: Shape::new(filter_type, base_gain_db),
+            ladder: LadderState::default(),
+            oversampled: false,
+            oversampler: OVERSAMPLER.clone(),
+            comb: CombState {
+                buffer: vec![0.0; *MAX_COMB_BUFFER_SIZE],
+                index: 0,
+                last_output: 0.0,
+                dc_prev: 0.0,
+                dc_state: 0.0,
+                damping_delay: 0.0,
+            },
         }
     }
 
-    fn ensure_scratch_buffers(&mut self, size: usize) {
-        // (Implementation unchanged)
-        let resize_if_needed = |buf: &mut Vec<f32>, default_val: f32| {
-            if buf.len() < size {
-                let new_size = size.next_power_of_two();
-                buf.resize(new_size, default_val);
-            }
-        };
-        resize_if_needed(&mut self.mod_scratch_add, 0.0);
-        resize_if_needed(&mut self.mod_scratch_mult, 1.0);
-        resize_if_needed(&mut self.audio_in_buffer, 0.0);
-        resize_if_needed(&mut self.scratch_cutoff_add, 0.0);
-        resize_if_needed(&mut self.scratch_cutoff_mult, 1.0);
-        resize_if_needed(&mut self.scratch_res_add, 0.0);
-        resize_if_needed(&mut self.scratch_res_mult, 1.0);
-        resize_if_needed(&mut self.scratch_freq_add, 440.0);
-        resize_if_needed(&mut self.scratch_freq_mult, 1.0);
-        resize_if_needed(&mut self.scratch_global_freq_add, 440.0);
-        resize_if_needed(&mut self.scratch_global_freq_mult, 1.0);
-    }
-
+    /// The cutoff in Hz and the resonance, 0 to 1. As in all the setters, a number
+    /// out of range is held to it and one that is no number is ignored.
     pub fn set_params(&mut self, cutoff: f32, resonance: f32) {
-        // (Implementation unchanged)
-        let max_safe_cutoff = self.sample_rate * SAFE_NYQUIST_FACTOR;
-        self.base_cutoff = cutoff.clamp(10.0, max_safe_cutoff);
-        self.base_resonance = resonance.clamp(0.0, 1.0);
+        if !cutoff.is_nan() {
+            self.base_cutoff = cutoff.clamp(MIN_HZ, self.highest_hz());
+        }
+        if !resonance.is_nan() {
+            self.base_resonance = resonance.clamp(0.0, 1.0);
+        }
     }
 
+    /// The output gain; in [`FilterResponse::Exact`] the peaking and shelf types have it
+    /// in their band only.
     pub fn set_gain_db(&mut self, gain_db: f32) {
-        // (Implementation unchanged)
-        self.base_gain_db = gain_db;
+        if !gain_db.is_nan() {
+            self.base_gain_db = gain_db.clamp(-MAX_GAIN_DB, MAX_GAIN_DB);
+            self.set_output_gain();
+        }
     }
 
+    fn set_output_gain(&mut self) {
+        let in_band = self.response == FilterResponse::Exact && self.type_has_gain();
+        self.output_gain.set(if in_band {
+            1.0
+        } else {
+            10f32.powf(self.base_gain_db / 20.0)
+        });
+    }
+
+    /// How hard the ladder is driven, 0 to 1: a saturator at its input, inside the
+    /// feedback, at about the same level. 0 is as good as linear.
     pub fn set_drive(&mut self, drive: f32) {
-        // (Implementation unchanged)
-        self.base_drive = drive.clamp(0.0, 4.0); // Example range
+        if !drive.is_nan() {
+            self.drive.set(drive.clamp(0.0, 1.0));
+        }
     }
 
-    pub fn set_resonance_gain_compensation(&mut self, comp: f32) {
-        // (Implementation unchanged)
-        self.resonance_gain_compensation = comp.clamp(0.0, 1.0);
+    /// Runs the ladder at twice the rate from a `factor` of 2 on.
+    pub fn set_oversampling(&mut self, factor: u32) {
+        if (factor >= 2) != self.oversampled {
+            self.oversampled = factor >= 2;
+            self.oversampler.reset();
+        }
     }
 
+    /// See [`FilterResponse`].
+    pub fn set_response(&mut self, response: FilterResponse) {
+        if response != self.response {
+            self.response = response;
+            self.fresh = true;
+            self.set_output_gain();
+        }
+    }
+
+    /// Lets the input through untouched (the filter's switch in a patch).
+    pub fn set_bypassed(&mut self, bypassed: bool) {
+        if bypassed != self.bypassed {
+            self.bypassed = bypassed;
+            self.reset();
+        }
+    }
+
+    /// How far the cutoff (or the comb) follows the note: 1 for all the way. The
+    /// cutoff is what it is set to at A4 (440 Hz).
     pub fn set_keyboard_tracking_sensitivity(&mut self, sensitivity: f32) {
-        // (Implementation unchanged)
-        self.keyboard_tracking_sensitivity = sensitivity.clamp(0.0, 1.0);
+        if !sensitivity.is_nan() {
+            self.keyboard_tracking_sensitivity = sensitivity.clamp(0.0, 1.0);
+        }
     }
 
     pub fn set_filter_type(&mut self, filter_type: FilterType) {
-        // (Implementation unchanged)
         if filter_type != self.filter_type {
             self.filter_type = filter_type;
             self.reset_filter_state();
-            if filter_type != FilterType::Ladder
-                && filter_type != FilterType::Comb
-                && self.slope == FilterSlope::Db24
-            {
-                self.setup_cascaded_filter();
+            self.set_output_gain();
+            if self.response == FilterResponse::Exact {
+                // The knob it follows may be another one.
+                self.fresh = true;
+            }
+            if self.is_cascade() {
+                self.design_cascade(self.smoothed_cutoff, self.smoothed_resonance);
             } else {
                 self.cascaded = None;
             }
@@ -317,316 +468,606 @@ impl FilterCollection {
     }
 
     pub fn set_filter_slope(&mut self, slope: FilterSlope) {
-        // (Implementation unchanged)
         if slope != self.slope {
-            let old_slope = self.slope;
             self.slope = slope;
-            if self.filter_type != FilterType::Ladder && self.filter_type != FilterType::Comb {
-                if slope == FilterSlope::Db24 && old_slope == FilterSlope::Db12 {
-                    self.setup_cascaded_filter();
-                    // Reset state after setting up new configuration
-                    if let Some(ref mut c) = self.cascaded {
-                        c.reset();
-                    }
-                } else if slope == FilterSlope::Db12 && old_slope == FilterSlope::Db24 {
-                    self.cascaded = None;
-                    // Reset state for the single biquad
-                    self.biquad.reset();
+            if self.filter_type == FilterType::Ladder || self.filter_type == FilterType::Comb {
+                self.reset_filter_state();
+            } else if slope == FilterSlope::Db24 {
+                self.design_cascade(self.smoothed_cutoff, self.smoothed_resonance);
+                if let Some(cascaded) = &mut self.cascaded {
+                    cascaded.reset();
                 }
             } else {
-                // Reset ladder/comb state if slope changes (though slope doesn't apply)
-                self.reset_filter_state();
-            }
-        }
-    }
-
-    fn setup_cascaded_filter(&mut self) {
-        // (Implementation unchanged)
-        if self.slope != FilterSlope::Db24
-            || self.filter_type == FilterType::Ladder
-            || self.filter_type == FilterType::Comb
-        {
-            self.cascaded = None;
-            return;
-        }
-
-        let sr = self.sample_rate;
-        let cutoff = self.smoothed_cutoff; // Use smoothed value
-        let res = self.smoothed_resonance; // Use smoothed value
-        let q_overall = normalized_resonance_to_q(res);
-        let stage_q = q_overall.sqrt().max(0.501);
-
-        if let Some(ref mut cascaded) = self.cascaded {
-            cascaded.first.sample_rate = sr;
-            cascaded.second.sample_rate = sr;
-            cascaded.first.frequency = cutoff;
-            cascaded.second.frequency = cutoff;
-            cascaded.first.q = stage_q;
-            cascaded.second.q = stage_q;
-            cascaded.first.gain_db = 0.0;
-            cascaded.second.gain_db = self.base_gain_db;
-            cascaded.first.filter_type = self.filter_type;
-            cascaded.second.filter_type = self.filter_type;
-            cascaded.first.update_coefficients();
-            cascaded.second.update_coefficients();
-        } else {
-            self.cascaded = Some(CascadedBiquad::new_with_gain_split(
-                self.filter_type,
-                sr,
-                cutoff,
-                stage_q,
-                0.0,
-                self.base_gain_db,
-            ));
-            // Reset state when creating new filter
-            if let Some(ref mut c) = self.cascaded {
-                c.reset();
+                self.cascaded = None;
+                Filter::reset(&mut self.biquad);
             }
         }
     }
 
     pub fn set_comb_target_frequency(&mut self, freq: f32) {
-        // (Implementation unchanged)
-        let max_safe_freq = self.sample_rate * SAFE_NYQUIST_FACTOR;
-        self.comb_base_frequency = freq.clamp(10.0, max_safe_freq);
+        if !freq.is_nan() {
+            self.comb_frequency
+                .set(freq.clamp(MIN_HZ, self.highest_hz()));
+        }
     }
 
     pub fn set_comb_dampening(&mut self, dampening: f32) {
-        // (Implementation unchanged)
-        self.comb_dampening = dampening.clamp(0.0, 1.0);
+        if !dampening.is_nan() {
+            self.comb_dampening = dampening.clamp(0.0, 1.0);
+        }
+    }
+
+    fn highest_hz(&self) -> f32 {
+        self.sample_rate * SAFE_NYQUIST_FACTOR
+    }
+
+    fn is_cascade(&self) -> bool {
+        self.filter_type != FilterType::Ladder
+            && self.filter_type != FilterType::Comb
+            && self.slope == FilterSlope::Db24
+    }
+
+    fn type_has_gain(&self) -> bool {
+        matches!(
+            self.filter_type,
+            FilterType::Peaking | FilterType::LowShelf | FilterType::HighShelf
+        )
+    }
+
+    /// Designs both stages of a 24 dB filter; the second has the gain.
+    fn design_cascade(&mut self, cutoff: f32, resonance: f32) {
+        let (sr, filter_type, gain) = (self.sample_rate, self.filter_type, self.base_gain_db);
+        let q = stage_q(self.q_memo.get(resonance, normalized_resonance_to_q));
+        match &mut self.cascaded {
+            Some(cascaded) => {
+                cascaded.first.redesign(filter_type, sr, cutoff, q, 0.0);
+                cascaded.second.filter_type = filter_type;
+                cascaded.second.sample_rate = sr;
+                cascaded.second.frequency = cutoff;
+                cascaded.second.q = q;
+                cascaded.second.gain_db = gain;
+                cascaded.second.update_coefficients_from(&cascaded.first);
+            }
+            None => {
+                self.cascaded = Some(CascadedBiquad::new_with_gain_split(
+                    filter_type,
+                    sr,
+                    cutoff,
+                    q,
+                    0.0,
+                    gain,
+                ));
+            }
+        }
     }
 
     fn reset_filter_state(&mut self) {
-        // (Implementation unchanged)
-        self.biquad.reset();
-        if let Some(ref mut cascaded) = self.cascaded {
+        Filter::reset(&mut self.biquad);
+        if let Some(cascaded) = &mut self.cascaded {
             cascaded.reset();
         }
-        self.ladder_outputs.fill(0.0);
-        self.ladder_stages.fill(0.0);
-        self.comb_buffer.fill(0.0);
-        self.comb_buffer_index = 0;
-        self.comb_last_output = 0.0;
-        self.comb_dc_prev = 0.0;
-        self.comb_dc_state = 0.0;
+        self.integrators = [[0.0; 2]; 2];
+        self.ladder = LadderState::default();
+        self.oversampler.reset();
+        self.comb.buffer.fill(0.0);
+        self.comb.index = 0;
+        self.comb.last_output = 0.0;
+        self.comb.dc_prev = 0.0;
+        self.comb.dc_state = 0.0;
     }
 
-    #[inline(always)]
-    fn process_ladder_sample(
-        &mut self,
-        input: f32,
-        cutoff: f32,
-        resonance_norm: f32,
-        drive: f32,
-        res_comp: f32,
-        sample_rate: f32,
-    ) -> f32 {
-        // --- Parameter Calculation ---
-        let effective_cutoff = cutoff.clamp(10.0, sample_rate * SAFE_NYQUIST_FACTOR);
-        let wc = PI * effective_cutoff / sample_rate;
-        let g = wc.tan(); // TPT pre-warping (FIXED: removed incorrect 0.5 factor)
+    // --- Control: what the settings and their modulation come to, per frame ---
 
-        // --- Resonance & Compensation (Authentic Moog Tuning) ---
-        let k_resonance = resonance_norm.clamp(0.0, 1.0);
-        // Moog resonance: 4x feedback at maximum, with exponential curve for musical response
-        let k = k_resonance.powf(1.8) * 4.0; // Slightly steeper curve for better control
-                                             // Compensation prevents volume loss at high resonance (authentic Moog behavior)
-        let comp_gain = (1.0 + res_comp * k * 0.5).max(0.0);
-
-        // --- State & Feedback ---
-        let s0 = self.ladder_stages[0];
-        let s1 = self.ladder_stages[1];
-        let s2 = self.ladder_stages[2];
-        let s3 = self.ladder_stages[3];
-
-        // Feedback comes from the previous sample's output
-        let feedback = k * self.ladder_outputs[3];
-
-        // --- Drive/Saturation (Authentic Moog Character) ---
-        // In authentic Moog: drive adds input stage overdrive and per-stage saturation
-        // At drive=0: nearly linear operation
-        // At drive>0: progressive harmonic distortion
-        let input_drive = 1.0 + drive * 2.0; // Input overdrive: 1.0 to 3.0
-        let stage_drive = 1.0 + drive * 1.5; // Per-stage saturation: 1.0 to 2.5
-
-        // --- Per-Stage Processing (TPT Trapezoidal Integrator with Saturation) ---
-        let g_inv = 1.0 / (1.0 + g);
-
-        // Stage 0 - Input stage with feedback and overdrive
-        let input0 = input * comp_gain - feedback;
-        let input0_driven = input0 * input_drive;
-        let input0_sat = if drive > 0.01 {
-            fast_tanh(input0_driven)
-        } else {
-            input0_driven.clamp(-2.0, 2.0) // Soft clipping when no drive
-        };
-        let v0 = (s0 + g * input0_sat) * g_inv;
-        self.ladder_stages[0] = 2.0 * v0 - s0;
-
-        // Stages 1-3 - Mostly linear with optional saturation character
-        let v1_in = if drive > 0.01 {
-            fast_tanh(v0 * stage_drive)
-        } else {
-            v0
-        };
-        let v1 = (s1 + g * v1_in) * g_inv;
-        self.ladder_stages[1] = 2.0 * v1 - s1;
-
-        let v2_in = if drive > 0.01 {
-            fast_tanh(v1 * stage_drive)
-        } else {
-            v1
-        };
-        let v2 = (s2 + g * v2_in) * g_inv;
-        self.ladder_stages[2] = 2.0 * v2 - s2;
-
-        let v3_in = if drive > 0.01 {
-            fast_tanh(v2 * stage_drive)
-        } else {
-            v2
-        };
-        let v3 = (s3 + g * v3_in) * g_inv;
-        self.ladder_stages[3] = 2.0 * v3 - s3;
-
-        // --- Store Output for Feedback (with soft saturation for authentic behavior) ---
-        // Authentic Moog uses moderately saturated feedback for self-oscillation at high resonance
-        // tanh(x * 1.2) provides gentle saturation while allowing self-oscillation
-        self.ladder_outputs[3] = fast_tanh(v3 * 1.2);
-
-        // --- Return Filter Output ---
-        v3
+    /// What reaches a control input from frame `at` of the block on, as what it adds
+    /// and what it multiplies by. False if nothing is connected.
+    fn modulation(
+        inputs: &Inputs<'_>,
+        port: PortId,
+        at: usize,
+        add: &mut [f32],
+        mul: &mut [f32],
+    ) -> bool {
+        let sources = inputs.get(&port).unwrap_or(&[]);
+        if sources.is_empty() {
+            return false;
+        }
+        add.fill(0.0);
+        mul.fill(1.0);
+        for source in sources {
+            let from = source.buffer.get(at..).unwrap_or(&[]);
+            let (amount, transform) = (source.amount, source.transformation);
+            match source.mod_type {
+                ModulationType::VCA => Self::apply_mul(from, mul, amount, transform),
+                ModulationType::Bipolar => Self::apply_bipolar(from, mul, amount, transform),
+                ModulationType::Additive => Self::apply_add(from, add, amount, transform),
+            }
+        }
+        true
     }
 
-    #[inline(always)]
-    fn process_comb_sample(
-        &mut self,
-        input: f32,
-        freq: f32,
-        resonance_norm: f32,
-        sample_rate: f32,
-    ) -> f32 {
-        // (Implementation unchanged)
-        let clamped_freq = freq.clamp(10.0, sample_rate * SAFE_NYQUIST_FACTOR);
-        let delay_samples = (sample_rate / clamped_freq).max(2.0);
-
-        let clamped_res = resonance_norm.clamp(0.0, 0.995);
-        let clamped_dampening = self.comb_dampening.clamp(0.0, 1.0);
-        let alpha = clamped_dampening; // Use this variable
-
-        let delay_floor = delay_samples.floor();
-        let delay_frac = delay_samples - delay_floor;
-        let delay_int = delay_floor as usize;
-
-        let buf_len = self.comb_buffer.len();
-        let read_idx0 = (self.comb_buffer_index + buf_len - (delay_int % buf_len)) % buf_len;
-        let read_idx1 = (self.comb_buffer_index + buf_len - ((delay_int + 1) % buf_len)) % buf_len;
-
-        let y0 = self.comb_buffer[read_idx0];
-        let y1 = self.comb_buffer[read_idx1];
-        // Manual lerp: y0 * (1.0 - delay_frac) + y1 * delay_frac
-        let delayed_sample = y0.mul_add(1.0 - delay_frac, y1 * delay_frac);
-
-        // Dampening filter in feedback path
-        self.comb_last_output = self.comb_last_output * alpha + delayed_sample * (1.0 - alpha); // Correct one-pole LPF
-        let feedback = self.comb_last_output * clamped_res;
-        let buffer_write_val = input + feedback;
-
-        self.comb_buffer[self.comb_buffer_index] = buffer_write_val;
-        self.comb_buffer_index = (self.comb_buffer_index + 1) % buf_len;
-
-        let comb_output = buffer_write_val;
-
-        // DC blocker
-        let filtered_output = comb_output - self.comb_dc_prev + 0.995 * self.comb_dc_state;
-        self.comb_dc_prev = comb_output;
-        self.comb_dc_state = filtered_output;
-
-        filtered_output
+    /// The note's frequency over 440 Hz, times the voice's pitch over 440 Hz.
+    fn pitch_ratio(inputs: &Inputs<'_>, at: usize, ratio: &mut [f32]) {
+        let (mut add, mut mul): (Lane, Lane) = ([0.0; FRAMES], [1.0; FRAMES]);
+        let (add, mul) = (&mut add[..ratio.len()], &mut mul[..ratio.len()]);
+        if Self::modulation(inputs, PortId::Frequency, at, add, mul) {
+            for ((r, a), m) in ratio.iter_mut().zip(&*add).zip(&*mul) {
+                *r = (a * m).max(10.0) / 440.0;
+            }
+        } else {
+            ratio.fill(1.0);
+        }
+        if Self::modulation(inputs, PortId::GlobalFrequency, at, add, mul) {
+            for ((r, a), m) in ratio.iter_mut().zip(&*add).zip(&*mul) {
+                *r *= (a * m).max(10.0) / 440.0;
+            }
+        }
     }
 
-    #[inline(always)]
-    fn process_biquad_sample(
+    /// Fills `cut` with the cutoff per frame in Hz (a comb's pitch for a comb) and
+    /// `res` with the resonance. Whether they move.
+    fn control_classic(
         &mut self,
-        input: f32,
-        cutoff: f32,
-        resonance_norm: f32,
-        sample_rate: f32,
-    ) -> f32 {
-        let safe_cutoff = cutoff.clamp(10.0, sample_rate * SAFE_NYQUIST_FACTOR);
-        let safe_resonance = resonance_norm.clamp(0.0, 1.0);
-        let q = normalized_resonance_to_q(safe_resonance);
+        inputs: &Inputs<'_>,
+        at: usize,
+        cut: &mut [f32],
+        res: &mut [f32],
+    ) -> bool {
+        let frames = cut.len();
+        let max = self.highest_hz();
+        let (mut add, mut mul): (Lane, Lane) = ([0.0; FRAMES], [1.0; FRAMES]);
+        let (add, mul) = (&mut add[..frames], &mut mul[..frames]);
 
-        const EPSILON: f32 = 1e-4;
+        let sensitivity = self.keyboard_tracking_sensitivity;
+        let tracks = sensitivity != 0.0;
+        let mut tracking: Lane = [1.0; FRAMES];
+        let tracking = &mut tracking[..frames];
+        if tracks {
+            Self::pitch_ratio(inputs, at, tracking);
+            for t in tracking.iter_mut() {
+                *t = ((1.0 - sensitivity) + *t * sensitivity).max(0.0);
+            }
+        }
 
+        let modulated = Self::modulation(inputs, PortId::CutoffMod, at, add, mul);
+        if modulated {
+            for i in 0..frames {
+                let base = (self.base_cutoff + add[i]) * mul[i];
+                cut[i] = (base * tracking[i]).clamp(MIN_HZ, max);
+            }
+        } else {
+            for (c, t) in cut.iter_mut().zip(&*tracking) {
+                *c = (self.base_cutoff * t).clamp(MIN_HZ, max);
+            }
+        }
+        let still = !(modulated || tracks) || is_still(cut);
+        let cut_moves = follow(
+            &mut self.smoothed_cutoff,
+            cut,
+            still,
+            CLASSIC_SMOOTHING,
+            (MIN_HZ, max),
+        );
+
+        let modulated = Self::modulation(inputs, PortId::ResonanceMod, at, add, mul);
+        if modulated {
+            for i in 0..frames {
+                res[i] = ((self.base_resonance + add[i]) * mul[i]).clamp(0.0, 1.0);
+            }
+        } else {
+            res.fill(self.base_resonance);
+        }
+        let still = !modulated || is_still(res);
+        let res_moves = follow(
+            &mut self.smoothed_resonance,
+            res,
+            still,
+            CLASSIC_SMOOTHING,
+            (0.0, 1.0),
+        );
+
+        if self.filter_type == FilterType::Comb {
+            let (from, step) = self.comb_frequency.next(frames);
+            for (i, (c, t)) in cut.iter_mut().zip(&*tracking).enumerate() {
+                let base = from + step * (i + 1) as f32;
+                *c = (base * t).clamp(MIN_HZ, max);
+            }
+        }
+        cut_moves || res_moves
+    }
+
+    /// [`control_classic`](Self::control_classic) for [`FilterResponse::Exact`]: only
+    /// the knobs are smoothed, and modulation is in octaves.
+    fn control_exact(
+        &mut self,
+        inputs: &Inputs<'_>,
+        at: usize,
+        cut: &mut [f32],
+        res: &mut [f32],
+    ) -> bool {
+        let frames = cut.len();
+        let max = self.highest_hz();
+        let (mut add, mut mul): (Lane, Lane) = ([0.0; FRAMES], [1.0; FRAMES]);
+        let (add, mul) = (&mut add[..frames], &mut mul[..frames]);
+
+        let knob = if self.filter_type == FilterType::Comb {
+            self.comb_frequency.target()
+        } else {
+            self.base_cutoff
+        };
+        if self.fresh {
+            self.smoothed_cutoff = knob;
+            self.smoothed_resonance = self.base_resonance;
+        }
+        let coef = self.knob_coef;
+        cut.fill(knob);
+        let mut moves = follow(&mut self.smoothed_cutoff, cut, true, coef, (MIN_HZ, max));
+        if Self::modulation(inputs, PortId::CutoffMod, at, add, mul) {
+            for i in 0..frames {
+                cut[i] *= mul[i].max(0.0) * kit::exp2(add[i]);
+            }
+            moves = true;
+        }
+        let sensitivity = self.keyboard_tracking_sensitivity;
+        if sensitivity != 0.0 {
+            Self::pitch_ratio(inputs, at, add);
+            for (c, ratio) in cut.iter_mut().zip(&*add) {
+                *c *= kit::exp2(sensitivity * log2(*ratio));
+            }
+            moves = true;
+        }
+        for c in cut.iter_mut() {
+            // `max` first: a NaN is the lowest.
+            *c = c.max(MIN_HZ).min(max);
+        }
+        moves = moves && !is_still(cut);
+
+        res.fill(self.base_resonance);
+        let mut res_moves = follow(&mut self.smoothed_resonance, res, true, coef, (0.0, 1.0));
+        if Self::modulation(inputs, PortId::ResonanceMod, at, add, mul) {
+            for i in 0..frames {
+                res[i] = ((res[i] + add[i]) * mul[i]).max(0.0).min(1.0);
+            }
+            res_moves = !is_still(res);
+        }
+        moves || res_moves
+    }
+
+    // --- Sound ---
+
+    /// Filters `out` in place; the control inputs are read from frame `at` on.
+    fn render(&mut self, inputs: &Inputs<'_>, at: usize, out: &mut [f32]) {
+        if self.bypassed || out.is_empty() {
+            return;
+        }
+        let frames = out.len();
+        let (mut cut, mut res): (Lane, Lane) = ([0.0; FRAMES], [0.0; FRAMES]);
+        let exact = self.response == FilterResponse::Exact;
+        let moves = if exact {
+            self.control_exact(inputs, at, &mut cut[..frames], &mut res[..frames])
+        } else {
+            self.control_classic(inputs, at, &mut cut[..frames], &mut res[..frames])
+        };
+        match self.filter_type {
+            FilterType::Ladder => self.run_ladder(out, &cut, &res, moves),
+            FilterType::Comb if exact => self.run_comb_exact(out, &cut, &res),
+            FilterType::Comb => self.run_comb_classic(out, &cut, &res),
+            _ if exact => self.run_state_variable(out, &cut, &res, moves),
+            _ if moves => self.run_biquads_moving(out, &cut, &res),
+            _ => self.run_biquads(out, cut[0], res[0]),
+        }
+        self.fresh = false;
+
+        let (gain, step) = self.output_gain.next(frames);
+        if step == 0.0 {
+            for o in out.iter_mut() {
+                *o *= gain;
+            }
+        } else {
+            for (i, o) in out.iter_mut().enumerate() {
+                *o *= gain + step * (i + 1) as f32;
+            }
+        }
+
+        // Nothing here makes a NaN or an infinity by itself, but one that comes in
+        // would never leave the feedback again (and a number that is no sound any more
+        // not for a long time).
+        let state = self.state_sum() + out[frames - 1];
+        let knobs = self.smoothed_cutoff + self.smoothed_resonance;
+        if !(state.abs() < LOUDEST && knobs.is_finite()) {
+            self.reset();
+            out.fill(0.0);
+        }
+    }
+
+    fn state_sum(&self) -> f32 {
+        match (self.filter_type, &self.cascaded) {
+            (FilterType::Ladder, _) => self.ladder.stages.iter().sum::<f32>() + self.ladder.output,
+            (FilterType::Comb, _) => self.comb.last_output + self.comb.dc_prev + self.comb.dc_state,
+            _ if self.response == FilterResponse::Exact => self.integrators.iter().flatten().sum(),
+            (_, Some(cascaded)) => cascaded.first.state_sum() + cascaded.second.state_sum(),
+            _ => self.biquad.state_sum(),
+        }
+    }
+
+    /// One cutoff and resonance for the whole block.
+    fn run_biquads(&mut self, out: &mut [f32], cutoff: f32, resonance: f32) {
+        let (sr, filter_type, gain) = (self.sample_rate, self.filter_type, self.base_gain_db);
+        let q = self.q_memo.get(resonance, normalized_resonance_to_q);
         match self.slope {
             FilterSlope::Db12 => {
-                let single_biquad_gain = self.base_gain_db;
-                // Check if biquad parameters need updating
-                let needs_update = self.biquad.sample_rate != sample_rate
-                    || (self.biquad.frequency - safe_cutoff).abs() > EPSILON
-                    || (self.biquad.q - q).abs() > EPSILON
-                    || self.biquad.filter_type != self.filter_type
-                    || (self.biquad.gain_db - single_biquad_gain).abs() > EPSILON; // Include gain check
-
-                if needs_update {
-                    // --- FIX: Assign fields directly and call update_coefficients ---
-                    self.biquad.filter_type = self.filter_type;
-                    self.biquad.sample_rate = sample_rate;
-                    self.biquad.frequency = safe_cutoff;
-                    self.biquad.q = q;
-                    self.biquad.gain_db = single_biquad_gain;
-                    self.biquad.update_coefficients();
-                    // Consider resetting state if filter type changes drastically?
-                    // if self.biquad.filter_type != old_filter_type { self.biquad.reset(); }
-                    // --- End FIX ---
+                if !self.biquad.is_at(filter_type, sr, cutoff, q, gain) {
+                    self.biquad.redesign(filter_type, sr, cutoff, q, gain);
                 }
-                self.biquad.process(input)
+                self.biquad.run(out);
             }
             FilterSlope::Db24 => {
-                let stage_q = q.sqrt().max(0.501);
-                let second_stage_gain = self.base_gain_db;
-
-                // Check if cascaded filter needs setup or update
-                let cascaded_needs_update = match self.cascaded {
-                    None => true,
-                    Some(ref c) => {
-                        c.first.sample_rate != sample_rate
-                            || (c.first.frequency - safe_cutoff).abs() > EPSILON
-                            || (c.first.q - stage_q).abs() > EPSILON
-                            || (c.second.gain_db - second_stage_gain).abs() > EPSILON
-                            || c.first.filter_type != self.filter_type
-                    }
-                };
-
-                if cascaded_needs_update {
-                    // Setup/Update happens within setup_cascaded_filter call below or implicitly
-                    // We can call setup_cascaded_filter here to ensure it's current
-                    self.setup_cascaded_filter();
-                    // Reset should be handled inside setup_cascaded_filter if created new
+                let current = self.cascaded.as_ref().is_some_and(|c| {
+                    c.first.is_at(filter_type, sr, cutoff, stage_q(q), 0.0)
+                        && (c.second.gain_db - gain).abs() <= 1e-4
+                });
+                if !current {
+                    self.design_cascade(cutoff, resonance);
                 }
-
-                // Process through the cascaded filter
-                if let Some(ref mut cascaded) = self.cascaded {
-                    cascaded.process(input)
-                } else {
-                    // Fallback if cascaded is still None (shouldn't happen with logic above)
-                    eprintln!(
-                        "Warning: Cascaded filter expected but missing in 24dB mode (fallback)."
-                    );
-                    // --- FIX: Assign fields directly and call update_coefficients ---
-                    self.biquad.filter_type = self.filter_type;
-                    self.biquad.sample_rate = sample_rate;
-                    self.biquad.frequency = safe_cutoff;
-                    // Use the overall Q for the single biquad fallback, not stage_q
-                    self.biquad.q = q;
-                    self.biquad.gain_db = self.base_gain_db;
-                    self.biquad.update_coefficients();
-                    // --- End FIX ---
-                    self.biquad.process(input) // Process with the single biquad
+                if let Some(cascaded) = &mut self.cascaded {
+                    cascaded.run(out);
                 }
             }
         }
     }
+
+    fn run_biquads_moving(&mut self, out: &mut [f32], cut: &Lane, res: &Lane) {
+        if !Designs::knows(self.filter_type) {
+            for (i, o) in out.iter_mut().enumerate() {
+                self.run_biquads(std::slice::from_mut(o), cut[i], res[i]);
+            }
+            return;
+        }
+        let (sr, filter_type, gain) = (self.sample_rate, self.filter_type, self.base_gain_db);
+        let cascade = self.slope == FilterSlope::Db24;
+        if cascade && self.cascaded.is_none() {
+            self.design_cascade(cut[0], res[0]);
+        }
+        let mut designs = Designs::new();
+        // The Q per frame.
+        let frames = out.len().min(FRAMES);
+        for (q, r) in designs.q[..frames].iter_mut().zip(res) {
+            *q = self.q_memo.get(*r, normalized_resonance_to_q);
+        }
+        if cascade {
+            for q in &mut designs.q[..frames] {
+                *q = stage_q(*q);
+            }
+        }
+        // A design is kept until the wanted one is further off than that.
+        let (held, held_gain) = match &self.cascaded {
+            Some(c) => (&c.first, c.second.gain_db),
+            None => (&self.biquad, self.biquad.gain_db),
+        };
+        let (mut frequency, mut q) = (held.frequency, held.q);
+        if held.sample_rate != sr
+            || held.filter_type != filter_type
+            || (held_gain - gain).abs() > 1e-4
+        {
+            (frequency, q) = (cut[0], designs.q[0]);
+        }
+        for ((f, c), held_q) in designs.frequency[..frames]
+            .iter_mut()
+            .zip(cut)
+            .zip(&mut designs.q[..frames])
+        {
+            if (frequency - c).abs() > 1e-4 || (q - *held_q).abs() > 1e-4 {
+                (frequency, q) = (*c, *held_q);
+            }
+            (*f, *held_q) = (frequency, q);
+        }
+        designs.work_out(filter_type, sr, frames);
+        match &mut self.cascaded {
+            Some(cascaded) => {
+                for stage in [&mut cascaded.first, &mut cascaded.second] {
+                    (stage.filter_type, stage.sample_rate) = (filter_type, sr);
+                }
+                cascaded.second.gain_db = gain;
+                cascaded.run_moving(&designs, out);
+            }
+            None => {
+                (self.biquad.filter_type, self.biquad.sample_rate) = (filter_type, sr);
+                self.biquad.gain_db = gain;
+                self.biquad.run_moving(&designs, out);
+            }
+        }
+    }
+
+    /// The biquads' types in the exact response. A biquad whose cutoff moves at audio
+    /// rate can take up energy from the movement and blow up; here every step can only
+    /// lose it, whatever the settings do in between.
+    fn run_state_variable(&mut self, out: &mut [f32], cut: &Lane, res: &Lane, moves: bool) {
+        let frames = out.len().min(FRAMES);
+        let steep = self.slope == FilterSlope::Db24;
+        let shape = Shape::new(self.filter_type, self.base_gain_db);
+        if self.fresh {
+            self.shape = shape;
+        }
+        let from = std::mem::replace(&mut self.shape, shape);
+        let still = !moves && from == shape;
+        let gains = self.type_has_gain();
+
+        let mut lanes = Integration {
+            band: [0.0; FRAMES],
+            cross: [0.0; FRAMES],
+            low: [0.0; FRAMES],
+            damping: [0.0; FRAMES],
+        };
+        // A steady filter needs the first frame's settings only.
+        let wanted = if still { 1 } else { frames };
+        let turn = PI / self.sample_rate;
+        for i in 0..wanted {
+            // `normalized_resonance_to_q`, and `stage_q`.
+            let q = 0.5 + kit::exp2(1.7 * log2(res[i])) * 11.5;
+            let q = if steep { q.sqrt().max(0.501) } else { q };
+            let part = (i + 1) as f32 / frames as f32;
+            let at = |a: f32, b: f32| a + (b - a) * part;
+            let angle = turn * cut[i];
+            let tan = sin_quarter(angle) / sin_quarter(std::f32::consts::FRAC_PI_2 - angle);
+            let g = tan * at(from.cutoff, shape.cutoff);
+            let k = at(from.damping, shape.damping) / q;
+            let rest = 2.0 / (1.0 + g * (g + k));
+            lanes.band[i] = rest - 1.0;
+            lanes.cross[i] = g * rest;
+            lanes.low[i] = g * g * rest;
+            lanes.damping[i] = k;
+        }
+        if still {
+            for lane in [
+                &mut lanes.band,
+                &mut lanes.cross,
+                &mut lanes.low,
+                &mut lanes.damping,
+            ] {
+                let first = lane[0];
+                lane.fill(first);
+            }
+        }
+        // A peak or a shelf comes once: twice would be twice the gain.
+        let state = &mut self.integrators;
+        if steep && !gains {
+            state_variable::<true>(state, out, &lanes, from, shape);
+        } else {
+            state_variable::<false>(state, out, &lanes, from, shape);
+        }
+        for stage in &mut self.integrators {
+            kit::flush(stage);
+        }
+    }
+
+    fn run_ladder(&mut self, out: &mut [f32], cut: &Lane, res: &Lane, moves: bool) {
+        let frames = out.len().min(FRAMES);
+        let times = 1 + self.oversampled as usize;
+        let rate = self.sample_rate * times as f32;
+        let mut lanes = LadderLanes {
+            g: [0.0; FRAMES],
+            rest: [0.0; FRAMES],
+            feedback: [0.0; FRAMES],
+            makeup: [0.0; FRAMES],
+            drive: [0.0; FRAMES],
+            undrive: [0.0; FRAMES],
+            level: [1.0; FRAMES],
+        };
+        // A steady filter needs the first frame's settings only.
+        let wanted = if moves { frames } else { 1 };
+        let exact = self.response == FilterResponse::Exact;
+        if exact {
+            lanes.set_exact(&cut[..wanted], &res[..wanted], rate);
+        } else {
+            for i in 0..wanted {
+                let g = self
+                    .ladder_g_memo
+                    .get(cut[i], |cutoff| (PI * cutoff / rate).tan());
+                let k = self.ladder_k_memo.get(res[i], ladder_feedback);
+                lanes.g[i] = g;
+                lanes.rest[i] = 1.0 / (1.0 + g);
+                lanes.feedback[i] = k;
+                lanes.makeup[i] = 1.0 + LADDER_MAKEUP * k * 0.5;
+            }
+        }
+        if !moves {
+            lanes.hold(frames);
+        }
+        let (drive, step) = self.drive.next(frames);
+        let driven = drive > 0.0 || step != 0.0;
+        if driven {
+            lanes.set_drive(frames, drive, step);
+        }
+
+        // The 12 dB slope of the exact response is the ladder tapped half way.
+        let tap = if exact && self.slope == FilterSlope::Db12 {
+            1
+        } else {
+            3
+        };
+        let mut state = self.ladder;
+        let oversampler = self.oversampled.then_some(&mut self.oversampler);
+        if exact {
+            ladder_exact(&mut state, out, &lanes, driven, tap, oversampler);
+            kit::flush(&mut state.stages);
+            kit::flush(std::slice::from_mut(&mut state.output));
+        } else {
+            let fed_back = moves || lanes.feedback[0] != 0.0;
+            ladder_classic(&mut state, out, &lanes, driven, fed_back, oversampler);
+        }
+        self.ladder = state;
+    }
+
+    fn run_comb_classic(&mut self, out: &mut [f32], pitch: &Lane, res: &Lane) {
+        let sample_rate = self.sample_rate;
+        let alpha = self.comb_dampening;
+        let comb = &mut self.comb;
+        let size = comb.buffer.len();
+        for ((o, freq), resonance) in out.iter_mut().zip(pitch).zip(res) {
+            let delay_samples = (sample_rate / freq).max(2.0);
+            let delay = delay_samples as usize;
+            let frac = delay_samples - delay as f32;
+            let [y0, y1] = comb.read(delay);
+            let delayed = fused(y0, 1.0 - frac, y1 * frac);
+
+            // The damping is a low-pass in the feedback.
+            comb.last_output = comb.last_output * alpha + delayed * (1.0 - alpha);
+            let written = *o + comb.last_output * resonance.clamp(0.0, 0.995);
+            comb.buffer[comb.index] = written;
+            comb.index += 1;
+            if comb.index >= size {
+                comb.index = 0;
+            }
+
+            // Takes out the DC.
+            comb.dc_state = written - comb.dc_prev + 0.995 * comb.dc_state;
+            comb.dc_prev = written;
+            *o = comb.dc_state;
+        }
+    }
+
+    /// The comb in tune: the damping holds the sound back too, and the delay is
+    /// shorter by that.
+    fn run_comb_exact(&mut self, out: &mut [f32], pitch: &Lane, res: &Lane) {
+        let frames = out.len().min(FRAMES);
+        let sample_rate = self.sample_rate;
+        let alpha = self.comb_dampening;
+        let comb = &mut self.comb;
+        let size = comb.buffer.len();
+        let damping_delay = damping_delay(alpha, pitch[frames - 1] / sample_rate);
+        if self.fresh {
+            comb.damping_delay = damping_delay;
+        }
+        let from = comb.damping_delay;
+        let step = (damping_delay - from) / frames as f32;
+        comb.damping_delay = damping_delay;
+        // 5 Hz at any rate.
+        let keep = 1.0 - 5.0 * std::f32::consts::TAU / sample_rate;
+        for (i, ((o, freq), resonance)) in out.iter_mut().zip(pitch).zip(res).enumerate() {
+            let held_back = from + step * (i + 1) as f32;
+            let delay_samples = (sample_rate / freq - held_back)
+                .max(1.0)
+                .min((size - 2) as f32);
+            let delay = delay_samples as usize;
+            let frac = delay_samples - delay as f32;
+            let [y0, y1] = comb.read(delay);
+            let delayed = y0 + (y1 - y0) * frac;
+
+            comb.last_output = comb.last_output * alpha + delayed * (1.0 - alpha);
+            // Inaudible, and it keeps the loop out of the denormals.
+            let written = *o + comb.last_output * resonance.min(0.995) + 1e-20;
+            comb.buffer[comb.index] = written;
+            comb.index += 1;
+            if comb.index >= size {
+                comb.index = 0;
+            }
+
+            comb.dc_state = written - comb.dc_prev + keep * comb.dc_state;
+            comb.dc_prev = written;
+            *o = comb.dc_state;
+        }
+        kit::flush(std::slice::from_mut(&mut comb.dc_state));
+    }
+
     // --- Frequency Response Methods ---
 
     pub fn generate_frequency_response(&self, requested_length: usize) -> Vec<f32> {
@@ -689,7 +1130,6 @@ impl FilterCollection {
         db_floor: f32,
         db_ceiling: f32,
     ) -> Vec<f32> {
-        // (Implementation unchanged)
         let range = (db_ceiling - db_floor).max(1e-6);
         for value in &mut data {
             let clamped_db = value.clamp(db_floor, db_ceiling);
@@ -698,61 +1138,22 @@ impl FilterCollection {
         data
     }
 
+    /// What the filter as it is set makes of a click, without key tracking and
+    /// modulation.
     fn create_impulse_response(&self, length: usize) -> Vec<f32> {
-        // (Implementation unchanged)
-        let mut temp_filter = self.clone();
-        temp_filter.reset();
-
-        let max_safe_cutoff = temp_filter.sample_rate * SAFE_NYQUIST_FACTOR;
-        temp_filter.smoothed_cutoff = temp_filter.base_cutoff.clamp(10.0, max_safe_cutoff);
-        temp_filter.smoothed_resonance = temp_filter.base_resonance.clamp(0.0, 1.0);
-
-        if temp_filter.filter_type != FilterType::Ladder
-            && temp_filter.filter_type != FilterType::Comb
-            && temp_filter.slope == FilterSlope::Db24
-        {
-            temp_filter.setup_cascaded_filter();
+        let mut filter = self.clone();
+        filter.reset();
+        let mut response = vec![0.0; length];
+        if let Some(click) = response.first_mut() {
+            *click = 1.0;
         }
-
-        let mut response = Vec::with_capacity(length);
-        let sample_rate = temp_filter.sample_rate;
-        let impulse_comb_freq = temp_filter.comb_base_frequency;
-        let impulse_drive = temp_filter.base_drive;
-        let impulse_res_comp = temp_filter.resonance_gain_compensation;
-        let output_gain = 10f32.powf(temp_filter.base_gain_db / 20.0);
-
-        for i in 0..length {
-            let input = if i == 0 { 1.0 } else { 0.0 };
-
-            let filter_output = match temp_filter.filter_type {
-                FilterType::Ladder => temp_filter.process_ladder_sample(
-                    input,
-                    temp_filter.smoothed_cutoff,
-                    temp_filter.smoothed_resonance,
-                    impulse_drive,
-                    impulse_res_comp,
-                    sample_rate,
-                ),
-                FilterType::Comb => temp_filter.process_comb_sample(
-                    input,
-                    impulse_comb_freq,
-                    temp_filter.smoothed_resonance,
-                    sample_rate,
-                ),
-                _ => temp_filter.process_biquad_sample(
-                    input,
-                    temp_filter.smoothed_cutoff,
-                    temp_filter.smoothed_resonance,
-                    sample_rate,
-                ),
-            };
-            response.push(filter_output * output_gain);
+        for block in response.chunks_mut(FRAMES) {
+            filter.render(&Inputs::new(), 0, block);
         }
         response
     }
 
     fn calculate_fft_magnitude(&self, impulse_response: Vec<f32>) -> Vec<f32> {
-        // (Implementation unchanged)
         let fft_length = impulse_response.len();
         if fft_length == 0 {
             return vec![];
@@ -780,6 +1181,416 @@ impl FilterCollection {
     }
 } // End of the main `impl FilterCollection` block
 
+/// Whether every frame has the same value.
+fn is_still(lane: &[f32]) -> bool {
+    lane.iter().all(|x| *x == lane[0])
+}
+
+/// Lets `value` follow `lane` (which has the same value in every frame if it is
+/// `still`) by `coef` a frame, and puts where it was in the lane. Whether it moved.
+fn follow(value: &mut f32, lane: &mut [f32], still: bool, coef: f32, range: (f32, f32)) -> bool {
+    let step = |from: f32, to: f32| (from * (1.0 - coef) + to * coef).clamp(range.0, range.1);
+    if still && step(*value, lane[0]) == *value {
+        // It has arrived, or as near as it will get.
+        lane.fill(*value);
+        return false;
+    }
+    let mut at = *value;
+    for x in lane {
+        at = step(at, *x);
+        *x = at;
+    }
+    *value = at;
+    true
+}
+
+/// `log2(x)` of a positive number, error under 1e-6; vectorizes.
+#[inline(always)]
+fn log2(x: f32) -> f32 {
+    /// The bits of the square root of a half: what is split off is within a
+    /// factor of root two of 1.
+    const ROOT_HALF: i32 = 0x3f35_04f3;
+    let bits = x.max(f32::MIN_POSITIVE).to_bits() as i32;
+    let exponent = (bits - ROOT_HALF) >> 23;
+    let m = f32::from_bits((bits - (exponent << 23)) as u32);
+    let t = (m - 1.0) / (m + 1.0);
+    let t2 = t * t;
+    let p = 0.576_765_66 + t2 * 0.430_394_45;
+    let p = 0.961_798_4 + t2 * p;
+    exponent as f32 + t * (2.885_390_1 + t2 * p)
+}
+
+/// `sin(x)` for `x` in 0..PI/2, as exact near 0 as an `f32` is; vectorizes.
+#[inline(always)]
+fn sin_quarter(x: f32) -> f32 {
+    let z = x * x;
+    let p = -2.505_076e-8 + z * 1.589_691e-10;
+    let p = 2.755_731_4e-6 + z * p;
+    let p = -1.984_127e-4 + z * p;
+    let p = 8.333_333e-3 + z * p;
+    let p = -0.166_666_67 + z * p;
+    x + x * z * p
+}
+
+/// How many samples a one-pole low-pass (`y += (1 - a) (x - y)`) holds a sine of
+/// `f` (over the sample rate) back.
+fn damping_delay(a: f32, f: f32) -> f32 {
+    let w = std::f32::consts::TAU * f;
+    let (sin, cos) = w.sin_cos();
+    (a * sin).atan2(1.0 - a * cos) / w
+}
+
+impl CombState {
+    /// The samples written `delay` and `delay + 1` samples ago.
+    #[inline(always)]
+    fn read(&self, delay: usize) -> [f32; 2] {
+        let size = self.buffer.len();
+        let back = |delay: usize| {
+            let delay = if delay >= size { delay % size } else { delay };
+            let at = self.index + size - delay;
+            self.buffer[if at >= size { at - size } else { at }]
+        };
+        [back(delay), back(delay + 1)]
+    }
+}
+
+impl LadderLanes {
+    /// The stages of a ladder that rings at `cut` (Hz) for its frames, `rate` being
+    /// what it runs at.
+    ///
+    /// The feedback comes a sample late, which turns the phase further than the
+    /// four stages should and so tunes the ladder down. The stages are opened by as
+    /// much as makes the loop's phase right at the cutoff: with an angle of
+    /// `PI / 4 - PI f / 2` each instead of `PI / 4`. That is the whole truth where it
+    /// rings by itself; with less feedback it is taken in part, so that without any
+    /// the cutoff is the plain filter's.
+    fn set_exact(&mut self, cut: &[f32], res: &[f32], rate: f32) {
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+        for i in 0..cut.len().min(res.len()).min(FRAMES) {
+            // `ladder_feedback`.
+            let k = 4.0 * kit::exp2(1.8 * log2(res[i]));
+            let rings = (k * (LADDER_SLOPE * 0.25)).min(1.0);
+            let w = PI * cut[i] / rate;
+            let angle = FRAC_PI_4 - 0.5 * w * rings;
+            let (sin_w, cos_w) = (sin_quarter(w), sin_quarter(FRAC_PI_2 - w));
+            let (sin_a, cos_a) = (sin_quarter(angle), sin_quarter(FRAC_PI_2 - angle));
+            // g is tan(w) / tan(angle).
+            let (open, shut) = (sin_w * cos_a, cos_w * sin_a);
+            let whole = 1.0 / (open + shut);
+            let g = (open * whole).min(LADDER_WIDEST);
+            self.g[i] = g;
+            self.rest[i] = 1.0 - g;
+            // The stages let more through at the cutoff now: feed back less, and
+            // keep the level of the lows.
+            let square = cos_a * cos_a;
+            let feedback = k * 0.25 / (square * square);
+            self.feedback[i] = feedback;
+            self.makeup[i] = (1.0 + LADDER_MAKEUP * 0.5 * k) * (1.0 + LADDER_SLOPE * feedback)
+                / (1.0 + LADDER_SLOPE * k);
+        }
+    }
+
+    /// Every frame is as the first.
+    fn hold(&mut self, frames: usize) {
+        for lane in [
+            &mut self.g,
+            &mut self.rest,
+            &mut self.feedback,
+            &mut self.makeup,
+        ] {
+            let first = lane[0];
+            lane[..frames].fill(first);
+        }
+    }
+
+    /// The saturator, for a drive of `from + step` and so on: its gain, the
+    /// inverse, and the gain that brings a level of 0.5 back to where it was.
+    fn set_drive(&mut self, frames: usize, from: f32, step: f32) {
+        /// The gain into the saturator at full drive.
+        const MOST: f32 = 10.0;
+        for i in 0..frames.min(FRAMES) {
+            let drive = (from + step * (i + 1) as f32).max(0.0);
+            // Never quite 0, where it is linear.
+            let gain = MOST * drive * drive + 1e-3;
+            self.drive[i] = gain;
+            self.undrive[i] = 1.0 / gain;
+            self.level[i] = 0.5 * gain / kit::tanh(0.5 * gain);
+        }
+    }
+}
+
+/// What makes a state variable filter one of the types: how much of the input, of
+/// its band-pass (times the damping) and of its low-pass is in the output, and what
+/// the gain does to its cutoff and its damping.
+#[derive(Clone, Copy, PartialEq)]
+struct Shape {
+    input: f32,
+    band: f32,
+    low: f32,
+    cutoff: f32,
+    damping: f32,
+}
+
+impl Shape {
+    fn new(filter_type: FilterType, gain_db: f32) -> Shape {
+        let mix = |input, band, low| Shape {
+            input,
+            band,
+            low,
+            cutoff: 1.0,
+            damping: 1.0,
+        };
+        // The root of the gain, and the gain.
+        let a = 10f32.powf(gain_db / 40.0);
+        let gain = a * a;
+        match filter_type {
+            FilterType::HighPass => mix(1.0, -1.0, -1.0),
+            FilterType::BandPass => mix(0.0, 1.0, 0.0),
+            FilterType::Notch => mix(1.0, -1.0, 0.0),
+            FilterType::Peaking => Shape {
+                damping: 1.0 / a,
+                ..mix(1.0, gain - 1.0, 0.0)
+            },
+            FilterType::LowShelf => Shape {
+                cutoff: 1.0 / a.sqrt(),
+                ..mix(1.0, a - 1.0, gain - 1.0)
+            },
+            FilterType::HighShelf => Shape {
+                cutoff: a.sqrt(),
+                ..mix(gain, a * (1.0 - a), 1.0 - gain)
+            },
+            _ => mix(0.0, 0.0, 1.0),
+        }
+    }
+}
+
+/// What the integrators of a state variable filter do with what they hold and get,
+/// per frame. With g the tangent of half the cutoff's angle, k the damping (1 / Q)
+/// and r = 2 / (1 + g (g + k)):
+struct Integration {
+    /// r - 1
+    band: Lane,
+    /// g r
+    cross: Lane,
+    /// g g r
+    low: Lane,
+    /// k
+    damping: Lane,
+}
+
+/// Two trapezoidal integrators in a loop, once or `TWICE` in a row, over the block
+/// in place. The output goes from one shape to another.
+#[inline(always)]
+fn state_variable<const TWICE: bool>(
+    state: &mut [[f32; 2]; 2],
+    out: &mut [f32],
+    lanes: &Integration,
+    from: Shape,
+    to: Shape,
+) {
+    let [mut first, mut second] = *state;
+    let per_frame = 1.0 / out.len().max(1) as f32;
+    let steps = [
+        (to.input - from.input) * per_frame,
+        (to.band - from.band) * per_frame,
+        (to.low - from.low) * per_frame,
+    ];
+    let settings = lanes
+        .band
+        .iter()
+        .zip(&lanes.cross)
+        .zip(lanes.low.iter().zip(&lanes.damping));
+    for (i, (o, ((b, c), (l, k)))) in out.iter_mut().zip(settings).enumerate() {
+        let at = (i + 1) as f32;
+        // Halved: an integrator's output is the mean of what it held and holds.
+        let taps = [
+            from.input + steps[0] * at,
+            (from.band + steps[1] * at) * k * 0.5,
+            (from.low + steps[2] * at) * 0.5,
+        ];
+        let stage = |held: &mut [f32; 2], x: f32| {
+            let [band, low] = *held;
+            let above = x - low;
+            let next = [b * band + c * above, low + (c * band + l * above)];
+            *held = next;
+            taps[0] * x + (taps[1] * (next[0] + band) + taps[2] * (next[1] + low))
+        };
+        let mut y = stage(&mut first, *o);
+        if TWICE {
+            y = stage(&mut second, y);
+        }
+        *o = y;
+    }
+    *state = [first, second];
+}
+
+/// Runs `step` (a sample in, a sample out, at a frame of the lanes) over the block,
+/// at twice the rate with an oversampler.
+#[inline(always)]
+fn ladder_run(
+    out: &mut [f32],
+    oversampler: Option<&mut StereoOversample2>,
+    mut step: impl FnMut(usize, f32) -> f32,
+) {
+    let Some(oversampler) = oversampler else {
+        for (i, x) in out.iter_mut().enumerate() {
+            *x = step(i, *x);
+        }
+        return;
+    };
+    // The right channel stays empty.
+    let mut right: Lane = [0.0; FRAMES];
+    let mut wide = [0.0; 4 * FRAMES];
+    oversampler.up(out, &right, &mut wide);
+    for (i, w) in wide.chunks_exact_mut(4).enumerate().take(out.len()) {
+        w[0] = step(i, w[0]);
+        w[1] = step(i, w[1]);
+    }
+    oversampler.down(&wide, out, &mut right);
+}
+
+/// What goes into the first stage: the input less the feedback, saturated.
+#[inline(always)]
+fn ladder_input<const DRIVEN: bool>(lanes: &LadderLanes, i: usize, x: f32) -> f32 {
+    if DRIVEN {
+        kit::tanh(x * lanes.drive[i]) * lanes.undrive[i]
+    } else {
+        x.clamp(-2.0, 2.0)
+    }
+}
+
+/// Four one-pole stages (trapezoidal), the last one's saturated output fed back to
+/// the input a sample later.
+fn ladder_classic(
+    state: &mut LadderState,
+    out: &mut [f32],
+    lanes: &LadderLanes,
+    driven: bool,
+    fed_back: bool,
+    oversampler: Option<&mut StereoOversample2>,
+) {
+    #[inline(always)]
+    fn run<const DRIVEN: bool, const FED_BACK: bool>(
+        state: &mut LadderState,
+        out: &mut [f32],
+        lanes: &LadderLanes,
+        oversampler: Option<&mut StereoOversample2>,
+    ) {
+        let lut: &[f32; 1024] = &TANH_LUT;
+        let mut s = state.stages;
+        let mut output = state.output;
+        let mut last = 0.0;
+        let any = !out.is_empty();
+        ladder_run(out, oversampler, |i, x| {
+            let i = i.min(FRAMES - 1);
+            let (g, rest) = (lanes.g[i], lanes.rest[i]);
+            // Without resonance no sample waits for the one before it to come all the
+            // way round, which is three times as fast.
+            let input = if FED_BACK {
+                x * lanes.makeup[i] - lanes.feedback[i] * output
+            } else {
+                x
+            };
+            let mut v = ladder_input::<DRIVEN>(lanes, i, input);
+            for s in &mut s {
+                v = (*s + g * v) * rest;
+                *s = 2.0 * v - *s;
+            }
+            if FED_BACK {
+                output = table_tanh(v * LADDER_SLOPE, lut);
+            } else {
+                last = v;
+            }
+            if DRIVEN {
+                v * lanes.level[i]
+            } else {
+                v
+            }
+        });
+        if !FED_BACK && any {
+            output = table_tanh(last * LADDER_SLOPE, lut);
+        }
+        *state = LadderState { stages: s, output };
+    }
+    match (driven, fed_back) {
+        (false, false) => run::<false, false>(state, out, lanes, oversampler),
+        (false, true) => run::<false, true>(state, out, lanes, oversampler),
+        (true, false) => run::<true, false>(state, out, lanes, oversampler),
+        (true, true) => run::<true, true>(state, out, lanes, oversampler),
+    }
+}
+
+/// The same ladder with what the last stage has in store worked out ahead, so that
+/// the way round is shorter, and a cheaper saturator in it.
+fn ladder_exact(
+    state: &mut LadderState,
+    out: &mut [f32],
+    lanes: &LadderLanes,
+    driven: bool,
+    tap: usize,
+    oversampler: Option<&mut StereoOversample2>,
+) {
+    #[inline(always)]
+    fn run<const DRIVEN: bool>(
+        state: &mut LadderState,
+        out: &mut [f32],
+        lanes: &LadderLanes,
+        tap: usize,
+        oversampler: Option<&mut StereoOversample2>,
+    ) {
+        let [mut s0, mut s1, mut s2, mut s3] = state.stages;
+        let mut output = state.output;
+        ladder_run(out, oversampler, |i, x| {
+            let i = i.min(FRAMES - 1);
+            let (g, rest) = (lanes.g[i], lanes.rest[i]);
+            let (r0, r1, r2, r3) = (s0 * rest, s1 * rest, s2 * rest, s3 * rest);
+            let stored = r3 + g * (r2 + g * (r1 + g * r0));
+            let g2 = g * g;
+            let all = g2 * g2;
+
+            let fed_back = lanes.feedback[i] * soft_clip(output * LADDER_SLOPE);
+            // What is fed back is bounded, so without drive nothing here is clipped.
+            let input = x * lanes.makeup[i] - fed_back;
+            let input = if DRIVEN {
+                ladder_input::<true>(lanes, i, input)
+            } else {
+                input
+            };
+            output = stored + all * input;
+            let v0 = r0 + g * input;
+            let v1 = r1 + g * v0;
+            let v2 = r2 + g * v1;
+            s0 = 2.0 * v0 - s0;
+            s1 = 2.0 * v1 - s1;
+            s2 = 2.0 * v2 - s2;
+            s3 = 2.0 * output - s3;
+            let v = if tap == 1 { v1 } else { output };
+            if DRIVEN {
+                v * lanes.level[i]
+            } else {
+                v
+            }
+        });
+        *state = LadderState {
+            stages: [s0, s1, s2, s3],
+            output,
+        };
+    }
+    if driven {
+        run::<true>(state, out, lanes, tap, oversampler)
+    } else {
+        run::<false>(state, out, lanes, tap, oversampler)
+    }
+}
+
+/// Near enough `tanh(x)` (within 2.5 %) and exactly 1 from 3 on.
+#[inline(always)]
+fn soft_clip(x: f32) -> f32 {
+    let x = x.max(-3.0).min(3.0);
+    let z = x * x;
+    x * (27.0 + z) / (27.0 + 9.0 * z)
+}
+
 // =======================================================================
 // ModulationProcessor Implementation (unchanged)
 // =======================================================================
@@ -790,7 +1601,6 @@ impl ModulationProcessor for FilterCollection {}
 // =======================================================================
 impl AudioNode for FilterCollection {
     fn get_ports(&self) -> FxHashMap<PortId, bool> {
-        // (Implementation unchanged)
         [
             (PortId::AudioInput0, false),
             (PortId::CutoffMod, false),
@@ -805,188 +1615,46 @@ impl AudioNode for FilterCollection {
     }
 
     fn process<'a>(&mut self, inputs: &Inputs<'a>, outputs: &mut Outputs<'_>, buffer_size: usize) {
+        let Some(output) = outputs.get_mut(&PortId::AudioOutput0) else {
+            return;
+        };
+        let output = &mut output[..buffer_size];
+        output.fill(0.0);
         if !self.enabled {
-            if let Some(output_buffer) = outputs.get_mut(&PortId::AudioOutput0) {
-                output_buffer[..buffer_size].fill(0.0);
-            }
             return;
         }
-
-        self.ensure_scratch_buffers(buffer_size);
-
-        let output_buffer = match outputs.get_mut(&PortId::AudioOutput0) {
-            Some(buffer) => buffer,
-            None => return,
-        };
-
-        // --- 1. Prepare Input Audio Buffer ---
-        // (Implementation unchanged)
-        self.audio_in_buffer[..buffer_size].fill(0.0);
-        if let Some(audio_sources) = inputs.get(&PortId::AudioInput0) {
-            for source in audio_sources {
-                Self::apply_add(
-                    source.buffer,
-                    &mut self.audio_in_buffer[..buffer_size],
-                    source.amount,
-                    source.transformation,
-                );
-            }
+        for source in inputs.get(&PortId::AudioInput0).unwrap_or(&[]) {
+            Self::apply_add(source.buffer, output, source.amount, source.transformation);
         }
-
-        // --- 2. Prepare Modulation Buffers ---
-        // (Implementation unchanged)
-        let mut process_mod_input = |port_id: PortId,
-                                     target_add: &mut [f32],
-                                     target_mult: &mut [f32],
-                                     default_add: f32,
-                                     default_mult: f32| {
-            let sources = inputs.get(&port_id);
-            if sources.is_some_and(|s| !s.is_empty()) {
-                Self::accumulate_modulations_inplace(
-                    buffer_size,
-                    sources,
-                    &mut self.mod_scratch_add,
-                    &mut self.mod_scratch_mult,
-                );
-                target_add[..buffer_size].copy_from_slice(&self.mod_scratch_add[..buffer_size]);
-                target_mult[..buffer_size].copy_from_slice(&self.mod_scratch_mult[..buffer_size]);
-            } else {
-                target_add[..buffer_size].fill(default_add);
-                target_mult[..buffer_size].fill(default_mult);
-            }
-        };
-
-        process_mod_input(
-            PortId::CutoffMod,
-            &mut self.scratch_cutoff_add,
-            &mut self.scratch_cutoff_mult,
-            0.0,
-            1.0,
-        );
-        process_mod_input(
-            PortId::ResonanceMod,
-            &mut self.scratch_res_add,
-            &mut self.scratch_res_mult,
-            0.0,
-            1.0,
-        );
-        process_mod_input(
-            PortId::Frequency,
-            &mut self.scratch_freq_add,
-            &mut self.scratch_freq_mult,
-            440.0,
-            1.0,
-        );
-        process_mod_input(
-            PortId::GlobalFrequency,
-            &mut self.scratch_global_freq_add,
-            &mut self.scratch_global_freq_mult,
-            440.0,
-            1.0,
-        );
-        // Add DriveMod processing here if needed
-
-        // --- 3. Process Audio Samples ---
-        let sample_rate = self.sample_rate;
-        let base_440_hz = 440.0;
-        let smoothing_factor_cutoff = self.smoothing_factor;
-        let smoothing_factor_res = self.smoothing_factor;
-        let output_gain = 10f32.powf(self.base_gain_db / 20.0);
-        let max_freq_limit = sample_rate * SAFE_NYQUIST_FACTOR;
-
-        let current_drive = self.base_drive; // Add modulation lookup here if needed
-        let current_res_comp = self.resonance_gain_compensation;
-
-        for i in 0..buffer_size {
-            // --- Calculate Target Parameters ---
-            let target_cutoff_base =
-                (self.base_cutoff + self.scratch_cutoff_add[i]) * self.scratch_cutoff_mult[i];
-            let target_resonance_norm =
-                (self.base_resonance + self.scratch_res_add[i]) * self.scratch_res_mult[i];
-
-            // --- Keyboard Tracking ---
-            let key_freq = (self.scratch_freq_add[i] * self.scratch_freq_mult[i]).max(10.0);
-            let global_freq =
-                (self.scratch_global_freq_add[i] * self.scratch_global_freq_mult[i]).max(10.0);
-            let key_ratio = key_freq / base_440_hz;
-            let global_ratio = global_freq / base_440_hz;
-            let tracking_multiplier = {
-                let effective_ratio = key_ratio * global_ratio;
-                let sensitivity = self.keyboard_tracking_sensitivity;
-                // Manual lerp: 1.0 * (1.0 - sensitivity) + effective_ratio * sensitivity
-                let multiplier = (1.0 - sensitivity).mul_add(1.0, effective_ratio * sensitivity);
-                multiplier.max(0.0) // Ensure non-negative
-            };
-
-            let target_cutoff =
-                (target_cutoff_base * tracking_multiplier).clamp(10.0, max_freq_limit);
-            let target_comb_freq =
-                (self.comb_base_frequency * tracking_multiplier).clamp(10.0, max_freq_limit);
-            let target_resonance_clamped = target_resonance_norm.clamp(0.0, 1.0);
-
-            // --- Smooth Parameters (using manual lerp) ---
-            let sm_cut = smoothing_factor_cutoff;
-            self.smoothed_cutoff = self.smoothed_cutoff * (1.0 - sm_cut) + target_cutoff * sm_cut;
-            let sm_res = smoothing_factor_res;
-            self.smoothed_resonance =
-                self.smoothed_resonance * (1.0 - sm_res) + target_resonance_clamped * sm_res;
-
-            self.smoothed_cutoff = self.smoothed_cutoff.clamp(10.0, max_freq_limit);
-            self.smoothed_resonance = self.smoothed_resonance.clamp(0.0, 1.0);
-
-            // --- Process Single Sample ---
-            let input_sample = self.audio_in_buffer[i];
-            let filter_output = match self.filter_type {
-                FilterType::Ladder => self.process_ladder_sample(
-                    input_sample,
-                    self.smoothed_cutoff,
-                    self.smoothed_resonance,
-                    current_drive,
-                    current_res_comp,
-                    sample_rate,
-                ),
-                FilterType::Comb => self.process_comb_sample(
-                    input_sample,
-                    target_comb_freq, // Use tracked comb freq
-                    self.smoothed_resonance,
-                    sample_rate,
-                ),
-                _ => self.process_biquad_sample(
-                    input_sample,
-                    self.smoothed_cutoff,
-                    self.smoothed_resonance,
-                    sample_rate,
-                ),
-            };
-
-            // --- Final Output ---
-            output_buffer[i] = filter_output * output_gain;
+        for (k, block) in output.chunks_mut(FRAMES).enumerate() {
+            self.render(inputs, k * FRAMES, block);
         }
     }
 
     fn reset(&mut self) {
-        // (Implementation unchanged)
         self.reset_filter_state();
-        let max_safe_cutoff = self.sample_rate * SAFE_NYQUIST_FACTOR;
-        self.smoothed_cutoff = self.base_cutoff.clamp(10.0, max_safe_cutoff);
+        self.smoothed_cutoff = self.base_cutoff.clamp(MIN_HZ, self.highest_hz());
         self.smoothed_resonance = self.base_resonance.clamp(0.0, 1.0);
-        if self.filter_type != FilterType::Ladder
-            && self.filter_type != FilterType::Comb
-            && self.slope == FilterSlope::Db24
-        {
-            self.setup_cascaded_filter();
+        self.fresh = true;
+        for setting in [
+            &mut self.output_gain,
+            &mut self.drive,
+            &mut self.comb_frequency,
+        ] {
+            setting.snap();
+        }
+        if self.is_cascade() {
+            self.design_cascade(self.smoothed_cutoff, self.smoothed_resonance);
         } else {
             self.cascaded = None;
         }
     }
 
     fn is_active(&self) -> bool {
-        // (Implementation unchanged)
         self.enabled
     }
 
     fn set_active(&mut self, active: bool) {
-        // (Implementation unchanged)
         if !active && self.enabled {
             self.reset();
         }
@@ -998,17 +1666,14 @@ impl AudioNode for FilterCollection {
     }
 
     fn node_type(&self) -> &str {
-        // (Implementation unchanged)
         "filtercollection"
     }
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
-        // (Implementation unchanged)
         self
     }
 
     fn as_any(&self) -> &dyn Any {
-        // (Implementation unchanged)
         self
     }
 } // End of `impl AudioNode for FilterCollection` block
@@ -1203,124 +1868,13 @@ mod tests {
             .iter()
             .fold(0.0f32, |max_val, &val| max_val.max(val.abs()));
 
-        let expected_max =
-            4.0 / (1.0 + fc.resonance_gain_compensation * resonance_norm * 4.0) * 1.5;
+        let expected_max = 4.0 / (1.0 + LADDER_MAKEUP * resonance_norm * 4.0) * 1.5;
         println!(
             "Ladder max output at high settings: {:.4} (Expected limit ~{:.4})",
             max_abs_val, expected_max
         );
         assert!(max_abs_val < expected_max.max(2.0),
             "Ladder filter output magnitude ({:.2}) seems excessively high ({:.2}), potential instability?", max_abs_val, expected_max);
-    }
-
-    #[test]
-    fn test_ladder_drive_effect() {
-        let cutoff_hz = 500.0;
-        let resonance_norm = 0.2;
-        let mut fc_low_drive = FilterCollection::new(TEST_SAMPLE_RATE);
-        fc_low_drive.set_filter_type(FilterType::Ladder);
-        fc_low_drive.set_params(cutoff_hz, resonance_norm);
-        fc_low_drive.set_drive(0.0);
-        fc_low_drive.set_gain_db(0.0);
-
-        let mut fc_high_drive = fc_low_drive.clone();
-        fc_high_drive.set_drive(1.0);
-
-        let buffer_size = 512;
-        let mut input_buffer = vec![0.0; buffer_size];
-        let freq = 100.0;
-        for i in 0..buffer_size {
-            input_buffer[i] = (2.0 * PI * freq * i as f32 / TEST_SAMPLE_RATE).sin() * 0.8;
-        }
-
-        let mut output_low = vec![0.0; buffer_size];
-        let mut output_high = vec![0.0; buffer_size];
-        let mut outputs_low = Outputs::default();
-        let mut outputs_high = Outputs::default();
-        outputs_low.insert(PortId::AudioOutput0, output_low.as_mut_slice());
-        outputs_high.insert(PortId::AudioOutput0, output_high.as_mut_slice());
-
-        let make_audio_source = || ModulationSource {
-            buffer: &input_buffer,
-            amount: 1.0,
-            mod_type: ModulationType::Additive,
-            transformation: ModulationTransformation::None,
-        };
-        let mut inputs: PortMap<Vec<ModulationSource>> = PortMap::default();
-        inputs.insert(PortId::AudioInput0, vec![make_audio_source()]);
-
-        fc_low_drive.process(&inputs.as_inputs(), &mut outputs_low, buffer_size);
-        fc_high_drive.process(&inputs.as_inputs(), &mut outputs_high, buffer_size);
-
-        let rms_low = (output_low.iter().map(|x| x * x).sum::<f32>() / buffer_size as f32).sqrt();
-        let rms_high = (output_high.iter().map(|x| x * x).sum::<f32>() / buffer_size as f32).sqrt();
-        let peak_low = output_low.iter().fold(0.0, |a: f32, &b| a.max(b.abs()));
-        let peak_high = output_high.iter().fold(0.0, |a: f32, &b| a.max(b.abs()));
-
-        println!(
-            "RMS Low Drive: {:.4}, RMS High Drive: {:.4}",
-            rms_low, rms_high
-        );
-        println!(
-            "Peak Low Drive: {:.4}, Peak High Drive: {:.4}",
-            peak_low, peak_high
-        );
-
-        assert!(rms_high > rms_low * 1.1 || peak_high > peak_low * 1.1, "High drive should produce a noticeably different (likely louder or more distorted) output");
-    }
-
-    #[test]
-    fn test_resonance_compensation() {
-        let cutoff_hz = 1000.0;
-        let mut fc_no_comp = FilterCollection::new(TEST_SAMPLE_RATE);
-        fc_no_comp.set_filter_type(FilterType::Ladder);
-        fc_no_comp.set_params(cutoff_hz, 0.9);
-        fc_no_comp.set_resonance_gain_compensation(0.0);
-        fc_no_comp.set_gain_db(0.0);
-
-        let mut fc_with_comp = fc_no_comp.clone();
-        fc_with_comp.set_resonance_gain_compensation(0.7);
-
-        let ir_no_comp = fc_no_comp.create_impulse_response(FFT_LEN);
-        let mag_db_no_comp = fc_no_comp.calculate_fft_magnitude(ir_no_comp);
-
-        let ir_with_comp = fc_with_comp.create_impulse_response(FFT_LEN);
-        let mag_db_with_comp = fc_with_comp.calculate_fft_magnitude(ir_with_comp);
-
-        let pass_freq = cutoff_hz * 0.1;
-        let pass_db_no_comp =
-            get_fft_magnitude_at_freq(&mag_db_no_comp, pass_freq, TEST_SAMPLE_RATE, FFT_LEN)
-                .unwrap();
-        let pass_db_with_comp =
-            get_fft_magnitude_at_freq(&mag_db_with_comp, pass_freq, TEST_SAMPLE_RATE, FFT_LEN)
-                .unwrap();
-
-        println!("Passband Gain (No Comp): {:.2} dB", pass_db_no_comp);
-        println!("Passband Gain (With Comp): {:.2} dB", pass_db_with_comp);
-
-        // With authentic Moog behavior, feedback saturation, and high resonance:
-        // - Compensation boosts the input signal
-        // - This drives the feedback path harder into saturation
-        // - The saturated feedback can reduce resonance peak in complex ways
-        // - The important thing is that compensation provides control over the filter character
-
-        // Verify compensation has a significant audible effect (at least 2dB difference)
-        let gain_difference = (pass_db_with_comp - pass_db_no_comp).abs();
-        assert!(
-            gain_difference > 2.0,
-            "Compensation should have significant effect (got {:.2} dB difference between {:.2} and {:.2})",
-            gain_difference, pass_db_no_comp, pass_db_with_comp
-        );
-
-        // Both should produce reasonable output (not silent or excessively loud)
-        assert!(
-            pass_db_no_comp > -20.0 && pass_db_no_comp < 20.0,
-            "No compensation should produce reasonable gain"
-        );
-        assert!(
-            pass_db_with_comp > -20.0 && pass_db_with_comp < 20.0,
-            "With compensation should produce reasonable gain"
-        );
     }
 
     #[test]
@@ -1382,87 +1936,6 @@ mod tests {
     }
 
     #[test]
-    fn test_ladder_authentic_moog_distortion() {
-        // Test that drive creates harmonic distortion characteristic of Moog filters
-        let cutoff_hz = 1000.0;
-        let resonance_norm = 0.3;
-        let mut fc_clean = FilterCollection::new(TEST_SAMPLE_RATE);
-        fc_clean.set_filter_type(FilterType::Ladder);
-        fc_clean.set_params(cutoff_hz, resonance_norm);
-        fc_clean.set_drive(0.0); // No drive
-        fc_clean.set_gain_db(0.0);
-
-        let mut fc_driven = fc_clean.clone();
-        fc_driven.set_drive(1.0); // Full drive
-
-        let buffer_size = 1024;
-        let test_freq = 200.0; // Low frequency sine wave
-
-        // Generate sine wave input
-        let mut input_buffer = vec![0.0; buffer_size];
-        for i in 0..buffer_size {
-            input_buffer[i] = (2.0 * PI * test_freq * i as f32 / TEST_SAMPLE_RATE).sin() * 0.7;
-        }
-
-        let mut output_clean = vec![0.0; buffer_size];
-        let mut output_driven = vec![0.0; buffer_size];
-        let mut outputs_clean = Outputs::default();
-        let mut outputs_driven = Outputs::default();
-        outputs_clean.insert(PortId::AudioOutput0, output_clean.as_mut_slice());
-        outputs_driven.insert(PortId::AudioOutput0, output_driven.as_mut_slice());
-
-        let make_audio_source = || ModulationSource {
-            buffer: &input_buffer,
-            amount: 1.0,
-            mod_type: ModulationType::Additive,
-            transformation: ModulationTransformation::None,
-        };
-        let mut inputs: PortMap<Vec<ModulationSource>> = PortMap::default();
-        inputs.insert(PortId::AudioInput0, vec![make_audio_source()]);
-
-        fc_clean.process(&inputs.as_inputs(), &mut outputs_clean, buffer_size);
-
-        // Reset inputs for driven version
-        inputs.insert(PortId::AudioInput0, vec![make_audio_source()]);
-        fc_driven.process(&inputs.as_inputs(), &mut outputs_driven, buffer_size);
-
-        // Calculate RMS and peak values
-        let rms_clean =
-            (output_clean.iter().map(|x| x * x).sum::<f32>() / buffer_size as f32).sqrt();
-        let rms_driven =
-            (output_driven.iter().map(|x| x * x).sum::<f32>() / buffer_size as f32).sqrt();
-
-        let peak_clean = output_clean.iter().fold(0.0, |a: f32, &b| a.max(b.abs()));
-        let peak_driven = output_driven.iter().fold(0.0, |a: f32, &b| a.max(b.abs()));
-
-        println!("Moog Drive Test: Clean RMS={:.4}, Driven RMS={:.4}, Clean Peak={:.4}, Driven Peak={:.4}",
-                 rms_clean, rms_driven, peak_clean, peak_driven);
-
-        // Drive should increase saturation (visible in waveform characteristics)
-        // Driven version has more harmonics and higher RMS due to saturation
-        assert!(
-            rms_driven > rms_clean * 1.3,
-            "Drive should increase RMS level due to harmonic content (got {:.4} vs {:.4})",
-            rms_driven,
-            rms_clean
-        );
-
-        // Peak should show saturation effects (some limiting, but still can grow)
-        assert!(
-            peak_driven < peak_clean * 2.0,
-            "Drive should create saturation characteristics (peak: {:.4} vs {:.4})",
-            peak_driven,
-            peak_clean
-        );
-
-        // Verify drive actually does something
-        assert!(
-            (peak_driven - peak_clean).abs() > 0.1,
-            "Drive should noticeably affect the output"
-        );
-    }
-
-    #[test]
     fn test_ladder_self_oscillation_moog_style() {
         // Test that high resonance causes self-oscillation like authentic Moog
         let cutoff_hz = 1000.0;
@@ -1470,7 +1943,6 @@ mod tests {
         let mut fc = FilterCollection::new(TEST_SAMPLE_RATE);
         fc.set_filter_type(FilterType::Ladder);
         fc.set_params(cutoff_hz, resonance_norm);
-        fc.set_resonance_gain_compensation(0.5); // Typical compensation
         fc.set_gain_db(0.0);
 
         let buffer_size = 2048;

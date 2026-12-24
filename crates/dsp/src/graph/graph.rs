@@ -62,7 +62,7 @@ fn log_error(message: &str) {
 }
 use crate::{
     graph::ModulationType,
-    nodes::{GateMixer, GlobalFrequencyNode, GlobalVelocityNode},
+    nodes::{Envelope, GateMixer, GlobalFrequencyNode, GlobalVelocityNode},
 };
 use crate::{AudioNode, Inputs, MacroManager, Outputs, PortId};
 
@@ -92,12 +92,23 @@ pub struct AudioGraph {
     plan: Vec<NodePlan>,
     /// The graph changed since `plan` was made.
     plan_dirty: bool,
+    /// The nodes whose time goes on while the voice is silent.
+    running_on: Vec<NodeId>,
+    /// Between `begin_edit` and `end_edit`: the order and the plan wait.
+    editing: bool,
     /// The sources handed to nodes, kept between blocks (empty) so building
     /// them never allocates.
     source_scratch: Vec<ModulationSource<'static>>,
     /// This block's macro values and each macro's span in them.
     macro_values: Vec<f32>,
     macro_spans: Vec<std::ops::Range<usize>>,
+    /// The ports some node writes, as bits by [`PortId::index`].
+    output_ports: u64,
+    /// An endless source reaches the output past every envelope: what the output
+    /// sounds like says nothing about whether the note is over.
+    pub(crate) drones: bool,
+    /// A macro writes a constant to some node's output, which sounds as endless.
+    pub(crate) macro_drones: bool,
     pub(crate) global_frequency_node: Option<NodeId>,
     pub(crate) global_glide_node: Option<NodeId>,
     pub(crate) global_velocity_node: Option<NodeId>,
@@ -107,30 +118,7 @@ pub struct AudioGraph {
 
 impl AudioGraph {
     pub fn new(buffer_size: usize) -> Self {
-        let mut buffer_pool = AudioBufferPool::new(buffer_size, 32);
-        let gate_buffer_idx = buffer_pool.acquire(buffer_size);
-
-        let mut graph = Self {
-            nodes: FxHashMap::default(),
-            connections: FxHashMap::default(),
-            processing_order: Vec::new(),
-            buffer_size,
-            buffer_pool,
-            node_buffers: FxHashMap::default(),
-            gate_buffer_idx,
-            input_connections: FxHashMap::default(),
-            temp_buffer_indices: Vec::new(),
-            plan: Vec::new(),
-            plan_dirty: true,
-            source_scratch: Vec::new(),
-            macro_values: Vec::new(),
-            macro_spans: Vec::new(),
-            global_frequency_node: None,
-            global_glide_node: None,
-            global_velocity_node: None,
-            global_gatemixer_node: None,
-            output_node: None,
-        };
+        let mut graph = Self::new_empty(buffer_size);
 
         // Create and add the GlobalVelocityNode:
         let global_velocity_node = Box::new(GlobalVelocityNode::new(1.0, buffer_size));
@@ -145,6 +133,39 @@ impl AudioGraph {
         let gate_mixer_id = graph.add_node(gate_mixer);
         graph.global_gatemixer_node = Some(gate_mixer_id);
         graph
+    }
+
+    /// A graph with no nodes at all, not even the voice's own.
+    pub(crate) fn new_empty(buffer_size: usize) -> Self {
+        let mut buffer_pool = AudioBufferPool::new(buffer_size, 32);
+        let gate_buffer_idx = buffer_pool.acquire(buffer_size);
+
+        Self {
+            nodes: FxHashMap::default(),
+            connections: FxHashMap::default(),
+            processing_order: Vec::new(),
+            buffer_size,
+            buffer_pool,
+            node_buffers: FxHashMap::default(),
+            gate_buffer_idx,
+            input_connections: FxHashMap::default(),
+            temp_buffer_indices: Vec::new(),
+            plan: Vec::new(),
+            plan_dirty: true,
+            running_on: Vec::new(),
+            editing: false,
+            source_scratch: Vec::new(),
+            macro_values: Vec::new(),
+            macro_spans: Vec::new(),
+            output_ports: 0,
+            drones: false,
+            macro_drones: false,
+            global_frequency_node: None,
+            global_glide_node: None,
+            global_velocity_node: None,
+            global_gatemixer_node: None,
+            output_node: None,
+        }
     }
 
     pub fn clear(&mut self) {
@@ -164,6 +185,7 @@ impl AudioGraph {
         self.node_buffers.clear();
         self.temp_buffer_indices.clear();
         self.plan.clear();
+        self.running_on.clear();
         self.plan_dirty = true;
 
         // Reset global node references and output node.
@@ -193,7 +215,8 @@ impl AudioGraph {
     pub fn add_node_with_id(&mut self, id: NodeId, node: Box<dyn AudioNode>) {
         // Allocate buffers for each port.
         let ports = node.get_ports();
-        for port in ports.keys() {
+        // An input reads its sources' buffers in place: only outputs have one.
+        for (port, _) in ports.iter().filter(|(_, &is_output)| is_output) {
             let buffer_idx = self.buffer_pool.acquire(self.buffer_size);
             self.node_buffers.insert((id, *port), buffer_idx);
         }
@@ -588,7 +611,25 @@ impl AudioGraph {
         self.nodes.get_mut(&node_id)
     }
 
+    /// Many nodes and connections follow, as when a patch is loaded: the
+    /// processing order and the plan, which take the longer the larger the graph
+    /// is, are worked out once in [`end_edit`](Self::end_edit) instead of after
+    /// every step. They depend only on the nodes and connections there are, so it
+    /// is the graph the steps would have made.
+    pub(crate) fn begin_edit(&mut self) {
+        self.editing = true;
+    }
+
+    pub(crate) fn end_edit(&mut self) {
+        self.editing = false;
+        self.update_processing_order();
+    }
+
     fn update_processing_order(&mut self) {
+        if self.editing {
+            self.plan_dirty = true;
+            return;
+        }
         let mut in_degree: FxHashMap<NodeId, usize> = FxHashMap::default();
 
         // Initialize in-degrees for all nodes to 0
@@ -686,6 +727,15 @@ impl AudioGraph {
         }
     }
 
+    /// Takes the room `macros` need, so that a block never does.
+    pub(crate) fn make_room_for_macros(&mut self, macros: &MacroManager) {
+        macros.copy_values(
+            &self.buffer_pool,
+            &mut self.macro_values,
+            &mut self.macro_spans,
+        );
+    }
+
     pub fn process_audio(&mut self, output_left: &mut [f32], output_right: &mut [f32]) {
         self.process_audio_with_macros(None, output_left, output_right);
     }
@@ -700,6 +750,10 @@ impl AudioGraph {
             self.rebuild_plan();
         }
         let macros = macro_manager.filter(|m| m.has_active_macros());
+        // A macro writes to a node's output only when it targets an output
+        // port; one that targets an input reaches it as a connection.
+        let macros = macros.filter(|m| m.target_ports() & self.output_ports != 0);
+        self.macro_drones = macros.is_some();
         if let Some(manager) = macros {
             manager.copy_values(
                 &self.buffer_pool,
@@ -708,8 +762,12 @@ impl AudioGraph {
             );
         }
 
-        for &buffer_idx in self.node_buffers.values() {
-            self.buffer_pool.clear(buffer_idx);
+        // Every output starts the block silent (a node may leave one alone,
+        // and one read before its node runs is read as silence).
+        for plan in &self.plan {
+            for &(_, buffer_idx) in &plan.outputs {
+                self.buffer_pool.clear(buffer_idx);
+            }
         }
 
         // Every slice below comes from these buffers, which do not move while
@@ -822,12 +880,39 @@ impl AudioGraph {
 }
 
 impl AudioGraph {
+    /// Zeroes what the nodes put out last, which a feedback loop still reads.
+    pub(crate) fn clear_sound(&mut self) {
+        for &index in self.node_buffers.values() {
+            self.buffer_pool.clear(index);
+        }
+    }
+
+    /// Tells the nodes that run on without being rendered that `samples` went by.
+    pub(crate) fn rest(&mut self, samples: usize) {
+        for id in &self.running_on {
+            if let Some(node) = self.nodes.get_mut(id) {
+                node.rest(samples);
+            }
+        }
+    }
+
     /// Works out, for every node in processing order, its output buffers and
     /// the sources reaching its inputs, as the block renderer reads them:
     /// the global gate first for a node that takes it, then the connections
     /// in the order they were made, grouped by port.
     fn rebuild_plan(&mut self) {
+        if self.editing {
+            self.plan_dirty = true;
+            return;
+        }
         self.plan.clear();
+        self.running_on.clear();
+        self.running_on.extend(
+            self.nodes
+                .iter()
+                .filter(|(_, node)| node.runs_on())
+                .map(|(&id, _)| id),
+        );
         for &id in &self.processing_order {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -896,10 +981,56 @@ impl AudioGraph {
                 conflict,
             });
         }
+        self.output_ports = self
+            .plan
+            .iter()
+            .flat_map(|p| &p.outputs)
+            .fold(0, |bits, (port, _)| bits | 1u64 << port.index());
         // Room for the most sources any node takes, so a block never grows it.
         let most = self.plan.iter().map(|p| p.sources.len()).max().unwrap_or(0);
         self.source_scratch.reserve(most);
+        self.drones = self.has_open_drone();
         self.plan_dirty = false;
+    }
+
+    /// Follows the sound back from the output to its sources, stopping where an
+    /// envelope sets the level.
+    fn has_open_drone(&self) -> bool {
+        let mut to_visit: Vec<NodeId> = self.output_node.into_iter().collect();
+        let mut seen = Vec::new();
+        while let Some(id) = to_visit.pop() {
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+            // The one source that is no node is a macro: a constant.
+            let Some(node) = self.nodes.get(&id) else {
+                return true;
+            };
+            let inputs = || self.input_connections.get(&id).into_iter().flatten();
+            // Multiplied by an envelope: zero once that is closed.
+            let closed = inputs().any(|(port, _, _, from, kind, transform)| {
+                *port == PortId::GainMod
+                    && *kind == ModulationType::VCA
+                    && *transform != ModulationTransformation::Invert
+                    && self
+                        .nodes
+                        .get(from)
+                        .is_some_and(|node| node.as_any().is::<Envelope>())
+            });
+            if closed {
+                continue;
+            }
+            if node.is_endless() {
+                return true;
+            }
+            to_visit.extend(
+                inputs()
+                    .filter(|(port, ..)| port.to_input_index().is_some())
+                    .map(|(_, _, _, from, ..)| *from),
+            );
+        }
+        false
     }
 }
 

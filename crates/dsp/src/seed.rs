@@ -86,6 +86,18 @@ pub(crate) fn fill_deterministic(bytes: &mut [u8]) -> bool {
     })
 }
 
+/// Moves the deterministic stream past a read of `len` bytes that is not made:
+/// what is built without something the seeds used to be spent on still gets the
+/// seeds it always got.
+pub(crate) fn skip_deterministic(len: usize) {
+    DETERMINISTIC.with(|cell| {
+        if let Some(state) = cell.get() {
+            let words = len.div_ceil(8) as u64;
+            cell.set(Some(state.wrapping_add(GOLDEN_GAMMA.wrapping_mul(words))));
+        }
+    });
+}
+
 /// splitmix64's output function.
 fn mix(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -133,6 +145,18 @@ mod tests {
         }
         let got = with_deterministic(42, || draw(20));
         assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn a_skipped_read_leaves_the_next_one_where_it_was() {
+        for len in [1, 8, 20, 4096] {
+            let read = with_deterministic(7, || (draw(len), draw(16)).1);
+            let skipped = with_deterministic(7, || {
+                skip_deterministic(len);
+                draw(16)
+            });
+            assert_eq!(read, skipped, "{len} bytes");
+        }
     }
 
     #[test]

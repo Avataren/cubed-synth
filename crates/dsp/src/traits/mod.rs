@@ -41,6 +41,12 @@ pub enum PortId {
     ArpGate,
     CombinedGate,
     SampleOffset,
+    /// Control inputs whose meaning is the node's own: its catalogue entry
+    /// labels them and says which parameter each moves.
+    ParamMod1,
+    ParamMod2,
+    ParamMod3,
+    ParamMod4,
 }
 
 impl PortId {
@@ -72,6 +78,10 @@ impl PortId {
                 | PortId::CutoffMod
                 | PortId::ResonanceMod
                 | PortId::EnvelopeMod
+                | PortId::ParamMod1
+                | PortId::ParamMod2
+                | PortId::ParamMod3
+                | PortId::ParamMod4
         )
     }
 
@@ -145,9 +155,23 @@ impl PortId {
             25 => PortId::ArpGate,
             26 => PortId::CombinedGate,
             27 => PortId::SampleOffset,
+            28 => PortId::ParamMod1,
+            29 => PortId::ParamMod2,
+            30 => PortId::ParamMod3,
+            31 => PortId::ParamMod4,
             _ => PortId::AudioInput0, // Default or error case
         }
     }
+}
+
+/// What a node is told about the note its voice plays, before each block. For
+/// nodes that need it and cannot take it from a port: one that both follows the
+/// pitch and moves it would be a cycle in the graph.
+#[derive(Clone, Copy, Debug)]
+pub struct Note<'a> {
+    /// The host's pitch in Hz, per frame or one value for the block: before
+    /// glide, detune and vibrato.
+    pub frequency: &'a [f32],
 }
 
 pub trait AudioNode: Any {
@@ -180,9 +204,45 @@ pub trait AudioNode: Any {
         "unknown" // Default implementation returns "unknown"
     }
 
+    /// The note of the block that is about to be processed.
+    fn note(&mut self, _note: &Note<'_>) {}
+
+    /// Whether the node has more to say after the gate has closed even if the
+    /// voice is silent just now (an envelope in its release, an echo on its way):
+    /// it keeps the voice running. A sound that is still heard does so anyway.
+    fn keeps_sounding(&self) -> bool {
+        false
+    }
+
+    /// Whether the node's time goes on while its voice is silent and not
+    /// rendered (a free-running LFO): then [`rest`](Self::rest) tells it. Asked
+    /// when the graph changes, so it is a property of the type.
+    fn runs_on(&self) -> bool {
+        false
+    }
+
+    /// Time that passed without the node being rendered.
+    fn rest(&mut self, _samples: usize) {}
+
+    /// Whether the node sounds for as long as it runs, key or no key (an
+    /// oscillator): only an envelope behind it ends its sound.
+    fn is_endless(&self) -> bool {
+        false
+    }
+
+    /// Builds what the node's settings need built (tables). Called where a patch
+    /// is loaded, never on the audio thread, after the settings are in place.
+    fn prepare(&mut self) {}
+
     /// The node's in-place stereo path, when it is an effect that can run as an
     /// insert (an `EffectStack` slot or a mixer bus insert).
     fn as_stereo_effect(&mut self) -> Option<&mut dyn StereoEffect> {
+        None
+    }
+
+    /// The node as a [`ModuleNode`](crate::modules::ModuleNode), when it is one:
+    /// how the engine sets its parameters by number.
+    fn as_module(&mut self) -> Option<&mut dyn crate::modules::ModuleNode> {
         None
     }
 }
@@ -191,6 +251,20 @@ pub trait AudioNode: Any {
 /// can run as an insert without allocating on the audio thread.
 pub trait StereoEffect {
     /// Processes one block in place; `left` and `right` have the same length.
-    /// It always processes: the host skips effects that are bypassed.
+    /// It always processes: the host skips effects that are bypassed. The
+    /// `EffectStack` goes on for a while after `set_active(false)`, fading the
+    /// effect out, and then calls `reset`.
     fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]);
+
+    /// How many samples the effect can hold a sound back for: after this much
+    /// silence in and near silence out there is nothing left in it, and the
+    /// host may stop running it. `None` for one that must always run, and for one
+    /// mixed down so far ([`MIXED_OUT`]) that its output does not tell what goes
+    /// round in it: stopped, it would keep that and play it when it runs again.
+    fn memory_samples(&self) -> Option<usize> {
+        None
+    }
+
+    /// Time that passed while the host was not running the effect.
+    fn skip(&mut self, _samples: usize) {}
 }

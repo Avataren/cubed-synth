@@ -1,6 +1,4 @@
 use crate::traits::{Inputs, Outputs};
-use cubed_simd::num::SimdFloat;
-use cubed_simd::Simd;
 use rustc_hash::FxHashMap;
 use std::any::Any;
 use std::f32::consts::{PI, TAU};
@@ -14,9 +12,9 @@ const MIN_MIX: f32 = 0.0;
 const MAX_MIX: f32 = 1.0;
 
 // Assuming these paths are correct for your project
+use super::chorus_clean::{Clean, Settings};
+use super::effect_kit::{ramp_frames, Handover, Ramp, CHUNK};
 use crate::traits::{AudioNode, PortId, StereoEffect};
-
-const SIMD_WIDTH: usize = 4; // web wasm guaranteed supported
 
 struct FeedbackFilter {
     state: f32,
@@ -49,73 +47,167 @@ impl FeedbackFilter {
     }
 }
 
+/// Taps of the oversampling filters.
+const TAPS: usize = 31;
+/// Input samples a filter keeps between blocks.
+const HIST: usize = TAPS - 1;
+
+/// One 31-tap filter of the oversampler, run a block at a time: the block sits
+/// behind the last `HIST` inputs, so every output reads a straight run of them.
+///
+/// The taps meet the samples as they always have here: the newest sample at
+/// tap 0, then the oldest to the second newest at taps 1 to 30; and the
+/// products are summed in four interleaved partial sums of 28 and then the last
+/// three, so the output is the per-sample filter's, bit for bit.
 #[derive(Clone)]
 struct FirFilter {
-    coefficients: Vec<f32>,
-    /// A double–sized buffer so that the FIR window is always contiguous.
-    buffer: Vec<f32>,
-    buffer_pos: usize,
-    taps: usize,
+    c: [f32; TAPS],
+    /// `HIST` past inputs, then the block.
+    line: Vec<f32>,
 }
 
 impl FirFilter {
     fn new(coefficients: Vec<f32>) -> Self {
-        let taps = coefficients.len();
-        assert!(taps > 0, "FIR filter must have at least one tap.");
-        // Create a buffer with double the taps. (Initialize to 0.)
+        let mut c = [0.0; TAPS];
+        c.copy_from_slice(&coefficients);
         Self {
-            coefficients,
-            buffer: vec![0.0; 2 * taps],
-            buffer_pos: 0,
-            taps,
+            c,
+            line: vec![0.0; HIST + 128 * OVERSAMPLE],
         }
     }
 
-    /// Process one input sample and return the FIR output.
-    /// This version uses SIMD (with a fallback loop over any remainder).
+    fn reset(&mut self) {
+        self.line.fill(0.0);
+    }
+
+    /// Puts the block behind the history.
     #[inline(always)]
-    fn process(&mut self, input: f32) -> f32 {
-        // Write the new input sample at the current write position...
-        self.buffer[self.buffer_pos] = input;
-        // Also duplicate the sample to the mirror position to guarantee contiguity.
-        self.buffer[self.buffer_pos + self.taps] = input;
-
-        // The contiguous segment for the FIR is now at:
-        //   self.buffer[self.buffer_pos .. self.buffer_pos + self.taps]
-        let slice = &self.buffer[self.buffer_pos..self.buffer_pos + self.taps];
-        let coeffs = &self.coefficients;
-
-        // SIMD dot–product on the contiguous slice.
-        let mut acc = Simd::<f32, SIMD_WIDTH>::splat(0.0);
-        let chunk_count = self.taps / SIMD_WIDTH;
-        let remainder = self.taps % SIMD_WIDTH;
-
-        // Process full SIMD chunks.
-        for i in 0..chunk_count {
-            let start = i * SIMD_WIDTH;
-            let sample_vec = Simd::from_slice(&slice[start..start + SIMD_WIDTH]);
-            let coeff_vec = Simd::from_slice(&coeffs[start..start + SIMD_WIDTH]);
-            acc += sample_vec * coeff_vec;
+    fn load(&mut self, input: &[f32]) {
+        let need = HIST + input.len();
+        if self.line.len() < need {
+            self.line.resize(need, 0.0);
         }
-        let mut result = acc.reduce_sum();
+        self.line[HIST..need].copy_from_slice(input);
+    }
 
-        // Process any remaining coefficients.
-        if remainder != 0 {
-            let start = chunk_count * SIMD_WIDTH;
-            for j in 0..remainder {
-                result += slice[start + j] * coeffs[start + j];
+    /// Keeps the last `HIST` samples for the next block.
+    #[inline(always)]
+    fn keep(&mut self, len: usize) {
+        self.line.copy_within(len..len + HIST, 0);
+    }
+
+    /// `W` outputs in a row, from the one whose newest input is `line[at]`.
+    #[inline(always)]
+    fn at<const W: usize>(line: &[f32], c: &[f32; TAPS], at: usize) -> [f32; W] {
+        let w = &line[at - HIST..at + W];
+        let mut acc = [[0f32; W]; 4];
+        for i in 0..W {
+            acc[0][i] += w[HIST + i] * c[0];
+        }
+        for j in 1..28 {
+            let run = &w[j - 1..j - 1 + W];
+            let sum = &mut acc[j % 4];
+            for i in 0..W {
+                sum[i] += run[i] * c[j];
             }
         }
-
-        // Advance the circular pointer.
-        self.buffer_pos = (self.buffer_pos + 1) % self.taps;
-        result
+        let mut out = [0f32; W];
+        for i in 0..W {
+            out[i] = acc[0][i] + acc[1][i] + acc[2][i] + acc[3][i];
+        }
+        for j in 28..TAPS {
+            let run = &w[j - 1..j - 1 + W];
+            for i in 0..W {
+                out[i] += run[i] * c[j];
+            }
+        }
+        out
     }
 
-    /// Reset the filter state.
-    fn reset(&mut self) {
-        self.buffer.fill(0.0);
-        self.buffer_pos = 0;
+    /// Every output of the block.
+    fn dense(&mut self, input: &[f32], out: &mut [f32]) {
+        self.load(input);
+        let n = input.len();
+        let whole = n - n % 8;
+        for (k, o) in out[..whole].chunks_exact_mut(8).enumerate() {
+            o.copy_from_slice(&Self::at::<8>(&self.line, &self.c, HIST + k * 8));
+        }
+        for i in whole..n {
+            out[i] = Self::at::<1>(&self.line, &self.c, HIST + i)[0];
+        }
+        self.keep(n);
+    }
+
+    /// Every `OVERSAMPLE`th output of the block, from the first.
+    fn decimate(&mut self, input: &[f32], out: &mut [f32]) {
+        self.load(input);
+        let c = &self.c;
+        for (k, o) in out.iter_mut().enumerate() {
+            let at = HIST + k * OVERSAMPLE;
+            let w = &self.line[at - HIST..at + 1];
+            let mut acc = [
+                0.0 + w[HIST] * c[0],
+                0.0 + w[0] * c[1],
+                0.0 + w[1] * c[2],
+                0.0 + w[2] * c[3],
+            ];
+            for (x, c) in w[3..27].chunks_exact(4).zip(c[4..28].chunks_exact(4)) {
+                for l in 0..4 {
+                    acc[l] += x[l] * c[l];
+                }
+            }
+            let mut sum = acc[0] + acc[1] + acc[2] + acc[3];
+            sum += w[27] * c[28];
+            sum += w[28] * c[29];
+            sum += w[29] * c[30];
+            *o = sum;
+        }
+        self.keep(input.len());
+    }
+
+    /// The block with three zeros put after each sample, filtered: a quarter
+    /// of the taps meet a sample at each output, the rest meet the zeros.
+    /// `line` holds the samples without the zeros, `UP_HIST` of history first.
+    fn stuffed(&mut self, input: &[f32], out: &mut [f32]) {
+        const UP_HIST: usize = 7;
+        let n = input.len();
+        if self.line.len() < UP_HIST + n {
+            self.line.resize(UP_HIST + n, 0.0);
+        }
+        self.line[UP_HIST..UP_HIST + n].copy_from_slice(input);
+        let c = &self.c;
+        for (i, o) in out[..n * 4].chunks_exact_mut(4).enumerate() {
+            let w: &[f32; 8] = self.line[i..i + 8].try_into().unwrap();
+            // Per output: the taps of its samples, oldest first; the newest
+            // sample last (first for output 0, whose tap 0 it meets).
+            let mut acc = [0f32; 4];
+            for m in 0..6 {
+                acc[0] += w[m] * c[3 + 4 * m];
+                acc[1] += w[m] * c[2 + 4 * m];
+                acc[2] += w[m] * c[1 + 4 * m];
+                acc[3] += w[m + 1] * c[4 + 4 * m];
+            }
+            acc[0] += w[6] * c[27];
+            acc[1] += w[6] * c[26];
+            acc[2] += w[6] * c[25];
+            o[0] = (0.0 + w[7] * c[0]) + acc[0];
+            o[1] = acc[1] + w[7] * c[30];
+            o[2] = acc[2] + w[7] * c[29];
+            o[3] = acc[3] + w[7] * c[28];
+        }
+        self.line.copy_within(n..n + UP_HIST, 0);
+    }
+}
+
+/// `x.rem_euclid(m)` for the `x` in `0..2m` a phase takes one step at a time.
+#[inline(always)]
+fn wrap(x: f32, m: f32) -> f32 {
+    if (0.0..m).contains(&x) {
+        x
+    } else if (m..2.0 * m).contains(&x) {
+        x - m
+    } else {
+        x.rem_euclid(m)
     }
 }
 
@@ -229,6 +321,17 @@ fn smooth_parameter(current: f32, target: f32, coefficient: f32) -> f32 {
 const OVERSAMPLE: usize = 4;
 const INTERPOLATION_MARGIN: usize = 3;
 const DC_BLOCKER_CUTOFF_HZ: f32 = 10.0;
+/// How long a new stereo phase takes to get (63 % of) there.
+const PHASE_GLIDE_SECONDS: f32 = 0.05;
+/// Below this mix the output does not show what the line still holds.
+const HIDDEN: f32 = 1e-3;
+
+/// Whether a setting moves enough from one block to the next to be heard as a step.
+/// One that stands still wanders by its rounding.
+#[inline]
+fn moves(from: f32, to: f32) -> bool {
+    (to - from).abs() > 1e-5 * from.abs().max(to.abs())
+}
 
 pub struct Chorus {
     enabled: bool,
@@ -277,6 +380,16 @@ pub struct Chorus {
     feedback_filter_r: FeedbackFilter,
     target_feedback_filter_cutoff: f32,
     current_feedback_filter_cutoff: f32,
+    /// The settings the last sample had, in the order delay, depth, feedback, mix.
+    heard: [f32; 4],
+    /// How far the right side's phase still has to go to its new place.
+    phase_to_go: f32,
+    /// The other algorithm, and which of the two plays.
+    clean: Clean,
+    clean_mix: Ramp,
+    mode: Handover,
+    /// It has sounded since it was reset: a new setting may not jump.
+    running: bool,
 }
 
 impl Chorus {
@@ -408,34 +521,114 @@ impl Chorus {
             feedback_filter_r: FeedbackFilter::new(0.5),
             target_feedback_filter_cutoff: 10000.0,
             current_feedback_filter_cutoff: 10000.0,
+            heard: [
+                initial_base_delay_samples,
+                initial_depth_samples,
+                initial_feedback,
+                initial_mix,
+            ],
+            phase_to_go: 0.0,
+            clean: Clean::new(
+                sample_rate,
+                max_modulated_delay_ms,
+                Settings {
+                    delay: initial_base_delay_samples / OVERSAMPLE as f32,
+                    depth: initial_depth_samples / OVERSAMPLE as f32,
+                    rate_hz: initial_lfo_rate_hz,
+                    feedback: initial_feedback,
+                    cutoff_hz: 10000.0,
+                    spread: initial_lfo_stereo_phase_offset_rad / TAU,
+                },
+            ),
+            clean_mix: Ramp::new(initial_mix),
+            mode: Handover::new(false, sample_rate, max_modulated_delay_ms * 0.001),
+            running: false,
         }
     }
 
-    // Parameter setters remain the same except for using the centralized clamps.
+    fn ramp(&self) -> u32 {
+        if self.running {
+            ramp_frames(self.internal_sample_rate / OVERSAMPLE as f32)
+        } else {
+            0
+        }
+    }
+
+    /// Tells the clean chorus the settings.
+    fn update_clean(&mut self) {
+        let settings = Settings {
+            delay: self.target_base_delay_samples / OVERSAMPLE as f32,
+            depth: self.target_depth_samples / OVERSAMPLE as f32,
+            rate_hz: self.target_lfo_rate_hz,
+            feedback: self.target_feedback,
+            cutoff_hz: self.target_feedback_filter_cutoff,
+            spread: self.target_lfo_stereo_phase_offset_rad / TAU,
+        };
+        self.clean.set(settings, self.ramp());
+    }
+
+    /// Which chorus plays. The classic one sends everything through its oversampling
+    /// filters, the sound itself too, which takes 5 dB off at 15 kHz. The clean one
+    /// leaves the sound alone and adds an echo that keeps its highs.
+    pub fn set_clean(&mut self, clean: bool) {
+        self.mode.set(clean, self.running);
+    }
+
+    // The setters take no value that is no number: it would stay.
     pub fn set_base_delay_ms(&mut self, delay_ms: f32) {
-        self.target_base_delay_samples = (delay_ms * 0.001 * self.internal_sample_rate).max(0.0);
+        if delay_ms.is_finite() {
+            self.target_base_delay_samples =
+                (delay_ms * 0.001 * self.internal_sample_rate).max(0.0);
+            self.update_clean();
+        }
     }
     pub fn set_depth_ms(&mut self, depth_ms: f32) {
-        self.target_depth_samples = (depth_ms * 0.001 * self.internal_sample_rate * 0.5).abs();
+        if depth_ms.is_finite() {
+            self.target_depth_samples = (depth_ms * 0.001 * self.internal_sample_rate * 0.5).abs();
+            self.update_clean();
+        }
     }
     pub fn set_rate_hz(&mut self, rate_hz: f32) {
-        self.target_lfo_rate_hz = rate_hz.max(0.0);
+        if rate_hz.is_finite() {
+            self.target_lfo_rate_hz = rate_hz.max(0.0);
+            self.update_clean();
+        }
     }
     pub fn set_feedback(&mut self, feedback: f32) {
-        self.target_feedback = feedback.clamp(MIN_FEEDBACK, MAX_FEEDBACK);
+        if feedback.is_finite() {
+            self.target_feedback = feedback.clamp(MIN_FEEDBACK, MAX_FEEDBACK);
+            self.update_clean();
+        }
     }
     pub fn set_mix(&mut self, mix: f32) {
-        self.target_mix = mix.clamp(MIN_MIX, MAX_MIX);
+        if mix.is_finite() {
+            self.target_mix = mix.clamp(MIN_MIX, MAX_MIX);
+            self.clean_mix.set(self.target_mix, self.ramp());
+        }
     }
     pub fn set_stereo_phase_offset_deg(&mut self, offset_deg: f32) {
-        self.target_lfo_stereo_phase_offset_rad = offset_deg.to_radians();
-        self.lfo_phase_right =
-            (self.lfo_phase_left + self.target_lfo_stereo_phase_offset_rad).rem_euclid(TAU);
+        let offset = offset_deg.to_radians();
+        if !offset.is_finite() {
+            return;
+        }
+        if self.running {
+            // Jumping there would click: the right side drifts over, the short way.
+            let turn = offset - self.target_lfo_stereo_phase_offset_rad;
+            self.phase_to_go = (self.phase_to_go + turn + PI).rem_euclid(TAU) - PI;
+        } else {
+            self.lfo_phase_right = (self.lfo_phase_left + offset).rem_euclid(TAU);
+            self.phase_to_go = 0.0;
+        }
+        self.target_lfo_stereo_phase_offset_rad = offset;
+        self.update_clean();
     }
     pub fn set_feedback_filter_cutoff(&mut self, cutoff_hz: f32) {
         // You might want to clamp the cutoff between some reasonable min/max values.
         // Here we assume a minimum of 20 Hz and maximum of, say, 20000 Hz.
-        self.target_feedback_filter_cutoff = cutoff_hz.clamp(20.0, 20000.0);
+        if cutoff_hz.is_finite() {
+            self.target_feedback_filter_cutoff = cutoff_hz.clamp(20.0, 20000.0);
+            self.update_clean();
+        }
     }
     /// Cubic interpolation for delay sample estimation.
     /// Uses four surrounding points for smooth interpolation.
@@ -446,19 +639,24 @@ impl Chorus {
         write_index: usize,
         max_delay_samples: usize,
     ) -> f32 {
-        let read_pos_float = (write_index as f32 - delay_samples + max_delay_samples as f32)
-            % max_delay_samples as f32;
-        let index_frac = read_pos_float.fract();
-        let index_int = read_pos_float.floor() as usize;
-        let i_1 = (index_int + max_delay_samples - 1) % max_delay_samples;
-        let i0 = index_int;
-        let i1 = (index_int + 1) % max_delay_samples;
-        let i2 = (index_int + 2) % max_delay_samples;
-        let p0 = buffer[i_1];
-        let p1 = buffer[i0];
-        let p2 = buffer[i1];
-        let p3 = buffer[i2];
-        let t = index_frac;
+        let read_pos_float = wrap(
+            write_index as f32 - delay_samples + max_delay_samples as f32,
+            max_delay_samples as f32,
+        );
+        // The position is in the line, so truncating is its floor.
+        let index_int = read_pos_float as i32 as usize;
+        let t = read_pos_float - index_int as i32 as f32;
+        let (p0, p1, p2, p3) = if index_int >= 1 && index_int + 2 < max_delay_samples {
+            let w = &buffer[index_int - 1..index_int + 3];
+            (w[0], w[1], w[2], w[3])
+        } else {
+            (
+                buffer[(index_int + max_delay_samples - 1) % max_delay_samples],
+                buffer[index_int],
+                buffer[(index_int + 1) % max_delay_samples],
+                buffer[(index_int + 2) % max_delay_samples],
+            )
+        };
         let t2 = t * t;
         let t3 = t2 * t;
         0.5 * ((2.0 * p1)
@@ -588,6 +786,14 @@ impl Chorus {
     }
 
     pub fn reset_state(&mut self) {
+        self.reset_classic();
+        self.clean.reset();
+        self.clean_mix.snap();
+        self.mode.snap();
+        self.running = false;
+    }
+
+    fn reset_classic(&mut self) {
         self.delay_buffer_left.fill(0.0);
         self.delay_buffer_right.fill(0.0);
         self.write_index = 0;
@@ -609,6 +815,8 @@ impl Chorus {
             TAU * self.target_lfo_rate_hz * self.inv_internal_sample_rate;
         self.current_feedback = self.target_feedback;
         self.current_mix = self.target_mix;
+        self.heard = self.current();
+        self.phase_to_go = 0.0;
         self.upsample_stage1_left.fill(0.0);
         self.upsample_stage1_right.fill(0.0);
         self.upsampled_input_left.fill(0.0);
@@ -626,7 +834,8 @@ impl Chorus {
         self.enabled
     }
     fn set_node_active(&mut self, active: bool) {
-        if active && !self.enabled {
+        // What was set before it ever sounded is where it starts, not where it goes.
+        if active && !self.enabled && !self.running {
             self.reset_state();
         }
         self.enabled = active;
@@ -639,12 +848,20 @@ impl Chorus {
     }
 }
 
-impl StereoEffect for Chorus {
-    fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let process_len = left.len().min(right.len());
-        self.ensure_buffer_capacity(process_len);
+impl Chorus {
+    /// The settings now, as in `heard`.
+    fn current(&self) -> [f32; 4] {
+        [
+            self.current_base_delay_samples,
+            self.current_depth_samples,
+            self.current_feedback,
+            self.current_mix,
+        ]
+    }
 
-        // Smooth parameters (as before)
+    /// The settings a block further, and how much further the right side's phase
+    /// goes per step than the left one's.
+    fn smooth(&mut self, samples: usize) -> f32 {
         let coeff = self.param_smooth_coeff;
         self.current_base_delay_samples = smooth_parameter(
             self.current_base_delay_samples,
@@ -679,80 +896,107 @@ impl StereoEffect for Chorus {
             self.internal_sample_rate,
         );
 
+        if self.phase_to_go == 0.0 {
+            return 0.0;
+        }
+        let steps = (samples * OVERSAMPLE) as f32;
+        let part = 1.0 - (-steps / (PHASE_GLIDE_SECONDS * self.internal_sample_rate)).exp();
+        let turn = if self.phase_to_go.abs() < 1e-4 {
+            self.phase_to_go
+        } else {
+            self.phase_to_go * part
+        };
+        self.phase_to_go -= turn;
+        turn / steps
+    }
+
+    fn skip_classic(&mut self, samples: usize) {
+        let turn = self.smooth(samples);
+        self.heard = self.current();
+        // Step by step, as the running effect does: the sum of this many small
+        // steps in an f32 is not their product.
+        let steps = samples * OVERSAMPLE;
+        let inc = self.current_lfo_phase_increment;
+        let (mut left, mut right) = (self.lfo_phase_left, self.lfo_phase_right);
+        for _ in 0..steps {
+            left = wrap(left + inc, TAU);
+            right = wrap(right + inc + turn, TAU);
+        }
+        (self.lfo_phase_left, self.lfo_phase_right) = (left, right);
+        self.write_index = (self.write_index + steps) % self.max_delay_samples;
+    }
+
+    fn classic(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let process_len = left.len().min(right.len());
+        if process_len == 0 {
+            return;
+        }
+        self.ensure_buffer_capacity(process_len);
+        let turn = self.smooth(process_len);
+
         // UPSAMPLING (multipass FIR cascaded)
         let internal_buffer_len = process_len * OVERSAMPLE;
-        {
-            let mut up_idx = 0;
-            let filter1_l = &mut self.upsample_filter1_left;
-            let filter1_r = &mut self.upsample_filter1_right;
-            for i in 0..process_len {
-                self.upsample_stage1_left[up_idx] = filter1_l.process(left[i]);
-                self.upsample_stage1_right[up_idx] = filter1_r.process(right[i]);
-                up_idx += 1;
-                self.upsample_stage1_left[up_idx] = filter1_l.process(0.0);
-                self.upsample_stage1_right[up_idx] = filter1_r.process(0.0);
-                up_idx += 1;
-                self.upsample_stage1_left[up_idx] = filter1_l.process(0.0);
-                self.upsample_stage1_right[up_idx] = filter1_r.process(0.0);
-                up_idx += 1;
-                self.upsample_stage1_left[up_idx] = filter1_l.process(0.0);
-                self.upsample_stage1_right[up_idx] = filter1_r.process(0.0);
-                up_idx += 1;
-            }
-        }
-
-        for i in 0..internal_buffer_len {
-            self.upsampled_input_left[i] = self
-                .upsample_filter2_left
-                .process(self.upsample_stage1_left[i]);
-            self.upsampled_input_right[i] = self
-                .upsample_filter2_right
-                .process(self.upsample_stage1_right[i]);
-        }
+        let n = internal_buffer_len;
+        self.upsample_filter1_left
+            .stuffed(&left[..process_len], &mut self.upsample_stage1_left[..n]);
+        self.upsample_filter1_right
+            .stuffed(&right[..process_len], &mut self.upsample_stage1_right[..n]);
+        self.upsample_filter2_left.dense(
+            &self.upsample_stage1_left[..n],
+            &mut self.upsampled_input_left[..n],
+        );
+        self.upsample_filter2_right.dense(
+            &self.upsample_stage1_right[..n],
+            &mut self.upsampled_input_right[..n],
+        );
 
         // CORE CHORUS PROCESSING (in oversampled domain)
         {
             let mut lfo_phase_left = self.lfo_phase_left;
             let mut lfo_phase_right = self.lfo_phase_right;
             let phase_inc = self.current_lfo_phase_increment;
-            let base_delay = self.current_base_delay_samples;
-            let depth = self.current_depth_samples;
-            let feedback = self.current_feedback;
-            let mix = self.current_mix;
-            let dry_level = 1.0 - mix;
-            let wet_level = mix;
+            let now = self.current();
+            let [base_delay, mut depth, mut feedback, mix] = now;
+            // A setting that changes does so sample by sample; in a step a block it
+            // would buzz.
+            let moving = now
+                .iter()
+                .zip(self.heard)
+                .any(|(to, from)| moves(from, *to));
+            let from = std::mem::replace(&mut self.heard, now);
+            let mut dry_level = 1.0 - mix;
+            let mut wet_level = mix;
             let max_delay_samples = self.max_delay_samples;
             let max_safe_read_delay = self.max_safe_read_delay;
             let mut current_write_index = self.write_index;
             let delay_buf_l = &mut self.delay_buffer_left;
             let delay_buf_r = &mut self.delay_buffer_right;
             const MIN_DELAY_SAMPLES_CUBIC: f32 = 2.0;
-            let min_target_delay = base_delay - depth;
-            let effective_base_delay = if min_target_delay < MIN_DELAY_SAMPLES_CUBIC {
-                base_delay + (MIN_DELAY_SAMPLES_CUBIC - min_target_delay)
-            } else {
-                base_delay
+            let effective_base = |base_delay: f32, depth: f32| {
+                let min_target_delay = base_delay - depth;
+                if min_target_delay < MIN_DELAY_SAMPLES_CUBIC {
+                    base_delay + (MIN_DELAY_SAMPLES_CUBIC - min_target_delay)
+                } else {
+                    base_delay
+                }
             };
+            let mut effective_base_delay = effective_base(base_delay, depth);
 
             for i in 0..internal_buffer_len {
+                if moving {
+                    let part = (i + 1) as f32 / internal_buffer_len as f32;
+                    let at = |k: usize| from[k] + (now[k] - from[k]) * part;
+                    (depth, feedback) = (at(1), at(2));
+                    effective_base_delay = effective_base(at(0), depth);
+                    wet_level = at(3);
+                    dry_level = 1.0 - wet_level;
+                }
                 let lfo_val_left = lfo_phase_left.sin();
                 let lfo_val_right = lfo_phase_right.sin();
                 let target_delay_l = effective_base_delay + lfo_val_left * depth;
                 let target_delay_r = effective_base_delay + lfo_val_right * depth;
                 let delay_smpls_left = target_delay_l.min(max_safe_read_delay).max(0.0);
                 let delay_smpls_right = target_delay_r.min(max_safe_read_delay).max(0.0);
-                // let delayed_left = Self::read_cubic_interpolated(
-                //     delay_buf_l,
-                //     delay_smpls_left,
-                //     current_write_index,
-                //     max_delay_samples,
-                // );
-                // let delayed_right = Self::read_cubic_interpolated(
-                //     delay_buf_r,
-                //     delay_smpls_right,
-                //     current_write_index,
-                //     max_delay_samples,
-                // );
                 // Read the delayed values
                 let delayed_left = Self::read_cubic_interpolated(
                     delay_buf_l,
@@ -814,55 +1058,37 @@ impl StereoEffect for Chorus {
                     current_input_l * dry_level + delayed_left * wet_level;
                 self.processed_oversampled_right[i] =
                     current_input_r * dry_level + delayed_right * wet_level;
-                lfo_phase_left = (lfo_phase_left + phase_inc).rem_euclid(TAU);
-                lfo_phase_right = (lfo_phase_right + phase_inc).rem_euclid(TAU);
-                current_write_index = (current_write_index + 1) % max_delay_samples;
+                lfo_phase_left = wrap(lfo_phase_left + phase_inc, TAU);
+                lfo_phase_right = wrap(lfo_phase_right + phase_inc + turn, TAU);
+                current_write_index += 1;
+                if current_write_index >= max_delay_samples {
+                    current_write_index = 0;
+                }
             }
             self.lfo_phase_left = lfo_phase_left;
             self.lfo_phase_right = lfo_phase_right;
             self.write_index = current_write_index;
         }
 
-        // DOWNSAMPLING (multipass FIR cascaded)
-        {
-            let downsample_stage = &mut self.scratch_downsample_stage[..internal_buffer_len];
-            let filter1_l = &mut self.downsample_filter1_left;
-            let filter1_r = &mut self.downsample_filter1_right;
-            for i in 0..internal_buffer_len {
-                downsample_stage[i] = filter1_l.process(self.processed_oversampled_left[i]);
-                self.processed_oversampled_right[i] =
-                    filter1_r.process(self.processed_oversampled_right[i]);
-            }
-        }
-        {
-            let downsampled = &mut self.scratch_downsampled[..internal_buffer_len];
-            let filter2_l = &mut self.downsample_filter2_left;
-            let filter2_r = &mut self.downsample_filter2_right;
-            for i in 0..internal_buffer_len {
-                downsampled[i] = filter2_l.process(self.scratch_downsample_stage[i]);
-                self.processed_oversampled_right[i] =
-                    filter2_r.process(self.processed_oversampled_right[i]);
-            }
-        }
-
-        // Write final decimated results directly into the preallocated scratch buffers.
+        // DOWNSAMPLING (multipass FIR cascaded): the second pass only makes the
+        // samples that are kept.
+        self.downsample_filter1_left.dense(
+            &self.processed_oversampled_left[..n],
+            &mut self.scratch_downsample_stage[..n],
+        );
+        self.downsample_filter1_right.dense(
+            &self.processed_oversampled_right[..n],
+            &mut self.scratch_downsampled[..n],
+        );
         let final_left = &mut self.scratch_final_left;
         let final_right = &mut self.scratch_final_right;
-        let mut out_idx = 0;
-        for i in (0..internal_buffer_len).step_by(OVERSAMPLE) {
-            if out_idx < process_len {
-                final_left[out_idx] = self.scratch_downsampled[i];
-                final_right[out_idx] = self.processed_oversampled_right[i];
-                out_idx += 1;
-            } else {
-                eprintln!("Chorus Error: Output buffer overrun during downsampling!");
-                break;
-            }
-        }
-        assert_eq!(
-            out_idx, process_len,
-            "Downsampling mismatch: expected {} samples, got {}",
-            process_len, out_idx
+        self.downsample_filter2_left.decimate(
+            &self.scratch_downsample_stage[..n],
+            &mut final_left[..process_len],
+        );
+        self.downsample_filter2_right.decimate(
+            &self.scratch_downsampled[..n],
+            &mut final_right[..process_len],
         );
 
         // Apply DC blockers in place on the scratch final buffers.
@@ -874,6 +1100,66 @@ impl StereoEffect for Chorus {
         // Copy from our scratch final buffers into the block, in place.
         left[..process_len].copy_from_slice(&final_left[..process_len]);
         right[..process_len].copy_from_slice(&final_right[..process_len]);
+    }
+}
+
+impl StereoEffect for Chorus {
+    fn memory_samples(&self) -> Option<usize> {
+        let line = self.max_delay_samples / OVERSAMPLE + 2 * TAPS;
+        let Some(clean) = self.mode.alone() else {
+            return Some(usize::MAX);
+        };
+        let mix = if clean {
+            self.clean_mix.value()
+        } else {
+            self.current_mix
+        };
+        if mix >= HIDDEN {
+            return Some(line);
+        }
+        // It goes round on although it is not heard, until it has died away.
+        let feedback = self.target_feedback.abs().max(1e-9);
+        let rounds = (HIDDEN * 1e-6).ln() / feedback.ln();
+        Some((rounds.ceil() as usize + 1) * line)
+    }
+
+    fn skip(&mut self, samples: usize) {
+        if self.mode.alone() == Some(true) {
+            self.clean_mix.snap();
+            self.clean.skip(samples);
+        } else {
+            self.skip_classic(samples);
+        }
+    }
+
+    fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let (left, right) = (&mut left[..n], &mut right[..n]);
+        self.running = true;
+        match self.mode.alone() {
+            Some(false) => return self.classic(left, right),
+            Some(true) => return self.clean.run(left, right, &mut self.clean_mix),
+            None => {}
+        }
+        if self.mode.starts() {
+            if self.mode.wanted() {
+                self.clean.reset();
+                self.clean_mix.snap();
+            } else {
+                self.reset_classic();
+            }
+        }
+        let mut mode = self.mode;
+        for (left, right) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
+            mode.run(left, right, |clean, left, right| {
+                if clean {
+                    self.clean.run(left, right, &mut self.clean_mix);
+                } else {
+                    self.classic(left, right);
+                }
+            });
+        }
+        self.mode = mode;
     }
 }
 

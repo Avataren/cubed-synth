@@ -1,9 +1,26 @@
 use crate::traits::{Inputs, Outputs};
 use rustc_hash::FxHashMap;
 
-use crate::graph::ModulationSource;
+use crate::graph::{ModulationProcessor, ModulationSource, ModulationTransformation};
 use crate::{AudioNode, PortId};
 use std::any::Any;
+
+/// The gate at a node's [`PortId::CombinedGate`]: the sum of what is connected, which
+/// nearly always is the gate mixer alone.
+pub(super) fn read_gate<N: ModulationProcessor>(inputs: &Inputs<'_>, gate: &mut [f32]) {
+    let sources = inputs.get(&PortId::CombinedGate).unwrap_or(&[]);
+    if let [only] = sources {
+        let plain = only.amount == 1.0 && only.transformation == ModulationTransformation::None;
+        if plain && only.buffer.len() >= gate.len() {
+            gate.copy_from_slice(&only.buffer[..gate.len()]);
+            return;
+        }
+    }
+    gate.fill(0.0);
+    for source in sources {
+        N::apply_add(source.buffer, gate, source.amount, source.transformation);
+    }
+}
 
 pub struct GateMixer {}
 
@@ -45,10 +62,15 @@ impl AudioNode for GateMixer {
         let arp_gate = Self::gate(inputs.get(&PortId::ArpGate), buffer_size);
 
         if let Some(out_buffer) = outputs.get_mut(&PortId::CombinedGate) {
-            for i in 0..buffer_size {
-                let g = global_gate.map_or(1.0, |b| b[i]);
-                let a = arp_gate.map_or(1.0, |b| b[i]);
-                out_buffer[i] = g * a;
+            let out = &mut out_buffer[..buffer_size];
+            match (global_gate, arp_gate) {
+                (Some(global), Some(arp)) => {
+                    for ((out, g), a) in out.iter_mut().zip(global).zip(arp) {
+                        *out = g * a;
+                    }
+                }
+                (Some(gate), None) | (None, Some(gate)) => out.copy_from_slice(gate),
+                (None, None) => out.fill(1.0),
             }
         }
     }

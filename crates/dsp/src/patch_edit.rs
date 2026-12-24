@@ -42,9 +42,10 @@ mod history;
 mod samples;
 mod wavetables;
 
+use crate::audio_engine::oversample;
 use crate::catalog::{
-    self, effect_spec, node_spec, number, NodeSpec, StateShape, EFFECTS, EFFECT_ID_BASE,
-    INSTRUMENT_GAIN, MACRO_COUNT, MACRO_VALUE,
+    self, effect_spec, node_spec, number, NodeSpec, StateShape, DEFAULT_CHAIN, EFFECT_ID_BASE,
+    INSTRUMENT_GAIN, MACRO_COUNT, MACRO_VALUE, OVERSAMPLING,
 };
 use crate::graph::NodeId;
 use crate::live::{node_key, ParamEdit};
@@ -183,7 +184,7 @@ impl PatchDoc {
         }
         let glide = doc.first_of("glide").expect("the glide");
         doc.wire_system_inputs(node_spec("glide").expect("the glide"), &glide);
-        for effect in EFFECTS {
+        for effect in DEFAULT_CHAIN {
             let id = (EFFECT_ID_BASE + effect.slot.expect("an effect has a slot")).to_string();
             doc.insert_with_id(effect, &id);
         }
@@ -379,7 +380,7 @@ impl PatchDoc {
         }
         let number: usize = id.parse().ok()?;
         let slot = number.checked_sub(EFFECT_ID_BASE)?;
-        EFFECTS.get(slot).map(|e| e.type_name.to_string())
+        DEFAULT_CHAIN.get(slot).map(|e| e.type_name.to_string())
     }
 
     fn first_of(&self, type_name: &str) -> Option<String> {
@@ -490,11 +491,16 @@ impl PatchDoc {
             .expect("an unused name")
     }
 
-    /// The node's default state in `synthState`, unless it has one (`reset`: a
-    /// node that has one state for itself, noise or velocity, starts afresh).
-    fn create_state(&mut self, spec: &NodeSpec, id: &str, reset: bool) {
+    /// The node's state in `synthState`, unless it has one: a new node's (`new`; one
+    /// that has one state for itself, noise or velocity, then starts afresh), or for
+    /// a stored node without any the one it has been playing with.
+    fn create_state(&mut self, spec: &NodeSpec, id: &str, new: bool) {
         let Some(map) = spec.state_map else { return };
-        let state = Value::Object(spec.default_state(id));
+        let state = Value::Object(if new {
+            spec.new_state(id)
+        } else {
+            spec.default_state(id)
+        });
         let synth = self.synth_mut();
         match spec.state_shape {
             StateShape::Map => {
@@ -507,7 +513,7 @@ impl PatchDoc {
                 }
             }
             StateShape::Single => {
-                if reset || !synth.get(map).is_some_and(Value::is_object) {
+                if new || !synth.get(map).is_some_and(Value::is_object) {
                     synth.insert(map.to_string(), state);
                 }
             }
@@ -524,6 +530,7 @@ impl PatchDoc {
                 ("glide", PortId::AudioInput0) => ("global_frequency", PortId::GlobalFrequency),
                 (_, PortId::GlobalFrequency) => ("glide", PortId::AudioOutput0),
                 (_, PortId::CombinedGate) => ("gatemixer", PortId::CombinedGate),
+                (_, PortId::GlobalVelocity) => ("global_velocity", PortId::AudioOutput0),
                 _ => continue,
             };
             let Some(source) = self.first_of(source_type) else {
@@ -636,14 +643,14 @@ impl PatchDoc {
                 .iter()
                 .filter_map(|id| id.as_str().map(str::to_string))
                 .collect(),
-            None => (0..EFFECTS.len())
+            None => (0..DEFAULT_CHAIN.len())
                 .map(|slot| (EFFECT_ID_BASE + slot).to_string())
                 .collect(),
         }
     }
 
     fn set_chain(&mut self, chain: Vec<String>) {
-        let default: Vec<String> = (0..EFFECTS.len())
+        let default: Vec<String> = (0..DEFAULT_CHAIN.len())
             .map(|slot| (EFFECT_ID_BASE + slot).to_string())
             .collect();
         if chain == default {
@@ -745,6 +752,7 @@ impl PatchDoc {
         derive_fields(&type_name, state);
         Ok(SetParam {
             edit: node_key(id)
+                .filter(|_| !param.rebuild)
                 .map(|node| ParamEdit::new(node, param_index as u16, to_f32(&stored))),
             value: stored,
         })
@@ -763,6 +771,26 @@ impl PatchDoc {
             .insert("instrumentGain".into(), stored.clone());
         Ok(SetParam {
             edit: Some(ParamEdit::gain(to_f32(&stored))),
+            value: stored,
+        })
+    }
+
+    /// How many times the device's rate the voices run at (`oversampling`): 1, 2
+    /// or 4, and 1 when the patch does not say. A device whose own rate is high
+    /// enough takes less of it (`AudioEngine::oversampling`).
+    pub fn oversampling(&self) -> usize {
+        oversample::sanitize(self.root["synthState"][OVERSAMPLING.key].as_f64())
+    }
+
+    /// Sets it, to the nearest of 1, 2 and 4 that is not above `factor`, and
+    /// returns what is stored. No running synth can take it: build a new one.
+    pub fn set_oversampling(&mut self, factor: f64) -> Res<SetParam> {
+        let checked = OVERSAMPLING.check(&json!(factor))?;
+        let stored = json!(oversample::sanitize(checked.as_f64()));
+        self.synth_mut()
+            .insert(OVERSAMPLING.key.into(), stored.clone());
+        Ok(SetParam {
+            edit: None,
             value: stored,
         })
     }
@@ -1227,6 +1255,7 @@ impl PatchDoc {
     /// - `{"op": "macro_route", "macro": 0, "target": .., "port": .., "amount": 1,
     ///   "modulation_type": .., "transform": ..}` / `{"op": "remove_macro_route", ..}`
     /// - `{"op": "set_instrument_gain", "value": 1}`, `{"op": "set_voices", "count": 8}`
+    /// - `{"op": "set_oversampling", "value": 2}` -> `{"value": 2}` (1, 2 or 4)
     /// - `{"op": "move_effect", "from": 0, "to": 2}`
     /// - `{"op": "set_editor", "editor": {..}}`, `{"op": "set_name", "name": ..}`
     ///
@@ -1341,6 +1370,10 @@ impl PatchDoc {
                 let value =
                     number_field(op, "value")?.ok_or("set_instrument_gain needs a 'value'")?;
                 Ok(set_param_json(&self.set_instrument_gain(value)?))
+            }
+            "set_oversampling" => {
+                let value = number_field(op, "value")?.ok_or("set_oversampling needs a 'value'")?;
+                Ok(set_param_json(&self.set_oversampling(value)?))
             }
             "set_voices" => {
                 self.set_voice_count(usize_field(op, "count")?)?;

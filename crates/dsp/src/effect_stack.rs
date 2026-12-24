@@ -1,10 +1,124 @@
+use crate::nodes::effect_kit::{garbage, loudest, scrub, Ramp, CHUNK};
 use crate::{
     graph::{ModulationSource, ModulationTransformation, ModulationType},
-    AudioNode, Inputs, Outputs, PortId,
+    AudioNode, Inputs, Outputs, PortId, StereoEffect,
 };
 
 pub struct Effect {
     pub node: Box<dyn AudioNode>,
+    /// Samples since the effect last took or gave a sound.
+    quiet: usize,
+    /// What it needs of them to sleep, last time it was asked.
+    memory: usize,
+    /// Whether it was switched on in the last block; unknown before the first.
+    on: Option<bool>,
+    /// Whether anything of it is to be heard: one that is switched off fades out.
+    present: bool,
+    /// How much of the sound it is given, and how much of what it makes is heard. Both
+    /// are 1 but while it is switched on or off. What is missing goes past it.
+    given: Ramp,
+    heard: Ramp,
+}
+
+/// An output below this (-180 dBFS) is silence.
+const QUIET: f32 = 1e-9;
+/// How many frames switching an effect on or off takes: a crossfade between the sound
+/// with it and the sound without.
+const FADE: u32 = 512;
+
+impl Effect {
+    /// Runs the effect on a block whose loudest sample is `loudest`, and returns the
+    /// loudest of what came out.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], loudest_in: u32) -> u32 {
+        let active = self.node.is_active();
+        match self.on.replace(active) {
+            // What a patch has on is on from its first note.
+            None => self.present = active,
+            Some(on) if on == active => {}
+            Some(true) => self.heard.set(0.0, FADE),
+            Some(false) => {
+                if !self.present {
+                    self.given.set(0.0, 0);
+                    self.heard.set(1.0, 0);
+                }
+                self.present = true;
+                self.given.set(1.0, FADE);
+                self.heard.set(1.0, FADE);
+            }
+        }
+        if !self.present {
+            return loudest_in;
+        }
+        let fading = self.given.moving() || self.heard.moving();
+        let Some(stereo) = self.node.as_stereo_effect() else {
+            return loudest_in;
+        };
+        let fed = loudest_in != 0;
+        if let Some(memory) = stereo.memory_samples() {
+            if fed || memory < self.memory {
+                // New settings that need less may still be in the middle of something.
+                self.quiet = 0;
+            }
+            self.memory = memory;
+            if !fed && self.quiet >= memory && !fading {
+                stereo.skip(left.len());
+                return loudest_in;
+            }
+        }
+        if !fading {
+            stereo.process_stereo(left, right);
+        } else {
+            Self::cross(&mut self.given, &mut self.heard, stereo, left, right);
+            if !active && !self.heard.moving() {
+                // Off and gone. When it is switched on again it starts afresh.
+                self.present = false;
+                self.node.reset();
+            }
+        }
+        let mut loudest_out = loudest(left, right);
+        if garbage(loudest_out) {
+            // The input was sound, so the garbage is in the effect: it would stay.
+            self.node.reset();
+            scrub(left, right);
+            loudest_out = loudest(left, right);
+        }
+        self.quiet = if fed || loudest_out >= QUIET.to_bits() {
+            0
+        } else {
+            self.quiet + left.len()
+        };
+        loudest_out
+    }
+
+    /// The effect while it is switched on or off. One that comes on is given the sound
+    /// little by little, not only heard so: its echoes would start with a click long
+    /// after the fade.
+    fn cross(
+        given: &mut Ramp,
+        heard: &mut Ramp,
+        stereo: &mut dyn StereoEffect,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        for (left, right) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
+            let n = left.len();
+            let mut past = [[0.0; CHUNK]; 2];
+            let mut gain = [0.0; CHUNK];
+            for i in 0..n {
+                let given = given.next();
+                gain[i] = heard.next();
+                let missing = 1.0 - given * gain[i];
+                (past[0][i], past[1][i]) = (left[i] * missing, right[i] * missing);
+                left[i] *= given;
+                right[i] *= given;
+            }
+            stereo.process_stereo(left, right);
+            for i in 0..n {
+                left[i] = left[i] * gain[i] + past[0][i];
+                right[i] = right[i] * gain[i] + past[1][i];
+            }
+        }
+    }
 }
 
 pub struct EffectStack {
@@ -24,7 +138,15 @@ impl EffectStack {
 
     pub fn add_effect(&mut self, effect: Box<dyn AudioNode>) -> usize {
         let index = self.effects.len();
-        self.effects.push(Effect { node: effect });
+        self.effects.push(Effect {
+            node: effect,
+            quiet: 0,
+            memory: 0,
+            on: None,
+            present: true,
+            given: Ramp::new(1.0),
+            heard: Ramp::new(1.0),
+        });
         index
     }
 
@@ -76,13 +198,15 @@ impl EffectStack {
         out_left.copy_from_slice(&input_left[..actual_buffer_size]);
         out_right.copy_from_slice(&input_right[..actual_buffer_size]);
 
+        let mut level = loudest(out_left, out_right);
+        if garbage(level) {
+            scrub(out_left, out_right);
+            level = loudest(out_left, out_right);
+        }
         for effect in &mut self.effects {
-            if !effect.node.is_active() {
-                continue;
-            }
-            if let Some(stereo) = effect.node.as_stereo_effect() {
-                stereo.process_stereo(out_left, out_right);
-            } else {
+            if effect.node.as_stereo_effect().is_some() {
+                level = effect.run(out_left, out_right, level);
+            } else if effect.node.is_active() {
                 Self::process_ports(
                     effect.node.as_mut(),
                     &mut self.work_left,
@@ -90,6 +214,7 @@ impl EffectStack {
                     out_left,
                     out_right,
                 );
+                level = loudest(out_left, out_right);
             }
         }
 

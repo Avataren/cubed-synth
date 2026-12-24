@@ -1,10 +1,11 @@
+use crate::audio_engine::patch::LimiterState;
 use crate::audio_engine::patch::{
     AudioAsset, BitcrusherState, ChorusState, CompressorState, DelayState, FilterState, GlideState,
     LfoState, NoiseState, PatchFile, PatchNode, ReverbState, SamplerState, SaturationState,
-    SynthState, VoiceLayout as PatchVoiceLayout,
+    SynthState, VelocityState, VoiceLayout as PatchVoiceLayout,
 };
 use crate::audio_engine::patch_loader::{
-    effect_chain, for_each_node_in_creation_order, is_effect_id,
+    check_size, effect_chain, for_each_node_in_creation_order, is_effect_id,
 };
 use crate::audio_engine::patch_loader::{
     filter_type_from_i32, find_node_id, parse_audio_asset_id, parse_node_id, source_port,
@@ -15,14 +16,16 @@ use crate::biquad::FilterType;
 use crate::effect_stack::EffectStack;
 use crate::graph::{Connection, ModulationTransformation, ModulationType};
 use crate::impulse_generator::ImpulseResponseGenerator;
+use crate::modules::ModuleNode;
 use crate::nodes::morph_wavetable::WavetableSynthBank;
+use crate::nodes::LimiterMode;
 use crate::nodes::{
     AnalogOscillator, AnalogOscillatorStateUpdate, ArpeggiatorGenerator, Bitcrusher, Chorus,
-    Compressor, Convolver, Delay, Envelope, EnvelopeConfig, FilterCollection, FilterSlope,
-    Freeverb, GateMixer, Glide, GlobalFrequencyNode, GlobalVelocityNode, Lfo, LfoLoopMode,
-    LfoRetriggerMode, LfoWaveform, Limiter, Mixer, NoiseGenerator, NoiseType, NoiseUpdate,
-    SampleData, Sampler, SamplerLoopMode, SamplerTriggerMode, Saturation, Waveform, WavetableBank,
-    WavetableOscillator, WavetableOscillatorStateUpdate,
+    Compressor, Convolver, Delay, Envelope, EnvelopeConfig, FilterCollection, FilterResponse,
+    FilterSlope, Freeverb, GateMixer, Glide, GlobalFrequencyNode, GlobalVelocityNode, Lfo,
+    LfoLoopMode, LfoRetriggerMode, LfoWaveform, Limiter, Mixer, NoiseGenerator, NoiseType,
+    NoiseUpdate, OscillatorTone, SampleData, Sampler, SamplerLoopMode, SamplerTriggerMode,
+    Saturation, Waveform, WavetableBank, WavetableOscillator, WavetableOscillatorStateUpdate,
 };
 use crate::traits::{AudioNode, PortId};
 use crate::voice::Voice;
@@ -32,6 +35,8 @@ use base64::Engine as _;
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use uuid::Uuid;
+
+use super::oversample::{self, Decimator, Oversampler, VoiceBlock};
 
 mod live;
 pub use live::EditError;
@@ -46,7 +51,6 @@ fn default_sampler_data(sample_rate: f32) -> Vec<f32> {
         .map(|n| (2.0 * std::f32::consts::PI * 220.0 * n as f32 / sample_rate).sin())
         .collect()
 }
-const MAX_TABLE_SIZE: usize = 2048;
 const DEFAULT_BLOCK_SIZE: usize = 128;
 const MACRO_COUNT: usize = 4;
 pub const EFFECT_NODE_ID_OFFSET: usize = 10_000;
@@ -54,6 +58,10 @@ pub const EFFECT_NODE_ID_OFFSET: usize = 10_000;
 pub struct AudioEngine {
     voices: Vec<Voice>,
     sample_rate: f32,
+    /// The rate the voices run at: `sample_rate`, or a multiple of it.
+    voice_rate: f32,
+    /// The voices' way down from `voice_rate`, when it is a multiple.
+    oversampler: Option<Oversampler>,
     num_voices: usize,
     wavetable_synthbank: Rc<RefCell<WavetableSynthBank>>,
     wavetable_banks: Arc<FxHashMap<Waveform, Arc<WavetableBank>>>,
@@ -98,14 +106,58 @@ struct VoiceTaps {
     /// voice, written only while `capturing`.
     capture: Vec<f32>,
     capturing: bool,
+    /// Of an engine with oversampled voices: a block of one voice's mono mix at
+    /// their rate, and each voice's way down, the same as the mix takes, so a
+    /// capture stays in step with what is heard.
+    above: Vec<f32>,
+    down: Vec<Decimator>,
 }
 
 impl VoiceTaps {
-    fn new(voices: usize, block_size: usize) -> Self {
-        Self {
-            peaks: vec![0.0; voices],
-            capture: vec![0.0; voices * block_size],
+    fn new(voices: usize, block_size: usize, factor: usize) -> Self {
+        let mut taps = Self {
+            peaks: Vec::new(),
+            capture: Vec::new(),
             capturing: false,
+            above: Vec::new(),
+            down: Vec::new(),
+        };
+        taps.resize(voices, block_size, factor);
+        taps
+    }
+
+    /// Room for these voices, all silent.
+    fn resize(&mut self, voices: usize, block_size: usize, factor: usize) {
+        self.peaks.clear();
+        self.peaks.resize(voices, 0.0);
+        self.capture.clear();
+        self.capture.resize(voices * block_size, 0.0);
+        self.above.clear();
+        self.down.clear();
+        if factor > 1 {
+            self.above.resize(factor * block_size, 0.0);
+            self.down
+                .resize_with(voices, || Decimator::new(factor, block_size));
+        }
+    }
+
+    /// A block in which voice `i` made no sound.
+    fn rest(&mut self, i: usize, block_len: usize) {
+        if let Some(peak) = self.peaks.get_mut(i) {
+            *peak = 0.0;
+        }
+        if !self.capturing {
+            return;
+        }
+        let Some(capture) = self.capture.get_mut(i * block_len..(i + 1) * block_len) else {
+            return;
+        };
+        match self.down.get_mut(i) {
+            Some(down) => {
+                self.above.fill(0.0);
+                down.process(&self.above, capture, false);
+            }
+            None => capture.fill(0.0),
         }
     }
 }
@@ -190,15 +242,27 @@ impl AudioEngine {
 
     /// An engine with `num_voices` empty voices and no effects at all, for a
     /// host that loads a patch next (`init_with_patch`, `init_with_patch_voices`):
-    /// `new_with_block_size` builds the DAW's default effect stack, 4.4 MB and
-    /// 1.6 ms (a plate impulse response with its partitions, a two second delay
-    /// line; `examples/native_cost.rs`), only for that patch to replace it. Until a patch is loaded
+    /// `new_with_block_size` builds the DAW's default effect stack, 1.1 MB (most of
+    /// it a two second delay line; `examples/native_cost.rs`), only for that patch
+    /// to replace it. Until a patch is loaded
     /// this engine is silent. The effects the patch loads are the ones
     /// `new_with_block_size` would end up with, but a random impulse response
     /// is drawn from [`seed`](crate::seed) once less, so the two constructors
     /// do not give the same bytes under the same `with_deterministic` seed.
     pub fn new_empty(sample_rate: f32, num_voices: usize, block_size: usize) -> Self {
         Self::build(sample_rate, num_voices, block_size, false)
+    }
+
+    /// [`new_empty`](Self::new_empty) for a host that used to build the effects
+    /// for nothing with `new_with_block_size` and must keep its bytes under a
+    /// `with_deterministic` seed: what comes next is seeded as if it still did.
+    pub fn new_for_patch(sample_rate: f32, num_voices: usize, block_size: usize) -> Self {
+        /// The seed of the one random thing in that stack, the convolver's plate
+        /// (`tests/engine_build.rs` holds the two together).
+        const PLATE_SEED_BYTES: usize = 32;
+        let engine = Self::build(sample_rate, num_voices, block_size, false);
+        crate::seed::skip_deterministic(PLATE_SEED_BYTES);
+        engine
     }
 
     fn build(
@@ -208,38 +272,6 @@ impl AudioEngine {
         default_effects: bool,
     ) -> Self {
         let block_size = block_size.max(1);
-        let wavetable_synthbank = Rc::new(RefCell::new(WavetableSynthBank::new(sample_rate)));
-
-        let mut banks = FxHashMap::default();
-        banks.insert(
-            Waveform::Sine,
-            Arc::new(
-                WavetableBank::new(Waveform::Sine, MAX_TABLE_SIZE, sample_rate)
-                    .expect("Failed to create Sine wavetable bank"),
-            ),
-        );
-        banks.insert(
-            Waveform::Saw,
-            Arc::new(
-                WavetableBank::new(Waveform::Saw, MAX_TABLE_SIZE, sample_rate)
-                    .expect("Failed to create Saw wavetable bank"),
-            ),
-        );
-        banks.insert(
-            Waveform::Square,
-            Arc::new(
-                WavetableBank::new(Waveform::Square, MAX_TABLE_SIZE, sample_rate)
-                    .expect("Failed to create Square wavetable bank"),
-            ),
-        );
-        banks.insert(
-            Waveform::Triangle,
-            Arc::new(
-                WavetableBank::new(Waveform::Triangle, MAX_TABLE_SIZE, sample_rate)
-                    .expect("Failed to create Triangle wavetable bank"),
-            ),
-        );
-
         let initial_voice_count = if num_voices == 0 {
             DEFAULT_NUM_VOICES
         } else {
@@ -249,9 +281,11 @@ impl AudioEngine {
         let mut engine = Self {
             voices: Vec::new(),
             sample_rate,
+            voice_rate: sample_rate,
+            oversampler: None,
             num_voices: initial_voice_count,
-            wavetable_synthbank,
-            wavetable_banks: Arc::new(banks),
+            wavetable_synthbank: Rc::new(RefCell::new(WavetableSynthBank::new(sample_rate))),
+            wavetable_banks: crate::nodes::basic_banks(sample_rate),
             effect_stack: EffectStack::new(block_size),
             effect_ids: Vec::new(),
             ir_generator: ImpulseResponseGenerator::new(sample_rate),
@@ -288,6 +322,7 @@ impl AudioEngine {
         };
 
         self.sample_rate = sample_rate;
+        self.set_oversampling(1);
         self.num_voices = voice_count;
         self.macro_values = [0.0; MACRO_COUNT];
         self.instrument_gain = 1.0;
@@ -301,13 +336,40 @@ impl AudioEngine {
         self.ir_generator = ImpulseResponseGenerator::new(sample_rate);
         self.effect_ids.clear();
         if default_effects {
-            for (slot, spec) in crate::catalog::EFFECTS.iter().enumerate() {
+            for (slot, spec) in crate::catalog::DEFAULT_CHAIN.iter().enumerate() {
                 self.add_default_effect(crate::catalog::EFFECT_ID_BASE + slot, spec.type_name);
             }
         }
 
         // Voice graphs own global frequency/velocity/gate nodes; effects remain
         // separate. `init` only needs to rebuild the shared effect chain.
+    }
+
+    /// Puts the voices, which must be built after this, at the rate a patch that
+    /// asks for `requested` times gets on this device.
+    fn set_oversampling(&mut self, requested: usize) {
+        let factor = oversample::factor_at(requested, self.sample_rate);
+        self.oversampler = Oversampler::new(factor, self.block_size);
+        let voice_rate = self.sample_rate * factor as f32;
+        if voice_rate != self.voice_rate {
+            self.voice_rate = voice_rate;
+            self.wavetable_banks = crate::nodes::basic_banks(voice_rate);
+            self.wavetable_synthbank = Rc::new(RefCell::new(WavetableSynthBank::new(voice_rate)));
+        }
+    }
+
+    /// How many times the device's rate the voices run at: the patch's
+    /// `oversampling`, or less where the device's rate is high enough by itself
+    /// (2 takes the voices to 88.2 kHz or more, 4 to 176.4 kHz).
+    pub fn oversampling(&self) -> usize {
+        self.oversampler.as_ref().map_or(1, Oversampler::factor)
+    }
+
+    /// How many frames after its gate an oversampled patch's note comes out, on
+    /// top of what the patch itself takes: 23 at 2x, 26 at 4x (half a
+    /// millisecond), 0 without. The effects and the taps are behind it too.
+    pub fn voice_latency_frames(&self) -> usize {
+        oversample::latency(self.oversampling())
     }
 
     pub fn init_with_patch(&mut self, patch_json: &str) -> Result<usize, String> {
@@ -363,6 +425,8 @@ impl AudioEngine {
                         rise_time: None,
                         fall_time: None,
                         active: false,
+                        mode: crate::nodes::GLIDE_CLASSIC,
+                        legato: true,
                     });
             }
         }
@@ -372,19 +436,14 @@ impl AudioEngine {
         if voice_count == 0 {
             return Err("Patch contains no voices".to_string());
         }
+        check_size(&patch.synth_state, voice_count)?;
 
         self.num_voices = voice_count;
+        self.set_oversampling(oversample::sanitize(patch.synth_state.oversampling));
         self.voices = (0..voice_count)
-            .map(|id| Voice::new(id, self.block_size))
+            .map(|id| Voice::new_empty(id, self.block_size))
             .collect();
         self.resize_voice_taps();
-
-        for voice in &mut self.voices {
-            voice.clear();
-            voice.graph.global_frequency_node = None;
-            voice.graph.global_velocity_node = None;
-            voice.graph.global_gatemixer_node = None;
-        }
 
         self.effect_stack = EffectStack::new(self.block_size);
         self.ir_generator = ImpulseResponseGenerator::new(self.sample_rate);
@@ -397,18 +456,35 @@ impl AudioEngine {
             .canonical_voice()
             .ok_or_else(|| "Patch layout missing voice data".to_string())?;
 
+        for voice in &mut self.voices {
+            voice.graph.begin_edit();
+        }
+        let built = self.build_voices(&patch, canonical_voice);
+        for voice in &mut self.voices {
+            voice.graph.end_edit();
+        }
+        built?;
+        self.build_live(patch);
+
+        Ok(voice_count)
+    }
+
+    /// Fills the empty voices with the patch's nodes, connections and settings.
+    fn build_voices(
+        &mut self,
+        patch: &PatchFile,
+        canonical_voice: &PatchVoiceLayout,
+    ) -> Result<(), String> {
         self.build_nodes_from_canonical_voice(canonical_voice)?;
         self.connect_from_canonical_voice(canonical_voice)?;
-        self.apply_patch_states(&patch, canonical_voice)?;
+        self.apply_patch_states(patch, canonical_voice)?;
         self.import_audio_assets(&patch.audio_assets)?;
         // A sample comes with its own `SampleData`, which has not got the node's root note yet.
         for sampler in patch.synth_state.samplers.values() {
             self.apply_sampler_state(sampler)?;
         }
         self.apply_patch_macros(&patch.synth_state);
-        self.build_live(patch);
-
-        Ok(voice_count)
+        Ok(())
     }
 
     /// The patch's macro values and routes, and its output gain, as the DAW
@@ -520,7 +596,8 @@ impl AudioEngine {
     /// a few operations per voice sample.
     pub fn enable_voice_taps(&mut self) {
         let capturing = self.taps.as_ref().is_some_and(|taps| taps.capturing);
-        let mut taps = VoiceTaps::new(self.voices.len(), self.block_size);
+        let factor = self.oversampling();
+        let mut taps = VoiceTaps::new(self.voices.len(), self.block_size, factor);
         taps.capturing = capturing;
         self.taps = Some(taps);
     }
@@ -534,7 +611,52 @@ impl AudioEngine {
             taps.capturing = on;
             if !on {
                 taps.capture.fill(0.0);
+                taps.down.iter_mut().for_each(Decimator::clear);
             }
+        }
+    }
+
+    /// Whether any voice has something left to play, even if it is silent just now:
+    /// the pause before the debris falls.
+    pub fn is_sounding(&self) -> bool {
+        self.voices.iter().any(|voice| voice.is_active())
+    }
+
+    /// The longest an echo of the patch's effects can still be on its way with
+    /// nothing heard, in frames: for a host that gives the engine up in silence.
+    pub fn longest_echo(&self) -> usize {
+        let effects = self.effect_stack.effects.iter();
+        effects
+            .filter(|effect| effect.node.is_active())
+            .filter_map(|effect| effect.node.as_any().downcast_ref::<Delay>())
+            .map(Delay::delay_samples)
+            .sum()
+    }
+
+    /// Whether a voice had more to say when the last block ended: its gate was open,
+    /// an envelope was in its release, or it rang on. A host hands a voice that has
+    /// not to the next note.
+    pub fn voice_active(&self, voice: usize) -> bool {
+        self.voices
+            .get(voice)
+            .is_some_and(|voice| voice.is_active())
+    }
+
+    /// Whether a node of a voice has more to say though the voice may be silent just
+    /// now, its gate open or not: debris that has yet to fall. A host that gives up
+    /// voices it has not heard for a while asks this first.
+    pub fn voice_has_more(&self, voice: usize) -> bool {
+        self.voices
+            .get(voice)
+            .is_some_and(|voice| voice.has_active_envelopes())
+    }
+
+    /// Forgets what a voice is sounding, so that its next note starts from silence:
+    /// for a host that takes a voice from a note after fading it out (its gain lane
+    /// at 0). Allocation-free.
+    pub fn reset_voice(&mut self, voice: usize) {
+        if let Some(voice) = self.voices.get_mut(voice) {
+            voice.silence();
         }
     }
 
@@ -561,12 +683,9 @@ impl AudioEngine {
 
     /// Resizes the taps to the voices the engine has now (after a rebuild).
     fn resize_voice_taps(&mut self) {
+        let factor = self.oversampling();
         if let Some(taps) = self.taps.as_mut() {
-            let (voices, block) = (self.voices.len(), self.block_size);
-            taps.peaks.clear();
-            taps.peaks.resize(voices, 0.0);
-            taps.capture.clear();
-            taps.capture.resize(voices * block, 0.0);
+            taps.resize(self.voices.len(), self.block_size, factor);
         }
     }
 
@@ -640,7 +759,7 @@ impl AudioEngine {
         let (table, _) = crate::wavetable_edit::Table::from_wav(wav, base_size)?;
         let frames: Vec<&[f32]> = (0..table.frames()).map(|i| table.frame(i)).collect();
         let collection =
-            crate::nodes::morph_wavetable::collection_from_frames(&frames, self.sample_rate)?;
+            crate::nodes::morph_wavetable::collection_from_frames(&frames, self.voice_rate)?;
         let name = format!("wt_{oscillator_id}");
         for voice in &mut self.voices {
             let node = voice
@@ -701,6 +820,7 @@ impl AudioEngine {
         let loop_mode = match loop_mode {
             1 => SamplerLoopMode::Loop,
             2 => SamplerLoopMode::PingPong,
+            3 => SamplerLoopMode::AttackLoop,
             _ => SamplerLoopMode::Off,
         };
         let trigger_mode = match trigger_mode {
@@ -731,13 +851,7 @@ impl AudioEngine {
 
     /// Applies an LFO's patch settings in every voice.
     pub fn update_lfo(&mut self, lfo_id: NodeId, state: &LfoState) {
-        let waveform = match state.waveform {
-            1 => LfoWaveform::Triangle,
-            2 => LfoWaveform::Square,
-            3 => LfoWaveform::Saw,
-            4 => LfoWaveform::InverseSaw,
-            _ => LfoWaveform::Sine,
-        };
+        let waveform = LfoWaveform::from_u8(state.waveform);
         let loop_mode = match state.loop_mode {
             1 => LfoLoopMode::Loop,
             2 => LfoLoopMode::PingPong,
@@ -760,6 +874,9 @@ impl AudioEngine {
                 lfo.set_loop_mode(loop_mode);
                 lfo.set_loop_start(state.loop_start);
                 lfo.set_loop_end(state.loop_end);
+                lfo.set_voice(voice.id, lfo_id.0.as_u128());
+                lfo.set_onset(state.delay, state.fade);
+                lfo.set_phase_spread(state.phase_spread);
             }
         }
     }
@@ -773,21 +890,51 @@ impl AudioEngine {
         gain: f32,
         enabled: bool,
     ) -> Result<(), String> {
-        let sample_rate = self.sample_rate;
+        let sample_rate = self.voice_rate;
+        let (opening, makeup) = oversample::noise_settings(noise_type, cutoff, self.oversampling());
         for voice in &mut self.voices {
             let node = voice.graph.get_node_mut(noise_id).ok_or("Node not found")?;
             let noise = node
                 .as_any_mut()
                 .downcast_mut::<NoiseGenerator>()
                 .ok_or("Node is not a NoiseGenerator")?;
+            noise.set_makeup(makeup);
             noise.update(NoiseUpdate {
                 noise_type,
-                cutoff: cutoff * sample_rate,
+                cutoff: opening * sample_rate,
                 gain,
                 enabled,
             });
+            noise.set_cutoff_position(cutoff);
         }
         Ok(())
+    }
+
+    /// The quality of a noise node (see [`NoiseGenerator::set_quality`]). Every voice
+    /// gets noise of its own.
+    pub fn update_noise_quality(&mut self, noise_id: NodeId, quality: u8) {
+        for (index, voice) in self.voices.iter_mut().enumerate() {
+            if let Some(noise) = voice
+                .graph
+                .get_node_mut(noise_id)
+                .and_then(|node| node.as_any_mut().downcast_mut::<NoiseGenerator>())
+            {
+                noise.set_quality(quality, index, noise_id.0.as_u128());
+            }
+        }
+    }
+
+    /// The quality of a sampler (see [`Sampler::set_quality`]).
+    pub fn update_sampler_quality(&mut self, sampler_id: NodeId, quality: u8) {
+        for voice in &mut self.voices {
+            if let Some(sampler) = voice
+                .graph
+                .get_node_mut(sampler_id)
+                .and_then(|node| node.as_any_mut().downcast_mut::<Sampler>())
+            {
+                sampler.set_quality(quality);
+            }
+        }
     }
 
     /// Velocity sensitivity and randomness, on the named node or each
@@ -914,9 +1061,9 @@ impl AudioEngine {
                 Box::new(reverb)
             }
             "convolver" => {
-                let plate_ir = self.ir_generator.plate(2.0, 0.6);
+                let plate_ir = self.ir_generator.plate_recipe(2.0, 0.6);
                 let partition_size = self.block_size.next_power_of_two().max(32);
-                let mut plate = Convolver::new(plate_ir, partition_size, rate);
+                let mut plate = Convolver::from_recipe(plate_ir, partition_size, rate);
                 plate.set_wet_level(0.1);
                 plate.set_enabled(false);
                 Box::new(plate)
@@ -941,10 +1088,13 @@ impl AudioEngine {
                 bitcrusher.set_active(false);
                 Box::new(bitcrusher)
             }
-            other => {
-                eprintln!("Unknown effect type {other}");
-                return;
-            }
+            other => match crate::modules::build(other, rate, self.block_size) {
+                Some(module) => module,
+                None => {
+                    eprintln!("Unknown effect type {other}");
+                    return;
+                }
+            },
         };
         self.effect_stack.add_effect(effect);
         self.effect_ids.push(id);
@@ -1040,7 +1190,7 @@ impl AudioEngine {
                 }
                 "global_velocity" => voice.graph.global_velocity_node = Some(id),
                 "gatemixer" => voice.graph.global_gatemixer_node = Some(id),
-                "mixer" => voice.graph.set_output_node(id),
+                "mixer" => voice.set_output_node(id),
                 _ => {}
             }
         }
@@ -1142,30 +1292,27 @@ impl AudioEngine {
     ) -> Result<Box<dyn AudioNode>, String> {
         match node_type {
             "oscillator" => Ok(Box::new(AnalogOscillator::new(
-                self.sample_rate,
+                self.voice_rate,
                 Waveform::Sine,
                 self.wavetable_banks.clone(),
             ))),
             "wavetable_oscillator" => Ok(Box::new(WavetableOscillator::new(
-                self.sample_rate,
+                self.voice_rate,
                 self.wavetable_synthbank.clone(),
             ))),
-            "filter" => Ok(Box::new(FilterCollection::new(self.sample_rate))),
-            "envelope" => Ok(Box::new(Envelope::new(
-                self.sample_rate,
-                Default::default(),
-            ))),
+            "filter" => Ok(Box::new(FilterCollection::new(self.voice_rate))),
+            "envelope" => Ok(Box::new(Envelope::new(self.voice_rate, Default::default()))),
             "mixer" => Ok(Box::new(Mixer::new())),
-            "lfo" => Ok(Box::new(Lfo::new(self.sample_rate))),
+            "lfo" => Ok(Box::new(Lfo::new(self.voice_rate))),
             "global_frequency" => Ok(Box::new(GlobalFrequencyNode::new(440.0, self.block_size))),
             "global_velocity" => Ok(Box::new(GlobalVelocityNode::new(1.0, self.block_size))),
             "gatemixer" => Ok(Box::new(GateMixer::new())),
             "glide" => {
-                let mut glide = Glide::new(self.sample_rate, 0.0);
+                let mut glide = Glide::new(self.voice_rate, 0.0);
                 glide.set_active(false);
                 Ok(Box::new(glide))
             }
-            "noise" => Ok(Box::new(NoiseGenerator::new(self.sample_rate))),
+            "noise" => Ok(Box::new(NoiseGenerator::new(self.voice_rate))),
             "sampler" => {
                 // One sample for the node in every voice; a patch's audio
                 // asset replaces this placeholder (as in the wasm engine).
@@ -1180,17 +1327,53 @@ impl AudioEngine {
                         Rc::new(RefCell::new(sample))
                     })
                     .clone();
-                let mut sampler = Sampler::new(self.sample_rate);
+                let mut sampler = Sampler::new(self.voice_rate);
                 sampler.set_sample_data(data);
                 Ok(Box::new(sampler))
             }
             "arpeggiator_generator" => {
                 let mut arp = ArpeggiatorGenerator::new();
-                arp.create_test_pattern(self.sample_rate, 0.225);
+                arp.create_test_pattern(self.voice_rate, 0.225);
                 Ok(Box::new(arp))
             }
-            _ => Err(format!("Unknown node type: {}", node_type)),
+            _ => crate::modules::build(node_type, self.voice_rate, self.block_size)
+                .ok_or_else(|| format!("Unknown node type: {}", node_type)),
         }
+    }
+
+    /// Runs `apply` on the module with this id: the effect of the chain, or the
+    /// node in every voice.
+    fn with_modules(&mut self, node: u128, mut apply: impl FnMut(&mut dyn ModuleNode)) {
+        let effect = usize::try_from(node)
+            .ok()
+            .and_then(|id| self.effect_index(id))
+            .and_then(|index| self.effect_stack.effects.get_mut(index));
+        if let Some(effect) = effect {
+            if let Some(module) = effect.node.as_module() {
+                apply(module);
+            }
+            return;
+        }
+        let id = NodeId(Uuid::from_u128(node));
+        for voice in &mut self.voices {
+            if let Some(module) = voice.graph.get_node_mut(id).and_then(|n| n.as_module()) {
+                apply(module);
+            }
+        }
+    }
+
+    /// Gives a module its settings, one per parameter of its spec.
+    pub(crate) fn apply_module_state(&mut self, node: u128, values: &[f32]) {
+        self.with_modules(node, |module| {
+            for (index, value) in values.iter().enumerate() {
+                module.set_param(index, *value);
+            }
+        });
+    }
+
+    /// Sets one parameter of a module.
+    pub(crate) fn apply_module_param(&mut self, node: u128, index: usize, value: f32) {
+        self.with_modules(node, |module| module.set_param(index, value));
     }
 
     fn connect_from_canonical_voice(
@@ -1252,11 +1435,13 @@ impl AudioEngine {
     ) -> Result<(), String> {
         for (id, params) in &patch.synth_state.oscillators {
             let node_id = parse_node_id(id)?;
-            self.update_oscillator(node_id, params)?;
+            self.update_oscillator(node_id, &params.params)?;
+            self.update_oscillator_tone(node_id, params.tone);
         }
         for (id, params) in &patch.synth_state.wavetable_oscillators {
             let node_id = parse_node_id(id)?;
-            self.update_wavetable_oscillator(node_id, params)?;
+            self.update_wavetable_oscillator(node_id, &params.params)?;
+            self.update_oscillator_tone(node_id, params.tone);
         }
         for (id, config) in &patch.synth_state.envelopes {
             let node_id = parse_node_id(id)?;
@@ -1292,11 +1477,7 @@ impl AudioEngine {
         }
         if let Some(velocity) = &patch.synth_state.velocity {
             if let Some(velocity_id) = find_node_id(canonical_voice, "global_velocity") {
-                self.update_velocity(
-                    parse_node_id(&velocity_id)?,
-                    velocity.sensitivity,
-                    velocity.randomize,
-                )?;
+                self.apply_velocity_state(parse_node_id(&velocity_id)?, velocity)?;
             }
         }
 
@@ -1304,10 +1485,33 @@ impl AudioEngine {
             self.apply_glide_state(glide)?;
         }
 
+        for (id, state) in &patch.synth_state.modules {
+            let Some(node) = crate::live::node_key(id) else {
+                eprintln!("Invalid module id: {id}");
+                continue;
+            };
+            let mut spec = None;
+            self.with_modules(node, |module| spec = Some(module.spec()));
+            if let Some(spec) = spec {
+                let values = crate::modules::values_from_state(spec, Some(state));
+                self.apply_module_state(node, &values);
+            }
+        }
+        for voice in &mut self.voices {
+            voice.graph.nodes.values_mut().for_each(|n| n.prepare());
+        }
+        for effect in &mut self.effect_stack.effects {
+            effect.node.prepare();
+        }
+
         for compressor in patch.synth_state.compressors.values() {
             if let Err(err) = self.apply_compressor_state(compressor) {
                 eprintln!("Failed to apply compressor state: {}", err);
             }
+        }
+
+        for limiter in patch.synth_state.limiters.values() {
+            self.apply_limiter_state(limiter);
         }
 
         for saturation in patch.synth_state.saturations.values() {
@@ -1329,22 +1533,14 @@ impl AudioEngine {
         node_id: NodeId,
         config: &EnvelopeConfig,
     ) -> Result<(), String> {
-        self.update_envelope(
-            node_id,
-            config.attack,
-            config.decay,
-            config.sustain,
-            config.release,
-            config.attack_curve,
-            config.decay_curve,
-            config.release_curve,
-            config.active,
-        )
+        self.configure_envelope(node_id, |_| config.clone())
     }
 
     pub(crate) fn apply_filter_state(&mut self, filter: &FilterState) -> Result<(), String> {
+        let id = parse_node_id(&filter.id)?;
+        self.update_filter_mode(id, filter.active, filter.response, filter.drive)?;
         self.update_filters(
-            parse_node_id(&filter.id)?,
+            id,
             filter.cutoff,
             filter.resonance,
             filter.gain,
@@ -1368,7 +1564,9 @@ impl AudioEngine {
             sampler.root_note,
             sampler.trigger_mode,
             sampler.active,
-        )
+        )?;
+        self.update_sampler_quality(parse_node_id(&sampler.id)?, sampler.quality);
+        Ok(())
     }
 
     pub(crate) fn apply_chorus_state(&mut self, chorus: &ChorusState) {
@@ -1384,6 +1582,9 @@ impl AudioEngine {
                 chorus.mix,
                 chorus.stereo_phase_offset_deg,
             );
+            if let Some(node) = self.effect_mut::<Chorus>(node_id) {
+                node.set_clean(chorus.mode == 1);
+            }
         }
     }
 
@@ -1410,6 +1611,9 @@ impl AudioEngine {
                 reverb.dry,
                 reverb.width,
             );
+            if let Some(node) = self.effect_mut::<Freeverb>(node_id) {
+                node.set_rate_free(reverb.rate_free);
+            }
         }
     }
 
@@ -1429,7 +1633,9 @@ impl AudioEngine {
             noise.cutoff,
             noise.gain,
             noise.is_enabled,
-        )
+        )?;
+        self.update_noise_quality(noise_id, noise.quality);
+        Ok(())
     }
 
     pub(crate) fn apply_glide_state(&mut self, glide: &GlideState) -> Result<(), String> {
@@ -1438,11 +1644,32 @@ impl AudioEngine {
             if let Some(node) = voice.graph.get_node_mut(glide_id) {
                 if let Some(glide_node) = node.as_any_mut().downcast_mut::<Glide>() {
                     glide_node.set_time(glide.resolved_time());
+                    glide_node.set_mode(glide.mode, glide.legato);
                     glide_node.set_active(glide.active);
                 }
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn apply_velocity_state(
+        &mut self,
+        node_id: NodeId,
+        state: &VelocityState,
+    ) -> Result<(), String> {
+        for voice in &mut self.voices {
+            let target = match voice.graph.get_node(node_id) {
+                Some(_) => Some(node_id),
+                None => voice.graph.global_velocity_node,
+            };
+            let node = target.and_then(|id| voice.graph.get_node_mut(id));
+            if let Some(velocity) =
+                node.and_then(|node| node.as_any_mut().downcast_mut::<GlobalVelocityNode>())
+            {
+                velocity.set_response(state.response);
+            }
+        }
+        self.update_velocity(node_id, state.sensitivity, state.randomize)
     }
 
     pub(crate) fn apply_compressor_state(
@@ -1462,7 +1689,23 @@ impl AudioEngine {
             compressor.release_ms,
             compressor.makeup_gain_db,
             compressor.mix,
-        )
+        )?;
+        if let Some(node) = self.effect_mut::<Compressor>(node_id) {
+            node.set_smooth(compressor.mode == 1);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply_limiter_state(&mut self, limiter: &LimiterState) {
+        let Ok(node_id) = limiter.id.parse::<usize>() else {
+            return;
+        };
+        if let Some(node) = self.effect_mut::<Limiter>(node_id) {
+            node.set_threshold_db(limiter.ceiling_db);
+            node.set_release_ms(limiter.release_ms);
+            node.set_mode(LimiterMode::from_index(limiter.mode as i32));
+            node.set_active(limiter.active);
+        }
     }
 
     pub(crate) fn apply_saturation_state(
@@ -1473,7 +1716,8 @@ impl AudioEngine {
             .id
             .parse::<usize>()
             .map_err(|_| "Invalid saturation node id".to_string())?;
-        self.update_saturation(node_id, saturation.drive, saturation.mix, saturation.active)
+        self.update_saturation(node_id, saturation.drive, saturation.mix, saturation.active)?;
+        self.update_saturation_oversampling(node_id, saturation.oversampling)
     }
 
     pub(crate) fn apply_bitcrusher_state(
@@ -1490,7 +1734,8 @@ impl AudioEngine {
             bitcrusher.downsample_factor,
             bitcrusher.mix,
             bitcrusher.active,
-        )
+        )?;
+        self.update_bitcrusher_quantizer(node_id, bitcrusher.quantizer)
     }
 
     pub fn process_audio(
@@ -1570,10 +1815,6 @@ impl AudioEngine {
 
         self.mix_left.fill(0.0);
         self.mix_right.fill(0.0);
-        self.voice_left.fill(0.0);
-        self.voice_right.fill(0.0);
-        self.effect_left.fill(0.0);
-        self.effect_right.fill(0.0);
 
         let param_voice_count = if block_len > 0 && !gates.is_empty() {
             (gates.len() / block_len).max(1)
@@ -1594,6 +1835,10 @@ impl AudioEngine {
         };
 
         let mut taps = self.taps.as_mut();
+        let mut oversampler = self.oversampler.as_mut();
+        if let Some(oversampler) = oversampler.as_deref_mut() {
+            oversampler.begin();
+        }
         for (i, voice) in self.voices.iter_mut().enumerate() {
             let gate_slice = if gate_buffer_len > 0 && i < param_voice_count {
                 let start = i.saturating_mul(gate_buffer_len);
@@ -1627,7 +1872,7 @@ impl AudioEngine {
             voice.current_frequency = frequency;
             voice.current_velocity = velocity;
 
-            if macro_buffer_len > 0 {
+            if macro_buffer_len > 0 && oversampler.is_none() {
                 for macro_idx in 0..MACRO_COUNT {
                     let macro_start = i * voice_macro_stride + macro_idx * macro_buffer_len;
                     if macro_start + macro_buffer_len <= macro_values.len() {
@@ -1636,11 +1881,16 @@ impl AudioEngine {
                     }
                 }
             }
+            // Closed and rung out: only a free-running LFO has anything to do.
+            if gate <= 0.0 && !voice.is_active() {
+                voice.rest(oversampler.as_deref().map_or(1, Oversampler::factor));
+                if let Some(taps) = taps.as_deref_mut() {
+                    taps.rest(i, block_len);
+                }
+                continue;
+            }
 
-            self.voice_left.fill(0.0);
-            self.voice_right.fill(0.0);
-
-            // Process the full block_size
+            let lane = gain_lanes.get(i * block_len..(i + 1) * block_len);
             let zero_gate = [0.0_f32];
             let gate_buffer = if gate_slice.is_empty() {
                 &zero_gate
@@ -1653,6 +1903,36 @@ impl AudioEngine {
             } else {
                 frequency_slice
             };
+
+            if let Some(oversampler) = oversampler.as_deref_mut() {
+                let macros_end = ((i + 1) * voice_macro_stride).min(macro_values.len());
+                let block = VoiceBlock {
+                    gates: gate_buffer,
+                    frequencies: frequency_buffer,
+                    macros: macro_values
+                        .get(i * voice_macro_stride..macros_end)
+                        .unwrap_or(&[]),
+                    macro_len: macro_buffer_len,
+                    gain,
+                    gain_lane: lane,
+                };
+                let capturing = taps.as_deref_mut().filter(|taps| taps.capturing);
+                let mono = capturing.map(|taps| &mut taps.above[..]);
+                let peak = oversampler.render_voice(voice, &block, mono);
+                if let Some(taps) = taps.as_deref_mut() {
+                    taps.peaks[i] = peak;
+                    if taps.capturing {
+                        let capture = &mut taps.capture[i * block_len..(i + 1) * block_len];
+                        taps.down[i].process(&taps.above, capture, true);
+                    }
+                }
+                continue;
+            }
+
+            self.voice_left.fill(0.0);
+            self.voice_right.fill(0.0);
+
+            // Process the full block_size
             voice.process_audio(
                 gate_buffer,
                 frequency_buffer,
@@ -1661,16 +1941,12 @@ impl AudioEngine {
             );
 
             // Mix voices together
-            let lane = gain_lanes.get(i * block_len..(i + 1) * block_len);
             if lane.is_none() && taps.is_none() {
-                for (sample_idx, (left, right)) in self
-                    .voice_left
-                    .iter()
-                    .zip(self.voice_right.iter())
-                    .enumerate()
-                {
-                    self.mix_left[sample_idx] += left * gain;
-                    self.mix_right[sample_idx] += right * gain;
+                for (mix, left) in self.mix_left.iter_mut().zip(&self.voice_left) {
+                    *mix += left * gain;
+                }
+                for (mix, right) in self.mix_right.iter_mut().zip(&self.voice_right) {
+                    *mix += right * gain;
                 }
             } else {
                 let (peak, capture) = match taps.as_deref_mut() {
@@ -1693,6 +1969,10 @@ impl AudioEngine {
                     capture,
                 );
             }
+        }
+
+        if let Some(oversampler) = oversampler {
+            oversampler.finish(&mut self.mix_left, &mut self.mix_right);
         }
 
         // Process effects with full block_size buffers
@@ -1997,6 +2277,32 @@ impl AudioEngine {
         }
     }
 
+    /// Runs a saturation at `factor` times the sample rate: 2, or less for once.
+    pub fn update_saturation_oversampling(
+        &mut self,
+        node_id: usize,
+        factor: u32,
+    ) -> Result<(), String> {
+        self.effect_index(node_id)
+            .and_then(|index| self.effect_stack.effects.get_mut(index))
+            .and_then(|effect| effect.node.as_any_mut().downcast_mut::<Saturation>())
+            .map(|saturation| saturation.set_oversampling(factor))
+            .ok_or_else(|| "Invalid saturation node id".to_string())
+    }
+
+    /// A bitcrusher's quantiser: 1 has a step at zero, 0 has none.
+    pub fn update_bitcrusher_quantizer(
+        &mut self,
+        node_id: usize,
+        quantizer: u8,
+    ) -> Result<(), String> {
+        self.effect_index(node_id)
+            .and_then(|index| self.effect_stack.effects.get_mut(index))
+            .and_then(|effect| effect.node.as_any_mut().downcast_mut::<Bitcrusher>())
+            .map(|bitcrusher| bitcrusher.set_centered(quantizer == 1))
+            .ok_or_else(|| "Invalid bitcrusher node id".to_string())
+    }
+
     pub fn update_bitcrusher(
         &mut self,
         node_id: usize,
@@ -2050,7 +2356,7 @@ impl AudioEngine {
             voice.graph.add_node_with_id(
                 osc_id,
                 Box::new(AnalogOscillator::new(
-                    self.sample_rate,
+                    self.voice_rate,
                     Waveform::Sine,
                     self.wavetable_banks.clone(),
                 )),
@@ -2066,7 +2372,7 @@ impl AudioEngine {
             voice.graph.add_node_with_id(
                 osc_id,
                 Box::new(AnalogOscillator::new(
-                    self.sample_rate,
+                    self.voice_rate,
                     Waveform::Sine,
                     self.wavetable_banks.clone(),
                 )),
@@ -2081,7 +2387,7 @@ impl AudioEngine {
             voice.graph.add_node_with_id(
                 osc_id,
                 Box::new(WavetableOscillator::new(
-                    self.sample_rate,
+                    self.voice_rate,
                     self.wavetable_synthbank.clone(),
                 )),
             );
@@ -2096,7 +2402,7 @@ impl AudioEngine {
             voice
                 .graph
                 .add_node_with_id(mixer_id, Box::new(Mixer::new()));
-            voice.graph.set_output_node(mixer_id);
+            voice.set_output_node(mixer_id);
         }
         Ok(mixer_id.0.as_u128() as usize)
     }
@@ -2108,7 +2414,7 @@ impl AudioEngine {
             voice
                 .graph
                 .add_node_with_id(mixer_id, Box::new(Mixer::new()));
-            voice.graph.set_output_node(mixer_id);
+            voice.set_output_node(mixer_id);
         }
         Ok(mixer_id)
     }
@@ -2119,7 +2425,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice.graph.add_node_with_id(
                 envelope_id,
-                Box::new(Envelope::new(self.sample_rate, EnvelopeConfig::default())),
+                Box::new(Envelope::new(self.voice_rate, EnvelopeConfig::default())),
             );
         }
         Ok(envelope_id.0.as_u128() as usize)
@@ -2131,7 +2437,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice.graph.add_node_with_id(
                 envelope_id,
-                Box::new(Envelope::new(self.sample_rate, EnvelopeConfig::default())),
+                Box::new(Envelope::new(self.voice_rate, EnvelopeConfig::default())),
             );
         }
         Ok(envelope_id)
@@ -2142,7 +2448,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(lfo_id, Box::new(Lfo::new(self.sample_rate)));
+                .add_node_with_id(lfo_id, Box::new(Lfo::new(self.voice_rate)));
         }
         Ok(lfo_id.0.as_u128() as usize)
     }
@@ -2153,7 +2459,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(filter_id, Box::new(FilterCollection::new(self.sample_rate)));
+                .add_node_with_id(filter_id, Box::new(FilterCollection::new(self.voice_rate)));
         }
         Ok(filter_id.0.as_u128() as usize)
     }
@@ -2164,7 +2470,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(filter_id, Box::new(FilterCollection::new(self.sample_rate)));
+                .add_node_with_id(filter_id, Box::new(FilterCollection::new(self.voice_rate)));
         }
         Ok(filter_id)
     }
@@ -2175,7 +2481,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(glide_id, Box::new(Glide::new(self.sample_rate, glide_time)));
+                .add_node_with_id(glide_id, Box::new(Glide::new(self.voice_rate, glide_time)));
             voice.graph.global_glide_node = Some(glide_id);
             if let Some(global_freq) = voice.graph.global_frequency_node {
                 voice.graph.add_connection(Connection {
@@ -2209,7 +2515,7 @@ impl AudioEngine {
         for voice in &mut self.voices {
             voice
                 .graph
-                .add_node_with_id(glide_id, Box::new(Glide::new(self.sample_rate, glide_time)));
+                .add_node_with_id(glide_id, Box::new(Glide::new(self.voice_rate, glide_time)));
             voice.graph.global_glide_node = Some(glide_id);
             if let Some(global_freq) = voice.graph.global_frequency_node {
                 voice.graph.add_connection(Connection {
@@ -2377,6 +2683,22 @@ impl AudioEngine {
         Ok(())
     }
 
+    /// The quality and the unison width of an oscillator, analog or wavetable. The
+    /// other updates of an oscillator leave them as they are.
+    pub fn update_oscillator_tone(&mut self, oscillator_id: NodeId, tone: OscillatorTone) {
+        for voice in &mut self.voices {
+            let Some(node) = voice.graph.get_node_mut(oscillator_id) else {
+                continue;
+            };
+            let node = node.as_any_mut();
+            if let Some(osc) = node.downcast_mut::<AnalogOscillator>() {
+                osc.set_tone(tone);
+            } else if let Some(osc) = node.downcast_mut::<WavetableOscillator>() {
+                osc.set_tone(tone);
+            }
+        }
+    }
+
     pub fn update_wavetable_oscillator(
         &mut self,
         oscillator_id: NodeId,
@@ -2460,23 +2782,42 @@ impl AudioEngine {
         release_curve: f32,
         active: bool,
     ) -> Result<(), String> {
+        self.configure_envelope(node_id, |config| EnvelopeConfig {
+            attack,
+            decay,
+            sustain,
+            release,
+            attack_curve,
+            decay_curve,
+            release_curve,
+            active,
+            ..config.clone()
+        })
+    }
+
+    /// Gives an envelope the configuration `change` makes of its own, in every voice.
+    fn configure_envelope(
+        &mut self,
+        node_id: NodeId,
+        change: impl Fn(&EnvelopeConfig) -> EnvelopeConfig,
+    ) -> Result<(), String> {
         let mut errors: Vec<String> = Vec::new();
 
-        for (i, voice) in self.voices.iter_mut().enumerate() {
-            if let Some(node) = voice.graph.get_node_mut(node_id) {
+        for i in 0..self.voices.len() {
+            let (done, rest) = self.voices.split_at_mut(i);
+            // The first voice's has the new curves' tables.
+            let twin = done
+                .first()
+                .and_then(|voice| voice.graph.get_node(node_id))
+                .and_then(|node| node.as_any().downcast_ref::<Envelope>());
+            if let Some(node) = rest[0].graph.get_node_mut(node_id) {
                 if let Some(env) = node.as_any_mut().downcast_mut::<Envelope>() {
                     let config = EnvelopeConfig {
-                        attack,
-                        decay,
-                        sustain,
-                        release,
-                        attack_curve,
-                        decay_curve,
-                        release_curve,
                         attack_smoothing_samples: 16,
-                        active,
+                        ..change(env.config())
                     };
-                    env.update_config(config);
+                    let active = config.active;
+                    env.update_config_with(config, twin);
                     env.set_active(active);
                 } else {
                     errors.push(format!("Voice {}: Node is not an Envelope", i));
@@ -2529,7 +2870,7 @@ impl AudioEngine {
         key_tracking: f32,
         comb_frequency: f32,
         comb_dampening: f32,
-        _oversampling: u32,
+        oversampling: u32,
         filter_type: FilterType,
         filter_slope: FilterSlope,
     ) -> Result<(), String> {
@@ -2543,12 +2884,37 @@ impl AudioEngine {
                     filter.set_comb_dampening(comb_dampening);
                     filter.set_gain_db(gain * 24.0 - 12.0);
                     filter.set_keyboard_tracking_sensitivity(key_tracking);
+                    filter.set_oversampling(oversampling);
                 } else {
                     return Err("Node is not a Filter".to_string());
                 }
             } else {
                 return Err("Node not found".to_string());
             }
+        }
+        Ok(())
+    }
+
+    /// Whether a filter filters, how it answers to its settings (0 classic, 1 exact)
+    /// and how far its ladder is driven.
+    pub fn update_filter_mode(
+        &mut self,
+        filter_id: NodeId,
+        active: bool,
+        response: u8,
+        drive: f32,
+    ) -> Result<(), String> {
+        for voice in &mut self.voices {
+            let filter = voice
+                .graph
+                .get_node_mut(filter_id)
+                .ok_or_else(|| "Node not found".to_string())?
+                .as_any_mut()
+                .downcast_mut::<FilterCollection>()
+                .ok_or_else(|| "Node is not a Filter".to_string())?;
+            filter.set_bypassed(!active);
+            filter.set_response(FilterResponse::from_code(response));
+            filter.set_drive(drive);
         }
         Ok(())
     }

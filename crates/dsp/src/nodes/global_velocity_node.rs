@@ -1,15 +1,29 @@
+#![allow(clippy::manual_clamp)] // `clamp` keeps a NaN
+
 use crate::traits::{Inputs, Outputs};
-use cubed_simd::num::SimdFloat;
-use cubed_simd::Simd;
 use std::any::Any;
 
 use crate::impulse_generator::fill_seed;
 use crate::{AudioNode, PortId};
 use rustc_hash::FxHashMap;
 
+/// `response`: the velocity to the power of one over the sensitivity, as patches
+/// have always had it. More sensitivity evens the notes out, and none mutes them.
+pub const RESPONSE_CLASSIC: u8 = 0;
+/// `response`: the velocity to the power of the sensitivity, so the sensitivity
+/// scales its decibels. 0 ignores the velocity, 1 is the velocity itself, as in the
+/// classic response, and 2 is the curve General MIDI recommends.
+pub const RESPONSE_NATURAL: u8 = 1;
+
 pub struct GlobalVelocityNode {
     base_velocity: Vec<f32>,
+    /// `base_velocity` is one value throughout.
+    constant: bool,
+    /// The velocity the last block ended with: the old note's, until a new one
+    /// begins within a block.
+    last_velocity: f32,
     sensitivity: f32,
+    response: u8,
     /// Interpolation factor between the sensitivity-adjusted base value and the random value.
     /// 0.0 means use only the sensitivity-adjusted value; 1.0 means fully using the random value.
     randomize: f32,
@@ -26,12 +40,15 @@ pub struct GlobalVelocityNode {
 }
 
 impl GlobalVelocityNode {
+    /// The random bytes a new node draws: 1024 numbers of four.
+    pub(crate) const SEED_BYTES: usize = 4096;
+
     pub fn new(initial_freq: f32, buffer_size: usize) -> Self {
         // Precompute 1024 random numbers.
-        let num_random = 1024;
+        let num_random = Self::SEED_BYTES / 4;
         let mut random_numbers = vec![0f32; num_random];
         // 4 bytes per f32.
-        let mut buf = vec![0u8; num_random * 4];
+        let mut buf = vec![0u8; Self::SEED_BYTES];
         fill_seed(&mut buf).expect("Fallback for random number generation failed");
         for i in 0..num_random {
             let start = i * 4;
@@ -42,7 +59,10 @@ impl GlobalVelocityNode {
 
         Self {
             base_velocity: vec![initial_freq; buffer_size],
+            constant: true,
+            last_velocity: initial_freq,
             sensitivity: 1.0,
+            response: RESPONSE_CLASSIC,
             randomize: 0.0, // default: no randomization
             random_numbers,
             random_index: 0,
@@ -54,6 +74,7 @@ impl GlobalVelocityNode {
     }
 
     pub fn set_velocity(&mut self, velocity: &[f32]) {
+        self.constant = velocity.len() != self.base_velocity.len() || velocity.len() == 1;
         if velocity.len() == 1 {
             self.base_velocity.fill(velocity[0]);
         } else if velocity.len() == self.base_velocity.len() {
@@ -67,56 +88,49 @@ impl GlobalVelocityNode {
         self.sensitivity = sensitivity;
     }
 
+    /// [`RESPONSE_CLASSIC`] or [`RESPONSE_NATURAL`].
+    pub fn set_response(&mut self, response: u8) {
+        self.response = response;
+    }
+
     /// Sets the randomization amount (0.0 to 1.0).
     pub fn set_randomize(&mut self, randomize: f32) {
         self.randomize = randomize.clamp(0.0, 1.0);
     }
 
-    /// Processes a segment of the buffer [start, end) using SIMD.
-    fn process_segment(&self, start: usize, end: usize, exp: f32, output: &mut [f32]) {
-        // We use an 8-lane SIMD vector.
-        const LANES: usize = 8;
-        let rand_val = self.current_random_value;
-        let interp = Simd::splat(self.randomize);
-        let one_minus_interp = Simd::splat(1.0 - self.randomize);
-        let rand_simd = Simd::splat(rand_val);
-        let zero = Simd::splat(0.0);
-        let one = Simd::splat(1.0);
-        let mut i = start;
-        // Process in chunks of LANES.
-        while i + LANES <= end {
-            // Load a SIMD chunk from base_velocity.
-            let base_chunk = Simd::<f32, LANES>::from_slice(&self.base_velocity[i..i + LANES]);
-            // Apply sensitivity adjustment.
-            let adjusted = if (self.sensitivity - 1.0).abs() < 1e-5 {
-                base_chunk
-            } else {
-                let mut arr = base_chunk.to_array();
-                for x in &mut arr {
-                    *x = x.powf(exp);
-                }
-                Simd::from_array(arr)
-            };
-            // Interpolate between the sensitivity-adjusted value and the random value.
-            let mixed = one_minus_interp * adjusted + interp * rand_simd;
-            // Clamp to [0, 1].
-            let clamped = mixed.simd_clamp(zero, one);
-            // Instead of write_to_slice, convert to array and copy.
-            let arr = clamped.to_array();
-            output[i..i + LANES].copy_from_slice(&arr);
-            i += LANES;
+    /// What comes out for one velocity: the response, then the random part.
+    #[inline(always)]
+    fn respond(&self, velocity: f32, exponent: Option<f32>) -> f32 {
+        let adjusted = match exponent {
+            Some(exponent) => velocity.powf(exponent),
+            None => velocity,
+        };
+        let mixed = (1.0 - self.randomize) * adjusted + self.randomize * self.current_random_value;
+        // `max` first: a NaN from the host becomes 0.
+        mixed.max(0.0).min(1.0)
+    }
+
+    /// The power the velocity is raised to, if it is not itself.
+    fn exponent(&self) -> Option<f32> {
+        if (self.sensitivity - 1.0).abs() < 1e-5 {
+            None
+        } else if self.response == RESPONSE_CLASSIC {
+            Some(1.0 / self.sensitivity)
+        } else {
+            Some(self.sensitivity.max(0.0))
         }
-        // Process any remaining samples.
-        while i < end {
-            let base_val = self.base_velocity[i];
-            let adjusted = if (self.sensitivity - 1.0).abs() < 1e-5 {
-                base_val
-            } else {
-                base_val.powf(exp)
-            };
-            let mixed = (1.0 - self.randomize) * adjusted + self.randomize * rand_val;
-            output[i] = mixed.clamp(0.0, 1.0);
-            i += 1;
+    }
+
+    /// Processes a segment of the buffer [start, end), in which no note begins.
+    fn process_segment(&self, start: usize, end: usize, output: &mut [f32]) {
+        let exponent = self.exponent();
+        let output = &mut output[start..end];
+        if self.constant {
+            output.fill(self.respond(self.base_velocity[start], exponent));
+            return;
+        }
+        for (o, velocity) in output.iter_mut().zip(&self.base_velocity[start..end]) {
+            *o = self.respond(*velocity, exponent);
         }
     }
 }
@@ -147,13 +161,18 @@ impl AudioNode for GlobalVelocityNode {
             }
         }
 
-        // Calculate the exponent for sensitivity adjustment.
-        let exp = 1.0 / self.sensitivity;
         let rnd_len = self.random_numbers.len();
 
-        // Process the buffer in segments where the random value remains constant.
+        // Process the buffer in segments where the random value remains constant:
+        // mostly one, when the gate stays as it is.
+        let was_on = self.prev_gate_value > 0.5;
+        let steady = gate_buffer
+            .iter()
+            .fold(true, |same, gate| same & ((*gate > 0.5) == was_on));
+        let edges = if steady { 0 } else { buffer_size };
         let mut seg_start = 0;
-        for i in 0..buffer_size {
+        let mut first_note = self.constant;
+        for i in 0..edges {
             let gate_val = gate_buffer[i];
             let gate_on = gate_val > 0.5;
             let prev_gate_on = self.prev_gate_value > 0.5;
@@ -161,8 +180,16 @@ impl AudioNode for GlobalVelocityNode {
             if gate_on && !prev_gate_on {
                 // Process the segment since the last random value update.
                 if seg_start < i {
-                    self.process_segment(seg_start, i, exp, output);
+                    if first_note {
+                        // The host's velocity is this note's: what sounds until here is
+                        // the last one's.
+                        let last = self.respond(self.last_velocity, self.exponent());
+                        output[seg_start..i].fill(last);
+                    } else {
+                        self.process_segment(seg_start, i, output);
+                    }
                 }
+                first_note = false;
                 // Update the random value.
                 self.random_index = (self.random_index + 1) % rnd_len;
                 self.current_random_value = self.random_numbers[self.random_index];
@@ -172,7 +199,10 @@ impl AudioNode for GlobalVelocityNode {
         }
         // Process any remaining samples.
         if seg_start < buffer_size {
-            self.process_segment(seg_start, buffer_size, exp, output);
+            self.process_segment(seg_start, buffer_size, output);
+        }
+        if let Some(last) = self.base_velocity[..buffer_size].last() {
+            self.last_velocity = *last;
         }
         self.gate_buffer = gate_buffer;
     }

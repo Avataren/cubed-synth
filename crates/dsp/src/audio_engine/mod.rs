@@ -1,3 +1,4 @@
+pub(crate) mod oversample;
 pub(crate) mod patch;
 pub(crate) mod patch_loader;
 #[cfg(any(

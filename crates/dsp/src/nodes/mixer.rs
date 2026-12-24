@@ -1,7 +1,5 @@
 use crate::traits::{Inputs, Outputs};
-use cubed_simd::num::SimdFloat;
-use cubed_simd::{Simd, StdFloat};
-use std::any::Any; // Import Simd explicitly, StdFloat for sqrt
+use std::any::Any;
 
 use rustc_hash::FxHashMap;
 
@@ -9,25 +7,64 @@ use rustc_hash::FxHashMap;
 use crate::graph::ModulationProcessor;
 use crate::traits::{AudioNode, PortId};
 
+/// Where the pan is when nothing moves it.
+const CENTRE: f32 = 0.5;
+
+/// One side of the output: the input times the gain times the side's share of the
+/// pan, each 1 and the centre where nothing moves it. This is where a voice leaves
+/// its graph, so what is no number ends here: in an effect it would go round for ever.
+fn mix_side(input: &[f32], gains: Option<&[f32]>, pan: Option<&[f32]>, out: &mut [f32]) {
+    let centre = CENTRE.sqrt();
+    match (gains, pan) {
+        (Some(gains), Some(pan)) => {
+            for (((o, x), gain), pan) in out.iter_mut().zip(input).zip(gains).zip(pan) {
+                *o = x * gain * pan;
+            }
+        }
+        (Some(gains), None) => {
+            for ((o, x), gain) in out.iter_mut().zip(input).zip(gains) {
+                *o = x * gain * centre;
+            }
+        }
+        (None, Some(pan)) => {
+            for ((o, x), pan) in out.iter_mut().zip(input).zip(pan) {
+                *o = x * pan;
+            }
+        }
+        (None, None) => {
+            for (o, x) in out.iter_mut().zip(input) {
+                *o = x * centre;
+            }
+        }
+    }
+    // The exponent of an infinity and of a NaN is all ones. Integers, so that it
+    // vectorizes: a few nanoseconds a block.
+    const EXPONENT: u32 = 0x7F80_0000;
+    let broken = |x: f32| x.to_bits() & EXPONENT == EXPONENT;
+    if out.iter().fold(false, |any, x| any | broken(*x)) {
+        for x in out.iter_mut().filter(|x| broken(**x)) {
+            *x = 0.0;
+        }
+    }
+}
+
 /// A simple stereo mixer node with gain and panning control.
 /// It takes a mono audio input and applies gain and panning to produce stereo output.
+///
+/// With something at the second input the sound is stereo: the first input is its
+/// left side, the second its right, and pan is the balance between them.
 pub struct Mixer {
     enabled: bool, // From AudioNode trait
     // base_gain: f32,
     // base_pan: f32,
 
     // === Scratch Buffers ===
-    mod_scratch_add: Vec<f32>,
-    mod_scratch_mult: Vec<f32>,
     audio_in_buffer: Vec<f32>,
+    right_in_buffer: Vec<f32>,
     scratch_gain_add: Vec<f32>,
     scratch_gain_mult: Vec<f32>,
     scratch_pan_add: Vec<f32>,
     scratch_pan_mult: Vec<f32>,
-
-    // === Temporary Output Buffers ===
-    temp_out_l: Vec<f32>,
-    temp_out_r: Vec<f32>,
 }
 
 impl Default for Mixer {
@@ -43,37 +80,28 @@ impl Mixer {
             enabled: true,
             // base_gain: 1.0,
             // base_pan: 0.0,
-            mod_scratch_add: vec![0.0; initial_capacity],
-            mod_scratch_mult: vec![1.0; initial_capacity],
             audio_in_buffer: vec![0.0; initial_capacity],
+            right_in_buffer: vec![0.0; initial_capacity],
             scratch_gain_add: vec![0.0; initial_capacity],
             scratch_gain_mult: vec![1.0; initial_capacity],
             scratch_pan_add: vec![0.0; initial_capacity],
             scratch_pan_mult: vec![1.0; initial_capacity],
-
-            // Initialize temporary output buffers
-            temp_out_l: vec![0.0; initial_capacity],
-            temp_out_r: vec![0.0; initial_capacity],
         }
     }
 
-    /// Ensure all scratch buffers and temp output buffers have at least `size` capacity.
+    /// Ensure all scratch buffers have at least `size` capacity.
     fn ensure_buffers(&mut self, size: usize) {
         let resize_if_needed = |buf: &mut Vec<f32>, default_val: f32| {
             if buf.len() < size {
                 buf.resize(size, default_val);
             }
         };
-        resize_if_needed(&mut self.mod_scratch_add, 0.0);
-        resize_if_needed(&mut self.mod_scratch_mult, 1.0);
         resize_if_needed(&mut self.audio_in_buffer, 0.0);
+        resize_if_needed(&mut self.right_in_buffer, 0.0);
         resize_if_needed(&mut self.scratch_gain_add, 0.0);
         resize_if_needed(&mut self.scratch_gain_mult, 1.0);
         resize_if_needed(&mut self.scratch_pan_add, 0.0);
         resize_if_needed(&mut self.scratch_pan_mult, 1.0);
-        // Resize temporary output buffers as well
-        resize_if_needed(&mut self.temp_out_l, 0.0);
-        resize_if_needed(&mut self.temp_out_r, 0.0);
     }
 
     // --- Optional Parameter Setters ---
@@ -90,6 +118,8 @@ impl AudioNode for Mixer {
             (PortId::AudioInput0, false), // Mono audio input
             (PortId::GainMod, false),     // Modulation for gain
             (PortId::StereoPan, false),   // Modulation for pan
+            (PortId::AudioInput1, false), // Right side, when the sound is stereo
+            (PortId::ParamMod1, false),   // Moves the pan from where it is, 0 for nothing
             (PortId::AudioOutput0, true), // Left audio output
             (PortId::AudioOutput1, true), // Right audio output
         ]
@@ -140,109 +170,107 @@ impl AudioNode for Mixer {
             }
         }
 
-        let mut process_mod_input = |port_id: PortId,
-                                     target_add: &mut [f32],
-                                     target_mult: &mut [f32],
-                                     default_add: f32,
-                                     default_mult: f32| {
-            let sources = inputs.get(&port_id);
-            if sources.is_some_and(|s| !s.is_empty()) {
-                Self::accumulate_modulations_inplace(
-                    buffer_size,
-                    sources,
-                    &mut self.mod_scratch_add,
-                    &mut self.mod_scratch_mult,
-                );
-                target_add[..buffer_size].copy_from_slice(&self.mod_scratch_add[..buffer_size]);
-                target_mult[..buffer_size].copy_from_slice(&self.mod_scratch_mult[..buffer_size]);
-            } else {
-                target_add[..buffer_size].fill(default_add);
-                target_mult[..buffer_size].fill(default_mult);
+        // The input mixed, or its left side when there is a right one.
+        let right_in = match inputs.get(&PortId::AudioInput1) {
+            Some(sources) if !sources.is_empty() => {
+                self.right_in_buffer[..buffer_size].fill(0.0);
+                for source in sources {
+                    Self::apply_add(
+                        source.buffer,
+                        &mut self.right_in_buffer[..buffer_size],
+                        source.amount,
+                        source.transformation,
+                    );
+                }
+                &self.right_in_buffer
             }
+            _ => &self.audio_in_buffer,
         };
+
+        let process_mod_input =
+            |port_id: PortId, target_add: &mut [f32], target_mult: &mut [f32]| {
+                let sources = inputs.get(&port_id);
+                if !sources.is_some_and(|s| !s.is_empty()) {
+                    return false;
+                }
+                Self::accumulate_modulations_inplace(buffer_size, sources, target_add, target_mult);
+                true
+            };
 
         let base_gain = 1.0;
         let base_pan = 0.0;
-        process_mod_input(
+        let gain_moves = process_mod_input(
             PortId::GainMod,
             &mut self.scratch_gain_add,
             &mut self.scratch_gain_mult,
-            0.0,
-            1.0,
         );
-        process_mod_input(
+        let mut pan_moves = process_mod_input(
             PortId::StereoPan,
             &mut self.scratch_pan_add,
             &mut self.scratch_pan_mult,
-            0.5, // Default to center (0.5) when no pan modulation is connected
-            1.0,
         );
+        if let Some(sources) = inputs.get(&PortId::ParamMod1).filter(|s| !s.is_empty()) {
+            if !pan_moves {
+                self.scratch_pan_add[..buffer_size].fill(CENTRE);
+                self.scratch_pan_mult[..buffer_size].fill(1.0);
+                pan_moves = true;
+            }
+            // On the additive part, so it is an offset from the centre unless
+            // something else sets the pan.
+            for source in sources {
+                Self::apply_add(
+                    source.buffer,
+                    &mut self.scratch_pan_add[..buffer_size],
+                    source.amount,
+                    source.transformation,
+                );
+            }
+        }
 
-        // --- 2) Apply Gain and Panning (SIMD) -> Into Temporary Buffers ---
-        const LANES: usize = 4;
-        type Vf32 = Simd<f32, LANES>;
+        // --- 2) Gain and pan, as factors per sample ---
+        if gain_moves {
+            let gains = self
+                .scratch_gain_add
+                .iter_mut()
+                .zip(&self.scratch_gain_mult);
+            for (gain, mult) in gains.take(buffer_size) {
+                *gain = ((base_gain + *gain) * mult).max(0.0);
+            }
+        }
+        if pan_moves {
+            // Treat StereoPan as 0..1 where 0 = left, 0.5 = center, 1 = right. The
+            // two buffers then hold the gains of the right and the left.
+            let pans = self
+                .scratch_pan_add
+                .iter_mut()
+                .zip(&mut self.scratch_pan_mult);
+            for (pan, mult) in pans.take(buffer_size) {
+                let at = ((base_pan + *pan) * *mult).clamp(0.0, 1.0);
+                *pan = at.sqrt();
+                *mult = (1.0 - at).sqrt();
+            }
+        }
+        let gains = gain_moves.then_some(&self.scratch_gain_add[..buffer_size]);
+        let (pan_l, pan_r) = if pan_moves {
+            (
+                Some(&self.scratch_pan_mult[..buffer_size]),
+                Some(&self.scratch_pan_add[..buffer_size]),
+            )
+        } else {
+            (None, None)
+        };
 
-        let zero_simd = Vf32::splat(0.0);
-        let one_simd = Vf32::splat(1.0);
-
-        let chunks = buffer_size / LANES;
-        for i in 0..chunks {
-            let offset = i * LANES;
-
-            // --- Load/Calculate values (same as before) ---
-            let audio_in_simd = Vf32::from_slice(&self.audio_in_buffer[offset..offset + LANES]);
-            let gain_add_simd = Vf32::from_slice(&self.scratch_gain_add[offset..offset + LANES]);
-            let gain_mult_simd = Vf32::from_slice(&self.scratch_gain_mult[offset..offset + LANES]);
-            let pan_add_simd = Vf32::from_slice(&self.scratch_pan_add[offset..offset + LANES]);
-            let pan_mult_simd = Vf32::from_slice(&self.scratch_pan_mult[offset..offset + LANES]);
-
-            let effective_gain_simd = (Vf32::splat(base_gain) + gain_add_simd) * gain_mult_simd;
-            let gain_applied_input = audio_in_simd * effective_gain_simd.simd_max(zero_simd);
-
-            // Treat StereoPan as 0..1 where 0 = left, 0.5 = center, 1 = right.
-            let effective_pan_simd = (Vf32::splat(base_pan) + pan_add_simd) * pan_mult_simd;
-            let clamped_pan_simd = effective_pan_simd.simd_clamp(zero_simd, one_simd);
-            let gain_r_simd = clamped_pan_simd.sqrt();
-            let gain_l_simd = (one_simd - clamped_pan_simd).sqrt();
-
-            let output_l_simd = gain_applied_input * gain_l_simd;
-            let output_r_simd = gain_applied_input * gain_r_simd;
-
-            // --- Store results into temporary buffers ---
-            output_l_simd.copy_to_slice(&mut self.temp_out_l[offset..offset + LANES]);
-            output_r_simd.copy_to_slice(&mut self.temp_out_r[offset..offset + LANES]);
-        } // End of SIMD loop
-
-        // --- 3) Scalar Remainder -> Into Temporary Buffers ---
-        let remainder_start = chunks * LANES;
-        for i in remainder_start..buffer_size {
-            let audio_in = self.audio_in_buffer[i];
-            let gain_add = self.scratch_gain_add[i];
-            let gain_mult = self.scratch_gain_mult[i];
-            let pan_add = self.scratch_pan_add[i];
-            let pan_mult = self.scratch_pan_mult[i];
-
-            let effective_gain = (base_gain + gain_add) * gain_mult;
-            let gain_applied_input = audio_in * effective_gain.max(0.0);
-
-            // StereoPan interpreted as 0..1: 0 = left, 0.5 = center, 1 = right.
-            let effective_pan = (base_pan + pan_add) * pan_mult;
-            let clamped_pan = effective_pan.clamp(0.0, 1.0);
-            let gain_r = clamped_pan.sqrt();
-            let gain_l = (1.0 - clamped_pan).sqrt();
-
-            // Write to temporary buffers
-            self.temp_out_l[i] = gain_applied_input * gain_l;
-            self.temp_out_r[i] = gain_applied_input * gain_r;
-        } // End of scalar loop
-
-        // --- 4) Copy Temporary Buffers to Actual Outputs ---
-        // Now we borrow outputs mutably one at a time.
+        // --- 3) The two sides ---
         if let Some(out_l) = outputs.get_mut(&PortId::AudioOutput0) {
-            out_l[..buffer_size].copy_from_slice(&self.temp_out_l[..buffer_size]);
+            mix_side(
+                &self.audio_in_buffer,
+                gains,
+                pan_l,
+                &mut out_l[..buffer_size],
+            );
         }
         if let Some(out_r) = outputs.get_mut(&PortId::AudioOutput1) {
-            out_r[..buffer_size].copy_from_slice(&self.temp_out_r[..buffer_size]);
+            mix_side(right_in, gains, pan_r, &mut out_r[..buffer_size]);
         }
     } // End of process fn
 

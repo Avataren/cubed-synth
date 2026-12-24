@@ -24,7 +24,8 @@
 //!   Answers `{cleared}`.
 //! - `{"op": "set_sample", "node": id, ...}` sets what the DAW's sampler panel has, all or
 //!   some, checked before anything is changed: `"root_note"`, `"loop_mode"` (`"off"`, `"loop"`,
-//!   `"pingpong"` or 0 to 2), `"loop_start"` and `"loop_end"` (0 to 1 of the sample, or frames
+//!   `"pingpong"`, `"attackloop"` or 0 to 3; `"loop"` plays only the loop, the last two what
+//!   comes before it first), `"loop_start"` and `"loop_end"` (0 to 1 of the sample, or frames
 //!   with `"unit": "frames"`; as in the DAW, moving the start past the end pushes the end on, and
 //!   the end stays [`LOOP_EPSILON`] after the start), `"gain"` (0 to 1.5), `"octave"`,
 //!   `"semitones"`, `"cents"` (the tuning), `"trigger"` (`"free"`, `"gate"`, `"oneshot"` or 0
@@ -366,7 +367,7 @@ impl PatchDoc {
                 json!(mode_index(
                     v,
                     "loop_mode",
-                    &["off", "loop", "pingpong"],
+                    &["off", "loop", "pingpong", "attackloop"],
                     &[]
                 )?),
             );
@@ -475,10 +476,10 @@ impl PatchDoc {
         let node = str_field(question, "node")?;
         self.expect_node(node, "sampler")?;
         let id = asset_id(node);
-        let loop_names = ["off", "loop", "pingpong"];
+        let loop_names = ["off", "loop", "pingpong", "attackloop"];
         let trigger_names = ["free", "gate", "oneshot"];
-        let name_of = |key: &str, names: [&'static str; 3]| -> &'static str {
-            names[(self.sampler_f64(node, key) as usize).min(2)]
+        let name_of = |key: &str, names: &[&'static str]| -> &'static str {
+            names[(self.sampler_f64(node, key) as usize).min(names.len() - 1)]
         };
         let loop_start = self.sampler_f64(node, "loopStart");
         let loop_end = self.sampler_f64(node, "loopEnd");
@@ -487,11 +488,11 @@ impl PatchDoc {
             "loaded": false,
             "asset": id,
             "root_note": self.sampler_f64(node, "rootNote") as i64,
-            "loop_mode": name_of("loopMode", loop_names),
+            "loop_mode": name_of("loopMode", &loop_names),
             "loop_start": number(loop_start),
             "loop_end": number(loop_end),
             "gain": number(self.sampler_f64(node, "gain")),
-            "trigger": name_of("triggerMode", trigger_names),
+            "trigger": name_of("triggerMode", &trigger_names),
             "octave": self.sampler_f64(node, "detune_oct") as i64,
             "semitones": self.sampler_f64(node, "detune_semi") as i64,
             "cents": number(self.sampler_f64(node, "detune_cents")),

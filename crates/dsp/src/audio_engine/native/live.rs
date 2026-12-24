@@ -13,8 +13,10 @@
 //!   on/off, a filter type), ducks the output over one block, is applied while
 //!   it is silent (a block later), and comes back over the next: about 8 ms in
 //!   all;
-//! - a pitch offset or a sync switch, which cannot click, is applied at once;
-//! - the instrument gain and the macros glide per sample over the block (see
+//! - a pitch offset or a sync switch, which cannot click, is applied at once, and
+//!   so is a parameter that its node smooths itself (`glides` in the catalogue: a
+//!   rotary speaker's speed) and a setting of an effect that glides or crossfades;
+//! - the instrument gain glides per sample over the block, the macros over a few (see
 //!   `process_with_frame_instrument` and `fill_macro_values`).
 //!
 //! An engine with nothing in flight pays one comparison per block.
@@ -26,6 +28,8 @@ use super::*;
 use crate::audio_engine::patch::{ConvolverState, VelocityState};
 use crate::catalog::{self, Curve, NodeSpec, ParamKind, ParamSpec, StateShape};
 use crate::live::{self, ParamEdit};
+use crate::macros::MacroSmoother;
+use crate::nodes::OscillatorState;
 
 /// A number's change over this fraction of its range or less glides.
 const RAMP_LIMIT: f32 = 0.3;
@@ -46,6 +50,9 @@ pub enum EditError {
     UnknownParam,
     /// Too many edits are waiting for the output to duck.
     QueueFull,
+    /// The parameter is one that is built, not set: build the synth again from the
+    /// edited patch, as for a change of structure.
+    NeedsRebuild,
 }
 
 impl std::fmt::Display for EditError {
@@ -54,6 +61,7 @@ impl std::fmt::Display for EditError {
             EditError::UnknownNode => "no such node",
             EditError::UnknownParam => "no such parameter",
             EditError::QueueFull => "too many edits at once",
+            EditError::NeedsRebuild => "the synth must be rebuilt for this parameter",
         })
     }
 }
@@ -64,8 +72,8 @@ impl std::error::Error for EditError {}
 enum Shadow {
     /// Taken out while it is being applied.
     Gone,
-    Osc(AnalogOscillatorStateUpdate),
-    Wave(WavetableOscillatorStateUpdate),
+    Osc(OscillatorState<AnalogOscillatorStateUpdate>),
+    Wave(OscillatorState<WavetableOscillatorStateUpdate>),
     Env(EnvelopeConfig),
     Lfo(LfoState),
     Filter(FilterState),
@@ -78,8 +86,11 @@ enum Shadow {
     Reverb(ReverbState),
     Convolver(ConvolverState),
     Compressor(CompressorState),
+    Limiter(LimiterState),
     Saturation(SaturationState),
     Bitcrusher(BitcrusherState),
+    /// Any of the [`modules`](crate::modules): its parameters in the spec's order.
+    Module(&'static NodeSpec, Vec<f32>),
 }
 
 impl Shadow {
@@ -100,12 +111,17 @@ impl Shadow {
             Shadow::Reverb(_) => "freeverb",
             Shadow::Convolver(_) => "convolver",
             Shadow::Compressor(_) => "compressor",
+            Shadow::Limiter(_) => "limiter",
             Shadow::Saturation(_) => "saturation",
             Shadow::Bitcrusher(_) => "bitcrusher",
+            Shadow::Module(spec, _) => spec.type_name,
         }
     }
 
     fn spec(&self) -> Option<&'static NodeSpec> {
+        if let Shadow::Module(spec, _) = self {
+            return Some(spec);
+        }
         catalog::node_spec(self.type_name())
     }
 
@@ -113,8 +129,8 @@ impl Shadow {
     fn field(&mut self, key: &str) -> Option<Field<'_>> {
         match self {
             Shadow::Gone => None,
-            Shadow::Osc(s) => osc_field(s, key),
-            Shadow::Wave(s) => wave_field(s, key),
+            Shadow::Osc(s) => osc_field(&mut s.params, key).or(tone_field(&mut s.tone, key)),
+            Shadow::Wave(s) => wave_field(&mut s.params, key).or(tone_field(&mut s.tone, key)),
             Shadow::Env(s) => match key {
                 "active" => Some(Field::Bool(&mut s.active)),
                 "attack" => Some(Field::F32(&mut s.attack)),
@@ -124,6 +140,10 @@ impl Shadow {
                 "attackCurve" => Some(Field::F32(&mut s.attack_curve)),
                 "decayCurve" => Some(Field::F32(&mut s.decay_curve)),
                 "releaseCurve" => Some(Field::F32(&mut s.release_curve)),
+                "shape" => Some(Field::U8(&mut s.shape)),
+                "delay" => Some(Field::F32(&mut s.delay)),
+                "hold" => Some(Field::F32(&mut s.hold)),
+                "retrigger" => Some(Field::U8(&mut s.retrigger)),
                 _ => None,
             },
             Shadow::Lfo(s) => match key {
@@ -138,6 +158,9 @@ impl Shadow {
                 "loopMode" => Some(Field::Usize(&mut s.loop_mode)),
                 "loopStart" => Some(Field::F32(&mut s.loop_start)),
                 "loopEnd" => Some(Field::F32(&mut s.loop_end)),
+                "delay" => Some(Field::F32(&mut s.delay)),
+                "fade" => Some(Field::F32(&mut s.fade)),
+                "phaseSpread" => Some(Field::F32(&mut s.phase_spread)),
                 _ => None,
             },
             Shadow::Filter(s) => match key {
@@ -150,6 +173,9 @@ impl Shadow {
                 "gain" => Some(Field::F32(&mut s.gain)),
                 "comb_frequency" => Some(Field::F32(&mut s.comb_frequency)),
                 "comb_dampening" => Some(Field::F32(&mut s.comb_dampening)),
+                "drive" => Some(Field::F32(&mut s.drive)),
+                "response" => Some(Field::U8(&mut s.response)),
+                "oversampling" => Some(Field::U32(&mut s.oversampling)),
                 _ => None,
             },
             Shadow::Sampler(s) => match key {
@@ -163,11 +189,14 @@ impl Shadow {
                 "loopStart" => Some(Field::F32(&mut s.loop_start)),
                 "loopEnd" => Some(Field::F32(&mut s.loop_end)),
                 "triggerMode" => Some(Field::U8(&mut s.trigger_mode)),
+                "quality" => Some(Field::U8(&mut s.quality)),
                 _ => None,
             },
             Shadow::Glide(s) => match key {
                 "active" => Some(Field::Bool(&mut s.active)),
                 "time" => Some(Field::F32(&mut s.time)),
+                "mode" => Some(Field::U8(&mut s.mode)),
+                "legato" => Some(Field::Bool(&mut s.legato)),
                 _ => None,
             },
             Shadow::Noise(s) => match key {
@@ -175,12 +204,14 @@ impl Shadow {
                 "noiseType" => Some(Field::U8(&mut s.noise_type)),
                 "cutoff" => Some(Field::F32(&mut s.cutoff)),
                 "gain" => Some(Field::F32(&mut s.gain)),
+                "quality" => Some(Field::U8(&mut s.quality)),
                 _ => None,
             },
             Shadow::Velocity(s) => match key {
                 "active" => Some(Field::Bool(&mut s.active)),
                 "sensitivity" => Some(Field::F32(&mut s.sensitivity)),
                 "randomize" => Some(Field::F32(&mut s.randomize)),
+                "response" => Some(Field::U8(&mut s.response)),
                 _ => None,
             },
             Shadow::Chorus(s) => match key {
@@ -192,6 +223,7 @@ impl Shadow {
                 "feedback_filter" => Some(Field::F32(&mut s.feedback_filter)),
                 "mix" => Some(Field::F32(&mut s.mix)),
                 "stereoPhaseOffsetDeg" => Some(Field::F32(&mut s.stereo_phase_offset_deg)),
+                "mode" => Some(Field::U8(&mut s.mode)),
                 _ => None,
             },
             Shadow::Delay(s) => match key {
@@ -208,6 +240,7 @@ impl Shadow {
                 "wet" => Some(Field::F32(&mut s.wet)),
                 "dry" => Some(Field::F32(&mut s.dry)),
                 "width" => Some(Field::F32(&mut s.width)),
+                "rate_free" => Some(Field::Bool(&mut s.rate_free)),
                 _ => None,
             },
             Shadow::Convolver(s) => match key {
@@ -223,12 +256,21 @@ impl Shadow {
                 "releaseMs" => Some(Field::F32(&mut s.release_ms)),
                 "makeupGainDb" => Some(Field::F32(&mut s.makeup_gain_db)),
                 "mix" => Some(Field::F32(&mut s.mix)),
+                "mode" => Some(Field::U8(&mut s.mode)),
+                _ => None,
+            },
+            Shadow::Limiter(s) => match key {
+                "active" => Some(Field::Bool(&mut s.active)),
+                "ceilingDb" => Some(Field::F32(&mut s.ceiling_db)),
+                "releaseMs" => Some(Field::F32(&mut s.release_ms)),
+                "mode" => Some(Field::U8(&mut s.mode)),
                 _ => None,
             },
             Shadow::Saturation(s) => match key {
                 "active" => Some(Field::Bool(&mut s.active)),
                 "drive" => Some(Field::F32(&mut s.drive)),
                 "mix" => Some(Field::F32(&mut s.mix)),
+                "oversampling" => Some(Field::U32(&mut s.oversampling)),
                 _ => None,
             },
             Shadow::Bitcrusher(s) => match key {
@@ -236,8 +278,13 @@ impl Shadow {
                 "bits" => Some(Field::U8(&mut s.bits)),
                 "downsampleFactor" => Some(Field::Usize(&mut s.downsample_factor)),
                 "mix" => Some(Field::F32(&mut s.mix)),
+                "quantizer" => Some(Field::U8(&mut s.quantizer)),
                 _ => None,
             },
+            Shadow::Module(spec, values) => {
+                let index = spec.param_index(key)?;
+                values.get_mut(index).map(Field::F32)
+            }
         }
     }
 
@@ -246,8 +293,12 @@ impl Shadow {
     fn derive(&mut self) {
         let total = |oct: f32, semi: f32, cents: f32| oct * 1200.0 + semi * 100.0 + cents;
         match self {
-            Shadow::Osc(s) => s.detune = total(s.detune_oct, s.detune_semi, s.detune_cents),
-            Shadow::Wave(s) => s.detune = total(s.detune_oct, s.detune_semi, s.detune_cents),
+            Shadow::Osc(OscillatorState { params: s, .. }) => {
+                s.detune = total(s.detune_oct, s.detune_semi, s.detune_cents)
+            }
+            Shadow::Wave(OscillatorState { params: s, .. }) => {
+                s.detune = total(s.detune_oct, s.detune_semi, s.detune_cents)
+            }
             Shadow::Sampler(s) => {
                 s.detune = total(s.detune_oct, s.detune_semi, s.detune_cents);
                 s.frequency = 440.0 * 2f32.powf(s.detune / 1200.0);
@@ -298,6 +349,14 @@ fn wave_field<'a>(s: &'a mut WavetableOscillatorStateUpdate, key: &str) -> Optio
         "unison_voices" => Some(Field::U32(&mut s.unison_voices)),
         "spread" => Some(Field::F32(&mut s.spread)),
         "hard_sync" => Some(Field::Bool(&mut s.hard_sync)),
+        _ => None,
+    }
+}
+
+fn tone_field<'a>(s: &'a mut OscillatorTone, key: &str) -> Option<Field<'a>> {
+    match key {
+        "quality" => Some(Field::U8(&mut s.quality)),
+        "unison_width" => Some(Field::F32(&mut s.unison_width)),
         _ => None,
     }
 }
@@ -396,7 +455,7 @@ pub(super) struct Live {
     dip: Dip,
     /// The instrument gain at the end of the last block, and the macros' values.
     gain_applied: f32,
-    macros_applied: [f32; MACRO_COUNT],
+    macros_applied: [MacroSmoother; MACRO_COUNT],
 }
 
 impl Live {
@@ -407,7 +466,7 @@ impl Live {
             queued: Vec::with_capacity(MAX_QUEUED),
             dip: Dip::Idle,
             gain_applied: 1.0,
-            macros_applied: [0.0; MACRO_COUNT],
+            macros_applied: [MacroSmoother::default(); MACRO_COUNT],
         }
     }
 
@@ -440,12 +499,23 @@ fn is_direct(key: &str) -> bool {
     matches!(key, "detune_oct" | "detune_semi" | "hard_sync")
 }
 
+/// Whether an effect of the stack takes a change of this parameter smoothly by itself:
+/// these glide or crossfade inside, sample by sample, and the stack crossfades any
+/// effect that is switched on or off. The output goes on, and so does a tail.
+fn is_smooth_effect(type_name: &str, key: &str) -> bool {
+    let smooth = matches!(
+        type_name,
+        "chorus" | "delay" | "freeverb" | "convolver" | "compressor" | "limiter"
+    );
+    smooth || key == "active"
+}
+
 impl AudioEngine {
     /// Builds the shadows from the patch the engine was just built from.
     pub(super) fn build_live(&mut self, patch: PatchFile) {
         self.live = Live::new();
         self.live.gain_applied = self.instrument_gain;
-        self.live.macros_applied = self.macro_values;
+        self.live.macros_applied = self.macro_values.map(MacroSmoother::at);
         let synth = patch.synth_state;
         let layout_nodes: Vec<(String, String)> = synth
             .layout
@@ -501,11 +571,20 @@ impl AudioEngine {
         for (id, state) in synth.compressors {
             add(self, &id, Shadow::Compressor(state));
         }
+        for (id, state) in synth.limiters {
+            add(self, &id, Shadow::Limiter(state));
+        }
         for (id, state) in synth.saturations {
             add(self, &id, Shadow::Saturation(state));
         }
         for (id, state) in synth.bitcrushers {
             add(self, &id, Shadow::Bitcrusher(state));
+        }
+        for (type_name, id) in &layout_nodes {
+            if let Some(spec) = crate::modules::spec_of(type_name) {
+                let values = crate::modules::values_from_state(spec, synth.modules.get(id));
+                add(self, id, Shadow::Module(spec, values));
+            }
         }
         // The two nodes with one state each.
         let mut noise = synth.noise;
@@ -561,7 +640,8 @@ impl AudioEngine {
             return self.edit_patch_param(edit.param, edit.value);
         }
         let key = edit.node;
-        let (param, current, active) = {
+        let effect = usize::try_from(key).is_ok_and(|id| self.effect_index(id).is_some());
+        let (param, current, active, smooth_node) = {
             let shadow = self
                 .live
                 .shadows
@@ -572,14 +652,18 @@ impl AudioEngine {
                 .params
                 .get(edit.param as usize)
                 .ok_or(EditError::UnknownParam)?;
+            if param.rebuild {
+                return Err(EditError::NeedsRebuild);
+            }
             let active = shadow.is_active();
             let current = shadow
                 .field(param.key)
                 .ok_or(EditError::UnknownParam)?
                 .get();
-            (param, current, active)
+            let smooth_node = effect && is_smooth_effect(spec.type_name, param.key);
+            (param, current, active, smooth_node)
         };
-        let value = sanitize(param, edit.value);
+        let value = param.sanitize(edit.value);
 
         // A glide in flight for this parameter is replaced.
         let in_flight = self
@@ -606,7 +690,7 @@ impl AudioEngine {
         let smooth = param.kind == ParamKind::Float;
         // A node that is off is edited at once, unless the edit turns it on.
         let silent = !active && !matches!(param.key, "active" | "is_enabled");
-        if is_direct(param.key) || silent {
+        if is_direct(param.key) || param.glides || smooth_node || silent {
             self.set_and_apply(key, edit.param, value);
         } else if smooth
             && (is_delay_time(param.key) || relative_change(param, current, value) <= RAMP_LIMIT)
@@ -678,7 +762,14 @@ impl AudioEngine {
             return;
         };
         let mut shadow = std::mem::replace(slot, Shadow::Gone);
-        if let Some(spec) = shadow.spec() {
+        if let Shadow::Module(_, values) = &mut shadow {
+            // One number changed: the others are as they were.
+            let index = param as usize;
+            if let Some(held) = values.get_mut(index) {
+                *held = value;
+                self.apply_module_param(node, index, value);
+            }
+        } else if let Some(spec) = shadow.spec() {
             if let Some(param) = spec.params.get(param as usize) {
                 if let Some(mut field) = shadow.field(param.key) {
                     field.set(value);
@@ -700,10 +791,12 @@ impl AudioEngine {
         match shadow {
             Shadow::Gone => {}
             Shadow::Osc(s) => {
-                let _ = self.update_oscillator(id, s);
+                let _ = self.update_oscillator(id, &s.params);
+                self.update_oscillator_tone(id, s.tone);
             }
             Shadow::Wave(s) => {
-                let _ = self.update_wavetable_oscillator(id, s);
+                let _ = self.update_wavetable_oscillator(id, &s.params);
+                self.update_oscillator_tone(id, s.tone);
             }
             Shadow::Env(s) => {
                 let _ = self.apply_envelope_state(id, s);
@@ -722,7 +815,7 @@ impl AudioEngine {
                 let _ = self.apply_noise_state(id, s);
             }
             Shadow::Velocity(s) => {
-                let _ = self.update_velocity(id, s.sensitivity, s.randomize);
+                let _ = self.apply_velocity_state(id, s);
             }
             Shadow::Chorus(s) => self.apply_chorus_state(s),
             Shadow::Delay(s) => self.apply_delay_state(s),
@@ -731,12 +824,14 @@ impl AudioEngine {
             Shadow::Compressor(s) => {
                 let _ = self.apply_compressor_state(s);
             }
+            Shadow::Limiter(s) => self.apply_limiter_state(s),
             Shadow::Saturation(s) => {
                 let _ = self.apply_saturation_state(s);
             }
             Shadow::Bitcrusher(s) => {
                 let _ = self.apply_bitcrusher_state(s);
             }
+            Shadow::Module(_, values) => self.apply_module_state(node, values),
         }
     }
 
@@ -798,36 +893,24 @@ impl AudioEngine {
     }
 
     /// Writes the macros' values into every voice's lanes of `frame`, which is
-    /// how the engine hears them; one that moved since the last block glides
-    /// there over the block.
+    /// how the engine hears them. One that moved glides there while a voice sounds
+    /// (see [`MacroSmoother`]).
     pub fn fill_macro_values(&mut self, frame: &mut AutomationFrame) {
+        let sounding = self.voices.iter().any(|voice| voice.active);
         for index in 0..MACRO_COUNT {
-            let (from, to) = (self.live.macros_applied[index], self.macro_values[index]);
-            for voice in 0..frame.num_voices() {
-                if from == to {
-                    frame.set_macro_value(voice, index, to);
-                } else {
-                    frame.set_macro_ramp(voice, index, from, to);
-                }
+            let to = self.macro_values[index];
+            let smoother = &mut self.live.macros_applied[index];
+            if !sounding {
+                *smoother = MacroSmoother::at(to);
             }
-            self.live.macros_applied[index] = to;
+            if smoother.has_arrived(to) {
+                for voice in 0..frame.num_voices() {
+                    frame.set_macro_value(voice, index, to);
+                }
+            } else {
+                frame.fill_macro_lanes(index, |lane| smoother.run(to, self.sample_rate, lane));
+            }
         }
-    }
-}
-
-/// The value as the patch would keep it: a number clamped to its range, an int
-/// rounded, a bool 0 or 1, an enum within its options.
-fn sanitize(param: &ParamSpec, value: f32) -> f32 {
-    if !value.is_finite() {
-        return param.default as f32;
-    }
-    match param.kind {
-        ParamKind::Float => value.clamp(param.min as f32, param.max as f32),
-        ParamKind::Int => value.round().clamp(param.min as f32, param.max as f32),
-        ParamKind::Bool => (value != 0.0) as u8 as f32,
-        ParamKind::Enum => value
-            .round()
-            .clamp(0.0, param.options.len().saturating_sub(1) as f32),
     }
 }
 
@@ -856,8 +939,12 @@ fn default_shadow(type_name: &str, id: &str) -> Option<Shadow> {
         "freeverb" => Shadow::Reverb(read(value)?),
         "convolver" => Shadow::Convolver(read(value)?),
         "compressor" => Shadow::Compressor(read(value)?),
+        "limiter" => Shadow::Limiter(read(value)?),
         "saturation" => Shadow::Saturation(read(value)?),
         "bitcrusher" => Shadow::Bitcrusher(read(value)?),
-        _ => return None,
+        _ => {
+            let spec = crate::modules::spec_of(type_name)?;
+            Shadow::Module(spec, crate::modules::values_from_state(spec, None))
+        }
     })
 }

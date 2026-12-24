@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 /// A single step in the arpeggiator pattern.
 #[derive(Clone, Copy)]
 pub struct PatternStep {
-    /// The modulation value (in cents) for this step.
+    /// The modulation value (in semitones) for this step.
     pub value: f32,
     /// Whether this step is active (i.e. should trigger the gate).
     pub active: bool,
@@ -25,7 +25,7 @@ pub enum ArpeggiatorMode {
     Trigger,
 }
 
-/// A generator node that produces a modulation signal (in cents) according to an arpeggiator pattern.
+/// A generator node that produces a modulation signal (in semitones) according to an arpeggiator pattern.
 /// In Trigger mode, a gate input is used to reset the progression on a rising edge.
 /// If gate output is enabled, it writes a gate signal that is high for active steps (except during a brief gap)
 /// and low for skipped steps.
@@ -183,13 +183,9 @@ impl ArpeggiatorGenerator {
         self.gate_output_enabled = enabled;
     }
 
-    /// Computes the modulation value (in cents) for the given sample index.
-    /// If the corresponding pattern step is inactive, it returns 0.0.
+    /// The step of the pattern that the given sample index is in.
     #[inline]
-    fn modulation_value(&self, sample_index: usize) -> f32 {
-        if !self.enabled || self.pattern.is_empty() || self.step_samples == 0 {
-            return 0.0;
-        }
+    fn step_at(&self, sample_index: usize) -> PatternStep {
         let step_index = match self.mode {
             ArpeggiatorMode::FreeRunning | ArpeggiatorMode::Trigger => {
                 (sample_index / self.step_samples) % self.pattern.len()
@@ -209,8 +205,22 @@ impl ArpeggiatorGenerator {
                 }
             }
         };
+        self.pattern[step_index]
+    }
 
-        let step = self.pattern[step_index];
+    /// Whether there is a pattern to play.
+    fn has_steps(&self) -> bool {
+        self.enabled && !self.pattern.is_empty() && self.step_samples > 0
+    }
+
+    /// Computes the modulation value (in semitones) for the given sample index.
+    /// If the corresponding pattern step is inactive, it returns 0.0.
+    #[inline]
+    fn modulation_value(&self, sample_index: usize) -> f32 {
+        if !self.has_steps() {
+            return 0.0;
+        }
+        let step = self.step_at(sample_index);
         if step.active {
             step.value
         } else {
@@ -283,12 +293,14 @@ impl ArpeggiatorGenerator {
         self.sample_counter += buffer_size;
     }
 
+    /// Returns where in the block the pattern started over, if it did.
     fn process_trigger_mode<'a>(
         &mut self,
         inputs: &Inputs<'a>,
         outputs: &mut Outputs<'_>,
         buffer_size: usize,
-    ) {
+    ) -> Option<usize> {
+        let mut restart = None;
         let output = outputs
             .get_mut(&PortId::AudioOutput0)
             .expect("Expected AudioOutput0 output port");
@@ -303,42 +315,13 @@ impl ArpeggiatorGenerator {
             if !self.prev_gate_active && current_gate {
                 self.sample_counter = 0;
                 self.prev_step = 0;
+                restart = Some(j);
             }
             self.prev_gate_active = current_gate;
             output[j] = self.modulation_value(self.sample_counter);
             self.sample_counter += 1;
         }
-
-        // // --- Debug Logging ---
-        // let num_debug_samples = std::cmp::min(buffer_size, 8);
-        // let debug_samples = &output[0..num_debug_samples];
-        // console::log_1(
-        //     &format!(
-        //         "Arpeggiator Trigger Debug: sample_counter = {}, first {} mod values = {:?}",
-        //         self.sample_counter, num_debug_samples, debug_samples
-        //     )
-        //     .into(),
-        // );
-
-        // // Build a vector of unique modulation values using an epsilon comparison.
-        // {
-        //     let mut unique_values: Vec<f32> = Vec::new();
-        //     for &val in &output[..buffer_size] {
-        //         if !unique_values
-        //             .iter()
-        //             .any(|&x| (x - val).abs() < std::f32::EPSILON)
-        //         {
-        //             unique_values.push(val);
-        //         }
-        //     }
-        //     console::log_1(
-        //         &format!(
-        //             "Arpeggiator Trigger Debug: unique modulation values in buffer: {:?}",
-        //             unique_values
-        //         )
-        //         .into(),
-        //     );
-        // }
+        restart
     }
 
     /// Process the node while optionally writing a gate signal.
@@ -351,31 +334,41 @@ impl ArpeggiatorGenerator {
         outputs: &mut Outputs<'_>,
         buffer_size: usize,
     ) {
+        let block_start = self.sample_counter;
         // Process modulation output according to mode.
-        if self.mode == ArpeggiatorMode::Trigger {
-            self.process_trigger_mode(inputs, outputs, buffer_size);
+        let restart = if !self.has_steps() {
+            if let Some(output) = outputs.get_mut(&PortId::AudioOutput0) {
+                output[..buffer_size].fill(0.0);
+            }
+            if let Some(gate) = outputs.get_mut(&PortId::ArpGate) {
+                gate[..buffer_size].fill(1.0); // Out of the way of the notes.
+            }
+            return;
+        } else if self.mode == ArpeggiatorMode::Trigger {
+            self.process_trigger_mode(inputs, outputs, buffer_size)
         } else {
             self.process_simd(outputs, buffer_size);
-        }
+            None
+        };
 
         // If gate output is enabled, write the gate signal.
         if self.gate_output_enabled {
             if let Some(gate_output) = outputs.get_mut(&PortId::ArpGate) {
                 // Define a gap duration (in samples) at the end of an active step.
                 let gap_samples = 2;
-                // Compute the starting index for the current block.
-                let block_start = self.sample_counter - buffer_size;
                 for j in 0..buffer_size {
-                    let global_index = block_start + j;
+                    let global_index = match restart {
+                        Some(at) if j >= at => j - at,
+                        _ => block_start + j,
+                    };
                     let relative = global_index % self.step_samples;
-                    let step_index = (global_index / self.step_samples) % self.pattern.len();
-                    let pattern_step = self.pattern[step_index];
+                    let pattern_step = self.step_at(global_index);
                     // If the step is inactive, the gate remains off.
                     if !pattern_step.active {
                         gate_output[j] = 0.0;
                     } else {
                         // Otherwise, gate is high for most of the step except during the gap.
-                        gate_output[j] = if relative >= self.step_samples - gap_samples {
+                        gate_output[j] = if relative + gap_samples >= self.step_samples {
                             0.0
                         } else {
                             1.0
@@ -390,7 +383,7 @@ impl ArpeggiatorGenerator {
 impl AudioNode for ArpeggiatorGenerator {
     /// Define the node's ports.
     ///
-    /// - PortId::AudioOutput0: modulation output (in cents).
+    /// - PortId::AudioOutput0: modulation output (in semitones).
     /// - PortId::GlobalGate: optional gate input (for Trigger mode).
     /// - PortId::ArpGate: optional gate trigger output.
     fn get_ports(&self) -> FxHashMap<PortId, bool> {

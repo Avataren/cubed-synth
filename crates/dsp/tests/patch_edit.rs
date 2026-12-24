@@ -281,7 +281,6 @@ fn single_state_nodes_and_effects_take_parameters() {
         doc.value()["synthState"]["delays"]["10001"]["delayMs"],
         json!(300)
     );
-    // The limiter has nothing to set.
     let limiter = one(&doc, "limiter");
     assert!(doc
         .set_param(&limiter, "threshold", &json!(1))

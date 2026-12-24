@@ -3,14 +3,11 @@ use crate::traits::Outputs;
 use super::types::{ModulationMacro, ModulationTarget};
 use crate::graph::{AudioBufferPool, ModulationType};
 use crate::{NodeId, PortId};
-use cubed_simd::f32x4;
 
 #[derive(Debug)]
 pub struct MacroManager {
     macros: Vec<ModulationMacro>,
     buffer_size: usize,
-    /// Preallocated scratch buffer to avoid per‐block allocation in update_macro.
-    scratch_buffer: Vec<f32>,
 }
 
 impl MacroManager {
@@ -24,7 +21,6 @@ impl MacroManager {
         Self {
             macros,
             buffer_size,
-            scratch_buffer: vec![0.0; buffer_size],
         }
     }
 
@@ -66,6 +62,21 @@ impl MacroManager {
         self.macros.iter().any(|m| !m.get_targets().is_empty())
     }
 
+    /// Whether macro `macro_index` drives anything.
+    pub(crate) fn has_targets(&self, macro_index: usize) -> bool {
+        self.macros
+            .get(macro_index)
+            .is_some_and(|m| !m.get_targets().is_empty())
+    }
+
+    /// The ports the macros target, as bits by [`PortId::index`].
+    pub fn target_ports(&self) -> u64 {
+        self.macros
+            .iter()
+            .flat_map(|m| m.get_targets())
+            .fold(0, |bits, t| bits | 1u64 << t.port_id.index())
+    }
+
     /// Update a macro’s buffer without per‐call allocation.
     pub fn update_macro(
         &mut self,
@@ -81,6 +92,10 @@ impl MacroManager {
             .macros
             .get(macro_index)
             .ok_or_else(|| format!("Invalid macro index: {}", macro_index))?;
+        // Nobody reads the values of a macro that goes nowhere.
+        if macro_mod.get_targets().is_empty() {
+            return Ok(());
+        }
         let buffer_idx = macro_mod.get_value_buffer_idx();
 
         if buffer_idx >= buffer_pool.buffers.len() {
@@ -97,16 +112,9 @@ impl MacroManager {
             ));
         }
 
-        // Ensure the scratch buffer is the correct size.
-        if self.scratch_buffer.len() != dest_buffer_size {
-            self.scratch_buffer.resize(dest_buffer_size, 0.0);
-        }
-        // Copy provided values and zero-fill the remainder.
-        self.scratch_buffer[..values.len()].copy_from_slice(values);
-        for sample in &mut self.scratch_buffer[values.len()..] {
-            *sample = 0.0;
-        }
-        buffer_pool.copy_in(buffer_idx, &self.scratch_buffer);
+        let (given, rest) = dest_buffer.split_at_mut(values.len());
+        given.copy_from_slice(values);
+        rest.fill(0.0);
         Ok(())
     }
 
@@ -140,7 +148,7 @@ impl MacroManager {
         }
     }
 
-    /// Apply modulation for the entire block starting at `offset`, processing in chunks of 4 samples.
+    /// Apply modulation for the entire block starting at `offset`.
     pub fn apply_modulation(
         &self,
         offset: usize,
@@ -148,56 +156,28 @@ impl MacroManager {
         spans: &[std::ops::Range<usize>],
         outputs: &mut Outputs<'_>,
     ) {
-        let block_size = self.buffer_size;
-        if offset >= block_size {
-            return;
-        }
-
-        // Process the block in 4-sample chunks.
-        for i in (offset..block_size).step_by(4) {
-            let chunk_size = (block_size - i).min(4);
-            // For each macro...
-            for (m, span) in self.macros.iter().zip(spans) {
-                let (targets, buffer) = (m.get_targets(), &values[span.clone()]);
-                if targets.is_empty() || i >= buffer.len() {
+        for (m, span) in self.macros.iter().zip(spans) {
+            let end = span.len().min(self.buffer_size);
+            if offset >= end {
+                continue;
+            }
+            let lane = &values[span.clone()][offset..end];
+            for target in m.get_targets() {
+                let Some(output) = outputs.get_mut(&target.port_id) else {
                     continue;
-                }
-                let current_chunk_size = (buffer.len() - i).min(chunk_size);
-                let mut macro_chunk = [0.0; 4];
-                macro_chunk[..current_chunk_size]
-                    .copy_from_slice(&buffer[i..i + current_chunk_size]);
-                // Apply modulation for each target in the macro.
-                for target in targets {
-                    // Apply modulation transformation to the macro values
-                    let mut transformed = [0.0; 4];
-                    for j in 0..current_chunk_size {
-                        transformed[j] = target.modulation_transform.apply(macro_chunk[j]);
+                };
+                let output = output.get_mut(offset..).unwrap_or_default();
+                let (amount, transform) = (target.amount, target.modulation_transform);
+                let pairs = output.iter_mut().zip(lane);
+                match target.modulation_type {
+                    ModulationType::Additive => {
+                        pairs.for_each(|(o, x)| *o += transform.apply(*x) * amount)
                     }
-                    let transformed_simd = f32x4::from_array(transformed);
-
-                    if let Some(output_buffer) = outputs.get_mut(&target.port_id) {
-                        if i >= output_buffer.len() {
-                            continue;
-                        }
-                        let out_chunk_size = (output_buffer.len() - i).min(current_chunk_size);
-                        let mut current_chunk = [0.0; 4];
-                        current_chunk[..out_chunk_size]
-                            .copy_from_slice(&output_buffer[i..i + out_chunk_size]);
-                        let current_simd = f32x4::from_array(current_chunk);
-                        let amount_simd = f32x4::splat(target.amount);
-
-                        let modulated_simd = match target.modulation_type {
-                            ModulationType::Additive => {
-                                current_simd + (transformed_simd * amount_simd)
-                            }
-                            ModulationType::VCA => current_simd * (transformed_simd * amount_simd),
-                            ModulationType::Bipolar => {
-                                current_simd * (f32x4::splat(1.0) + transformed_simd * amount_simd)
-                            }
-                        };
-
-                        output_buffer[i..i + out_chunk_size]
-                            .copy_from_slice(&modulated_simd.to_array()[..out_chunk_size]);
+                    ModulationType::VCA => {
+                        pairs.for_each(|(o, x)| *o *= transform.apply(*x) * amount)
+                    }
+                    ModulationType::Bipolar => {
+                        pairs.for_each(|(o, x)| *o *= 1.0 + transform.apply(*x) * amount)
                     }
                 }
             }

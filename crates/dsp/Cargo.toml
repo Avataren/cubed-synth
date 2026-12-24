@@ -34,7 +34,7 @@ rand.workspace = true
 base64.workspace = true
 rustc-hash.workspace = true
 uuid.workspace = true
-fft-convolver.workspace = true
+realfft.workspace = true
 rubato.workspace = true
 
 wasm-bindgen = { workspace = true, optional = true }

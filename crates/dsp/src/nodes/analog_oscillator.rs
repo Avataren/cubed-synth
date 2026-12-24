@@ -24,7 +24,6 @@
 //! -----
 
 use crate::traits::{Inputs, Outputs};
-use cubed_simd::Simd;
 use rustc_hash::FxHashMap;
 use rustfft::num_traits::Float;
 use serde::{Deserialize, Serialize};
@@ -33,20 +32,20 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::*;
-#[cfg(all(feature = "wasm", target_arch = "wasm32"))]
-use web_sys::console;
 
 use crate::graph::ModulationProcessor;
 use crate::{AudioNode, PortId};
 
+use super::bandlimited::{sine_cycles, CleanWaves, Wave};
+use super::unison::{CleanVoices, Controls, OscillatorTone, Waves};
 use super::{Waveform, WavetableBank};
 
 // ------------------------------------------------------------------------------------------------------------------
 // Public state‑update struct
 // ------------------------------------------------------------------------------------------------------------------
 
-/// The most unison voices an oscillator keeps room for: changing the count
-/// while it plays stays within it, so it never allocates.
+/// The most unison voices an oscillator has room for; a patch or an edit that asks
+/// for more gets this many. Changing the count never allocates.
 pub const MAX_UNISON_VOICES: usize = 16;
 
 /// A per-unison-voice vector of `len` copies of `fill` with room for
@@ -124,33 +123,40 @@ impl AnalogOscillatorStateUpdate {
 // ------------------------------------------------------------------------------------------------------------------
 
 const SIMD_WIDTH: usize = 4;
-type F32xN<const LANES: usize> = Simd<f32, LANES>;
 
-#[inline(always)]
-fn simd_apply<const LANES: usize>(
-    v: Simd<f32, LANES>,
-    f: impl Fn(f32) -> f32 + Copy,
-) -> Simd<f32, LANES>
-where
-    [f32; LANES]: Sized,
-{
-    Simd::<f32, LANES>::from_array(core::array::from_fn(|i| f(v[i])))
+/// A setting that moved by no more than this fraction of its range since the last
+/// block glides over the block. A live edit moves a setting in steps smaller than
+/// that; a bigger one was made while the voice was idle or the output ducked.
+pub(crate) const GLIDE_LIMIT: f32 = 0.05;
+
+/// The [`Waveform::Sine`] of the clean quality.
+struct Sine;
+
+impl Waves for Sine {
+    type Level = ();
+    fn level(&self, _speed: f32) {}
+    fn same(&self, _a: (), _b: ()) -> bool {
+        true
+    }
+    #[inline(always)]
+    fn read<const N: usize>(&self, _level: &[(); N], _at: [usize; N], x: [f32; N]) -> [f32; N] {
+        sine_cycles(x)
+    }
 }
 
-#[inline(always)]
-fn simd_exp<const LANES: usize>(v: Simd<f32, LANES>) -> Simd<f32, LANES>
-where
-    [f32; LANES]: Sized,
-{
-    simd_apply(v, f32::exp)
-}
-
-#[inline(always)]
-fn simd_rem_euclid<const LANES: usize>(v: Simd<f32, LANES>, d: f32) -> Simd<f32, LANES>
-where
-    [f32; LANES]: Sized,
-{
-    simd_apply(v, |x| x.rem_euclid(d))
+/// The other waveforms of the clean quality.
+impl Waves for Wave {
+    type Level = usize;
+    fn level(&self, speed: f32) -> usize {
+        Wave::level(self, speed)
+    }
+    fn same(&self, a: usize, b: usize) -> bool {
+        a == b
+    }
+    #[inline(always)]
+    fn read<const N: usize>(&self, level: &[usize; N], _at: [usize; N], x: [f32; N]) -> [f32; N] {
+        Wave::read(self, *level, x)
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -180,6 +186,21 @@ pub struct AnalogOscillator {
     smoothed_feedback: f32,
     smoothed_phase_mod_amount: f32,
     smoothed_spread_cents: f32,
+    /// The spread the voices' offsets were made for, and whether they follow every
+    /// change of it. They do from the first edit of a playing oscillator on. Until
+    /// then a change of half a cent in a block or less is ignored, as it always
+    /// was: a patch within that of the 10 cents a new oscillator starts with has
+    /// been heard at 10.
+    offsets_spread: f32,
+    follow_spread: bool,
+    /// The gain, feedback and phase modulation amount that were set in the last
+    /// block, if there was one.
+    last_settings: Option<[f32; 3]>,
+
+    // --- the clean quality ---------------------------------------------------------------
+    tone: OscillatorTone,
+    clean: CleanVoices,
+    clean_waves: Arc<CleanWaves>,
 
     // --- live state ----------------------------------------------------------------------
     active: bool,
@@ -204,6 +225,17 @@ pub struct AnalogOscillator {
     gain_buf: Vec<f32>,
     detune_mod_buf: Vec<f32>,
     global_freq_buf: Vec<f32>,
+    /// Per unison voice: its equal-power pan gains and its detune factor
+    /// (kept while the voices, their offsets and the detune input stay put).
+    pan_l: Vec<f32>,
+    pan_r: Vec<f32>,
+    pan_for: (usize, f32),
+    /// One voice's block (four voices' for the frequency): effective frequency,
+    /// lookup phase, extra phase.
+    eff_buf: Vec<f32>,
+    look_buf: Vec<f32>,
+    ext_buf: Vec<f32>,
+    spare_buf: Vec<f32>,
 }
 
 impl ModulationProcessor for AnalogOscillator {}
@@ -218,6 +250,30 @@ fn smoothing_coeff(sample_rate: f32, time_ms: f32) -> f32 {
         1.0 - (-1.0 / samples).exp()
     } else {
         1.0
+    }
+}
+
+/// Sets `setting` to `value`, unless that is no number.
+pub(crate) fn set_finite(setting: &mut f32, value: f32) {
+    if value.is_finite() {
+        *setting = value;
+    }
+}
+
+/// Where a setting glides from over this block: from what it was in the last block
+/// (`before`), if an edit has moved it by no more than [`GLIDE_LIMIT`] of `range`.
+/// The settings are compared, not their smoothed values: those move in the blocks
+/// after a patch is loaded too.
+pub(crate) fn glide_from(before: f32, now: f32, range: f32) -> Option<f32> {
+    let small = (now - before).abs() <= GLIDE_LIMIT * range;
+    (small && now != before).then_some(before)
+}
+
+/// Fills `target` with a line from `from` to `to`.
+pub(crate) fn glide(target: &mut [f32], from: f32, to: f32) {
+    let step = (to - from) / target.len() as f32;
+    for (i, t) in target.iter_mut().enumerate() {
+        *t = from + step * (i + 1) as f32;
     }
 }
 
@@ -264,6 +320,14 @@ impl AnalogOscillator {
             smoothed_feedback: init_fb,
             smoothed_phase_mod_amount: init_pm,
             smoothed_spread_cents: init_spread.clamp(0.0, max_spread_cents),
+            offsets_spread: init_spread,
+            follow_spread: false,
+            last_settings: None,
+
+            // the clean quality: the level of a single voice is the classic one's
+            tone: OscillatorTone::default(),
+            clean: CleanVoices::new(sample_rate, std::f32::consts::FRAC_1_SQRT_2),
+            clean_waves: CleanWaves::shared(sample_rate),
 
             // live state
             active: true,
@@ -288,6 +352,13 @@ impl AnalogOscillator {
             gain_buf: vec![init_gain; buf_cap],
             detune_mod_buf: vec![0.0; buf_cap],
             global_freq_buf: vec![init_freq; buf_cap],
+            pan_l: unison_vec(0, 0.0),
+            pan_r: unison_vec(0, 0.0),
+            pan_for: (0, 0.0),
+            eff_buf: vec![0.0; SIMD_WIDTH * buf_cap],
+            look_buf: vec![0.0; buf_cap],
+            ext_buf: vec![0.0; buf_cap],
+            spare_buf: Vec::new(),
         };
 
         osc.recalc_voice_offsets();
@@ -299,17 +370,19 @@ impl AnalogOscillator {
     // --------------------------------------------------------------------------------------------------------------
 
     pub fn update_params(&mut self, p: &AnalogOscillatorStateUpdate) {
-        self.target_gain = p.gain;
-        self.target_feedback = p.feedback_amount;
-        self.target_phase_mod_amount = p.phase_mod_amount;
-        self.target_detune_cents = p.detune;
-        self.target_spread_cents = p.spread.clamp(0.0, 100.0);
+        set_finite(&mut self.target_gain, p.gain);
+        set_finite(&mut self.target_feedback, p.feedback_amount);
+        set_finite(&mut self.target_phase_mod_amount, p.phase_mod_amount);
+        set_finite(&mut self.target_detune_cents, p.detune);
+        let spread = self.target_spread_cents;
+        set_finite(&mut self.target_spread_cents, p.spread.clamp(0.0, 100.0));
+        self.follow_spread |= self.last_settings.is_some() && spread != self.target_spread_cents;
 
         self.hard_sync = p.hard_sync;
         self.active = p.active;
         self.waveform = p.waveform;
 
-        let new_voice_count = p.unison_voices.max(1) as usize;
+        let new_voice_count = p.unison_voices.clamp(1, MAX_UNISON_VOICES as u32) as usize;
         if new_voice_count != self.unison_voices {
             self.unison_voices = new_voice_count;
             self.voice_phases.resize(new_voice_count, 0.0);
@@ -320,8 +393,20 @@ impl AnalogOscillator {
         }
     }
 
+    /// Sets the quality and the unison's width.
+    pub fn set_tone(&mut self, tone: OscillatorTone) {
+        if tone.quality != self.tone.quality {
+            self.clean.reset();
+        }
+        self.tone = OscillatorTone {
+            quality: tone.quality,
+            unison_width: tone.width(),
+        };
+    }
+
     #[inline]
     fn recalc_voice_offsets(&mut self) {
+        self.offsets_spread = self.smoothed_spread_cents;
         let n = self.unison_voices;
         let half = self.smoothed_spread_cents / 2.0;
         for (i, offset) in self.voice_offsets.iter_mut().enumerate() {
@@ -352,178 +437,411 @@ impl AnalogOscillator {
         Self::ensure_buf(&mut self.gain_buf, size, 1.0);
         Self::ensure_buf(&mut self.detune_mod_buf, size, 0.0);
         Self::ensure_buf(&mut self.global_freq_buf, size, 440.0);
+        Self::ensure_buf(&mut self.eff_buf, SIMD_WIDTH * size, 0.0);
+        Self::ensure_buf(&mut self.look_buf, size, 0.0);
+        Self::ensure_buf(&mut self.ext_buf, size, 0.0);
     }
 
-    // --------------------------------------------------------------------------------------------------------------
-    // Inner helpers: gate handling, SIMD math fall‑backs, etc.
-    // --------------------------------------------------------------------------------------------------------------
-
-    #[inline(always)]
-    fn check_gate(&mut self, gate: f32) {
-        if self.hard_sync && gate > 0.0 && self.last_gate_val <= 0.0 {
-            for ph in &mut self.voice_phases {
-                *ph = 0.0;
-            }
+    /// The pan gains of every unison voice (equal power, the first voice on the
+    /// right).
+    fn update_pans(&mut self) {
+        let n = self.unison_voices;
+        let width = self.tone.unison_width;
+        if self.pan_for == (n, width) {
+            return;
         }
-        self.last_gate_val = gate;
-    }
-
-    // --------------------------------------------------------------------------------------------------------------
-    // Process single voice – SIMD lane pack of 4
-    // --------------------------------------------------------------------------------------------------------------
-
-    #[inline(always)]
-    fn process_simd<const LANES: usize>(
-        &mut self,
-        i: usize,
-        bank: &WavetableBank,
-        base_freq: f32,
-    ) -> (f32, f32)
-    where
-        [f32; LANES]: Sized,
-    {
-        let _lanes = LANES;
-        let idx0 = i;
-        let phase_mod = self.phase_mod_buf[idx0];
-        let mod_index = self.mod_index_buf[idx0];
-        let feedback_amt = self.feedback_buf[idx0];
-        let gain = self.gain_buf[idx0];
-        let detune_mod = self.detune_mod_buf[idx0];
-
-        // Constants as SIMD
-        let sr_recip = F32xN::<LANES>::splat(self.sample_rate_recip);
-        let two_pi_recip = self.two_pi_recip;
-        let base_detune = self.cent_ratio.powf(self.target_detune_cents);
-        let semitone_ln = self.semitone_ratio.ln();
-        let ext_phase_offset = (phase_mod * mod_index) * two_pi_recip;
-
-        let mut sum_l = 0.0;
-        let mut sum_r = 0.0;
-        let mut v = 0;
-
-        // Calculate stereo spread: voices are panned across the stereo field
-        let total_voices = self.unison_voices as f32;
-
-        while v + LANES <= self.unison_voices {
-            // Vector of voice offsets
-            let offs =
-                F32xN::<LANES>::from_array(core::array::from_fn(|k| self.voice_offsets[v + k]));
-            let det_mod = F32xN::<LANES>::splat(detune_mod);
-            let total_semitone = offs + det_mod;
-            // let semitone_fac = (total_semitone * F32xN::<LANES>::splat(semitone_ln)).map(f32::exp);
-            let semitone_fac = simd_exp(total_semitone * F32xN::<LANES>::splat(semitone_ln));
-            let eff_freq = semitone_fac * F32xN::<LANES>::splat(base_freq * base_detune);
-            let inc = eff_freq * sr_recip;
-
-            // phases
-            let old_phase =
-                F32xN::<LANES>::from_array(core::array::from_fn(|k| self.voice_phases[v + k]));
-            let new_phase = simd_rem_euclid(old_phase + inc, 1.0);
-            // feedback per voice
-            let fb_scale = F32xN::<LANES>::splat(feedback_amt / self.feedback_divisor);
-            let last_out =
-                F32xN::<LANES>::from_array(core::array::from_fn(|k| self.voice_last_out[v + k]));
-            let fb = last_out * fb_scale;
-
-            let lookup_phase = simd_rem_euclid(new_phase + Simd::splat(ext_phase_offset) + fb, 1.0);
-
-            // sample lookup
-            let mut voice_smp = [0.0f32; LANES];
-            for k in 0..LANES {
-                let freq_k = eff_freq[k];
-                let table = bank.select_table(freq_k);
-                voice_smp[k] = cubic_interp(&table.samples, lookup_phase[k]);
-            }
-
-            // write back phases & outs, and accumulate with stereo panning
-            for k in 0..LANES {
-                self.voice_phases[v + k] = new_phase[k];
-                self.voice_last_out[v + k] = voice_smp[k];
-
-                // Calculate pan position for this voice: -1 (left) to +1 (right)
-                let pan = if total_voices > 1.0 {
-                    ((v + k) as f32 / (total_voices - 1.0)) * 2.0 - 1.0
-                } else {
-                    0.0 // Center for single voice
-                };
-
-                // Equal power panning: sqrt((1-pan)/2) for left, sqrt((1+pan)/2) for right
-                let pan_norm = (pan + 1.0) * 0.5; // Normalize to 0..1
-                let gain_l = ((1.0 - pan_norm) * std::f32::consts::FRAC_PI_2).cos();
-                let gain_r = (pan_norm * std::f32::consts::FRAC_PI_2).cos();
-
-                sum_l += voice_smp[k] * gain_l;
-                sum_r += voice_smp[k] * gain_r;
-            }
-
-            v += LANES;
-        }
-
-        // Remainder voices (scalar)
-        for r in v..self.unison_voices {
-            let offs = self.voice_offsets[r] + detune_mod;
-            let eff_freq = base_freq * base_detune * self.semitone_ratio.powf(offs);
-            let inc = eff_freq * self.sample_rate_recip;
-            let np = (self.voice_phases[r] + inc).rem_euclid(1.0);
-            let fb = (self.voice_last_out[r] * feedback_amt) / self.feedback_divisor;
-            let lookup = (np + ext_phase_offset + fb).rem_euclid(1.0);
-            let samp = {
-                let tbl = bank.select_table(eff_freq);
-                cubic_interp(&tbl.samples, lookup)
-            };
-            self.voice_phases[r] = np;
-            self.voice_last_out[r] = samp;
-
-            // Calculate pan for this voice
-            let pan = if total_voices > 1.0 {
-                (r as f32 / (total_voices - 1.0)) * 2.0 - 1.0
+        self.pan_for = (n, width);
+        self.pan_l.clear();
+        self.pan_r.clear();
+        let total = n as f32;
+        for v in 0..n {
+            let pan = if total > 1.0 {
+                (v as f32 / (total - 1.0)) * 2.0 - 1.0
             } else {
                 0.0
             };
-
-            let pan_norm = (pan + 1.0) * 0.5;
-            let gain_l = ((1.0 - pan_norm) * std::f32::consts::FRAC_PI_2).cos();
-            let gain_r = (pan_norm * std::f32::consts::FRAC_PI_2).cos();
-
-            sum_l += samp * gain_l;
-            sum_r += samp * gain_r;
+            let pan_norm = (pan * width + 1.0) * 0.5;
+            self.pan_l
+                .push(((1.0 - pan_norm) * std::f32::consts::FRAC_PI_2).cos());
+            self.pan_r
+                .push((pan_norm * std::f32::consts::FRAC_PI_2).cos());
         }
-
-        let total_weight: f32 = self.voice_weights.iter().sum();
-        let norm = if total_weight == 0.0 {
-            1.0
-        } else {
-            1.0 / total_weight
-        };
-        (sum_l * norm * gain, sum_r * norm * gain)
     }
+
+    /// Renders samples `from..to` of every unison voice into the outputs'
+    /// running sums, voice after voice (the order the sums were always added in).
+    #[inline(never)]
+    fn render_span(
+        &mut self,
+        bank: &WavetableBank,
+        from: usize,
+        to: usize,
+        detune_fixed: bool,
+        no_feedback: bool,
+        ext_tame: bool,
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+    ) {
+        if from >= to {
+            return;
+        }
+        let n = self.unison_voices;
+        let len = to - from;
+        let base_detune = self.cent_ratio.powf(self.target_detune_cents);
+        let semitone_ln = self.semitone_ratio.ln();
+        // Voices in full groups of four (or every voice when there are fewer
+        // than four) take the `exp` form, the rest the `powf` form.
+        let grouped = if n < SIMD_WIDTH {
+            n
+        } else {
+            n - n % SIMD_WIDTH
+        };
+        let mut v = 0;
+        while v < n {
+            let exp_form = v < grouped;
+            // With feedback a voice waits for its last sample, so a group runs
+            // side by side.
+            let lanes = if !no_feedback && v + SIMD_WIDTH <= grouped {
+                SIMD_WIDTH
+            } else {
+                1
+            };
+            let freq = &self.freq_buf[from..to];
+            for (k, eff) in self.eff_buf.chunks_mut(len).take(lanes).enumerate() {
+                let offs = self.voice_offsets[v + k];
+                if detune_fixed {
+                    let o = offs + self.detune_mod_buf[from];
+                    let fac = if exp_form {
+                        (o * semitone_ln).exp()
+                    } else {
+                        self.semitone_ratio.powf(o)
+                    };
+                    for (e, &f) in eff.iter_mut().zip(freq) {
+                        *e = fac * (f * base_detune);
+                    }
+                } else {
+                    let det = &self.detune_mod_buf[from..to];
+                    for ((e, &f), &d) in eff.iter_mut().zip(freq).zip(det) {
+                        let o = offs + d;
+                        let fac = if exp_form {
+                            (o * semitone_ln).exp()
+                        } else {
+                            self.semitone_ratio.powf(o)
+                        };
+                        *e = fac * (f * base_detune);
+                    }
+                }
+            }
+            if lanes == SIMD_WIDTH {
+                self.render_fed_group(bank, v, from, to, out_l, out_r);
+                v += SIMD_WIDTH;
+                continue;
+            }
+            let eff = &self.eff_buf[..len];
+            let one_table = one_table(bank, eff);
+            let (gl, gr) = (self.pan_l[v], self.pan_r[v]);
+            let ext = &self.ext_buf[from..to];
+            let (ol, or) = (&mut out_l[from..to], &mut out_r[from..to]);
+            let sr = self.sample_rate_recip;
+            let mut phase = self.voice_phases[v];
+            if no_feedback && ext_tame && one_table.is_some() {
+                let table = one_table.unwrap();
+                let look = &mut self.look_buf[from..to];
+                for ((l, &e), &x) in look.iter_mut().zip(eff.iter()).zip(ext) {
+                    phase = wrap01(phase + e * sr);
+                    *l = phase + x;
+                }
+                self.voice_last_out[v] = lookup_block(table, look, gl, gr, ol, or);
+            } else {
+                let mut last = self.voice_last_out[v];
+                let fb_amt = &self.feedback_buf[from..to];
+                let div = self.feedback_divisor;
+                for i in 0..eff.len() {
+                    phase = wrap01(phase + eff[i] * sr);
+                    let fb = if exp_form {
+                        last * (fb_amt[i] / div)
+                    } else {
+                        (last * fb_amt[i]) / div
+                    };
+                    let table = match one_table {
+                        Some(t) => t,
+                        None => &bank.select_table(eff[i]).samples[..],
+                    };
+                    last = cubic_any(table, phase + ext[i] + fb);
+                    ol[i] += last * gl;
+                    or[i] += last * gr;
+                }
+                self.voice_last_out[v] = last;
+            }
+            self.voice_phases[v] = phase;
+            v += 1;
+        }
+    }
+
+    /// Four unison voices from `first` on with feedback, a lane each: `eff_buf` holds
+    /// their frequencies one after the other.
+    fn render_fed_group(
+        &mut self,
+        bank: &WavetableBank,
+        first: usize,
+        from: usize,
+        to: usize,
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+    ) {
+        const L: usize = SIMD_WIDTH;
+        let len = to - from;
+        let eff: [&[f32]; L] = std::array::from_fn(|k| &self.eff_buf[k * len..(k + 1) * len]);
+        let fixed: [Option<&[f32]>; L] = std::array::from_fn(|k| one_table(bank, eff[k]));
+        let mut tables: [&[f32]; L] = std::array::from_fn(|k| fixed[k].unwrap_or(&[]));
+        let every_fixed = fixed.iter().all(Option::is_some);
+        let at = |x: &[f32]| -> [f32; L] { std::array::from_fn(|k| x[first + k]) };
+        let mut phase = at(&self.voice_phases);
+        let mut last = at(&self.voice_last_out);
+        let (gl, gr) = (at(&self.pan_l), at(&self.pan_r));
+        let (ext, fb) = (&self.ext_buf[from..to], &self.feedback_buf[from..to]);
+        let (sr, div) = (self.sample_rate_recip, self.feedback_divisor);
+        for (i, (l, r)) in out_l[from..to]
+            .iter_mut()
+            .zip(&mut out_r[from..to])
+            .enumerate()
+        {
+            if !every_fixed {
+                for k in 0..L {
+                    if fixed[k].is_none() {
+                        tables[k] = &bank.select_table(eff[k][i]).samples[..];
+                    }
+                }
+            }
+            let bend = fb[i] / div;
+            for k in 0..L {
+                phase[k] += eff[k][i] * sr;
+            }
+            phase = wrap_lanes(phase);
+            let mut at = [0f32; L];
+            for k in 0..L {
+                at[k] = phase[k] + ext[i] + last[k] * bend;
+            }
+            if at.iter().any(|x| x.abs() >= 8_388_607.0) {
+                at = at.map(|x| x.rem_euclid(1.0));
+            }
+            last = read_lanes(tables, at);
+            for k in 0..L {
+                *l += last[k] * gl[k];
+                *r += last[k] * gr[k];
+            }
+        }
+        self.voice_phases[first..first + L].copy_from_slice(&phase);
+        self.voice_last_out[first..first + L].copy_from_slice(&last);
+    }
+
+    /// Renders the block in the clean quality.
+    fn render_clean(
+        &mut self,
+        size: usize,
+        modulated: impl Fn(PortId) -> bool,
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+    ) {
+        self.clean.place(
+            self.unison_voices,
+            self.smoothed_spread_cents,
+            self.tone.unison_width,
+        );
+        let controls = Controls {
+            freq: &self.freq_buf[..size],
+            tuning: self.cent_ratio.powf(self.target_detune_cents),
+            detune: modulated(PortId::DetuneMod).then_some(&self.detune_mod_buf[..size]),
+            phase: modulated(PortId::PhaseMod).then_some(&self.ext_buf[..size]),
+            feedback: &self.feedback_buf[..size],
+            sync: self.hard_sync.then_some(&self.gate_buf[..size]),
+            gain: &self.gain_buf[..size],
+        };
+        match self.clean_waves.get(self.waveform) {
+            Some(wave) => self.clean.render(wave, &controls, out_l, out_r),
+            None => self.clean.render(&Sine, &controls, out_l, out_r),
+        }
+    }
+}
+
+/// The one table that serves every frequency of `eff`, if one does.
+fn one_table<'a>(bank: &'a WavetableBank, eff: &[f32]) -> Option<&'a [f32]> {
+    let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &e in eff {
+        lo = lo.min(e);
+        hi = hi.max(e);
+    }
+    let (a, b) = (bank.select_index(lo), bank.select_index(hi));
+    (a == b).then(|| &bank.tables[a].samples[..])
 }
 
 // ------------------------------------------------------------------------------------------------------------------
 // Small helpers that didn’t fit anywhere else
 // ------------------------------------------------------------------------------------------------------------------
 
+/// `x.rem_euclid(1.0)`, with the phases a voice passes through done without
+/// the `fmodf` library call it is.
 #[inline(always)]
-fn cubic_interp(samples: &[f32], phase: f32) -> f32 {
-    let n = samples.len();
-    if n == 0 {
-        return 0.0;
+pub(crate) fn wrap01(x: f32) -> f32 {
+    if (0.0..1.0).contains(&x) {
+        x
+    } else if (1.0..2.0).contains(&x) {
+        x - 1.0
+    } else if x.abs() < 8_388_608.0 {
+        // SAFETY: |x| < 2^23 fits an i32.
+        let r = x - unsafe { x.to_int_unchecked::<i32>() } as f32;
+        if r < 0.0 {
+            r + 1.0
+        } else {
+            r
+        }
+    } else {
+        x.rem_euclid(1.0)
     }
-    let pos = phase.rem_euclid(1.0) * n as f32;
-    let i = pos.floor() as isize;
+}
+
+/// Cubic (Catmull-Rom) lookup of a cyclic table at `phase` in 0..=1.
+#[inline(always)]
+fn cubic_unit(samples: &[f32], phase: f32) -> f32 {
+    let n = samples.len();
+    let phase = if phase >= 1.0 { 0.0 } else { phase };
+    let pos = phase * n as f32;
+    // SAFETY: `phase` is in 0..1 (NaN reads as 0 through the clamp).
+    let i = unsafe { pos.max(0.0).min(8_388_608.0).to_int_unchecked::<i32>() };
     let frac = pos - i as f32;
+    let i = i as usize;
+    let p = if i >= 1 && i + 2 < n {
+        let w = &samples[i - 1..i + 3];
+        [w[0], w[1], w[2], w[3]]
+    } else {
+        let w = |j: usize| samples[j % n];
+        [w(i + n - 1), w(i), w(i + 1), w(i + 2)]
+    };
+    cubic_poly(p[0], p[1], p[2], p[3], frac)
+}
 
-    let idx = |j: isize| -> f32 { samples[((i + j).rem_euclid(n as isize)) as usize] };
+/// [`cubic_unit`] at `x.rem_euclid(1.0)` for any `x`, without a branch on
+/// where `x` lies: a modulated phase crosses the table's ends unpredictably.
+#[inline(always)]
+fn cubic_any(samples: &[f32], x: f32) -> f32 {
+    if !(x.abs() < 8_388_608.0) {
+        return cubic_unit(samples, x.rem_euclid(1.0));
+    }
+    let n = samples.len();
+    // SAFETY: |x| < 2^23 fits an i32.
+    let t = x - unsafe { x.to_int_unchecked::<i32>() } as f32;
+    // One more when negative.
+    let t = t + f32::from_bits(((t.to_bits() as i32 >> 31) as u32) & 1f32.to_bits());
+    let pos = t * n as f32;
+    // SAFETY: `t` is in 0..=1.
+    let i = unsafe { pos.to_int_unchecked::<i32>() };
+    let frac = pos - i as f32;
+    let i = i as usize;
+    let p = if i >= 1 && i + 2 < n {
+        let w = &samples[i - 1..i + 3];
+        [w[0], w[1], w[2], w[3]]
+    } else {
+        // `i == n` (a phase that rounded to 1) is the start again.
+        let w = |j: usize| samples[j % n];
+        [w(i + n - 1), w(i), w(i + 1), w(i + 2)]
+    };
+    cubic_poly(p[0], p[1], p[2], p[3], frac)
+}
 
-    let p0 = idx(-1);
-    let p1 = idx(0);
-    let p2 = idx(1);
-    let p3 = idx(2);
-
+#[inline(always)]
+fn cubic_poly(p0: f32, p1: f32, p2: f32, p3: f32, frac: f32) -> f32 {
     0.5 * ((2.0 * p1)
         + (-p0 + p2) * frac
         + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * frac * frac
         + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * frac * frac * frac)
+}
+
+/// [`wrap01`] of each lane.
+#[inline(always)]
+fn wrap_lanes<const L: usize>(x: [f32; L]) -> [f32; L] {
+    // False for a NaN too.
+    if !x.iter().all(|x| x.abs() < 8_388_608.0) {
+        return x.map(|x| x.rem_euclid(1.0));
+    }
+    let mut out = [0f32; L];
+    for k in 0..L {
+        // SAFETY: |x| < 2^23 fits an i32.
+        let t = x[k] - unsafe { x[k].to_int_unchecked::<i32>() } as f32;
+        out[k] = if t < 0.0 { t + 1.0 } else { t };
+    }
+    out
+}
+
+/// Wraps each lane's phase (|phase| < 2^23) and looks it up in the lane's table.
+#[inline(always)]
+fn read_lanes<const L: usize>(tables: [&[f32]; L], x: [f32; L]) -> [f32; L] {
+    let mut idx = [0i32; L];
+    let mut frac = [0f32; L];
+    for k in 0..L {
+        // rem_euclid(1.0), then the guard for a phase that rounds to 1.
+        let v = x[k].max(-8_388_607.0).min(8_388_607.0);
+        // SAFETY: clamped to what an i32 holds.
+        let t = v - unsafe { v.to_int_unchecked::<i32>() } as f32;
+        let t = if t < 0.0 { t + 1.0 } else { t };
+        let t = if t >= 1.0 { 0.0 } else { t };
+        let pos = t * tables[k].len() as f32;
+        // SAFETY: `t` is in 0..1 and a table has far fewer than 2^23 samples.
+        idx[k] = unsafe { pos.to_int_unchecked::<i32>() };
+        frac[k] = pos - idx[k] as f32;
+    }
+    let mut p = [[0f32; L]; 4];
+    for k in 0..L {
+        let (i, n) = (idx[k] as usize, tables[k].len());
+        if i >= 1 && i + 2 < n {
+            let w = &tables[k][i - 1..i + 3];
+            for j in 0..4 {
+                p[j][k] = w[j];
+            }
+        } else {
+            for j in 0..4 {
+                p[j][k] = tables[k][(i + n - 1 + j) % n];
+            }
+        }
+    }
+    let mut out = [0f32; L];
+    for k in 0..L {
+        out[k] = cubic_poly(p[0][k], p[1][k], p[2][k], p[3][k], frac[k]);
+    }
+    out
+}
+
+/// Wraps each phase of `look` (|phase| < 2^23), looks it up in `table` and
+/// adds it, panned, to the outputs. Returns the last sample.
+#[inline(always)]
+fn lookup_block(
+    table: &[f32],
+    look: &[f32],
+    gl: f32,
+    gr: f32,
+    ol: &mut [f32],
+    or: &mut [f32],
+) -> f32 {
+    const L: usize = 4;
+    let mut last = 0.0;
+    let whole = look.len() - look.len() % L;
+    for ((x, l), r) in look[..whole]
+        .chunks_exact(L)
+        .zip(ol[..whole].chunks_exact_mut(L))
+        .zip(or[..whole].chunks_exact_mut(L))
+    {
+        let s = read_lanes([table; L], [x[0], x[1], x[2], x[3]]);
+        for k in 0..L {
+            l[k] += s[k] * gl;
+            r[k] += s[k] * gr;
+        }
+        last = s[L - 1];
+    }
+    for i in whole..look.len() {
+        last = cubic_unit(table, wrap01(look[i]));
+        ol[i] += last * gl;
+        or[i] += last * gr;
+    }
+    last
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -576,29 +894,54 @@ impl AudioNode for AnalogOscillator {
         self.smoothed_feedback += alpha * (self.target_feedback - self.smoothed_feedback);
         self.smoothed_phase_mod_amount +=
             alpha * (self.target_phase_mod_amount - self.smoothed_phase_mod_amount);
-        let prev_spread = self.smoothed_spread_cents;
+        let spread_before = self.smoothed_spread_cents;
         self.smoothed_spread_cents +=
             alpha * (self.target_spread_cents - self.smoothed_spread_cents);
-        if (self.smoothed_spread_cents - prev_spread).abs() > 0.5 {
+        if (self.smoothed_spread_cents - spread_before).abs() > 0.5
+            || (self.follow_spread && self.smoothed_spread_cents != self.offsets_spread)
+        {
             self.recalc_voice_offsets();
         }
 
         // --- 2) modulation helpers ---------------------------------------------------------------------------
-        let mut scratch = |port: PortId, base: f32, target: &mut [f32]| {
-            self.mod_add[..buffer_size].fill(0.0);
-            self.mod_mul[..buffer_size].fill(1.0);
-            if let Some(srcs) = inputs.get(&port) {
-                if !srcs.is_empty() {
-                    Self::accumulate_modulations_inplace(
-                        buffer_size,
-                        Some(srcs),
-                        &mut self.mod_add,
-                        &mut self.mod_mul,
-                    );
+        let settings = [
+            self.target_gain,
+            self.target_feedback,
+            self.target_phase_mod_amount,
+        ];
+        let before = self.last_settings.replace(settings).unwrap_or(settings);
+        let from = |i: usize, range: f32| {
+            // Blocks too short to take a setting over at once smooth it already.
+            let whole = alpha >= 1.0;
+            whole.then(|| glide_from(before[i], settings[i], range))?
+        };
+        let mut scratch = |port: PortId, from: Option<f32>, base: f32, target: &mut [f32]| {
+            let target = &mut target[..buffer_size];
+            let sources = inputs.get(&port).filter(|s| !s.is_empty());
+            if let Some(from) = from {
+                glide(target, from, base);
+            }
+            if sources.is_none() {
+                if from.is_none() {
+                    target.fill(base);
                 }
+                return;
+            }
+            Self::accumulate_modulations_inplace(
+                buffer_size,
+                sources,
+                &mut self.mod_add,
+                &mut self.mod_mul,
+            );
+            if from.is_some() {
+                let moved = self.mod_add.iter().zip(&self.mod_mul);
+                for (t, (add, mul)) in target.iter_mut().zip(moved) {
+                    *t = (*t + add) * mul;
+                }
+                return;
             }
             Self::combine_modulation_inplace(
-                &mut target[..buffer_size],
+                target,
                 buffer_size,
                 base,
                 &self.mod_add,
@@ -606,19 +949,26 @@ impl AudioNode for AnalogOscillator {
             );
         };
 
-        scratch(PortId::PhaseMod, 0.0, &mut self.phase_mod_buf);
+        scratch(PortId::PhaseMod, None, 0.0, &mut self.phase_mod_buf);
         scratch(
             PortId::ModIndex,
+            from(2, 30.0),
             self.smoothed_phase_mod_amount,
             &mut self.mod_index_buf,
         );
-        scratch(PortId::GainMod, self.smoothed_gain, &mut self.gain_buf);
+        scratch(
+            PortId::GainMod,
+            from(0, 1.0),
+            self.smoothed_gain,
+            &mut self.gain_buf,
+        );
         scratch(
             PortId::FeedbackMod,
+            from(1, 1.0),
             self.smoothed_feedback,
             &mut self.feedback_buf,
         );
-        scratch(PortId::DetuneMod, 0.0, &mut self.detune_mod_buf);
+        scratch(PortId::DetuneMod, None, 0.0, &mut self.detune_mod_buf);
 
         // gate
         self.gate_buf[..buffer_size].fill(0.0);
@@ -686,11 +1036,8 @@ impl AudioNode for AnalogOscillator {
         // --- 3) run voices -------------------------------------------------------------------------------
         let bank = match self.wavetable_banks.get(&self.waveform) {
             Some(b) => b.clone(),
+            // A custom waveform has no table: silence (nothing to print from here).
             None => {
-                #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
-                console::error_1(&format!("Wavetable bank missing for {:?}", self.waveform).into());
-                #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
-                eprintln!("Wavetable bank missing for {:?}", self.waveform);
                 if let Some(o) = outputs.get_mut(&PortId::AudioOutput0) {
                     o[..buffer_size].fill(0.0);
                 }
@@ -709,30 +1056,115 @@ impl AudioNode for AnalogOscillator {
             o[..buffer_size].fill(0.0);
         }
 
-        // Process audio
-        for i in 0..buffer_size {
-            self.check_gate(self.gate_buf[i]);
-            let freq = self.freq_buf[i];
-            let (sample_l, sample_r) = if self.unison_voices == 1 {
-                // Fast path: pretend SIMD‑width 1 so we reuse the same function.
-                self.process_simd::<1>(i, &bank, freq)
-            } else if self.unison_voices >= SIMD_WIDTH {
-                self.process_simd::<SIMD_WIDTH>(i, &bank, freq)
-            } else {
-                // fewer than 4 voices but more than 1 → fall back to scalar remainder code
-                self.process_simd::<1>(i, &bank, freq)
-            };
+        // The phase every voice reads ahead of its own (the phase modulation),
+        // in cycles.
+        let mut tame = true;
+        {
+            let two_pi_recip = self.two_pi_recip;
+            let mut most = 0.0f32;
+            for ((x, &p), &m) in self.ext_buf[..buffer_size]
+                .iter_mut()
+                .zip(&self.phase_mod_buf[..buffer_size])
+                .zip(&self.mod_index_buf[..buffer_size])
+            {
+                *x = (p * m) * two_pi_recip;
+                most = most.max(x.abs());
+            }
+            tame &= most < 1.0e6 && self.ext_buf[..buffer_size].iter().all(|x| x.is_finite());
+        }
+        let unmodulated = |port: PortId| inputs.get(&port).is_none_or(|sources| sources.is_empty());
+        let detune_fixed = unmodulated(PortId::DetuneMod);
+        let no_feedback = self.feedback_buf[..buffer_size].iter().all(|&f| f == 0.0);
+        self.update_pans();
 
-            if let Some(o) = outputs.get_mut(&PortId::AudioOutput0) {
-                o[i] = sample_l;
+        let [out0, out1] = outputs.get_disjoint_mut([&PortId::AudioOutput0, &PortId::AudioOutput1]);
+        // A host may take one side only: the other goes to a spare buffer.
+        let mut spare = std::mem::take(&mut self.spare_buf);
+        if out0.is_none() || out1.is_none() {
+            spare.clear();
+            spare.resize(buffer_size, 0.0);
+        }
+        let (out_l, out_r) = match (out0, out1) {
+            (Some(l), Some(r)) => (&mut l[..], &mut r[..]),
+            (Some(l), None) => (&mut l[..], &mut spare[..]),
+            (None, Some(r)) => (&mut spare[..], &mut r[..]),
+            (None, None) => return,
+        };
+        let (out_l, out_r) = (&mut out_l[..buffer_size], &mut out_r[..buffer_size]);
+
+        if self.tone.quality != 0 {
+            self.render_clean(buffer_size, |port| !unmodulated(port), out_l, out_r);
+            self.spare_buf = spare;
+            return;
+        }
+
+        // Hard sync restarts every phase where the gate opens: the block is
+        // rendered in the spans between those samples.
+        let mut from = 0;
+        if self.hard_sync {
+            for i in 0..buffer_size {
+                let gate = self.gate_buf[i];
+                if gate > 0.0 && self.last_gate_val <= 0.0 {
+                    self.render_span(
+                        &bank,
+                        from,
+                        i,
+                        detune_fixed,
+                        no_feedback,
+                        tame,
+                        out_l,
+                        out_r,
+                    );
+                    for ph in &mut self.voice_phases {
+                        *ph = 0.0;
+                    }
+                    from = i;
+                }
+                self.last_gate_val = gate;
             }
-            if let Some(o) = outputs.get_mut(&PortId::AudioOutput1) {
-                o[i] = sample_r;
-            }
+        } else if buffer_size > 0 {
+            self.last_gate_val = self.gate_buf[buffer_size - 1];
+        }
+        self.render_span(
+            &bank,
+            from,
+            buffer_size,
+            detune_fixed,
+            no_feedback,
+            tame,
+            out_l,
+            out_r,
+        );
+
+        let total_weight: f32 = self.voice_weights.iter().sum();
+        let norm = if total_weight == 0.0 {
+            1.0
+        } else {
+            1.0 / total_weight
+        };
+        for ((l, r), &gain) in out_l
+            .iter_mut()
+            .zip(out_r)
+            .zip(&self.gain_buf[..buffer_size])
+        {
+            *l = *l * norm * gain;
+            *r = *r * norm * gain;
+        }
+        self.spare_buf = spare;
+        // A frequency or a modulation that was no number must not stay.
+        let states = self.voice_phases.iter().chain(&self.voice_last_out);
+        if !states.copied().all(f32::is_finite) {
+            self.voice_phases.fill(0.0);
+            self.voice_last_out.fill(0.0);
         }
     }
 
+    fn is_endless(&self) -> bool {
+        true
+    }
+
     fn reset(&mut self) {
+        self.clean.reset();
         self.last_gate_val = 0.0;
         for p in &mut self.voice_phases {
             *p = 0.0;
