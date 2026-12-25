@@ -9,7 +9,8 @@
 //!
 //! Singers hear each other: where the lowest partials of a few voices would meet or cancel,
 //! the group evens that out. With `lead` one stands in front, `onset` puts a soft consonant
-//! before the vowel, and `track` lets the throat go with the note, as in a machine.
+//! before the vowel, `track` lets the throat go with the note, as in a machine, and `shine`
+//! brings out what lies above the lowest two formants.
 //!
 //! `effort` is the voice's colour, not its level: soft, the cords hardly touch, the wave is
 //! round and there is more breath; loud, they snap shut and the upper partials come out.
@@ -24,7 +25,7 @@ use cubed_simd::f32x4;
 use self::kernel::{total, Course, Memory, LANES};
 use self::people::People;
 use self::throat::Vowel;
-use super::kit::{Edge, Gate, Lane, Pitch, Rng};
+use super::kit::{exp2, Edge, Gate, Lane, Pitch, Rng};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
@@ -53,6 +54,7 @@ const TUNE: usize = 21;
 const LEAD: usize = 22;
 const TRACK: usize = 23;
 const ONSET: usize = 24;
+const SHINE: usize = 25;
 
 /// The most singers.
 const MAX: usize = 12;
@@ -95,6 +97,8 @@ struct Now {
     effort: f32,
     breath: f32,
     vibrato: f32,
+    /// What lies above the lowest two formants, times this.
+    shine: f32,
 }
 
 pub struct Singers {
@@ -105,6 +109,7 @@ pub struct Singers {
     effort: Lane,
     breath: Lane,
     vibrato: Lane,
+    shine: Lane,
     gain: Lane,
     gate: Gate,
     rng: Rng,
@@ -135,7 +140,7 @@ impl VoiceModule for Singers {
             modulated(PortId::ParamMod1, "Vowel"),
             modulated(PortId::ParamMod2, "Effort"),
             modulated(PortId::ParamMod3, "Vibrato"),
-            modulated(PortId::ParamMod4, "Breath"),
+            modulated(PortId::ParamMod4, "Shine"),
             modulated(PortId::GainMod, "Gain"),
         ],
         &[
@@ -150,7 +155,7 @@ impl VoiceModule for Singers {
             ParamSpec::float("voice", "Voice (bass to soprano)", 0.0, 1.0, 0.5),
             ParamSpec::float("follow", "Men low, women high", 0.0, 1.0, 0.5),
             ParamSpec::float("effort", "Effort", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod2),
-            ParamSpec::float("breath", "Breath", 0.0, 1.0, 0.2).modulated_by(PortId::ParamMod4),
+            ParamSpec::float("breath", "Breath", 0.0, 1.0, 0.2),
             ParamSpec::float("vibrato", "Vibrato", 0.0, 100.0, 25.0)
                 .unit("cents")
                 .modulated_by(PortId::ParamMod3),
@@ -177,6 +182,9 @@ impl VoiceModule for Singers {
             ParamSpec::float("lead", "One in front", 0.0, 1.0, 0.0),
             ParamSpec::float("track", "Throat follows the note", 0.0, 1.0, 0.0),
             ParamSpec::float("onset", "A soft d before it", 0.0, 1.0, 0.0),
+            ParamSpec::float("shine", "Shine", -12.0, 18.0, 0.0)
+                .unit("dB")
+                .modulated_by(PortId::ParamMod4),
         ],
     );
 
@@ -193,6 +201,7 @@ impl VoiceModule for Singers {
             effort: lane(EFFORT),
             breath: lane(BREATH),
             vibrato: lane(VIBRATO),
+            shine: lane(SHINE),
             gain: lane(GAIN),
             gate: Gate::default(),
             people: People::new(&mut rng),
@@ -235,6 +244,7 @@ impl VoiceModule for Singers {
             LEAD => settings.lead = value,
             TRACK => settings.track = value,
             ONSET => settings.onset = value,
+            SHINE => self.shine.set(value),
             _ => {}
         }
     }
@@ -248,6 +258,7 @@ impl VoiceModule for Singers {
             &mut self.effort,
             &mut self.breath,
             &mut self.vibrato,
+            &mut self.shine,
         ] {
             lane.fill(inputs, frames);
         }
@@ -279,6 +290,11 @@ impl VoiceModule for Singers {
         }
     }
 
+    /// Until the last of them has breathed out: the engine would cut them off before.
+    fn keeps_sounding(&self) -> bool {
+        self.singing && self.people.are_leaving()
+    }
+
     fn reset(&mut self) {
         self.gate.reset();
         self.singing = false;
@@ -290,6 +306,7 @@ impl VoiceModule for Singers {
             &mut self.effort,
             &mut self.breath,
             &mut self.vibrato,
+            &mut self.shine,
             &mut self.gain,
         ] {
             lane.snap();
@@ -347,6 +364,7 @@ impl Singers {
             effort: self.effort.at(at),
             breath: self.breath.at(at),
             vibrato: self.vibrato.at(at),
+            shine: exp2(self.shine.at(at) * (std::f32::consts::LOG2_10 / 20.0)),
         };
         self.from = self.to;
         let (settings, rng) = (&self.settings, &mut self.rng);
@@ -645,6 +663,115 @@ mod tests {
         assert!(with > without + 6.0, "{with} dB against {without}");
         let (with, without) = (bright(1.0, 0.5), bright(0.0, 0.5));
         assert!((with - without).abs() < 1.0, "{with} dB against {without}");
+    }
+
+    /// However high the note, its fundamental is there from the beginning.
+    #[test]
+    fn a_soft_d_does_not_swallow_a_high_note() {
+        for hz in [392.0, 659.3, 1_046.5] {
+            let early = |onset: f32| {
+                let set = [STILL, &[(VOWEL, 4.0), (ONSET, onset), (ATTACK, 0.01)]].concat();
+                let [left, _] = sing(48_000.0, hz, &set, 0.6, 0.0);
+                db(rms(&left[960..2_400]) / rms(&left[19_200..28_800]))
+            };
+            let (with, without) = (early(1.0), early(0.0));
+            assert!(with > without - 0.5, "{hz} Hz: {with} dB against {without}");
+        }
+    }
+
+    /// It lifts what is above the vowel, and the note is as loud as it was.
+    #[test]
+    fn shine_is_heard_above_the_vowel() {
+        for vowel in [2.0, 4.0] {
+            let at = |shine: f32| {
+                let set = [(VOWEL, vowel), (SHINE, shine)];
+                let x = still(48_000.0, 220.0, &set);
+                let low = between(&x, 48_000.0, 220.0, 0.0, 900.0);
+                let high = between(&x, 48_000.0, 220.0, 2_500.0, 6_000.0);
+                (high - low, db(rms(&x)))
+            };
+            let (plain, shining) = (at(0.0), at(9.0));
+            let more = shining.0 - plain.0;
+            assert!((5.0..10.0).contains(&more), "{vowel}: {more} dB more");
+            assert!(
+                (shining.1 - plain.1).abs() < 1.5,
+                "{vowel}: {plain:?} {shining:?}"
+            );
+        }
+    }
+
+    /// The host asks: it would end a voice at -80 dB, which is heard after a soft note.
+    #[test]
+    fn they_say_when_they_have_breathed_out() {
+        let mut node = VoiceNode::<Singers>::new(&Context {
+            sample_rate: 48_000.0,
+            block_size: BLOCK,
+            seed: 3,
+        });
+        ModuleNode::set_param(&mut node, RELEASE, 0.5);
+        AudioNode::reset(&mut node);
+        let mut block = |on: f32| {
+            let (hz, gate) = ([220.0; BLOCK], [on; BLOCK]);
+            let source = |buffer| {
+                [ModulationSource {
+                    buffer,
+                    amount: 1.0,
+                    mod_type: ModulationType::Additive,
+                    transformation: ModulationTransformation::None,
+                }]
+            };
+            let (hz, gate) = (source(&hz[..]), source(&gate[..]));
+            let mut inputs = Inputs::new();
+            inputs.insert(PortId::GlobalFrequency, &hz);
+            inputs.insert(PortId::CombinedGate, &gate);
+            let mut left = [0.0; BLOCK];
+            let mut outputs = Outputs::new();
+            outputs.insert(PortId::AudioOutput0, &mut left);
+            node.process(&inputs, &mut outputs, BLOCK);
+            drop(outputs);
+            (AudioNode::keeps_sounding(&node), rms(&left))
+        };
+        assert!(!block(0.0).0, "before the first note");
+        for _ in 0..200 {
+            assert!(!block(1.0).0, "while the key is down the gate says so");
+        }
+        let (mut blocks, mut last) = (0, 1.0);
+        loop {
+            let (more, level) = block(0.0);
+            if !more {
+                break;
+            }
+            (blocks, last) = (blocks + 1, level);
+            assert!(blocks < 1_000, "they never end");
+        }
+        // 0.5 s to -80 dB are 187 blocks.
+        assert!((100..260).contains(&blocks), "{blocks} blocks");
+        assert!(last < 1e-5, "cut off at {last}");
+        assert_eq!(block(0.0).1, 0.0);
+    }
+
+    /// Settings nobody would choose, all of them at once and anew for every note.
+    #[test]
+    fn any_settings_are_bounded() {
+        let mut rng = Rng::new(11);
+        for round in 0..400 {
+            let rate = [8_000.0, 22_050.0, 48_000.0, 192_000.0][round % 4];
+            let set: Vec<(usize, f32)> = (1..<Singers as VoiceModule>::SPEC.params.len())
+                .filter(|index| *index != GAIN)
+                .map(|index| {
+                    let p = &<Singers as VoiceModule>::SPEC.params[index];
+                    let part = [0.0, 1.0, rng.unit()][rng.next_u32() as usize % 3];
+                    (index, (p.min + (p.max - p.min) * part as f64) as f32)
+                })
+                .collect();
+            let hz = [8.0, 27.5, 440.0, 4_186.0, 12_000.0][rng.next_u32() as usize % 5];
+            let out = sing(rate, hz, &set, 0.12, 0.05);
+            let most = out.iter().flatten().fold(0.0f32, |most, x| {
+                assert!(x.is_finite(), "{rate} {hz} {set:?}");
+                most.max(x.abs())
+            });
+            assert!(most < 64.0, "{most} at {rate}, {hz} Hz: {set:?}");
+        }
     }
 
     #[test]
