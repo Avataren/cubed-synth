@@ -26,6 +26,8 @@ const OPEN: f32 = 0.2;
 const HARD: f32 = 0.16;
 /// And how much harder the stick gets.
 const TOUCH: f32 = 0.3;
+/// And a plate's brightness: half as much again as its own setting goes either way.
+const SHINE: f32 = 0.5;
 /// How far a hand can move the pitch of a slide, in semitones.
 const BEND: f32 = 24.0;
 
@@ -116,6 +118,15 @@ fn slide() -> Patch {
     p
 }
 
+/// A cymbal, by itself: the plates have a node of their own.
+fn metal() -> Patch {
+    let mut p = Patch::new("drum_metal");
+    let plate = p.add("metal", "Plate", json!({"velocity": 0.0, "gain": 1.0}));
+    p.knob(knob::BRIGHTNESS, &plate, PortId::ParamMod2, By::Add, SHINE);
+    p.out(&plate, 1.0);
+    p
+}
+
 /// A drum as the text of its kit has it.
 #[derive(Clone)]
 struct Drum {
@@ -180,6 +191,7 @@ impl Drum {
 fn setting(node: &str, key: &str, text: &str) -> Value {
     let kind = match node {
         "Drum" | "Top" => "percussion",
+        "Plate" => "metal",
         "Air" => "zdf_filter",
         "Bend" => "stages",
         "Skins" => "drum",
@@ -198,6 +210,7 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
     let octaves = (param.max / param.min).log2();
     let half = |amount: f32| (0.5 * amount as f64 * octaves).exp2();
     let rest = match key {
+        "brightness" if node == "Plate" => value - 0.5 * SHINE as f64,
         "noise_color" | "metal_color" => value / half(BRIGHT),
         "slap_color" | "click_color" | "wires_color" if kind == "drum" => value / half(BRIGHT),
         "hardness" if kind == "drum" => value - 0.5 * TOUCH as f64,
@@ -212,7 +225,14 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
 }
 
 pub fn add(bank: &mut Bank) {
-    for patch in [one(), pair(), two(), skins("drum_skins").0, slide()] {
+    for patch in [
+        one(),
+        pair(),
+        two(),
+        skins("drum_skins").0,
+        slide(),
+        metal(),
+    ] {
         bank.patch(patch);
     }
     let mut drums: Vec<Drum> = Vec::new();

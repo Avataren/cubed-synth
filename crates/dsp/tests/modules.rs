@@ -288,6 +288,7 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "modal",
         "percussion",
         "drum",
+        "metal",
         "blown_bowed",
         "va_oscillator",
         "spectral_pad",

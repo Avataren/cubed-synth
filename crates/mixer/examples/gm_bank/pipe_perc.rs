@@ -10,7 +10,7 @@ pub fn add(bank: &mut Bank) {
     pipes(bank);
     struck(bank);
     let patch = bank.patch(reverse_cymbal());
-    bank.program(json!({"program": 119, "patch": patch, "gain": 0.2, "polyphony": 6}));
+    bank.program(json!({"program": 119, "patch": patch, "gain": 0.32, "polyphony": 6}));
 }
 
 // ---- Pipes
@@ -372,30 +372,34 @@ fn stroke(name: &str, settings: Value) -> (Patch, Node) {
     (p, hit)
 }
 
-fn struck(bank: &mut Bank) {
-    // A small bell is never quite round: its strongest partials are pairs that beat.
-    let bell = bank.patch(rings(
-        "tinkle_bell",
-        [
-            ring(1.0, 98.0, 99, 30, 1.0, 7.0),
-            ring(1.0045, 80.0, 99, 30, 1.0, 7.0),
-            ring(2.88, 79.0, 99, 33, 2.0, 7.0),
-            ring(5.46, 95.0, 99, 36, 2.0, 7.0),
-            ring(5.475, 82.0, 99, 36, 2.0, 7.0),
-            ring(9.44, 84.0, 99, 36, 3.0, 7.0),
-        ],
-    ));
-    strikes(bank, 112, &bell, 0.9, 8);
-
-    let (mut agogo, hit) = stroke(
-        "agogo",
-        json!({"tone_type": "Bell", "tone_freq": 440.0, "tone_mix": 0.6, "tone_decay": 0.7, "sweep": 0.0,
-            "click": 0.3, "click_color": 8000.0, "noise_level": 0.5, "noise_color": 2800.0,
-            "noise_decay": 0.25, "drive": 0.36, "keytrack": 1.0}),
+/// A piece of metal that follows the key.
+fn metal(name: &str, settings: Value) -> Patch {
+    let mut p = Patch::new(name);
+    let plate = p.add("metal", "Metal", settings);
+    p.set(
+        &plate,
+        json!({"keytrack": 1.0, "velocity": 0.0, "vel_tone": 0.55, "gain": 1.0}),
     );
-    felt(&mut agogo, &hit, 11000.0, 0.3);
-    let agogo = bank.patch(agogo);
-    strikes(bank, 113, &agogo, 0.55, 6);
+    p.knob(knob::BRIGHTNESS, &plate, ParamMod2, By::Add, 0.5);
+    p.out(&plate, 1.0);
+    p
+}
+
+fn struck(bank: &mut Bank) {
+    // A small bell is never quite round: its tones are pairs that beat.
+    let bell = bank.patch(metal(
+        "tinkle_bell",
+        json!({"kind": "Small bell", "size": 1.0, "strike": 0.5, "decay": 4.0, "stick": 0.35,
+            "stick_color": 6000.0, "width": 0.3}),
+    ));
+    strikes(bank, 112, &bell, 0.165, 8);
+
+    let agogo = bank.patch(metal(
+        "agogo",
+        json!({"kind": "Agogo", "size": 0.5, "strike": 1.0, "decay": 0.7, "stick": 0.4,
+            "stick_color": 5000.0, "width": 0.2}),
+    ));
+    strikes(bank, 113, &agogo, 0.75, 6);
 
     // The octave and its double are fed by the note and swell after it.
     let pan = bank.patch(rings(
@@ -565,23 +569,12 @@ fn more(bank: &mut Bank, number: u8, n: u8, name: &str, patch: &str, gain: f32, 
     );
 }
 
-/// A cymbal played backwards: it grows for more than a second and is cut off at its
-/// loudest, sooner on higher keys.
+/// A cymbal played backwards: it grows for a second or more and is cut off at its
+/// loudest, sooner on higher keys, as a tape that runs faster has it.
 fn reverse_cymbal() -> Patch {
-    let mut p = Patch::new("reverse_cymbal");
-    let metal = p.add("percussion", "Metal", json!({
-        "tone_level": 0.0, "click": 0.0, "metal_level": 1.0, "metal_type": "Cymbal", "metal_freq": 240.0,
-        "metal_spread": 0.63, "metal_damp": 0.37, "metal_color": 1450.0, "play": "Held", "width": 0.6, "keytrack": 0.42,
-        "velocity": 0.0, "vel_tone": 0.4, "gain": 1.0}));
-    // An octave either way.
-    p.knob(knob::BRIGHTNESS, &metal, ParamMod2, By::Add, 0.32);
-    p.out(&metal, 1.0);
-    let swell = p.amp(
-        "Swell",
-        json!({"attack": 1.47, "attackCurve": 0.4, "decay": 0.04, "sustain": 0.0, "release": 0.05}),
-    );
-    // Seconds an octave.
-    let key = p.add("performance", "Key", json!({"human": 0.0}));
-    p.connect((&key, AudioOutput2), (&swell, AttackMod), By::Add, -0.22, 0);
-    p
+    metal(
+        "reverse_cymbal",
+        json!({"kind": "Crash", "size": 1.0, "swell": 2.0, "decay": 0.2, "stick": 0.0,
+            "play": "Damped", "damp_time": 0.08, "width": 0.6}),
+    )
 }

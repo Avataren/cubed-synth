@@ -43,6 +43,7 @@ mod formant;
 mod harmonic;
 pub mod kit;
 mod lines;
+mod metal;
 mod modal;
 mod motion;
 mod nature;
@@ -94,6 +95,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<percussion::Percussion>(),
     Module::voice::<stages::Stages>(),
     Module::voice::<drum::Drum>(),
+    Module::voice::<metal::Metal>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
