@@ -51,7 +51,7 @@ fn patches(bank: &mut Bank) {
     plain(
         bank,
         "brass_trombone",
-        json!({"tube": 2.9, "bore": 0.8, "bell": 1.05, "cup": 0.4, "lips": 0.38, "brightness": 0.78,
+        json!({"tube": 2.9, "bore": 0.6, "bell": 0.88, "cup": 0.4, "lips": 0.31, "brightness": 0.62,
             "breath": 0.12, "attack": 0.03, "tongue": 0.7, "search": 0.3, "release": 0.1}),
     );
     plain(
@@ -91,7 +91,7 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 57, "patch": "brass_trombone", "gain": 0.437, "dynamics": 0.5,
+        json!({"program": 57, "patch": "brass_trombone", "gain": 0.49, "dynamics": 0.4,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 5, "delay": 0.6}}),
         json!({}),
     );
@@ -103,7 +103,7 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 59, "patch": "brass_muted", "gain": 0.863, "dynamics": 0.55,
+        json!({"program": 59, "patch": "brass_muted", "gain": 0.82, "dynamics": 0.55,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 8, "delay": 0.4}}),
         json!({}),
     );
@@ -115,7 +115,7 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 0.368, "dynamics": 0.15}),
+        json!({"program": 61, "patch": "brass_section", "gain": 0.36, "dynamics": 0.15}),
         json!({}),
     );
 }
