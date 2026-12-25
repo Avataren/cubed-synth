@@ -137,7 +137,7 @@ impl VoiceModule for Brass {
             modulated(PortId::ParamMod1, "Pressure"),
             modulated(PortId::ParamMod2, "Brightness"),
             modulated(PortId::ParamMod3, "Breath"),
-            modulated(PortId::ParamMod4, "Closed"),
+            modulated(PortId::ParamMod4, "Mute closed"),
             modulated(PortId::ModIndex, "Vibrato"),
             modulated(PortId::EnvelopeMod, "Flutter"),
             modulated(PortId::FeedbackMod, "Growl"),
@@ -149,7 +149,7 @@ impl VoiceModule for Brass {
         &[
             ParamSpec::boolean("active", "Active", true),
             ParamSpec::float("pressure", "Pressure", 0.0, 1.0, 0.6).modulated_by(PortId::ParamMod1),
-            ParamSpec::float("vel_pressure", "Velocity", 0.0, 1.0, 0.7),
+            ParamSpec::float("vel_pressure", "Velocity to pressure", 0.0, 1.0, 0.7),
             ParamSpec::float("tube", "Tube length", 0.3, 18.0, 1.48)
                 .unit("m")
                 .log(),
@@ -166,7 +166,7 @@ impl VoiceModule for Brass {
                 .unit("s")
                 .log(),
             ParamSpec::float("tongue", "Tongue", 0.0, 1.0, 0.6),
-            ParamSpec::float("search", "Search", 0.0, 1.0, 0.4),
+            ParamSpec::float("search", "Search for the pitch", 0.0, 1.0, 0.4),
             ParamSpec::float("slur", "Slur", 0.0, 1.0, 0.06).unit("s"),
             ParamSpec::float("release", "Release", 0.01, 3.0, 0.12)
                 .unit("s")
@@ -180,9 +180,10 @@ impl VoiceModule for Brass {
             ParamSpec::float("vibrato_delay", "Vibrato delay", 0.0, 3.0, 0.4).unit("s"),
             ParamSpec::float("flutter", "Flutter", 0.0, 1.0, 0.0).modulated_by(PortId::EnvelopeMod),
             ParamSpec::float("growl", "Growl", 0.0, 1.0, 0.0).modulated_by(PortId::FeedbackMod),
-            ParamSpec::float("voice", "Voice", -36.0, 36.0, -5.0).unit("st"),
+            ParamSpec::float("voice", "Growl voice", -36.0, 36.0, -5.0).unit("st"),
             ParamSpec::enumeration("mute", "Mute", &MUTES, 0),
-            ParamSpec::float("closed", "Closed", 0.0, 1.0, 1.0).modulated_by(PortId::ParamMod4),
+            ParamSpec::float("closed", "Mute closed", 0.0, 1.0, 1.0)
+                .modulated_by(PortId::ParamMod4),
             ParamSpec::int("players", "Players", 1.0, PLAYERS as f64, 1.0),
             ParamSpec::float("spread", "Spread", 0.0, 1.0, 0.5),
             ParamSpec::enumeration("parts", "Parts", &["Unison", "Two sizes", "Octaves"], 0),

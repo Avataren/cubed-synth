@@ -13259,7 +13259,7 @@
           "default_modulation": "additive",
           "id": 31,
           "kind": "control",
-          "label": "Closed",
+          "label": "Mute closed",
           "modulatable": true,
           "port": "ParamMod4",
           "system": false
@@ -13330,7 +13330,7 @@
           "default": 0.7,
           "key": "vel_pressure",
           "kind": "float",
-          "label": "Velocity",
+          "label": "Velocity to pressure",
           "max": 1,
           "min": 0
         },
@@ -13435,7 +13435,7 @@
           "default": 0.4,
           "key": "search",
           "kind": "float",
-          "label": "Search",
+          "label": "Search for the pitch",
           "max": 1,
           "min": 0
         },
@@ -13523,7 +13523,7 @@
           "default": -5,
           "key": "voice",
           "kind": "float",
-          "label": "Voice",
+          "label": "Growl voice",
           "max": 36,
           "min": -36,
           "unit": "st"
@@ -13550,7 +13550,7 @@
           "default": 1,
           "key": "closed",
           "kind": "float",
-          "label": "Closed",
+          "label": "Mute closed",
           "max": 1,
           "min": 0,
           "modulated_by": "ParamMod4"
@@ -13828,7 +13828,7 @@
           "default": 0.15,
           "key": "throat",
           "kind": "float",
-          "label": "Throat",
+          "label": "Bore at the reed",
           "max": 1,
           "min": 0
         },
@@ -13870,7 +13870,7 @@
           "default": 0.3,
           "key": "facing",
           "kind": "float",
-          "label": "Turned to you",
+          "label": "In front of the bell",
           "max": 1,
           "min": 0
         },
@@ -14016,7 +14016,7 @@
           "default": 0,
           "key": "stops",
           "kind": "enum",
-          "label": "Their octaves",
+          "label": "Free reeds' octaves",
           "options": [
             "Unison",
             "Unison and octave",
@@ -14031,7 +14031,7 @@
           "default": 8,
           "key": "beating",
           "kind": "float",
-          "label": "Beating",
+          "label": "Free reeds' beating",
           "max": 50,
           "min": 0,
           "unit": "cents"

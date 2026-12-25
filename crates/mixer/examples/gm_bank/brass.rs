@@ -126,7 +126,7 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 0.35, "dynamics": 0.15}),
+        json!({"program": 61, "patch": "brass_section", "gain": 0.373, "dynamics": 0.4}),
         json!({}),
     );
 }
@@ -159,8 +159,8 @@ fn variations(bank: &mut Bank) {
         json!({"bore": 0.25, "bell": 2.1, "cup": 0.8, "brightness": 0.14, "attack": 0.07,
             "tongue": 0.35}),
     );
-    let mut octaves = other(61, 8, 1, "Brass in Octaves", "brass_section", 0.36, 0.0);
-    octaves["dynamics"] = json!(0.0);
+    let mut octaves = other(61, 8, 1, "Brass in Octaves", "brass_section", 0.385, 0.0);
+    octaves["dynamics"] = json!(0.12);
     program(bank, octaves, json!({"parts": 2, "bell": 0.72}));
     let own = |number: u32, n: u32, name: &str, patch: &str, gain: f64, vibrato: Value| {
         json!({"program": number, "bank": n, "name": name, "patch": patch, "gain": gain,

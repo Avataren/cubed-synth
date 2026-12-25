@@ -147,14 +147,14 @@ impl VoiceModule for Reed {
             ParamSpec::float("lip", "Lip", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod2),
             ParamSpec::float("strength", "Reed strength", 0.0, 1.0, 0.3),
             ParamSpec::float("bore", "Cylinder to cone", 0.0, 1.0, 1.0),
-            ParamSpec::float("throat", "Throat", 0.0, 1.0, 0.15),
+            ParamSpec::float("throat", "Bore at the reed", 0.0, 1.0, 0.15),
             ParamSpec::float("chamber", "Mouthpiece chamber", 0.0, 1.0, 0.6),
             ParamSpec::float("holes", "Tone holes", 200.0, 8000.0, 1350.0)
                 .unit("Hz")
                 .log()
                 .modulated_by(PortId::CutoffMod),
             ParamSpec::float("bell", "Bell", 0.0, 1.0, 0.7),
-            ParamSpec::float("facing", "Turned to you", 0.0, 1.0, 0.3),
+            ParamSpec::float("facing", "In front of the bell", 0.0, 1.0, 0.3),
             ParamSpec::int("lowest", "Lowest key", 12.0, 96.0, 58.0),
             ParamSpec::int("register", "Register key", 24.0, 108.0, 74.0),
             ParamSpec::float("air", "Air", 0.0, 1.0, 0.08).modulated_by(PortId::ParamMod3),
@@ -179,7 +179,7 @@ impl VoiceModule for Reed {
             ParamSpec::int("ranks", "Free reeds", 1.0, RANKS as f64, 2.0),
             ParamSpec::enumeration(
                 "stops",
-                "Their octaves",
+                "Free reeds' octaves",
                 &[
                     "Unison",
                     "Unison and octave",
@@ -189,7 +189,7 @@ impl VoiceModule for Reed {
                 ],
                 0,
             ),
-            ParamSpec::float("beating", "Beating", 0.0, 50.0, 8.0).unit("cents"),
+            ParamSpec::float("beating", "Free reeds' beating", 0.0, 50.0, 8.0).unit("cents"),
             ParamSpec::float("sink", "Sinks under pressure", 0.0, 1.0, 0.3),
             ParamSpec::float("tube", "Tube behind free reeds", 0.0, 1.0, 0.0),
             ParamSpec::float("width", "Width", 0.0, 1.0, 0.5),
