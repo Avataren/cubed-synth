@@ -112,6 +112,7 @@ impl VoiceModule for Metal {
                     "Jingles",
                     "Sleigh bells",
                     "Small bell",
+                    "Hand cymbals",
                 ],
                 2,
             ),

@@ -10,7 +10,7 @@ pub fn add(bank: &mut Bank) {
     pipes(bank);
     struck(bank);
     let patch = bank.patch(reverse_cymbal());
-    bank.program(json!({"program": 119, "patch": patch, "gain": 0.23, "polyphony": 6}));
+    bank.program(json!({"program": 119, "patch": patch, "gain": 0.216, "polyphony": 6}));
 }
 
 // ---- Pipes

@@ -31,7 +31,7 @@ pub struct Piece {
     pub bell_like: bool,
 }
 
-pub const KINDS: usize = 11;
+pub const KINDS: usize = 12;
 
 const HI_HAT: Piece = Piece {
     lowest: 290.0,
@@ -61,16 +61,33 @@ const RIDE: Piece = Piece {
     bell_like: false,
 };
 
+/// Its sound lies around 4 kHz over a body of some hundred Hz that rings on. What is above
+/// 10 kHz is little and soon gone: with more of it, evenly spread, one hears hiss.
 const CRASH: Piece = Piece {
     lowest: 190.0,
     gap: [24.0, 24.0, 26.0, 30.0, 38.0, 46.0, 56.0],
     twins: 1_500.0,
-    peaks: [0.8, 0.4],
-    bell: [-20.0, -12.0, -10.0, -6.0, -2.0, -2.0, -9.0],
-    edge: [-18.0, -10.0, -9.0, -7.0, -3.0, 0.0, -6.0],
-    ring: [1.3, 1.2, 1.1, 1.0, 0.85, 0.65, 0.45],
+    peaks: [1.0, 0.8],
+    bell: [-20.0, -6.0, -8.0, -5.0, 0.0, -4.0, -17.0],
+    edge: [-20.0, -5.0, -8.0, -7.0, 0.0, -2.0, -14.0],
+    ring: [1.23, 1.14, 1.1, 1.01, 0.84, 0.53, 0.28],
     bloom: 0.06,
     seed: 0x7C,
+    named: &[],
+    bell_like: false,
+};
+
+/// A pair of cymbals clapped together: large, thick and dark beside a drummer's crash.
+const HAND_CYMBALS: Piece = Piece {
+    lowest: 160.0,
+    gap: [22.0, 22.0, 24.0, 28.0, 36.0, 46.0, 60.0],
+    twins: 1_500.0,
+    peaks: [1.0, 0.8],
+    bell: [-18.0, -8.0, -8.0, -4.0, 0.0, -7.0, -22.0],
+    edge: [-20.0, -6.0, -8.0, -5.0, 0.0, -4.0, -20.0],
+    ring: [1.24, 1.15, 1.1, 1.05, 0.86, 0.53, 0.27],
+    bloom: 0.04,
+    seed: 0x6D,
     named: &[],
     bell_like: false,
 };
@@ -217,7 +234,18 @@ const BELL: Piece = Piece {
 
 pub fn piece(kind: usize) -> Piece {
     let all = [
-        HI_HAT, RIDE, CRASH, SPLASH, CHINA, COWBELL, AGOGO, TRIANGLE, JINGLES, BELLS, BELL,
+        HI_HAT,
+        RIDE,
+        CRASH,
+        SPLASH,
+        CHINA,
+        COWBELL,
+        AGOGO,
+        TRIANGLE,
+        JINGLES,
+        BELLS,
+        BELL,
+        HAND_CYMBALS,
     ];
     all[kind.min(KINDS - 1)].clone()
 }
