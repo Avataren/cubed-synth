@@ -172,7 +172,7 @@ impl Player {
         let cents = 5.0 * m.waver * (wander + 0.7 * drift) - late - 8.0 * accent;
         Moment {
             hz: a.hz * exp2(cents * (1.0 / 1200.0)),
-            breath: (breath + 0.12 * lean * steady).max(0.0).min(1.1),
+            breath: (breath + 0.12 * lean * steady * self.env).max(0.0).min(1.1),
             steady,
             lip: (a.lip + 0.22 * lean).max(0.0).min(1.0),
             air: a.air,

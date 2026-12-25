@@ -165,7 +165,7 @@ pub struct Pipe {
     thin: f32,
     top: f32,
     top_c: f32,
-    edge: f32,
+    edge: Ramp,
     hiss: [f32; 2],
     /// Between which pitches air hisses, as the poles of its two filters.
     windy: [f32; 2],
@@ -226,8 +226,10 @@ fn before_the_duct(pressure: f32, slit: f32, duct: f32) -> f32 {
 }
 
 impl Pipe {
-    /// The lowest pitch there is room for.
+    /// The lowest pitch there is room for, and the highest: above it nobody hears a note, and
+    /// the mouth could not hold it.
     pub const LOWEST: f32 = 12.0;
+    const HIGHEST: f32 = 14_000.0;
 
     pub fn new(rate: f32, seed: u64) -> Pipe {
         Pipe {
@@ -260,7 +262,7 @@ impl Pipe {
             thin: 0.5,
             top: 0.0,
             top_c: 0.5,
-            edge: 1.0,
+            edge: Ramp::default(),
             hiss: [0.0; 2],
             windy: [4500.0, 400.0]
                 .map(|hz| 1.0 - exp2(-TAU * std::f32::consts::LOG2_E * hz / rate)),
@@ -325,7 +327,7 @@ impl Pipe {
     pub fn look(&mut self, tube: &Tube, now: &Blow, jump: bool, slur: f32) {
         let rate = self.rate;
         let each = 1.0 / self.tick as f32;
-        let hz = now.hz.max(Pipe::LOWEST).min(0.3 * rate);
+        let hz = now.hz.max(Pipe::LOWEST).min(Pipe::HIGHEST.min(0.3 * rate));
         let leap = !jump && (hz / self.hz - 1.0).abs() > 0.035;
         let was = self.hz;
         self.hz = hz;
@@ -346,6 +348,7 @@ impl Pipe {
 
         if leap {
             self.leaving = self.holes;
+            self.leaving.bell.aim(self.holes.bell.value, 0.0, true);
         }
 
         // The row of holes: never so low that the note itself does not come back.
@@ -356,7 +359,8 @@ impl Pipe {
         let sharp = if tube.double { 0.85 } else { 0.2 };
         let focus = sharp * smooth(log2(cutoff / hz) - 0.4);
         let bell = (0.06 + 0.5 * tube.bell) * (1.0 + 0.6 * under);
-        self.holes.set(cutoff.min(0.42 * rate), focus, bell, rate);
+        self.holes.set(cutoff.min(0.42 * rate), focus, rate);
+        self.holes.bell.aim(bell, each, jump);
 
         // The missing tip and the mouthpiece. On the way from cone to cylinder the tip becomes
         // as long as half the tube, which takes the even partials away, and then loses hold.
@@ -494,7 +498,8 @@ impl Pipe {
         self.slit.aim(slit * now.open, each, jump);
         self.air.aim(now.air, each, jump);
         // A loud wave is steeper by the time it leaves.
-        self.edge = 0.3 * exp2(4.0 * tube.facing + 3.4 * (breath - 0.75));
+        let edge = 0.3 * exp2(4.0 * tube.facing + 3.4 * (breath - 0.75));
+        self.edge.aim(edge, each, jump);
         let top = (TOP * exp2(1.5 * breath) / rate).min(0.45);
         self.top_c = 1.0 - exp2(-TAU * std::f32::consts::LOG2_E * top);
 
@@ -566,13 +571,20 @@ impl Pipe {
             (Some(flow), false) => self.run::<true, false>(out, flow),
             (Some(flow), true) => self.run::<true, true>(out, flow),
         }
+        // Whatever was done to it, a wave that has run away is not left in the tube.
+        let holds = self.held[0] + self.held[1] + self.drop + self.top + self.turn[0];
+        if !(holds.abs() < 1e6) {
+            self.clear();
+            self.thin = 0.5;
+            out.fill(0.0);
+        }
     }
 
     #[inline(always)]
     fn run<const DRIVEN: bool, const PASSING: bool>(&mut self, out: &mut [f32], flow: &[f32]) {
         let (keep, lay, duct) = (self.keep, self.lay * self.lay, self.duct);
         let each = self.hz / self.rate;
-        let (fall, top_c, edge) = (self.fall, self.top_c, self.edge);
+        let (fall, top_c, mut edge) = (self.fall, self.top_c, self.edge);
         let last = (self.cycle + 1.0).min((self.past.len() - 2) as f32);
         // What the next frame needs of this one goes from hand to hand, not through memory.
         let (mut holes, mut reed, mut top) = (self.holes, self.reed, self.top);
@@ -602,7 +614,7 @@ impl Pipe {
             }
             let back = -keep * back;
             top += top_c * (heard - top);
-            *out += top + edge * (heard - top);
+            *out += top + edge.next() * (heard - top);
 
             // The mouthpiece: three ways in, one pressure.
             let (mass, cup) = (self.mass.next(), self.cup.next());
@@ -653,6 +665,7 @@ impl Pipe {
             }
         }
         (self.holes, self.reed, self.top, self.thin) = (holes, reed, top, thin);
+        self.edge = edge;
         (self.held, self.drop) = ([mass_holds, cup_holds], drop);
         (self.turn, self.clean) = ([re, im], [re2, im2]);
     }

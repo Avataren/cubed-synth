@@ -34,6 +34,7 @@ fn alone(vibrato: Value) -> Value {
 }
 
 /// Reeds that hold one note under whatever is played: each a number of semitones from `key`.
+/// (A tune whose notes do not hang together starts them again: they must be back at once.)
 fn drones(p: &mut Patch, key: u8, reeds: &[(&str, f32, Value)]) {
     let still = p.add("performance", "Still", json!({"key_centre": key}));
     for (name, amount, settings) in reeds {
@@ -137,7 +138,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
     // brass does its frame.
     let two = json!({"reed": "Free", "ranks": 2, "stops": "Unison and octave below",
         "beating": 1.5, "holes": 1600, "lip": 0.3, "strength": 0.6, "breath": 0.7,
-        "velocity": 0.0, "tune": -12, "attack": 0.03, "tongue": 0.3, "release": 0.6,
+        "velocity": 0.0, "tune": -12, "attack": 0.004, "tongue": 1.0, "release": 0.6,
         "waver": 0.3, "width": 0.3, "air": 0.02});
     drones(&mut p, 62, &[("Drones", 0.35, two)]);
     let uilleann = bank.patch(p);
@@ -287,7 +288,7 @@ fn boxes(bank: &mut Bank, free: &str) {
     );
     let drone = |tune: i32| {
         json!({"reed": "Free", "ranks": 1, "holes": 1500, "lip": 0.5, "strength": 0.3,
-            "breath": 0.6, "velocity": 0.0, "tune": tune, "attack": 0.03, "tongue": 0.3,
+            "breath": 0.6, "velocity": 0.0, "tune": tune, "attack": 0.004, "tongue": 0.5,
             "release": 0.6, "waver": 0.6, "air": 0.02})
     };
     drones(

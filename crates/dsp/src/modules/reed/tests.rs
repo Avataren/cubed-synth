@@ -424,6 +424,17 @@ fn it_ends_in_silence_and_says_so() {
 }
 
 #[test]
+fn a_vibrato_does_not_blow_on_when_the_breath_is_gone() {
+    // The pitch swings on after the key is up: the last of the note only dies away.
+    let wobble = |t: f32| hz(60.0) * exp2(0.03 * (TAU as f32 * 5.5 * t).sin());
+    let mut rig = Rig::new(RATE, OBOE);
+    rig.node.set_param(RELEASE, 1.0);
+    let x = rig.play(2.2, |t| (wobble(t), t < 0.6, 0.8));
+    let part = |a: f32, b: f32| rms(&x[(a * RATE) as usize..(b * RATE) as usize]);
+    assert!(part(1.8, 2.2) < part(0.3, 0.6) * 5e-3);
+}
+
+#[test]
 fn air_is_heard_beside_the_tone_and_stays_under_it() {
     for (name, set, low, high) in ALL {
         let key = (low + 0.4 * (high - low)).round();

@@ -114,19 +114,18 @@ pub struct Holes {
     third_c: f32,
     third_g: f32,
     /// How much of the lows gets out: the bell.
-    pub bell: f32,
+    pub bell: Ramp,
 }
 
 impl Holes {
     /// `focus` is how sharp the cutoff is, from 0 (Butterworth's three poles) to 1
     /// (Chebyshev's with half a decibel of ripple). No wave comes back larger than it went.
-    pub fn set(&mut self, hz: f32, focus: f32, bell: f32, rate: f32) {
+    pub fn set(&mut self, hz: f32, focus: f32, rate: f32) {
         self.poles
             .set(hz * (1.0 - 0.084 * focus), 1.0 + 0.707 * focus, rate);
         let third = hz * (1.0 - focus * (0.763 - 0.3 * focus));
         self.third_g = tangent((third / rate).min(0.45));
         self.third_c = self.third_g / (1.0 + self.third_g);
-        self.bell = bell;
     }
 
     /// What comes back and what goes out of `x`.
@@ -136,7 +135,7 @@ impl Holes {
         let v = (low - self.third) * self.third_c;
         let back = self.third + v;
         self.third = back + v;
-        (back, high + self.bell * (band + low - back))
+        (back, high + self.bell.next() * (band + low - back))
     }
 
     /// What comes back of a wave at `hz`: its size and by how much of a turn it is late.

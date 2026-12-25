@@ -181,14 +181,14 @@ fn squeezed(bank: &mut Bank, patch: &str) {
 fn pipers(bank: &mut Bank, double: &str) {
     let (p, _) = blown(
         "reed_bagpipe",
-        json!({"reed": "Double", "throat": 0.3, "holes": 3000, "bell": 0.9, "facing": 0.95,
+        json!({"reed": "Double", "throat": 0.3, "holes": 2300, "bell": 0.9, "facing": 0.65,
             "strength": 0.6, "lip": 0.25, "breath": 0.85, "velocity": 0.0, "lowest": 55,
             "register": 80, "attack": 0.012, "tongue": 0.4, "release": 0.08, "waver": 0.2,
             "air": 0.02, "chamber": 0.25}),
     );
     // Only the chanter: a drone stays on one note, and songs that want it have written it.
     let bagpipe = bank.patch(p);
-    let entry = entry_of(109, &bagpipe, (0.52, 0.0));
+    let entry = entry_of(109, &bagpipe, (0.562, 0.0));
     program(bank, entry, json!({}));
     let mut shanai = entry_of(111, double, (0.555, 0.6));
     shanai["vibrato"] = json!({"rate": 5.2, "depth": 18, "delay": 0.4});

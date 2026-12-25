@@ -263,7 +263,7 @@ fn slides_and_mutes(bank: &mut Bank) {
             "breath": 0.12, "attack": 0.03, "tongue": 0.75, "search": 0.4, "release": 0.1,
             "mute": "Hand", "closed": 0.0, "gain": 1.0}),
     );
-    p.knob_down(knob::WHEEL, &blow, PortId::ParamMod4, By::Add, 1.0);
+    p.knob_down(knob::WHEEL, &blow, PortId::ParamMod4, By::Add, 0.65);
     bank.patch(p);
     program(
         bank,
