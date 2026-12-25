@@ -26,7 +26,7 @@ struct Instrument {
 const INSTRUMENTS: [Instrument; 4] = [
     Instrument {
         low: [32.0, 0.7],
-        wood: [63.0, 1.0, 4.5],
+        wood: [66.0, 0.9, 6.5],
         hollow: [280.0, 0.7, 4.0],
         hill: [750.0, 1.2, 2.0],
         top: 1250.0,
@@ -67,21 +67,16 @@ const INSTRUMENTS: [Instrument; 4] = [
 const CHANGE: [f32; 3] = [41.0, 54.5, 62.5];
 const SEAT: [f32; DESKS] = [-1.5, 4.5, -4.5, 1.5];
 
-/// No two desks have the same wood: their bodies' size, and two narrower resonances of each,
-/// in parts of the wood's frequency, with their dB.
-const BUILD: [f32; DESKS] = [0.97, 1.04, 1.0, 0.94];
-const NARROW: [[[f32; 2]; DESKS]; 2] = [
-    [[0.82, 4.0], [1.35, 4.0], [1.12, -4.0], [1.6, 4.0]],
-    [[3.7, 4.0], [2.9, -4.0], [4.6, 4.0], [3.2, 3.5]],
-];
+/// No two desks have the same wood: their bodies' size.
+const BUILD: [f32; DESKS] = [0.96, 1.05, 1.0, 0.92];
 
 /// Hundreds of small resonances leave no two neighbouring partials of a real instrument equally
 /// strong, by 1.5 to 2 dB. Two weak echoes from within it do that: how late, in seconds, with
 /// each desk's own share of that, and how strong.
-const ECHOES: [(f32, f32); 2] = [(0.001, -0.24), (0.003, -0.24)];
-const APART: [f32; DESKS] = [1.0, 0.94, 1.07, 0.98];
+const ECHOES: [(f32, f32); 2] = [(0.0024, -0.24), (0.003, 0.24)];
+const APART: [f32; DESKS] = [1.0, 0.76, 1.24, 0.93];
 
-const STAGES: usize = 6;
+const STAGES: usize = 4;
 
 /// How wide the corner of the tops is (the inverse of its sharpness).
 const DAMP: f32 = 1.6;
@@ -160,7 +155,7 @@ impl Body {
         let late = |n: usize| {
             APART.map(|apart| ((ECHOES[n].0 * apart * sample_rate).round() as usize).max(1))
         };
-        let room = (ECHOES[1].0 * 1.2 * sample_rate) as usize + 2;
+        let room = (ECHOES[1].0 * 1.3 * sample_rate) as usize + 2;
         Body {
             sample_rate,
             before: vec![[0.0; DESKS]; room.next_power_of_two()],
@@ -188,10 +183,10 @@ impl Body {
 
     /// Seats the players of a note: who plays it, on what. Returns what the bodies do to its
     /// first partials.
-    pub fn seat(&mut self, hz: f32, size: f32, depth: f32) -> Lean {
-        let key = 69.0 + 12.0 * (hz.max(8.0) * (1.0 / 440.0)).log2();
+    pub fn seat(&mut self, hz: [f32; DESKS], size: f32, depth: f32) -> Lean {
         let mut coefs = [[[0.0f32; DESKS]; 5]; STAGES];
         for desk in 0..DESKS {
+            let key = 69.0 + 12.0 * (hz[desk].max(8.0) * (1.0 / 440.0)).log2();
             // Smaller bodies are for higher notes: so is the place where they change.
             let at = key + SEAT[desk] - 12.0 * size.log2();
             let who = CHANGE.iter().filter(|change| at >= **change).count();
@@ -200,17 +195,11 @@ impl Body {
             let bell = |[hz, q, db]: [f32; 3]| {
                 design(Shape::Bell(db * depth), hz * scale, q, self.sample_rate)
             };
-            let narrow = |n: usize| {
-                let [part, db] = NARROW[n][desk];
-                bell([it.wood[0] * part, 6.0, db])
-            };
             let designs = [
                 design(Shape::High, it.low[0] * scale, it.low[1], self.sample_rate),
                 bell(it.wood),
                 bell(it.hollow),
                 bell(it.hill),
-                narrow(0),
-                narrow(1),
             ];
             for (stage, design) in coefs.iter_mut().zip(designs) {
                 for (c, value) in stage.iter_mut().zip(design) {
@@ -231,74 +220,67 @@ impl Body {
 
     /// Makes every note as loud as the others, wherever its partials fall between the
     /// resonances: what is left of them is the colour.
-    fn weigh(&mut self, hz: f32) -> Lean {
+    fn weigh(&mut self, hz: [f32; DESKS]) -> Lean {
         let mut lean = Lean::default();
-        let mut power = [1e-6f32; DESKS];
-        for partial in 1..=PARTIALS {
-            let at = hz * partial as f32;
-            if at > 0.45 * self.sample_rate {
-                break;
+        for desk in 0..DESKS {
+            let mut power = 1e-6;
+            for partial in 1..=PARTIALS {
+                let at = hz[desk] * partial as f32;
+                if at > 0.45 * self.sample_rate {
+                    break;
+                }
+                let [re, im] = self.answer(desk, at);
+                // As an ear weighs them, which makes more of what is above 1.5 kHz.
+                let high = at * at / (at * at + 2.2e6);
+                let share = (1.0 + 1.5 * high) / (partial * partial) as f32;
+                power += share * (re * re + im * im);
+                if let Some([a, b]) = lean.partials.get_mut(partial - 1) {
+                    a[desk] = re / partial as f32;
+                    b[desk] = im / partial as f32;
+                }
+                if partial == 1 {
+                    lean.turn[desk] = im.atan2(re) / std::f32::consts::TAU;
+                }
             }
-            let [re, im] = self.answer(at);
-            // As an ear weighs them, which makes more of what is above 1.5 kHz.
-            let high = at * at / (at * at + 2.2e6);
-            let share = (1.0 + 1.5 * high) / (partial * partial) as f32;
-            for desk in 0..DESKS {
-                power[desk] += share * (re[desk] * re[desk] + im[desk] * im[desk]);
-            }
-            if let Some(heard) = lean.partials.get_mut(partial - 1) {
-                *heard = [re, im].map(|part| part.map(|x| x / partial as f32));
-            }
-            if partial == 1 {
-                let turn = |k: usize| im[k].atan2(re[k]) / std::f32::consts::TAU;
-                lean.turn = std::array::from_fn(turn);
-            }
-        }
-        // The lowest strings are the weakest: 3 dB down an octave under the cellos' lowest.
-        let deep = (hz * (1.0 / 70.0)).min(1.0).sqrt();
-        // (A note below all resonances stays quiet: 12 dB is the most.)
-        self.level = power.map(|power| deep * (1.0 / power.sqrt()).min(4.0));
-        for part in lean.partials.iter_mut().flatten() {
-            for desk in 0..DESKS {
+            // The lowest strings are the weakest: 3 dB down an octave under the cellos'
+            // lowest. (And a note below all resonances stays quiet: 12 dB is the most.)
+            let deep = (hz[desk] * (1.0 / 70.0)).min(1.0).sqrt();
+            self.level[desk] = deep * (1.0 / power.sqrt()).min(4.0);
+            for part in lean.partials.iter_mut().flatten() {
                 part[desk] *= self.level[desk];
             }
         }
         lean
     }
 
-    /// What each desk's body and top do to a sine: real and imaginary part.
-    fn answer(&self, hz: f32) -> [[f32; DESKS]; 2] {
+    /// What a desk's body and top do to a sine: real and imaginary part.
+    fn answer(&self, desk: usize, hz: f32) -> [f32; 2] {
         let w = std::f32::consts::TAU * hz / self.sample_rate;
         let (s1, c1) = w.sin_cos();
         let (s2, c2) = (2.0 * s1 * c1, 1.0 - 2.0 * s1 * s1);
-        let mut all = [[0.0; DESKS]; 2];
-        for desk in 0..DESKS {
-            let open = std::f32::consts::PI / self.sample_rate;
-            let x = (0.5 * w).tan() / (self.top[desk] * open).min(1.25).tan();
-            // The low pass: one over 1 - x^2 + jkx.
-            let (a, b) = (1.0 - x * x, DAMP * x);
-            let size = 1.0 / (a * a + b * b);
-            let (mut re, mut im) = (a * size - self.past[desk], -b * size);
-            let (mut er, mut ei) = (1.0, 0.0);
-            for (late, (_, strong)) in self.late.iter().zip(ECHOES) {
-                let (s, c) = (w * late[desk] as f32).sin_cos();
-                er += strong * c;
-                ei -= strong * s;
-            }
-            (re, im) = (re * er - im * ei, re * ei + im * er);
-            for stage in &self.stages {
-                let [b0, b1, b2, a1, a2] =
-                    [stage.b0, stage.b1, stage.b2, stage.a1, stage.a2].map(|c| c.to_array()[desk]);
-                let (nr, ni) = (b0 + b1 * c1 + b2 * c2, -b1 * s1 - b2 * s2);
-                let (dr, di) = (1.0 + a1 * c1 + a2 * c2, -a1 * s1 - a2 * s2);
-                let size = 1.0 / (dr * dr + di * di);
-                let (hr, hi) = ((nr * dr + ni * di) * size, (ni * dr - nr * di) * size);
-                (re, im) = (re * hr - im * hi, re * hi + im * hr);
-            }
-            all[0][desk] = re;
-            all[1][desk] = im;
+        let open = std::f32::consts::PI / self.sample_rate;
+        let x = (0.5 * w).tan() / (self.top[desk] * open).min(1.25).tan();
+        // The low pass: one over 1 - x^2 + jkx.
+        let (a, b) = (1.0 - x * x, DAMP * x);
+        let size = 1.0 / (a * a + b * b);
+        let (mut re, mut im) = (a * size - self.past[desk], -b * size);
+        let (mut er, mut ei) = (1.0, 0.0);
+        for (late, (_, strong)) in self.late.iter().zip(ECHOES) {
+            let (s, c) = (w * late[desk] as f32).sin_cos();
+            er += strong * c;
+            ei -= strong * s;
         }
-        all
+        (re, im) = (re * er - im * ei, re * ei + im * er);
+        for stage in &self.stages {
+            let [b0, b1, b2, a1, a2] =
+                [stage.b0, stage.b1, stage.b2, stage.a1, stage.a2].map(|c| c.to_array()[desk]);
+            let (nr, ni) = (b0 + b1 * c1 + b2 * c2, -b1 * s1 - b2 * s2);
+            let (dr, di) = (1.0 + a1 * c1 + a2 * c2, -a1 * s1 - a2 * s2);
+            let size = 1.0 / (dr * dr + di * di);
+            let (hr, hi) = ((nr * dr + ni * di) * size, (ni * dr - nr * di) * size);
+            (re, im) = (re * hr - im * hi, re * hi + im * hr);
+        }
+        [re, im]
     }
 
     /// `width` of the stage, from one point to all of it. While something sounds it goes

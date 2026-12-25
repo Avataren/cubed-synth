@@ -23,6 +23,8 @@
 
 mod body;
 mod players;
+#[cfg(test)]
+mod tests;
 
 use self::body::Body;
 use self::players::{Lean, Manner, Moment, Players, DESKS, PLAYERS, TAPS};
@@ -52,7 +54,11 @@ const STROKES: usize = 18;
 const WIDTH: usize = 19;
 const VELOCITY: usize = 20;
 const TUNE: usize = 21;
-const GAIN: usize = 22;
+const PARTS: usize = 22;
+const GAIN: usize = 23;
+
+/// What the desks play, in octaves from the note.
+const OCTAVES: [[f32; DESKS]; 3] = [[0.0; 4], [0.0, -1.0, 0.0, -1.0], [1.0, 0.0, 0.0, -1.0]];
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LEVEL: f32 = 0.75;
@@ -114,7 +120,7 @@ impl VoiceModule for Section {
             ParamSpec::float("body", "Body", 0.0, 1.0, 1.0),
             ParamSpec::float("brightness", "Brightness", 0.0, 1.0, 0.5)
                 .modulated_by(PortId::ParamMod1),
-            ParamSpec::float("vel_brightness", "Velocity to brightness", 0.0, 1.0, 0.5),
+            ParamSpec::float("vel_brightness", "Velocity to brightness", 0.0, 1.0, 0.7),
             ParamSpec::float("rosin", "Rosin", 0.0, 1.0, 0.2).modulated_by(PortId::ParamMod4),
             ParamSpec::float("bite", "Bite", 0.0, 1.0, 0.3),
             ParamSpec::float("spread", "Spread", 0.0, 50.0, 7.0).unit("cents"),
@@ -142,6 +148,12 @@ impl VoiceModule for Section {
             ParamSpec::float("width", "Width", 0.0, 1.0, 0.8),
             ParamSpec::float("velocity", "Velocity", 0.0, 1.0, 1.0),
             ParamSpec::int("tune", "Semitones", -24.0, 24.0, 0.0).unit("st"),
+            ParamSpec::enumeration(
+                "parts",
+                "Parts",
+                &["Unison", "Two octaves", "Three octaves"],
+                0,
+            ),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
         ],
     );
@@ -154,6 +166,7 @@ impl VoiceModule for Section {
         Section {
             manner: Manner {
                 players: default(COUNT) as usize,
+                parts: [1.0; DESKS],
                 spread: default(SPREAD),
                 drift: default(DRIFT),
                 vibrato_rate: default(VIBRATO_RATE),
@@ -212,6 +225,10 @@ impl VoiceModule for Section {
             WIDTH => self.width = value,
             VELOCITY => self.velocity = value,
             TUNE => self.pitch.tune(value),
+            PARTS => {
+                let octaves = OCTAVES[(value as usize).min(OCTAVES.len() - 1)];
+                manner.parts = octaves.map(kit::exp2);
+            }
             GAIN => self.gain.set(value),
             _ => {}
         }
@@ -239,7 +256,8 @@ impl VoiceModule for Section {
                         let mut lean = Lean::default();
                         if fresh {
                             self.body.stop();
-                            lean = self.body.seat(hz[i], self.size, self.depth);
+                            let hz = self.manner.parts.map(|part| hz[i] * part);
+                            lean = self.body.seat(hz, self.size, self.depth);
                         }
                         let soft = 1.0 - self.velocity * (1.0 - velocity * velocity);
                         lean.sides = self.body.spread(self.width, LEVEL * soft, fresh);

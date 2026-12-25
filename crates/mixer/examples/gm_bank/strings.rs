@@ -217,14 +217,14 @@ fn section(bank: &mut Bank) {
         json!({"program": number, "patch": patch, "gain": gain, "polyphony": 12, "reverb": 1.2,
             "chorus": 0.7, "vibrato": {"wheel": 0}, "set": set})
     };
-    bank.program(program(48, 0.68, json!([])));
+    bank.program(program(48, 0.54, json!([])));
     let slow = json!([
         ["Players", "attack", 0.5],
         ["Players", "release", 0.8],
         ["Players", "bite", 0.05],
         ["Players", "stagger", 0.06]
     ]);
-    bank.program(program(49, 0.68, slow));
+    bank.program(program(49, 0.73, slow));
     // Fewer players near one microphone, on tape.
     let sixties = json!([
         ["Players", "players", 6],
@@ -236,7 +236,7 @@ fn section(bank: &mut Bank) {
         ["Players", "rosin", 0.35],
         ["Players", "brightness", 0.2]
     ]);
-    bank.program(variation(program(48, 0.57, sixties), "60s Strings", 8, 2));
+    bank.program(variation(program(48, 0.51, sixties), "60s Strings", 8, 2));
 }
 
 /// The same section with short strokes, uneven and at every desk at another moment.
@@ -248,29 +248,32 @@ fn tremolo(bank: &mut Bank) {
     );
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 44, "patch": patch, "gain": 0.65, "polyphony": 12, "reverb": 1.2,
+        json!({"program": 44, "patch": patch, "gain": 0.6, "polyphony": 12, "reverb": 1.2,
         "chorus": 0.7, "vibrato": {"wheel": 0}}),
     );
 }
 
-/// The string machine: one oscillator a note, its pulse moving, and a chorus for all.
+/// Synthesizer strings: three saws and a pulse that breathes, a filter that opens as the note
+/// swells, and the ensemble of a string machine behind them all. Nothing in it wanders as
+/// players do: it is the slow, even swirl of circuits.
 fn synth_strings(bank: &mut Bank) {
     let mut p = Patch::new("strings_synth");
     let osc = p.add(
         "va_oscillator",
         "Osc",
-        json!({"saw": 0.9, "pulse": 0.35, "drift": 0.35, "velocity": 0.0}),
+        json!({"saw": 0.9, "pulse": 0.3, "unison": 3, "detune": 15.0, "blend": 0.6, "width": 0.0,
+            "drift": 0.35, "velocity": 0.0}),
     );
     let lfo = p.add(
         "lfo",
         "Width",
-        json!({"frequency": 0.6, "waveform": "Triangle", "phaseSpread": 1.0}),
+        json!({"frequency": 0.55, "waveform": "Triangle", "phaseSpread": 1.0}),
     );
     p.wire(&lfo, &osc, PortId::ParamMod1, By::Add, 0.3);
     let filter = p.add(
         "zdf_filter",
         "Filter",
-        json!({"model": "Clean 12 dB", "cutoff": 400.0, "resonance": 0.08, "key_track": 0.43}),
+        json!({"model": "Clean 12 dB", "cutoff": 205.0, "resonance": 0.05, "key_track": 0.55}),
     );
     let velocity = p.velocity();
     p.wire(&velocity, &filter, PortId::CutoffMod, By::Add, 0.15);
@@ -278,20 +281,24 @@ fn synth_strings(bank: &mut Bank) {
     p.knob(knob::RESONANCE, &filter, PortId::ResonanceMod, By::Add, 0.6);
     p.mono(&osc, &filter, 1.0);
     p.out_mono(&filter, 1.0);
-    p.amp(
+    let amp = p.amp(
         "Amp",
-        json!({"attack": 0.07, "decay": 0.5, "sustain": 0.9, "release": 1.2}),
+        json!({"attack": 0.2, "decay": 1.5, "sustain": 0.85, "release": 1.2}),
     );
-    p.add("motion", "", json!({"mode": "Ensemble", "mix": 0.6}));
+    p.wire(&amp, &filter, PortId::CutoffMod, By::Add, 0.08);
+    p.add("motion", "", json!({"mode": "Ensemble", "mix": 0.5}));
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 50, "patch": patch, "gain": 0.51, "polyphony": 10, "reverb": 1.2}),
+        json!({"program": 50, "patch": patch, "gain": 0.65, "polyphony": 10, "reverb": 1.2}),
     );
-    bank.program(json!({"program": 51, "patch": patch, "gain": 0.5, "polyphony": 10, "reverb": 1.2, "set": [
-        ["Osc", "saw", 0.6], ["Osc", "pulse", 0.8], ["Width", "frequency", 0.9], ["Filter", "cutoff", 290.0],
-        ["Filter", "key_track", 0.6], ["Amp", "attack", 0.12], ["Amp", "release", 1.5]]}));
-    let third = json!({"program": 50, "patch": patch, "gain": 0.5, "polyphony": 10, "reverb": 1.2,
-        "set": [["Osc", "pulse", 0.0], ["Filter", "cutoff", 900.0]]});
+    // Thinner and closer: mostly pulse, a steeper filter with an edge to it.
+    bank.program(json!({"program": 51, "patch": patch, "gain": 0.66, "polyphony": 10, "reverb": 1.2, "set": [
+        ["Osc", "saw", 0.45], ["Osc", "pulse", 0.8], ["Width", "frequency", 0.8],
+        ["Filter", "model", "Clean 24 dB"], ["Filter", "cutoff", 420.0], ["Filter", "resonance", 0.08],
+        ["Filter", "key_track", 0.2], ["Amp", "attack", 0.12], ["Amp", "release", 0.8]]}));
+    let third = json!({"program": 50, "patch": patch, "gain": 0.58, "polyphony": 10, "reverb": 1.2,
+        "set": [["Osc", "pulse", 0.0], ["Osc", "detune", 20.0], ["Filter", "cutoff", 600.0],
+            ["Amp", "attack", 0.07]]});
     bank.program(variation(third, "SynthStrings 3", 8, 1));
 }
 
@@ -409,43 +416,50 @@ fn synth_voice(bank: &mut Bank) {
     );
 }
 
-/// The whole orchestra on one note, in octaves, with the bass drum under it.
+/// The whole orchestra on one short chord of octaves: strings over three of them with the bow
+/// thrown at the string, brass that blares for a moment, timpani and bass drum underneath.
 fn orchestra_hit(bank: &mut Bank) {
     let mut p = Patch::new("orchestra_hit");
-    let tutti = p.add(
-        "va_oscillator",
-        "Tutti",
-        json!({"unison": 4, "detune": 14.0, "blend": 1.0, "width": 0.0, "drift": 1.0, "velocity": 0.0,
-            "saw": 1.0, "sub": 1.0}),
+    let strings = p.add(
+        "section",
+        "Strings",
+        json!({"parts": "Three octaves", "tune": -12, "players": 12, "attack": 0.02, "release": 0.8,
+            "bite": 1.0, "rosin": 0.45, "brightness": 0.8, "velocity": 0.0, "vibrato_delay": 0.05}),
     );
-    let filter = p.add(
-        "zdf_filter",
-        "Filter",
-        json!({"model": "Clean 12 dB", "cutoff": 300.0, "key_track": 0.4}),
-    );
-    p.mono(&tutti, &filter, 0.8);
-    let velocity = p.velocity();
-    p.wire(&velocity, &filter, PortId::CutoffMod, By::Add, 0.2);
-    p.knob(knob::BRIGHTNESS, &filter, PortId::CutoffMod, By::Add, 0.2);
+    p.knob(knob::BRIGHTNESS, &strings, PortId::ParamMod1, By::Add, 0.4);
+    p.out(&strings, 0.7);
     let amp = p.add(
         "envelope",
         "Amp",
-        json!({"attack": 0.01, "decay": 2.4, "sustain": 0.0, "release": 0.9}),
+        json!({"attack": 0.012, "hold": 0.25, "decay": 1.6, "sustain": 0.0, "release": 0.6}),
     );
-    p.wire(&amp, &filter, PortId::CutoffMod, By::Add, 0.2);
+    p.wire(&amp, &strings, PortId::GainMod, By::Times, 1.0);
+    let horns = p.add(
+        "va_oscillator",
+        "Brass",
+        json!({"unison": 2, "detune": 9.0, "blend": 1.0, "width": 0.0, "drift": 0.6, "velocity": 0.0,
+            "sub": 0.4}),
+    );
+    let filter = p.add(
+        "zdf_filter",
+        "Bell",
+        json!({"model": "Clean 12 dB", "cutoff": 700.0, "key_track": 0.2, "resonance": 0.35}),
+    );
+    p.mono(&horns, &filter, 0.8);
+    let velocity = p.velocity();
+    p.wire(&velocity, &filter, PortId::CutoffMod, By::Add, 0.2);
+    p.wire(&amp, &filter, PortId::CutoffMod, By::Add, 0.15);
     p.wire(&amp, &filter, PortId::GainMod, By::Times, 1.0);
     p.out_mono(&filter, 1.0);
-    // Timpani and bass drum: a skin, and what of their noise gets through the band.
     let drums = p.add(
         "percussion",
         "Drums",
-        json!({"tone_type": "Skin", "tone_freq": 62.0, "tone_decay": 1.6, "sweep": 4.0, "sweep_time": 0.05,
-            "noise_level": 0.55, "noise_filter": "Low pass", "noise_color": 1500.0, "noise_decay": 1.6,
-            "click": 0.3, "velocity": 0.0, "width": 0.8}),
+        json!({"tone_type": "Two modes", "tone_freq": 62.0, "tone_decay": 1.6, "sweep": 4.0,
+            "sweep_time": 0.05, "noise_level": 0.0, "click": 0.0, "velocity": 0.0}),
     );
     p.out(&drums, 0.7);
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 55, "patch": patch, "gain": 1.6, "polyphony": 6, "chorus": 0.3}),
+        json!({"program": 55, "patch": patch, "gain": 1.1, "polyphony": 6, "chorus": 0.3}),
     );
 }

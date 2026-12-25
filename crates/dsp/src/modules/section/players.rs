@@ -78,6 +78,8 @@ fn build_pulse() -> Pulse {
 #[derive(Clone, Copy, Debug)]
 pub struct Manner {
     pub players: usize,
+    /// How many times the note's pitch each desk plays.
+    pub parts: [f32; DESKS],
     /// How far apart they are in tune, and how far each strays, in cents.
     pub spread: f32,
     pub drift: f32,
@@ -131,6 +133,8 @@ pub struct Players {
     left: All,
     late: All,
     step: All,
+    /// Each player's own chance: whose string slips first must not matter to the others.
+    dice: [u32; PLAYERS],
     /// Loudness at the start and at the end of the tick.
     from: All,
     to: All,
@@ -159,6 +163,7 @@ pub struct Players {
     sway_step: All,
     turn: usize,
     lean: Lean,
+    parts: [f32; DESKS],
     /// 1 as the bow catches the string, then falling.
     pub catch: f32,
     rough: All,
@@ -179,6 +184,7 @@ impl Players {
             left: [0.5; PLAYERS],
             late: [0.0; PLAYERS],
             step: [0.01; PLAYERS],
+            dice: [0; PLAYERS],
             from: [0.0; PLAYERS],
             to: [0.0; PLAYERS],
             ramp: [[0.0; DESKS]; 2],
@@ -200,10 +206,12 @@ impl Players {
             sway_step: [0.0; PLAYERS],
             turn: 0,
             lean: Lean::default(),
+            parts: [1.0; DESKS],
             catch: 0.0,
             rough: [0.0; PLAYERS],
         };
         for k in 0..PLAYERS {
+            players.dice[k] = players.rng.next_u32();
             players.stray[k] = players.wander();
             players.sway[k] = players.wander();
         }
@@ -243,6 +251,7 @@ impl Players {
         let hop = if n.is_multiple_of(7) { 5 } else { 7 };
         if fresh {
             self.lean = lean;
+            self.parts = manner.parts;
             self.left = self.begin(n);
             self.late = [0.0; PLAYERS];
         }
@@ -264,10 +273,23 @@ impl Players {
         }
     }
 
+    /// Whether the desks play in octaves.
+    fn divided(&self) -> bool {
+        self.parts != [1.0; DESKS]
+    }
+
     /// Cycles to the first slip of each player: of a few ways to begin, the one that is nearest
     /// to as loud as strangers are on average, in all partials that are heard.
     fn begin(&mut self, n: usize) -> All {
         let mut best = (f32::INFINITY, [0.5; PLAYERS]);
+        if self.divided() {
+            // Each desk is a section of its own.
+            let row = BEGIN[self.rng.next_u32() as usize % BEGIN.len()];
+            let turn: [f32; DESKS] = std::array::from_fn(|_| self.rng.unit());
+            return std::array::from_fn(|k| {
+                1.0 - (row[k / DESKS] + turn[k % DESKS]).rem_euclid(1.0)
+            });
+        }
         for _ in 0..6 {
             let row = BEGIN[self.rng.next_u32() as usize % BEGIN.len()];
             let (turn, back) = (self.rng.unit(), self.rng.bipolar() < 0.0);
@@ -410,8 +432,15 @@ impl Players {
             let second = (2.5 * c).min(1.0);
             self.arm[1][k] += second * (self.arm[0][k] - self.arm[1][k]);
         }
+        if !self.gate && self.silent() {
+            self.arm = [[0.0; PLAYERS]; 2];
+        }
 
-        let meet = self.meet(n);
+        let meet = if self.divided() {
+            [0.0; PLAYERS]
+        } else {
+            self.meet(n)
+        };
         let cycles = now.hz / sample_rate;
         let age = self.age;
         let begun = exp2(-age / 0.03);
@@ -430,6 +459,7 @@ impl Players {
             let miss = self.miss[k] * begun;
             let own = manner.spread * self.tune[k] + manner.drift * self.stray[k];
             let cents = own + vibrato + miss + meet[k];
+            let cycles = cycles * self.parts[k % DESKS];
             self.step[k] = (cycles * exp2(cents * (1.0 / 1200.0))).min(0.48);
         }
         for (stroke, rate) in self.stroke.iter_mut().zip(&self.stroke_rate) {
@@ -498,7 +528,10 @@ impl Players {
                     }
                 }
                 // Not from cycle to cycle anew: that would hiss between the partials.
-                let late = SAME * self.late[k] + self.rough[k] * self.rng.bipolar();
+                let dice = &mut self.dice[k];
+                *dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let chance = *dice as i32 as f32 * (1.0 / 2_147_483_648.0);
+                let late = SAME * self.late[k] + self.rough[k] * chance;
                 left += 1.0 + late - self.late[k];
                 self.late[k] = late;
             }

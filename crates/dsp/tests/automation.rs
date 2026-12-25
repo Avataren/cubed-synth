@@ -355,6 +355,10 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 set(name, &[("model", model as f64)])
             })
             .collect(),
+        "section" => vec![
+            set("tremolo", &[("tremolo", 1.0), ("rosin", 0.8)]),
+            set("octaves", &[("parts", 2.0), ("players", 7.0)]),
+        ],
         "rotor" => vec![set(
             "geared",
             &[("gear", 0.7), ("start", 0.3), ("stop", 0.3)],
