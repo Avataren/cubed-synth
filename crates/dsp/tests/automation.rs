@@ -208,6 +208,10 @@ fn scenes(spec: &'static NodeSpec) -> Vec<Scene> {
                 scene.name = "driven".into();
                 out.push(scene);
             }
+            // One that slurs is heard from one note to the next.
+            if kind == "reed" {
+                out.push(plain(doc.clone(), id.clone()).played(Play::Legato));
+            }
             if kind == "wavetable_oscillator" {
                 out.push(plain(modulated(doc.clone(), &id), id.clone()).with("fm", &[]));
             }
@@ -366,6 +370,11 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 set(name, &set_to)
             })
             .collect(),
+        "reed" => vec![
+            set("clarinet", &[("reed", 0.0), ("bore", 0.0), ("growl", 0.5)]),
+            set("squeezed", &[("reed", 2.0), ("ranks", 3.0)]),
+            set("mouth organ", &[("reed", 2.0), ("tube", 0.8), ("air", 0.6)]),
+        ],
         "section" => vec![
             set("tremolo", &[("tremolo", 1.0), ("rosin", 0.8)]),
             set("octaves", &[("parts", 2.0), ("players", 7.0)]),

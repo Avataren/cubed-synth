@@ -13624,6 +13624,476 @@
       "state_shape": "map",
       "title": "Brass",
       "type": "brass"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 24,
+          "kind": "control",
+          "label": "Attack",
+          "modulatable": true,
+          "port": "AttackMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 15,
+          "kind": "control",
+          "label": "Tone holes",
+          "modulatable": true,
+          "port": "CutoffMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Breath",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Lip",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Air",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "Growl",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": 1,
+          "key": "reed",
+          "kind": "enum",
+          "label": "Reed",
+          "options": [
+            "Single",
+            "Double",
+            "Free"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "breath",
+          "kind": "float",
+          "label": "Breath",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.8,
+          "key": "velocity",
+          "kind": "float",
+          "label": "Velocity to breath",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "lip",
+          "kind": "float",
+          "label": "Lip",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "strength",
+          "kind": "float",
+          "label": "Reed strength",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "bore",
+          "kind": "float",
+          "label": "Cylinder to cone",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.15,
+          "key": "throat",
+          "kind": "float",
+          "label": "Throat",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "chamber",
+          "kind": "float",
+          "label": "Mouthpiece chamber",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1350,
+          "key": "holes",
+          "kind": "float",
+          "label": "Tone holes",
+          "max": 8000,
+          "min": 200,
+          "modulated_by": "CutoffMod",
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "bell",
+          "kind": "float",
+          "label": "Bell",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "facing",
+          "kind": "float",
+          "label": "Turned to you",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 58,
+          "key": "lowest",
+          "kind": "int",
+          "label": "Lowest key",
+          "max": 96,
+          "min": 12,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 74,
+          "key": "register",
+          "kind": "int",
+          "label": "Register key",
+          "max": 108,
+          "min": 24,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.08,
+          "key": "air",
+          "kind": "float",
+          "label": "Air",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "growl",
+          "kind": "float",
+          "label": "Growl",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 70,
+          "key": "growl_hz",
+          "kind": "float",
+          "label": "Growl pitch",
+          "max": 300,
+          "min": 15,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.25,
+          "key": "waver",
+          "kind": "float",
+          "label": "Unsteady",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "tongue",
+          "kind": "float",
+          "label": "Tongue",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.04,
+          "key": "attack",
+          "kind": "float",
+          "label": "Attack",
+          "max": 3,
+          "min": 0.002,
+          "modulated_by": "AttackMod",
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.12,
+          "key": "release",
+          "kind": "float",
+          "label": "Release",
+          "max": 5,
+          "min": 0.01,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "scoop",
+          "kind": "float",
+          "label": "Scoop",
+          "max": 300,
+          "min": 0,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.02,
+          "key": "slur",
+          "kind": "float",
+          "label": "Slur",
+          "max": 0.3,
+          "min": 0.002,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.15,
+          "key": "keys",
+          "kind": "float",
+          "label": "Key noise",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "ranks",
+          "kind": "int",
+          "label": "Free reeds",
+          "max": 4,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "stops",
+          "kind": "enum",
+          "label": "Their octaves",
+          "options": [
+            "Unison",
+            "Unison and octave",
+            "Unison and octave below",
+            "Octave below and above",
+            "Twelfth and octave"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 8,
+          "key": "beating",
+          "kind": "float",
+          "label": "Beating",
+          "max": 50,
+          "min": 0,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "sink",
+          "kind": "float",
+          "label": "Sinks under pressure",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "tube",
+          "kind": "float",
+          "label": "Tube behind free reeds",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "width",
+          "kind": "float",
+          "label": "Width",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "tune",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Reed",
+      "type": "reed"
     }
   ],
   "patch": {

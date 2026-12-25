@@ -55,6 +55,7 @@ mod particles;
 mod percussion;
 mod performance;
 mod piano;
+mod reed;
 mod ring_mod;
 mod rotary;
 mod rotor;
@@ -111,6 +112,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<section::Section>(),
     Module::voice::<piano::Piano>(),
     Module::voice::<brass::Brass>(),
+    Module::voice::<reed::Reed>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
