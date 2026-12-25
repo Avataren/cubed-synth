@@ -470,6 +470,21 @@ impl Mixer {
                     source.event(event);
                 }
             }),
+            #[cfg(feature = "songs")]
+            Command::SongData { voice, mut data } => {
+                self.with_voice(voice, |v| {
+                    if let Some(source) = v.voice.source_mut() {
+                        source.deliver(&mut data);
+                    }
+                });
+                self.give_back(Returned::SongData(data));
+            }
+            #[cfg(feature = "songs")]
+            Command::SongLive { voice, control } => self.with_voice(voice, |v| {
+                if let Some(source) = v.voice.source_mut() {
+                    source.live(control);
+                }
+            }),
             Command::SetVoiceGain(id, gain) => self.with_voice(id, |v| {
                 *v.voice.ramp() = None;
                 v.voice.gain().set(gain.max(0.0));

@@ -52,6 +52,10 @@ name = "native_bench"
 required-features = ["songs"]
 
 [[example]]
+name = "clip_song"
+required-features = ["songs"]
+
+[[example]]
 name = "midi_render"
 required-features = ["songs"]
 

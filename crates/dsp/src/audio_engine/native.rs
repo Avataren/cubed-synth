@@ -660,6 +660,15 @@ impl AudioEngine {
         }
     }
 
+    /// Ends a voice that runs on unheard (its release, with its gain lane at 0): it costs
+    /// nothing until its next note. Its oscillators and LFOs stay where they are, which
+    /// [`reset_voice`](Self::reset_voice) would start over. Allocation-free.
+    pub fn end_unheard_voice(&mut self, voice: usize) {
+        if let Some(voice) = self.voices.get_mut(voice) {
+            voice.end_unheard();
+        }
+    }
+
     /// The largest `|left|` or `|right|` each voice added to the mix in the last
     /// block, after its gain and before the effects, one value per voice (empty
     /// before `enable_voice_taps`). A voice that made no sound reads 0.
@@ -2805,11 +2814,6 @@ impl AudioEngine {
 
         for i in 0..self.voices.len() {
             let (done, rest) = self.voices.split_at_mut(i);
-            // The first voice's has the new curves' tables.
-            let twin = done
-                .first()
-                .and_then(|voice| voice.graph.get_node(node_id))
-                .and_then(|node| node.as_any().downcast_ref::<Envelope>());
             if let Some(node) = rest[0].graph.get_node_mut(node_id) {
                 if let Some(env) = node.as_any_mut().downcast_mut::<Envelope>() {
                     let config = EnvelopeConfig {
@@ -2817,6 +2821,12 @@ impl AudioEngine {
                         ..change(env.config())
                     };
                     let active = config.active;
+                    // The first voice's has the new curves' tables.
+                    let twin = (!env.has_curves_of(&config))
+                        .then(|| done.first())
+                        .flatten()
+                        .and_then(|voice| voice.graph.get_node(node_id))
+                        .and_then(|node| node.as_any().downcast_ref::<Envelope>());
                     env.update_config_with(config, twin);
                     env.set_active(active);
                 } else {

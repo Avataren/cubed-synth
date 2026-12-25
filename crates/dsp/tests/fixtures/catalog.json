@@ -8,12 +8,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": false,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 15,
           "key": "baseDelayMs",
@@ -24,6 +26,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 5,
           "key": "depthMs",
@@ -34,6 +37,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.5,
           "key": "lfoRateHz",
@@ -44,6 +48,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "feedback",
@@ -53,6 +58,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "feedback_filter",
@@ -62,6 +68,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "mix",
@@ -71,6 +78,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 90,
           "key": "stereoPhaseOffsetDeg",
@@ -81,6 +89,7 @@
           "unit": "deg"
         },
         {
+          "automation": "step",
           "default": 0,
           "fresh": 1,
           "key": "mode",
@@ -107,12 +116,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": false,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 250,
           "key": "delayMs",
@@ -123,6 +134,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "feedback",
@@ -132,6 +144,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.1,
           "key": "wetMix",
@@ -156,12 +169,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": false,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.95,
           "key": "room_size",
@@ -171,6 +186,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "damp",
@@ -180,6 +196,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "wet",
@@ -189,6 +206,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.7,
           "key": "dry",
@@ -198,6 +216,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "width",
@@ -229,12 +248,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": false,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.1,
           "key": "wetMix",
@@ -259,12 +280,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": -0.5,
           "key": "ceilingDb",
@@ -275,6 +298,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 50,
           "key": "releaseMs",
@@ -285,6 +309,7 @@
           "unit": "ms"
         },
         {
+          "automation": "step",
           "default": 0,
           "fresh": 2,
           "key": "mode",
@@ -312,12 +337,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": -12,
           "key": "thresholdDb",
@@ -328,6 +355,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 4,
           "key": "ratio",
@@ -337,6 +365,7 @@
           "min": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 10,
           "key": "attackMs",
@@ -347,6 +376,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 80,
           "key": "releaseMs",
@@ -357,6 +387,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "makeupGainDb",
@@ -367,6 +398,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "mix",
@@ -376,6 +408,7 @@
           "min": 0
         },
         {
+          "automation": "step",
           "default": 0,
           "fresh": 1,
           "key": "mode",
@@ -402,12 +435,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": false,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "drive",
@@ -417,6 +452,7 @@
           "min": 0.5
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "mix",
@@ -452,6 +488,7 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": false,
           "key": "active",
           "kind": "bool",
@@ -478,6 +515,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "mix",
@@ -512,12 +550,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "width",
@@ -527,6 +567,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bassMono",
@@ -550,12 +591,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 10,
           "key": "low_cut",
@@ -566,6 +609,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 120,
           "key": "low_freq",
@@ -576,6 +620,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "low_gain",
@@ -586,6 +631,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 400,
           "key": "mid1_freq",
@@ -596,6 +642,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "mid1_gain",
@@ -606,6 +653,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.9,
           "key": "mid1_q",
@@ -615,6 +663,7 @@
           "min": 0.2
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 2500,
           "key": "mid2_freq",
@@ -625,6 +674,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "mid2_gain",
@@ -635,6 +685,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.9,
           "key": "mid2_q",
@@ -644,6 +695,7 @@
           "min": 0.2
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 7000,
           "key": "high_freq",
@@ -654,6 +706,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "high_gain",
@@ -664,6 +717,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 22000,
           "key": "high_cut",
@@ -674,6 +728,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level",
@@ -697,12 +752,14 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
           "label": "Enabled"
         },
         {
+          "automation": "step",
           "default": 1,
           "key": "speed",
           "kind": "enum",
@@ -714,6 +771,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.8,
           "key": "horn_slow",
@@ -724,6 +782,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 6.7,
           "key": "horn_fast",
@@ -734,6 +793,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.85,
           "key": "drum_ratio",
@@ -744,6 +804,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "inertia",
@@ -754,6 +815,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 6,
           "key": "drive",
@@ -764,6 +826,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "depth",
@@ -773,6 +836,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 120,
           "key": "mic_angle",
@@ -783,6 +847,7 @@
           "unit": "deg"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "balance",
@@ -792,6 +857,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 7000,
           "key": "tone",
@@ -802,6 +868,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "mix",
@@ -824,6 +891,7 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
@@ -842,6 +910,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "drive",
@@ -851,6 +920,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 90,
           "key": "tight",
@@ -861,6 +931,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bass",
@@ -871,6 +942,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "middle",
@@ -881,6 +953,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "treble",
@@ -909,6 +982,7 @@
           "label": "One speaker"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level",
@@ -919,6 +993,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "mix",
@@ -941,6 +1016,7 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
@@ -960,6 +1036,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "size",
@@ -970,6 +1047,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 2.2,
           "key": "decay",
@@ -980,6 +1058,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 10,
           "key": "predelay",
@@ -990,6 +1069,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1.1,
           "key": "low_decay",
@@ -1000,6 +1080,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.4,
           "key": "high_decay",
@@ -1010,6 +1091,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 90,
           "key": "low_cut",
@@ -1020,6 +1102,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 12000,
           "key": "high_cut",
@@ -1030,6 +1113,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "early",
@@ -1039,6 +1123,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "mod_depth",
@@ -1049,6 +1134,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "mod_rate",
@@ -1059,6 +1145,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "width",
@@ -1068,6 +1155,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "shimmer",
@@ -1083,6 +1171,7 @@
           "label": "Freeze"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.2,
           "key": "mix",
@@ -1105,6 +1194,7 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
@@ -1124,6 +1214,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.6,
           "key": "rate",
@@ -1134,6 +1225,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "depth",
@@ -1143,6 +1235,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 6,
           "key": "delay",
@@ -1153,6 +1246,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "feedback",
@@ -1174,6 +1268,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 800,
           "key": "centre",
@@ -1184,6 +1279,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "spread",
@@ -1193,6 +1289,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 20000,
           "key": "tone",
@@ -1203,6 +1300,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "mix",
@@ -1225,6 +1323,7 @@
       "outputs": [],
       "params": [
         {
+          "automation": "step",
           "default": true,
           "key": "active",
           "kind": "bool",
@@ -1241,6 +1340,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 375,
           "key": "time",
@@ -1251,6 +1351,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "right_time",
@@ -1261,6 +1362,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "feedback",
@@ -1270,6 +1372,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "ping_pong",
@@ -1279,6 +1382,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 120,
           "key": "low_cut",
@@ -1289,6 +1393,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 6000,
           "key": "high_cut",
@@ -1299,6 +1404,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "wow",
@@ -1308,6 +1414,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 6,
           "key": "drive",
@@ -1318,6 +1425,7 @@
           "unit": "dB"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "mix",
@@ -1408,6 +1516,7 @@
           "label": "Portamento"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "fresh": 0.08,
@@ -1705,6 +1814,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 20000,
           "key": "cutoff",
@@ -1716,6 +1826,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "resonance",
@@ -1735,6 +1846,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -1744,6 +1856,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 220,
           "key": "comb_frequency",
@@ -1754,6 +1867,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "comb_dampening",
@@ -1763,6 +1877,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drive",
@@ -1910,6 +2025,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -1920,6 +2036,7 @@
           "modulated_by": "GainMod"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "phase_mod_amount",
@@ -1930,6 +2047,7 @@
           "modulated_by": "ModIndex"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "feedback_amount",
@@ -1940,6 +2058,7 @@
           "modulated_by": "FeedbackMod"
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_oct",
@@ -1950,6 +2069,7 @@
           "step": 1
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_semi",
@@ -1961,6 +2081,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -1982,6 +2103,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "spread",
@@ -2010,6 +2132,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "fresh": 0.5,
@@ -2134,6 +2257,7 @@
           "label": "Active"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -2144,6 +2268,7 @@
           "modulated_by": "GainMod"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "wave_index",
@@ -2154,6 +2279,7 @@
           "modulated_by": "WavetableIndex"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "phase_mod_amount",
@@ -2164,6 +2290,7 @@
           "modulated_by": "ModIndex"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "feedback_amount",
@@ -2174,6 +2301,7 @@
           "modulated_by": "FeedbackMod"
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_oct",
@@ -2184,6 +2312,7 @@
           "step": 1
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_semi",
@@ -2195,6 +2324,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -2216,6 +2346,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "spread",
@@ -2244,6 +2375,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "fresh": 0.5,
@@ -2341,6 +2473,7 @@
           "label": "Active"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -2351,6 +2484,7 @@
           "modulated_by": "GainMod"
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_oct",
@@ -2361,6 +2495,7 @@
           "step": 1
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_semi",
@@ -2372,6 +2507,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -2508,6 +2644,7 @@
           "label": "Active"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "attack",
@@ -2519,6 +2656,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.1,
           "key": "decay",
@@ -2529,6 +2667,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "sustain",
@@ -2538,6 +2677,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.1,
           "fresh": 0.2,
@@ -2549,6 +2689,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "attackCurve",
@@ -2558,6 +2699,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "fresh": -5,
@@ -2568,6 +2710,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "fresh": -5,
@@ -2589,6 +2732,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "delay",
@@ -2599,6 +2743,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "hold",
@@ -2689,6 +2834,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "frequency",
@@ -2700,6 +2846,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -2772,6 +2919,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "delay",
@@ -2782,6 +2930,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "fade",
@@ -2863,6 +3012,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "cutoff",
@@ -2873,6 +3023,7 @@
           "modulated_by": "CutoffMod"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -3002,6 +3153,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "depth",
@@ -3012,6 +3164,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -3152,6 +3305,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "uneven",
@@ -3161,6 +3315,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "headers",
@@ -3171,6 +3326,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "rpm",
@@ -3181,6 +3337,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "load",
@@ -3191,6 +3348,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 850,
           "key": "idle",
@@ -3201,6 +3359,7 @@
           "unit": "rpm"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 6500,
           "key": "redline",
@@ -3211,6 +3370,7 @@
           "unit": "rpm"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.06,
           "key": "inertia",
@@ -3221,6 +3381,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "start",
@@ -3231,6 +3392,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.5,
           "key": "displacement",
@@ -3241,6 +3403,7 @@
           "unit": "l"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 2.2,
           "key": "pipe",
@@ -3251,6 +3414,7 @@
           "unit": "m"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.6,
           "key": "resonance",
@@ -3260,6 +3424,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.35,
           "key": "muffler",
@@ -3270,6 +3435,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.35,
           "key": "intake",
@@ -3279,6 +3445,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.45,
           "key": "intake_pipe",
@@ -3289,6 +3456,7 @@
           "unit": "m"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.35,
           "key": "noise",
@@ -3298,6 +3466,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.15,
           "key": "clatter",
@@ -3307,6 +3476,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "rough",
@@ -3316,6 +3486,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "lope",
@@ -3325,6 +3496,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "crackle",
@@ -3335,6 +3507,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "width",
@@ -3344,6 +3517,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -3441,6 +3615,7 @@
           "label": "Active"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "size",
@@ -3451,6 +3626,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "distance",
@@ -3461,6 +3637,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.8,
           "key": "blast",
@@ -3470,6 +3647,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 2.5,
           "key": "blast_ms",
@@ -3480,6 +3658,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "crack",
@@ -3489,6 +3668,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "tear",
@@ -3498,6 +3678,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.8,
           "key": "body",
@@ -3507,6 +3688,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 6000,
           "key": "bright",
@@ -3517,6 +3699,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "fall",
@@ -3526,6 +3709,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1.6,
           "key": "decay",
@@ -3536,6 +3720,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "boil",
@@ -3545,6 +3730,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.6,
           "key": "rumble",
@@ -3554,6 +3740,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 48,
           "key": "rumble_hz",
@@ -3564,6 +3751,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "roll",
@@ -3573,6 +3761,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "echoes",
@@ -3582,6 +3771,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "drive",
@@ -3592,6 +3782,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "variation",
@@ -3601,6 +3792,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "width",
@@ -3610,6 +3802,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -3726,6 +3919,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 30,
           "key": "density",
@@ -3737,6 +3931,7 @@
           "unit": "/s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "cluster",
@@ -3746,6 +3941,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1500,
           "key": "pitch",
@@ -3757,6 +3953,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "spread",
@@ -3767,6 +3964,7 @@
           "unit": "oct"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 12,
           "key": "ring",
@@ -3778,6 +3976,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "tone",
@@ -3788,6 +3987,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "glide",
@@ -3798,6 +3998,7 @@
           "unit": "oct"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "range",
@@ -3807,6 +4008,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bounce",
@@ -3816,6 +4018,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "wash",
@@ -3825,6 +4028,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "delay",
@@ -3835,6 +4039,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "build",
@@ -3844,6 +4049,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.6,
           "key": "time",
@@ -3854,6 +4060,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.6,
           "key": "width",
@@ -3863,6 +4070,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -3960,6 +4168,7 @@
           "label": "Active"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "speed",
@@ -3970,6 +4179,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "load",
@@ -3980,6 +4190,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 60,
           "key": "low",
@@ -3990,6 +4201,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 900,
           "key": "high",
@@ -4010,6 +4222,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "tone",
@@ -4020,6 +4233,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "sharp",
@@ -4029,6 +4243,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.2,
           "key": "uneven",
@@ -4038,6 +4253,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "gear",
@@ -4047,6 +4263,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 2.63,
           "key": "gear_ratio",
@@ -4056,6 +4273,7 @@
           "min": 0.1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "jet",
@@ -4065,6 +4283,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1200,
           "key": "jet_hz",
@@ -4075,6 +4294,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "whistle",
@@ -4085,6 +4305,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "chop",
@@ -4094,6 +4315,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.2,
           "key": "boil",
@@ -4103,6 +4325,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "crackle",
@@ -4112,6 +4335,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.1,
           "key": "inertia",
@@ -4122,6 +4346,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "start",
@@ -4132,6 +4357,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "stop",
@@ -4142,6 +4368,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "width",
@@ -4151,6 +4378,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -4266,6 +4494,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 5.5,
           "key": "rate",
@@ -4277,6 +4506,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "depth",
@@ -4287,6 +4517,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bias",
@@ -4296,6 +4527,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "delay",
@@ -4307,6 +4539,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "fade",
@@ -4317,6 +4550,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "phase",
@@ -4332,6 +4566,7 @@
           "label": "Restart per note"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "human",
@@ -4341,6 +4576,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "random_amount",
@@ -4360,6 +4596,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "key_amount",
@@ -4369,6 +4606,7 @@
           "min": -2
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "drift_amount",
@@ -4379,6 +4617,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.5,
           "key": "drift_rate",
@@ -4501,6 +4740,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "a_amount",
@@ -4511,6 +4751,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "b_amount",
@@ -4521,6 +4762,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "blend",
@@ -4554,6 +4796,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bend",
@@ -4563,6 +4806,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "range",
@@ -4574,6 +4818,7 @@
           "unit": "oct"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "offset",
@@ -4583,6 +4828,7 @@
           "min": -2
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": -32,
           "key": "low",
@@ -4592,6 +4838,7 @@
           "min": -32
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 32,
           "key": "high",
@@ -4601,6 +4848,7 @@
           "min": -32
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.0005,
           "key": "rise",
@@ -4611,6 +4859,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.0005,
           "key": "fall",
@@ -4773,6 +5022,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 20480,
           "key": "cutoff",
@@ -4784,6 +5034,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "resonance",
@@ -4794,6 +5045,7 @@
           "modulated_by": "ResonanceMod"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drive",
@@ -4804,6 +5056,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "morph",
@@ -4814,6 +5067,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "key_track",
@@ -4823,6 +5077,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -4941,6 +5196,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "drive",
@@ -4951,6 +5207,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bias",
@@ -4961,6 +5218,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 20000,
           "key": "tone",
@@ -4972,6 +5230,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "mix",
@@ -4982,6 +5241,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -5124,6 +5384,7 @@
           "label": "Active"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "saw",
@@ -5133,6 +5394,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "pulse",
@@ -5142,6 +5404,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "triangle",
@@ -5151,6 +5414,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "sub",
@@ -5171,6 +5435,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "pulse_width",
@@ -5181,6 +5446,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "sync",
@@ -5192,6 +5458,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "fm",
@@ -5212,6 +5479,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 18,
           "key": "detune",
@@ -5223,6 +5491,7 @@
           "unit": "cents"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.7,
           "key": "blend",
@@ -5232,6 +5501,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.8,
           "key": "width",
@@ -5241,6 +5511,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.15,
           "key": "drift",
@@ -5256,6 +5527,7 @@
           "label": "Restart phase"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "velocity",
@@ -5265,6 +5537,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -5275,6 +5548,7 @@
           "modulated_by": "GainMod"
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_oct",
@@ -5285,6 +5559,7 @@
           "step": 1
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_semi",
@@ -5296,6 +5571,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -5470,6 +5746,7 @@
           "rebuild": true
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "morph",
@@ -5554,6 +5831,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 5,
           "key": "detune",
@@ -5565,6 +5843,7 @@
           "unit": "cents"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "width",
@@ -5575,6 +5854,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "motion",
@@ -5585,6 +5865,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "velocity",
@@ -5594,6 +5875,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -5625,6 +5907,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -5778,6 +6061,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.18,
           "key": "position",
@@ -5788,6 +6072,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.6,
           "key": "hardness",
@@ -5798,6 +6083,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "vel_hardness",
@@ -5807,6 +6093,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.75,
           "key": "vel_level",
@@ -5816,6 +6103,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.1,
           "key": "noise",
@@ -5825,6 +6113,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.15,
           "key": "knock",
@@ -5834,6 +6123,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 7,
           "key": "decay",
@@ -5844,6 +6134,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "decay_key",
@@ -5853,6 +6144,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "damping",
@@ -5863,6 +6155,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "mute",
@@ -5873,6 +6166,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.15,
           "key": "release",
@@ -5883,6 +6177,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 20000,
           "key": "free_above",
@@ -5893,6 +6188,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "release_noise",
@@ -5902,6 +6198,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.35,
           "key": "stiffness",
@@ -5921,6 +6218,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "spread",
@@ -5931,6 +6229,7 @@
           "unit": "cents"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "coupling",
@@ -5950,6 +6249,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.05,
           "key": "tension",
@@ -5959,6 +6259,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "buzz",
@@ -5968,6 +6269,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "clearance",
@@ -5977,6 +6279,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "pickup",
@@ -5986,6 +6289,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.35,
           "key": "body",
@@ -5995,6 +6299,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "body_size",
@@ -6004,6 +6309,7 @@
           "min": 0.3
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "width",
@@ -6013,6 +6319,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -6045,6 +6352,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -6230,6 +6538,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "hardness",
@@ -6240,6 +6549,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "position",
@@ -6250,6 +6560,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "decay",
@@ -6261,6 +6572,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "damping",
@@ -6270,6 +6582,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "brightness",
@@ -6280,6 +6593,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "stretch",
@@ -6289,6 +6603,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "beat",
@@ -6299,6 +6614,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.2,
           "key": "noise",
@@ -6308,6 +6624,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bend",
@@ -6324,6 +6641,7 @@
           "label": "Damp on release"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.15,
           "key": "release",
@@ -6334,6 +6652,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.75,
           "key": "vel_level",
@@ -6343,6 +6662,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "vel_hardness",
@@ -6352,6 +6672,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "variation",
@@ -6361,6 +6682,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "strike",
@@ -6370,6 +6692,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "input",
@@ -6379,6 +6702,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "width",
@@ -6409,6 +6733,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -6419,6 +6744,7 @@
           "unit": "cents"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -6559,6 +6885,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "vowel",
@@ -6569,6 +6896,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "voice",
@@ -6578,6 +6906,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "shift",
@@ -6589,6 +6918,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "resonance",
@@ -6600,6 +6930,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "breath",
@@ -6609,6 +6940,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "variation",
@@ -6618,6 +6950,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "width",
@@ -6627,6 +6960,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "mix",
@@ -6637,6 +6971,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -6783,6 +7118,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.6,
           "key": "pressure",
@@ -6793,6 +7129,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.6,
           "key": "vel_pressure",
@@ -6802,6 +7139,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.04,
           "key": "attack",
@@ -6812,6 +7150,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.15,
           "key": "release",
@@ -6822,6 +7161,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "bite",
@@ -6831,6 +7171,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "brightness",
@@ -6841,6 +7182,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.15,
           "key": "noise",
@@ -6851,6 +7193,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "position",
@@ -6861,6 +7204,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "size",
@@ -6901,6 +7245,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -6911,6 +7256,7 @@
           "unit": "cents"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -7054,6 +7400,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "feedback",
@@ -7064,6 +7411,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "mod_depth",
@@ -7074,6 +7422,7 @@
           "modulated_by": "ParamMod1"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "mod_shift",
@@ -7085,6 +7434,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "eg_time",
@@ -7095,6 +7445,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "width",
@@ -7104,6 +7455,7 @@
           "min": 0
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_oct",
@@ -7114,6 +7466,7 @@
           "step": 1
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_semi",
@@ -7125,6 +7478,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -7136,6 +7490,7 @@
           "unit": "cents"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -7146,6 +7501,7 @@
           "modulated_by": "GainMod"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "op1_ratio",
@@ -7155,6 +7511,7 @@
           "min": 0.25
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op1_detune",
@@ -7171,6 +7528,7 @@
           "label": "Op 1 fixed pitch"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 440,
           "key": "op1_hz",
@@ -7181,6 +7539,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 99,
           "key": "op1_level",
@@ -7191,6 +7550,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "op1_vel",
@@ -7201,6 +7561,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "op1_key_rate",
@@ -7222,6 +7583,7 @@
           "unit": "note"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op1_key_below",
@@ -7232,6 +7594,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op1_key_above",
@@ -7334,6 +7697,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "op2_ratio",
@@ -7343,6 +7707,7 @@
           "min": 0.25
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op2_detune",
@@ -7359,6 +7724,7 @@
           "label": "Op 2 fixed pitch"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 440,
           "key": "op2_hz",
@@ -7369,6 +7735,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 74,
           "key": "op2_level",
@@ -7379,6 +7746,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "op2_vel",
@@ -7389,6 +7757,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "op2_key_rate",
@@ -7410,6 +7779,7 @@
           "unit": "note"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op2_key_below",
@@ -7420,6 +7790,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op2_key_above",
@@ -7522,6 +7893,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "op3_ratio",
@@ -7531,6 +7903,7 @@
           "min": 0.25
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op3_detune",
@@ -7547,6 +7920,7 @@
           "label": "Op 3 fixed pitch"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 440,
           "key": "op3_hz",
@@ -7557,6 +7931,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op3_level",
@@ -7567,6 +7942,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "op3_vel",
@@ -7577,6 +7953,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "op3_key_rate",
@@ -7598,6 +7975,7 @@
           "unit": "note"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op3_key_below",
@@ -7608,6 +7986,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op3_key_above",
@@ -7710,6 +8089,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "op4_ratio",
@@ -7719,6 +8099,7 @@
           "min": 0.25
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op4_detune",
@@ -7735,6 +8116,7 @@
           "label": "Op 4 fixed pitch"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 440,
           "key": "op4_hz",
@@ -7745,6 +8127,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op4_level",
@@ -7755,6 +8138,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "op4_vel",
@@ -7765,6 +8149,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "op4_key_rate",
@@ -7786,6 +8171,7 @@
           "unit": "note"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op4_key_below",
@@ -7796,6 +8182,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op4_key_above",
@@ -7898,6 +8285,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "op5_ratio",
@@ -7907,6 +8295,7 @@
           "min": 0.25
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op5_detune",
@@ -7923,6 +8312,7 @@
           "label": "Op 5 fixed pitch"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 440,
           "key": "op5_hz",
@@ -7933,6 +8323,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op5_level",
@@ -7943,6 +8334,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "op5_vel",
@@ -7953,6 +8345,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "op5_key_rate",
@@ -7974,6 +8367,7 @@
           "unit": "note"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op5_key_below",
@@ -7984,6 +8378,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op5_key_above",
@@ -8086,6 +8481,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "op6_ratio",
@@ -8095,6 +8491,7 @@
           "min": 0.25
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op6_detune",
@@ -8111,6 +8508,7 @@
           "label": "Op 6 fixed pitch"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 440,
           "key": "op6_hz",
@@ -8121,6 +8519,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op6_level",
@@ -8131,6 +8530,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 2,
           "key": "op6_vel",
@@ -8141,6 +8541,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "op6_key_rate",
@@ -8162,6 +8563,7 @@
           "unit": "note"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op6_key_below",
@@ -8172,6 +8574,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "op6_key_above",
@@ -8407,6 +8810,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 8,
           "key": "drawbar_16",
@@ -8417,6 +8821,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 8,
           "key": "drawbar_5_1_3",
@@ -8427,6 +8832,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 8,
           "key": "drawbar_8",
@@ -8437,6 +8843,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drawbar_4",
@@ -8447,6 +8854,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drawbar_2_2_3",
@@ -8457,6 +8865,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drawbar_2",
@@ -8467,6 +8876,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drawbar_1_3_5",
@@ -8477,6 +8887,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drawbar_1_1_3",
@@ -8487,6 +8898,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drawbar_1",
@@ -8508,6 +8920,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.7,
           "key": "percussion_level",
@@ -8517,6 +8930,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "percussion_decay",
@@ -8527,6 +8941,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "click",
@@ -8536,6 +8951,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.2,
           "key": "leakage",
@@ -8545,6 +8961,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 64,
           "key": "partials",
@@ -8554,6 +8971,7 @@
           "min": 1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 6,
           "key": "tilt",
@@ -8565,6 +8983,7 @@
           "unit": "dB/oct"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "odd_even",
@@ -8575,6 +8994,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "comb_depth",
@@ -8584,6 +9004,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 8,
           "key": "comb_spacing",
@@ -8594,6 +9015,7 @@
           "unit": "partials"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "comb_phase",
@@ -8604,6 +9026,7 @@
           "modulated_by": "ParamMod2"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "comb_drift",
@@ -8614,6 +9037,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "stretch",
@@ -8624,6 +9048,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "shimmer",
@@ -8633,6 +9058,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.4,
           "key": "shimmer_rate",
@@ -8643,6 +9069,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.001,
           "key": "attack",
@@ -8653,6 +9080,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 4,
           "key": "decay",
@@ -8663,6 +9091,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "sustain",
@@ -8672,6 +9101,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.001,
           "key": "release",
@@ -8682,6 +9112,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "damping",
@@ -8691,6 +9122,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "bloom",
@@ -8700,6 +9132,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "velocity",
@@ -8715,6 +9148,7 @@
           "label": "Follows the gate"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "width",
@@ -8734,6 +9168,7 @@
           "step": 1
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_semi",
@@ -8745,6 +9180,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -8756,6 +9192,7 @@
           "unit": "cents"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -8889,6 +9326,7 @@
           "label": "Active"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "tone_level",
@@ -8910,6 +9348,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 52,
           "key": "tone_freq",
@@ -8921,6 +9360,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1.59,
           "key": "tone_ratio",
@@ -8931,6 +9371,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.12,
           "key": "tone_mix",
@@ -8940,6 +9381,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.45,
           "key": "tone_decay",
@@ -8951,6 +9393,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 26,
           "key": "sweep",
@@ -8961,6 +9404,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.012,
           "key": "sweep_time",
@@ -8971,6 +9415,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "metal_level",
@@ -8993,6 +9438,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 540,
           "key": "metal_freq",
@@ -9003,6 +9449,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "metal_spread",
@@ -9012,6 +9459,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 6000,
           "key": "metal_color",
@@ -9023,6 +9471,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.5,
           "key": "metal_decay",
@@ -9034,6 +9483,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "metal_damp",
@@ -9043,6 +9493,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "metal_bloom",
@@ -9052,6 +9503,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "metal_sizzle",
@@ -9061,6 +9513,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "noise_level",
@@ -9081,6 +9534,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 2500,
           "key": "noise_color",
@@ -9092,6 +9546,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.1,
           "key": "noise_res",
@@ -9101,6 +9556,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "noise_sweep",
@@ -9111,6 +9567,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.2,
           "key": "noise_decay",
@@ -9122,6 +9579,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "noise_tail",
@@ -9131,6 +9589,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "density",
@@ -9141,6 +9600,7 @@
           "modulated_by": "ParamMod4"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "grain",
@@ -9151,6 +9611,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "rattle",
@@ -9160,6 +9621,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "click",
@@ -9169,6 +9631,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 2800,
           "key": "click_color",
@@ -9189,6 +9652,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 11,
           "key": "strike_gap",
@@ -9199,6 +9663,7 @@
           "unit": "ms"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "strike_swell",
@@ -9208,6 +9673,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "strike_rush",
@@ -9228,6 +9694,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.0001,
           "key": "attack",
@@ -9238,6 +9705,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "hold",
@@ -9248,6 +9716,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.08,
           "key": "damp_time",
@@ -9258,6 +9727,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "drive",
@@ -9267,6 +9737,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "velocity",
@@ -9276,6 +9747,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.4,
           "key": "vel_tone",
@@ -9285,6 +9757,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.25,
           "key": "variation",
@@ -9294,6 +9767,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "keytrack",
@@ -9303,6 +9777,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "width",
@@ -9322,6 +9797,7 @@
           "step": 1
         },
         {
+          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_semi",
@@ -9333,6 +9809,7 @@
           "unit": "st"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "detune_cents",
@@ -9343,6 +9820,7 @@
           "unit": "ct"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "gain",
@@ -9505,6 +9983,7 @@
           "step": 1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 1,
           "key": "time_scale",
@@ -9516,6 +9995,7 @@
           "unit": "x"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 6,
           "key": "rate",
@@ -9527,6 +10007,7 @@
           "unit": "Hz"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "glide",
@@ -9537,6 +10018,7 @@
           "modulated_by": "ParamMod3"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "length",
@@ -9576,6 +10058,7 @@
           ]
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "velocity",
@@ -9585,6 +10068,7 @@
           "min": 0
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "gain",
@@ -9595,6 +10079,7 @@
           "modulated_by": "GainMod"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 1,
           "key": "level1",
@@ -9604,6 +10089,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0.6,
           "key": "level2",
@@ -9613,6 +10099,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level3",
@@ -9622,6 +10109,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level4",
@@ -9631,6 +10119,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level5",
@@ -9640,6 +10129,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level6",
@@ -9649,6 +10139,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level7",
@@ -9658,6 +10149,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "level8",
@@ -9667,6 +10159,7 @@
           "min": -1
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.005,
           "key": "time1",
@@ -9677,6 +10170,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.25,
           "key": "time2",
@@ -9687,6 +10181,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.3,
           "key": "time3",
@@ -9697,6 +10192,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.2,
           "key": "time4",
@@ -9707,6 +10203,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.2,
           "key": "time5",
@@ -9717,6 +10214,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.2,
           "key": "time6",
@@ -9727,6 +10225,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.2,
           "key": "time7",
@@ -9737,6 +10236,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "log",
           "default": 0.2,
           "key": "time8",
@@ -9747,6 +10247,7 @@
           "unit": "s"
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve1",
@@ -9756,6 +10257,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve2",
@@ -9765,6 +10267,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve3",
@@ -9774,6 +10277,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve4",
@@ -9783,6 +10287,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve5",
@@ -9792,6 +10297,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve6",
@@ -9801,6 +10307,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve7",
@@ -9810,6 +10317,7 @@
           "min": -10
         },
         {
+          "automation": "smooth",
           "curve": "linear",
           "default": 3,
           "key": "curve8",

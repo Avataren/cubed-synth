@@ -19,12 +19,17 @@ use cubed_dsp::catalog::{self, NodeSpec, ParamKind, ParamSpec};
 use cubed_dsp::live;
 use cubed_dsp::patch_edit::{NodeInfo, PatchDoc};
 use cubed_midi::gm;
-use serde_json::{Map, Value};
+use cubed_tracker::native::{self, PatchInfo};
+use serde_json::{json, Map, Value};
 
 use super::sends::SendSpec;
+use crate::synth::NoteLaw;
 
 /// The most voices one program or drum can ask for.
-pub const MAX_POLYPHONY: usize = 32;
+pub const MAX_POLYPHONY: usize = native::MAX_POLYPHONY;
+/// The macros of a channel whose controllers are at rest (the modulation wheel down, the
+/// brightness and the resonance in the middle, no breath).
+pub(crate) const MACROS_AT_REST: [f32; 4] = [0.0, 0.5, 0.5, 0.0];
 
 /// A patch, and what this use of it changes.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +63,18 @@ pub struct Playing {
     /// What the channel's reverb and chorus sends are multiplied by.
     pub reverb: f32,
     pub chorus: f32,
+}
+
+impl Playing {
+    /// The level a velocity (1 to 127) plays at.
+    pub(crate) fn level(&self, velocity: u8) -> f32 {
+        let law = NoteLaw {
+            gain: self.gain,
+            dynamics: self.dynamics,
+            tune: 1.0,
+        };
+        law.level(velocity.min(127) as f32 / 127.0)
+    }
 }
 
 /// The vibrato a program has. The synth makes it, in the pitch, so that a patch
@@ -109,6 +126,86 @@ pub struct Program {
     pub glide: f32,
     pub vibrato: Vibrato,
     pub(crate) wheel: Vec<WheelSetting>,
+}
+
+/// How keys play one patch: what a bank says of a program beside its patch, or what a patch
+/// of a song says of itself in its `playing`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Manner {
+    pub playing: Playing,
+    /// Semitones; a fraction tunes it.
+    pub transpose: f32,
+    pub mono: bool,
+    pub legato: bool,
+    pub glide: f32,
+    pub vibrato: Vibrato,
+    pub(crate) wheel: Vec<WheelSetting>,
+}
+
+impl Manner {
+    /// How the keys and the clip notes of a song play a patch: `info` is what the tracker
+    /// read of the patch's JSON, `patch`. A `wheel` row for something the patch does not
+    /// have moves nothing.
+    pub fn of_patch(info: &PatchInfo, patch: &str) -> Manner {
+        Manner::of_playing(&info.how_it_plays(), patch)
+    }
+
+    /// The same for settings that are not in the patch: a key's of a kit.
+    pub fn of_playing(p: &native::Playing, patch: &str) -> Manner {
+        let wheel = if p.wheel.is_empty() {
+            Vec::new()
+        } else {
+            let nodes = PatchDoc::from_json(patch).map_or(Vec::new(), |doc| nodes_of(&doc));
+            p.wheel
+                .iter()
+                .filter_map(|w| wheel_setting(&nodes, &w.node, &w.key, &w.rest, &w.full).ok())
+                .collect()
+        };
+        Manner {
+            playing: Playing {
+                gain: p.gain,
+                polyphony: p.polyphony,
+                dynamics: p.dynamics,
+                one_shot: p.one_shot,
+                reverb: p.reverb,
+                chorus: p.chorus,
+            },
+            transpose: p.transpose,
+            mono: p.mono,
+            legato: p.legato,
+            glide: p.glide,
+            vibrato: Vibrato {
+                rate: p.vibrato.rate,
+                depth: p.vibrato.depth,
+                delay: p.vibrato.delay,
+                wheel: p.vibrato.wheel,
+            },
+            wheel,
+        }
+    }
+
+    /// How many notes sound at once.
+    pub fn voices(&self) -> usize {
+        if self.mono {
+            1
+        } else {
+            self.playing.polyphony
+        }
+    }
+}
+
+impl Program {
+    pub fn manner(&self) -> Manner {
+        Manner {
+            playing: self.playing,
+            transpose: self.transpose,
+            mono: self.mono,
+            legato: self.legato,
+            glide: self.glide,
+            vibrato: self.vibrato,
+            wheel: self.wheel.clone(),
+        }
+    }
 }
 
 /// One drum of a kit.
@@ -172,14 +269,16 @@ pub struct MidiBank {
 }
 
 impl MidiBank {
+    /// The text of [`general_midi`](Self::general_midi).
+    pub(super) const GENERAL_MIDI: &'static str = include_str!("general_midi.json");
+
     /// The bank songs play on unless told otherwise. Read once, then shared.
     ///
     /// It is the file `general_midi.json` beside this one.
     pub fn general_midi() -> &'static MidiBank {
         static BANK: OnceLock<MidiBank> = OnceLock::new();
         BANK.get_or_init(|| {
-            MidiBank::parse(include_str!("general_midi.json"))
-                .expect("the bank in this crate is tested")
+            MidiBank::parse(Self::GENERAL_MIDI).expect("the bank in this crate is tested")
         })
     }
 
@@ -187,8 +286,12 @@ impl MidiBank {
     pub fn parse(json: &str) -> Result<MidiBank, String> {
         let root: Value =
             serde_json::from_str(json).map_err(|e| format!("the bank is not JSON: {e}"))?;
+        MidiBank::read(&root)
+    }
+
+    pub(super) fn read(root: &Value) -> Result<MidiBank, String> {
         let root = Entry::new(
-            &root,
+            root,
             "bank",
             &[
                 "name", "patches", "programs", "kits", "reverb", "chorus", "level",
@@ -291,6 +394,103 @@ impl MidiBank {
         doc.to_json()
     }
 
+    /// A program as a patch of its own, for a song or an editor: its sound, its name, the
+    /// macros where a channel at rest has them and what each is called, and how it is played
+    /// in the patch's `playing`, all of it written out.
+    pub fn song_patch(&self, program: &Program) -> String {
+        let text = self.patch_json(&program.sound);
+        // The bank was read, so this is a patch.
+        let Ok(doc) = PatchDoc::from_json(&text) else {
+            return text;
+        };
+        let nodes = nodes_of(&doc);
+        let used = macros_used(
+            &doc,
+            !program.wheel.is_empty() || program.vibrato.wheel > 0.0,
+        );
+        let mut patch = at_rest(doc, &program.name, &program_id(program));
+        patch["editor"] = json!({ "macroNames": macro_names(used) });
+        patch["playing"] = playing_json(program, &nodes);
+        patch.to_string()
+    }
+
+    /// A drum kit as one patch, for a slot of a song: all its drums in the patch's `kit`. The
+    /// patch around them is its snare, for a program that knows no kits.
+    pub fn kit_patch(&self, kit: &Kit) -> String {
+        let Some((key, drum)) = [38]
+            .into_iter()
+            .chain(kit.keys())
+            .find_map(|key| Some((key, kit.drum(key)?)))
+        else {
+            return PatchDoc::new(&kit_name(kit)).to_json();
+        };
+        let text = self.patch_json(&drum.sound);
+        let Ok(doc) = PatchDoc::from_json(&text) else {
+            return text;
+        };
+        let mut patch = at_rest(doc, &kit_name(kit), &format!("gm_kit_{}", kit.program));
+        patch["playing"] = drum_playing_json(drum, drum.note - key as f32);
+
+        let mut patches = Map::new();
+        let mut keys = Vec::new();
+        for (key, drum) in (0..128u8).filter_map(|key| Some((key, kit.drum(key)?))) {
+            let of = &self.patches[drum.sound.patch];
+            if !patches.contains_key(&of.name) {
+                let value = PatchDoc::from_value(of.json.clone()).map_or_else(
+                    |_| of.json.clone(),
+                    |doc| at_rest(doc, &of.name, &format!("gm_{}", of.name)),
+                );
+                patches.insert(of.name.clone(), value);
+            }
+            let p = &drum.playing;
+            let set: Vec<Value> = drum
+                .sound
+                .set
+                .iter()
+                .map(|s| json!([s.node, s.key, s.value]))
+                .collect();
+            // Everything is written: what a key that is left out means is the reader's word.
+            keys.push(json!({
+                "key": key,
+                "name": drum.name,
+                "patch": of.name,
+                "set": set,
+                "note": number(drum.note),
+                "pan": number(drum.pan),
+                "group": drum.group,
+                "gain": number(p.gain),
+                "polyphony": p.polyphony,
+                "dynamics": number(p.dynamics),
+                "one_shot": p.one_shot,
+                "reverb": number(p.reverb),
+                "chorus": number(p.chorus),
+            }));
+        }
+        patch["kit"] = json!({
+            "name": kit_name(kit),
+            "program": kit.program,
+            "patches": patches,
+            "keys": keys,
+        });
+        patch.to_string()
+    }
+
+    /// One drum as a patch of its own, right at the note [`drum_note`] says. (Its place
+    /// between the speakers is the kit's business.)
+    pub fn drum_patch(&self, kit: &Kit, key: u8) -> Option<String> {
+        let drum = kit.drum(key)?;
+        let text = self.patch_json(&drum.sound);
+        let Ok(doc) = PatchDoc::from_json(&text) else {
+            return Some(text);
+        };
+        let used = macros_used(&doc, false);
+        let id = format!("gm_kit_{}_{key}", kit.program);
+        let mut patch = at_rest(doc, &drum.name, &id);
+        patch["editor"] = json!({ "macroNames": macro_names(used) });
+        patch["playing"] = drum_playing_json(drum, drum.note - drum_note(drum) as f32);
+        Some(patch.to_string())
+    }
+
     /// What is legal but most likely not meant: General MIDI's programs and drums
     /// that another sound stands in for or nothing plays, and patches nothing
     /// uses. For the tools of whoever makes a bank.
@@ -368,15 +568,7 @@ impl Patches {
                 name: name.clone(),
                 json: doc.value().clone(),
             });
-            let mut nodes = doc.nodes();
-            // An effect goes by its type as well as by a name of its own.
-            for mut effect in doc.effects() {
-                if effect.name != effect.type_name {
-                    effect.name = effect.type_name.clone();
-                    nodes.push(effect);
-                }
-            }
-            found.nodes.push(nodes);
+            found.nodes.push(nodes_of(&doc));
         }
         Ok(found)
     }
@@ -433,29 +625,7 @@ impl Patches {
                     "{at}: 'wheel' takes [effect, parameter, at rest, all the way up], got {change}"
                 ));
             };
-            let (id, spec, index) = find_param(nodes, node, key)?;
-            let param = &spec.params[index];
-            if !spec.is_effect() {
-                return Err(format!("'{node}' is no effect: use macro 0"));
-            }
-            if !param.glides {
-                return Err(format!("'{key}' of '{node}' does not change smoothly"));
-            }
-            let number = |v: &Value| match option_index(param, v).as_f64() {
-                Some(x)
-                    if (param.min..=param.max).contains(&x) || param.kind != ParamKind::Float =>
-                {
-                    Ok(param.sanitize(x as f32))
-                }
-                _ => Err(format!("'{key}' of '{node}' cannot be {v}")),
-            };
-            Ok(WheelSetting {
-                node: live::node_key(id).ok_or("an effect without a number")?,
-                param: index as u16,
-                rest: number(rest)?,
-                full: number(full)?,
-                steps: param.kind != ParamKind::Float,
-            })
+            wheel_setting(nodes, node, key, rest, full)
         };
         let list = entry.list("wheel")?.iter();
         list.map(|change| read(change).map_err(|e| format!("{at}: wheel: {e}")))
@@ -465,6 +635,170 @@ impl Patches {
     fn done(self) -> Vec<BankPatch> {
         self.patches
     }
+}
+
+/// The nodes of a patch by what a bank may call them: an effect goes by its type as well
+/// as by a name of its own.
+fn nodes_of(doc: &PatchDoc) -> Vec<NodeInfo> {
+    let mut nodes = doc.nodes();
+    for mut effect in doc.effects() {
+        if effect.name != effect.type_name {
+            effect.name = effect.type_name.clone();
+            nodes.push(effect);
+        }
+    }
+    nodes
+}
+
+/// A row of a `wheel`, for a patch with these nodes.
+fn wheel_setting(
+    nodes: &[NodeInfo],
+    node: &str,
+    key: &str,
+    rest: &Value,
+    full: &Value,
+) -> Result<WheelSetting, String> {
+    let (id, spec, index) = find_param(nodes, node, key)?;
+    let param = &spec.params[index];
+    if !spec.is_effect() {
+        return Err(format!("'{node}' is no effect: use macro 0"));
+    }
+    if !param.glides {
+        return Err(format!("'{key}' of '{node}' does not change smoothly"));
+    }
+    let number = |v: &Value| match option_index(param, v).as_f64() {
+        Some(x) if (param.min..=param.max).contains(&x) || param.kind != ParamKind::Float => {
+            Ok(param.sanitize(x as f32))
+        }
+        _ => Err(format!("'{key}' of '{node}' cannot be {v}")),
+    };
+    Ok(WheelSetting {
+        node: live::node_key(id).ok_or("an effect without a number")?,
+        param: index as u16,
+        rest: number(rest)?,
+        full: number(full)?,
+        steps: param.kind != ParamKind::Float,
+    })
+}
+
+/// What the four macros of a bank's patch are for: a MIDI channel's controllers.
+pub(crate) const MACRO_NAMES: [&str; 4] = ["Wheel", "Brightness", "Resonance", "Breath"];
+
+/// [`MACRO_NAMES`], empty for a macro that does nothing.
+pub(crate) fn macro_names(used: u8) -> [&'static str; 4] {
+    std::array::from_fn(|m| {
+        if used >> m & 1 == 1 {
+            MACRO_NAMES[m]
+        } else {
+            ""
+        }
+    })
+}
+
+/// The macros that do something in a patch, a bit each. `wheel`: the first does something
+/// beside it.
+fn macros_used(doc: &PatchDoc, wheel: bool) -> u8 {
+    let routes = doc.macro_routes();
+    routes
+        .iter()
+        .filter(|r| r.macro_index < 4)
+        .fold(wheel as u8, |used, r| used | 1 << r.macro_index)
+}
+
+/// A kit's name with the word in it: the bank calls one "Jazz".
+pub(crate) fn kit_name(kit: &Kit) -> String {
+    if kit.name.to_ascii_lowercase().contains("kit") {
+        kit.name.clone()
+    } else {
+        format!("{} Kit", kit.name)
+    }
+}
+
+/// The key to play a drum's own patch on.
+pub(crate) fn drum_note(drum: &Drum) -> u8 {
+    drum.note.round().clamp(0.0, 127.0) as u8
+}
+
+/// The id of a program's patch: programs that share a patch in the bank do not in a song.
+fn program_id(program: &Program) -> String {
+    let (msb, lsb) = program.banks.first().copied().unwrap_or((0, 0));
+    let bank = if lsb == 0 {
+        msb.to_string()
+    } else {
+        format!("{msb}.{lsb}")
+    };
+    format!("gm_{bank}_{}", program.program)
+}
+
+/// A patch of the bank under its own name and id, the macros where a channel at rest has
+/// them.
+fn at_rest(mut doc: PatchDoc, name: &str, id: &str) -> Value {
+    doc.set_name(name);
+    for (m, rest) in MACROS_AT_REST.into_iter().enumerate() {
+        let _ = doc.set_macro_value(m, rest as f64);
+    }
+    let mut patch = doc.into_value();
+    patch["metadata"]["id"] = json!(id);
+    patch
+}
+
+/// A number of a bank as JSON: the shortest decimal of an `f32`, not that of the `f64` it
+/// widens to.
+fn number(x: f32) -> Value {
+    x.to_string()
+        .parse::<f64>()
+        .map_or(Value::Null, Value::from)
+}
+
+/// The `playing` of a patch that is one drum.
+fn drum_playing_json(drum: &Drum, transpose: f32) -> Value {
+    let p = &drum.playing;
+    json!({
+        "gain": number(p.gain),
+        "polyphony": p.polyphony,
+        "dynamics": number(p.dynamics),
+        "one_shot": p.one_shot,
+        "transpose": number(transpose.clamp(-48.0, 48.0)),
+        "reverb": number(p.reverb),
+        "chorus": number(p.chorus),
+        "vibrato": { "wheel": 0 },
+    })
+}
+
+/// A program's `playing`, as [`native::Playing::read`] reads it.
+fn playing_json(program: &Program, nodes: &[NodeInfo]) -> Value {
+    let p = &program.playing;
+    let v = &program.vibrato;
+    let wheel = program.wheel.iter().filter_map(|w| {
+        let node = nodes
+            .iter()
+            .find(|n| live::node_key(&n.id) == Some(w.node))?;
+        let param = catalog::node_spec(&node.type_name)?
+            .params
+            .get(w.param as usize)?;
+        Some(json!([node.id, param.key, number(w.rest), number(w.full)]))
+    });
+    let bank = program.banks.first().copied().unwrap_or((0, 0));
+    json!({
+        "gain": number(p.gain),
+        "polyphony": p.polyphony,
+        "dynamics": number(p.dynamics),
+        "one_shot": p.one_shot,
+        "mono": program.mono,
+        "legato": program.legato,
+        "glide": number(program.glide),
+        "transpose": number(program.transpose),
+        "reverb": number(p.reverb),
+        "chorus": number(p.chorus),
+        "vibrato": {
+            "rate": number(v.rate),
+            "depth": number(v.depth),
+            "delay": number(v.delay),
+            "wheel": number(v.wheel),
+        },
+        "wheel": wheel.collect::<Vec<_>>(),
+        "gm": { "program": program.program, "bank": [bank.0, bank.1] },
+    })
 }
 
 /// The parameter `key` of the node `wanted` names, by its id or by its name if one node

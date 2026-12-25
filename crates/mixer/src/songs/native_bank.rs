@@ -43,6 +43,25 @@
 //!   voice that was gated pulses its gate for that first note.
 //! * The look-ahead is about 20 ms, not the DAW's 500 ms.
 //!
+//! # Strips and settings of a patch
+//!
+//! Two things a song of the DAW does not have, and which change nothing where they are not
+//! used:
+//!
+//! * A track may have a **strip** (volume, pan, sends): [`VoiceBank::set_paths`] says how its
+//!   cells get there, [`native_strips`](super::native_strips) why, and
+//!   [`VoiceBank::render_tracks`] takes the strips.
+//! * A patch may carry a **`playing`** ([`NoteLaw`]). Its cells then have the level, the
+//!   transposition and the velocity a key of that strength gives them. What a note is struck
+//!   with and what is done to it since are two things for such a slot: the volume column is a
+//!   velocity ([`VoiceBank::velocity`]), whatever the patch makes of one, and `Cxx`, a slide or a
+//!   cut is a level on top of it. (The sequencer tells them apart where it is told to:
+//!   `NativePlayer::set_apart`.) The slot's volume and the gain come after the hold at full
+//!   scale, which without `playing` is around both.
+//! * An engine can be put into a playing bank and one taken out ([`VoiceBank::attach`]), and a
+//!   lane or a wheel of a track moves the pitch, the macros and the parameters of the engines
+//!   that play for that track alone.
+//!
 //! What is kept, quirks included: a voice that is stolen leaves its track
 //! "owning" it (see [`VoiceBank::command`]).
 
@@ -57,7 +76,12 @@ use cubed_tracker::native::{
     NativeSong, PatchInfo, PitchEnd, RowInfo, VolumeEnd, MAX_TRACKS,
 };
 
+use super::native_engine::{MovedParams, ParamLane};
 use super::native_lane::{Ev, Lane};
+use super::native_strips::{CellPaths, TrackStrips};
+use crate::midi::strip::Strip;
+use crate::midi::voice::exp2;
+use crate::synth::NoteLaw;
 
 /// The engine renders blocks of this many frames.
 pub const BLOCK: usize = 128;
@@ -66,7 +90,7 @@ const MACROS: usize = 4;
 /// Voices a song instrument has at most (the DAW's pooled engine).
 pub const MAX_VOICES: usize = 8;
 /// The highest instrument slot.
-pub const SLOTS: usize = 130;
+pub(super) const SLOTS: usize = 130;
 /// "No voice" in the per-track tables.
 const NONE: u8 = 0xFF;
 
@@ -80,6 +104,12 @@ const SILENCE: f32 = 1e-5;
 const AUDIBLE: f32 = 1e-4;
 /// Blocks past the estimated tail an engine stays awake.
 const TAIL_MARGIN_BLOCKS: u32 = 4;
+/// How fast the pitch of a voice follows a lane or a wheel: the time constant.
+const BEND_SECONDS: f32 = 0.002;
+/// How long an engine that another one stands in for takes to fade.
+const LEAVE_SECONDS: f32 = 0.005;
+/// Engines that can be put in after the build, besides the ones for every slot.
+const LATE_ENGINES: usize = 192;
 
 /// The 5 ms the DAW drops a gate before the next note, and the pulse it gives a
 /// stolen voice: `max(128, ceil(0.005 * rate))` frames (240 at 48 kHz).
@@ -137,6 +167,15 @@ pub struct NativeBuild {
     /// Slots to build besides the ones the song uses: the ones a session has
     /// previewed.
     pub extra_slots: Vec<u8>,
+    /// The tracks and slots that keys play, so that there is an engine for them
+    /// ([`TrackEngine`](super::TrackEngine)) whether a clip needs it or not.
+    pub armed: Vec<(u8, u8)>,
+    /// The most synth engines the song may have: what does not fit is left out and says so
+    /// ([`SongNeeds::left_out`](super::SongNeeds)). The engines that cells play on a slot are
+    /// never left out.
+    pub engine_limit: usize,
+    /// The most notes of clips and keys that sound at once.
+    pub note_limit: usize,
 }
 
 impl Default for NativeBuild {
@@ -147,6 +186,13 @@ impl Default for NativeBuild {
             voice_limit: MAX_VOICES,
             build_unused_slots: false,
             extra_slots: Vec::new(),
+            armed: Vec::new(),
+            engine_limit: if cfg!(target_arch = "wasm32") {
+                96
+            } else {
+                192
+            },
+            note_limit: if cfg!(target_arch = "wasm32") { 48 } else { 64 },
         }
     }
 }
@@ -388,11 +434,13 @@ impl Pool {
 /// 9 ms), so two or three. A fourth waiting note makes the oldest count as started.
 const REBINDS: usize = 4;
 
-/// A note that will start on a voice at `frame`, for `track`.
+/// A note that will start on a voice at `frame`, for `track`, struck with `velocity`.
 #[derive(Clone, Copy)]
 struct Rebind {
     frame: u64,
     track: u8,
+    velocity: f32,
+    hushed: bool,
 }
 
 /// The lanes of one engine voice, and who it is playing for.
@@ -402,15 +450,24 @@ struct Voice {
     /// The note's own level 0..=2 (a retrigger's velocity can be 255/127), not
     /// yet times the slot volume.
     gain: Lane<32>,
+    /// What the note was struck with, or the volume column says since, for a patch with a
+    /// `playing`: its level is by the patch's law, and `gain` comes on top.
+    struck: Lane<8>,
     macros: [Lane<16>; MACROS],
     /// The track whose note this voice is sounding (`NONE`: none yet, or the
     /// preview). It changes at the frame the next track's note STARTS, not when
     /// the command arrives: until then the voice is the old track's, and so is
     /// its mute fade.
     track: u8,
+    /// How that note was struck, 0 to 1, for a patch with a `playing`.
+    velocity: f32,
+    /// The track's volume at the end of the last block, where it is in the voice's level.
+    fader: f32,
     /// How audible the voice is now: 1 plays, 0 is muted, moving by
     /// `MUTE_FADE_STEP` per sample.
     mute_fade: f32,
+    /// What it sounds is not heard any more: silent until a note starts on it.
+    hushed: bool,
     /// Notes handed over and not started yet, oldest first. From each one's frame
     /// the voice belongs to its track and the fade is at that track's target, so
     /// the first note of a muted track is silent from its first sample, and a
@@ -437,6 +494,7 @@ impl Voice {
             gate: Lane::new(0.0, 0.0, 1.0, 1e-4),
             pitch: Lane::new(440.0, 20.0, 20_000.0, 0.01),
             gain: Lane::new(1.0, 0.0, 2.1, 1e-3),
+            struck: Lane::new(1.0, 0.0, 1.0, 1e-3),
             macros: [
                 Lane::new(macro_base[0], 0.0, 1.0, 1e-4),
                 Lane::new(macro_base[1], 0.0, 1.0, 1e-4),
@@ -444,10 +502,15 @@ impl Voice {
                 Lane::new(macro_base[3], 0.0, 1.0, 1e-4),
             ],
             track: NONE,
+            velocity: 0.0,
+            fader: 1.0,
             mute_fade: 1.0,
+            hushed: false,
             rebinds: [Rebind {
                 frame: 0,
                 track: NONE,
+                velocity: 0.0,
+                hushed: false,
             }; REBINDS],
             rebind_len: 0,
             cut_until: 0,
@@ -463,17 +526,24 @@ impl Voice {
     }
 
     /// A note for `track` starts on this voice at `frame`.
-    fn start_note_at(&mut self, frame: u64, track: u8) {
+    fn start_note_at(&mut self, frame: u64, track: u8, velocity: f32) {
         if self.rebind_len == REBINDS {
             self.adopt_oldest();
         }
-        self.rebinds[self.rebind_len] = Rebind { frame, track };
+        self.rebinds[self.rebind_len] = Rebind {
+            frame,
+            track,
+            velocity,
+            hushed: false,
+        };
         self.rebind_len += 1;
     }
 
     /// The oldest waiting note has started: the voice is its track's.
     fn adopt_oldest(&mut self) {
         self.track = self.rebinds[0].track;
+        self.velocity = self.rebinds[0].velocity;
+        self.hushed = self.rebinds[0].hushed;
         self.rebinds.copy_within(1..self.rebind_len, 0);
         self.rebind_len -= 1;
     }
@@ -510,6 +580,34 @@ struct Instrument {
     slot_volume: f32,
     vol_cur: f32,
     macro_base: [f32; MACROS],
+    /// How the patch says its notes are played, if it does, and how much it takes of its
+    /// track's reverb and chorus.
+    law: Option<NoteLaw>,
+    sends: (f32, f32),
+    /// The patch is a drum kit's, which only previews play here.
+    kit: bool,
+    /// The parameters that lanes move, if it plays for one track alone.
+    moved: MovedParams,
+    /// How far off their notes the voices are by the track's pitch, in semitones, and
+    /// whether that, or a lane's macros (a bit each), are in the frame.
+    bend: f32,
+    bend_keep: f32,
+    bent: bool,
+    steered: u8,
+    ratio: [f32; BLOCK],
+    /// It rendered the last block.
+    ran: bool,
+    /// Another engine stands in for it: it fades from 1 to 0 and is then out of use.
+    leaving: Option<f32>,
+    leave_step: f32,
+    /// The track this engine plays for alone; `NONE`: the slot's, for every other track.
+    own: u8,
+    /// The track plays on the slot's engine again: this one gets no more notes.
+    past: bool,
+    /// The track whose strip the engine's output goes through (`NONE`: none), and the
+    /// tracks whose volume goes into their voices.
+    strip: u8,
+    fader_tracks: u32,
     /// The voice each track last started on this instrument (`NONE`): where
     /// its pitch, volume and pan commands go.
     last_voice: [u8; MAX_TRACKS],
@@ -517,6 +615,8 @@ struct Instrument {
     /// many it has had.
     tail_blocks: u32,
     quiet_blocks: u32,
+    /// The last block had a sound in it.
+    loud: bool,
     awake: bool,
     left: [f32; BLOCK],
     right: [f32; BLOCK],
@@ -551,8 +651,12 @@ impl Instrument {
             let mut frame = AutomationFrame::with_dimensions(n + 1, MACROS, BLOCK);
             frame.enable_gain_lanes();
             warm_up(&mut engine, &mut frame, n + 1, macro_base);
-            if info.gate_strikes {
-                (0..=n).for_each(|voice| engine.reset_voice(voice));
+            for voice in 0..=n {
+                if info.gate_strikes {
+                    engine.reset_voice(voice);
+                } else {
+                    engine.end_unheard_voice(voice);
+                }
             }
             Ok((engine, frame, macro_base))
         })
@@ -578,15 +682,62 @@ impl Instrument {
             slot_volume: volume,
             vol_cur: volume,
             macro_base,
+            law: info.playing.as_ref().map(NoteLaw::of_playing),
+            sends: info
+                .playing
+                .as_ref()
+                .map_or((1.0, 1.0), |p| (p.reverb, p.chorus)),
+            kit: info.kit.is_some(),
+            moved: MovedParams::new(),
+            bend: 0.0,
+            bend_keep: (-1.0 / (BEND_SECONDS * rate)).exp(),
+            bent: false,
+            steered: 0,
+            ratio: [1.0; BLOCK],
+            ran: false,
+            leaving: None,
+            leave_step: 1.0 / (LEAVE_SECONDS * rate),
+            own: NONE,
+            past: false,
+            strip: NONE,
+            fader_tracks: 0,
             last_voice: [NONE; MAX_TRACKS],
             tail_blocks,
             quiet_blocks: 0,
+            loud: false,
             awake: true,
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
             scratch: [0.0; BLOCK],
             vol_buf: [0.0; BLOCK],
         })
+    }
+
+    /// The track whose strip it goes through, as a bit.
+    fn strip_track(&self) -> u32 {
+        1u32.checked_shl(self.strip as u32).unwrap_or(0)
+    }
+
+    /// The tracks whose notes are not over on its voices, a bit each. (A voice that has a fader
+    /// in it may put out nothing though its note goes on; and one that is only told to let go, as
+    /// all are when the song jumps, has none.)
+    fn voice_tracks(&self) -> u32 {
+        let voices = self.voices.iter().enumerate().take(self.n);
+        let on = voices.filter(|(v, _)| self.is_on(*v));
+        on.fold(0, |mask, (_, voice)| {
+            mask | 1u32.checked_shl(voice.track as u32).unwrap_or(0)
+        })
+    }
+
+    fn is_on(&self, voice: usize) -> bool {
+        self.voices[voice].gate.value() > 0.0
+            || self.engine.voice_has_more(voice)
+            || self.engine.voice_peaks().get(voice) >= Some(&SILENCE)
+    }
+
+    /// Whether anything of it was heard in the last block, its strip left aside.
+    fn sounds(&self) -> bool {
+        self.loud || (0..self.voices.len()).any(|v| self.is_on(v))
     }
 
     fn wake(&mut self) {
@@ -603,8 +754,45 @@ impl Instrument {
         }
     }
 
-    /// Writes every lane's block into the engine's frame.
-    fn fill_frame(&mut self, head: u64, audible: u32) {
+    /// What the patch's transposition makes of a frequency.
+    fn tuned(&self, frequency: f64) -> f32 {
+        self.law
+            .map_or(frequency, |law| frequency * law.tune as f64) as f32
+    }
+
+    /// The track this engine plays for and nobody else, whose lanes it follows.
+    fn only_track(&self) -> Option<usize> {
+        [self.own, self.strip]
+            .into_iter()
+            .map(usize::from)
+            .find(|t| *t < MAX_TRACKS)
+    }
+
+    /// The pitch of the track over the block as a factor; false where there is none.
+    fn fill_bend(&mut self, strip: Option<&Strip>) -> bool {
+        const FLAT: [f32; BLOCK] = [0.0; BLOCK];
+        let to = strip.map_or(&FLAT, |strip| &strip.pitch);
+        if !self.ran {
+            // Nothing sounded: the first note is right at once.
+            self.bend = to[0];
+        }
+        if self.bend == 0.0 && to.iter().all(|x| *x == 0.0) {
+            return false;
+        }
+        for (ratio, to) in self.ratio.iter_mut().zip(to) {
+            self.bend = to + (self.bend - to) * self.bend_keep;
+            *ratio = exp2(self.bend / 12.0);
+        }
+        // Within a hundredth of a cent.
+        if (self.bend - to[BLOCK - 1]).abs() < 1e-4 {
+            self.bend = to[BLOCK - 1];
+        }
+        true
+    }
+
+    /// Writes every lane's block into the engine's frame. `strips` are the tracks', written
+    /// for the block, if the song has any.
+    fn fill_frame(&mut self, head: u64, audible: u32, strips: Option<&TrackStrips>) {
         let gliding = self.vol_cur != self.slot_volume;
         if gliding {
             let mut v = self.vol_cur;
@@ -614,6 +802,15 @@ impl Instrument {
             }
             self.vol_cur = v;
         }
+        let steering = strips.zip(self.only_track());
+        let bent = self.fill_bend(steering.map(|(strips, track)| strips.strip(track)));
+        let was_bent = std::mem::replace(&mut self.bent, bent);
+        let mut steered = 0u8;
+        for m in 0..MACROS {
+            let on = steering.is_some_and(|(strips, t)| strips.cell_macro(t, m).is_some());
+            steered |= (on as u8) << m;
+        }
+        let was_steered = std::mem::replace(&mut self.steered, steered);
         for v in 0..=self.n {
             let voice = &mut self.voices[v];
             voice.seg_len = 1;
@@ -622,15 +819,32 @@ impl Instrument {
             voice
                 .gate
                 .fill(head, &mut self.frame.gates_mut()[v * BLOCK..][..BLOCK]);
-            voice.pitch.fill(
-                head,
-                &mut self.frame.frequencies_mut()[v * BLOCK..][..BLOCK],
-            );
+            // (The preview is no track's: it has neither a bend nor a macro of one.)
+            let preview = v == self.n;
+            let pitch = &mut self.frame.frequencies_mut()[v * BLOCK..][..BLOCK];
+            if !preview && (bent || was_bent) {
+                voice.pitch.fill_always(head, pitch);
+                if bent {
+                    for (x, ratio) in pitch.iter_mut().zip(&self.ratio) {
+                        *x *= ratio;
+                    }
+                }
+            } else {
+                voice.pitch.fill(head, pitch);
+            }
             for m in 0..MACROS {
-                voice.macros[m].fill(
-                    head,
-                    &mut self.frame.macro_buffers_mut()[(v * MACROS + m) * BLOCK..][..BLOCK],
-                );
+                let out = &mut self.frame.macro_buffers_mut()[(v * MACROS + m) * BLOCK..][..BLOCK];
+                if preview || (steered | was_steered) >> m & 1 == 0 {
+                    voice.macros[m].fill(head, out);
+                    continue;
+                }
+                voice.macros[m].fill_always(head, out);
+                let ruled = steering.and_then(|(strips, t)| strips.cell_macro(t, m));
+                if let Some((lane, share)) = ruled {
+                    for (i, x) in out.iter_mut().enumerate() {
+                        *x += (lane.at[i] - *x) * share.at[i];
+                    }
+                }
             }
 
             // Gain: the note's level, times the slot volume, times the mute fade.
@@ -638,21 +852,56 @@ impl Instrument {
             // sample: the old track's until a waiting note starts, then, at that
             // note's frame, the new track's (the fade jumps to its target there, so
             // a muted track's note is silent from its first sample).
-            let preview = v == self.n;
-            let mut target = if is_heard(preview, voice.track, audible) {
+            let mut target = if !voice.hushed && is_heard(preview, voice.track, audible) {
                 1.0
             } else {
                 0.0
             };
             let fade_at_start = voice.mute_fade;
-            let moving = gliding || fade_at_start != target || voice.rebind_len > 0;
-            if !moving && voice.gain_clean && voice.gain.is_idle() {
+            let faders = self.fader_tracks;
+            // The volume of the track the voice plays for, where that is in its level.
+            let fader_of = |track: u8| {
+                let ours = !preview && (track as usize) < MAX_TRACKS && faders >> track & 1 == 1;
+                strips
+                    .filter(|_| ours)
+                    .and_then(|strips| strips.volume(track as usize))
+            };
+            let mut fader = fader_of(voice.track);
+            let still = match fader {
+                Some(lane) => lane.is_flat(0, BLOCK) && lane.at[0] == voice.fader,
+                None => voice.fader == 1.0,
+            };
+            let moving = gliding || fade_at_start != target || voice.rebind_len > 0 || !still;
+            if !moving && voice.gain_clean && voice.gain.is_idle() && voice.struck.is_idle() {
                 continue;
             }
             voice.gain.fill_always(head, &mut self.scratch);
+            let starts = voice.rebind_len > 0 && voice.rebinds[0].frame < head + BLOCK as u64;
+            let moves = gliding || fade_at_start != target || starts || !still;
+            if !moves && fader.is_none() && self.law.is_none() {
+                // Nothing but the note's own level: what is worked out below, sample for
+                // sample, in one go.
+                let (volume, fade) = (self.vol_cur, fade_at_start);
+                let lane = self.frame.gain_lane_mut(v);
+                for (out, x) in lane.iter_mut().zip(&self.scratch) {
+                    *out = (*x * volume).min(1.0) * fade;
+                }
+                voice.gain_clean = voice.rebind_len == 0
+                    && voice.gain.is_idle()
+                    && voice.gain.played().0 <= head
+                    && voice.struck.is_idle()
+                    && voice.struck.played().0 <= head;
+                continue;
+            }
+            let mut struck = [0.0; BLOCK];
+            if self.law.is_some() {
+                voice.struck.fill_always(head, &mut struck);
+            }
             let lane = self.frame.gain_lane_mut(v);
             let mut fade = fade_at_start;
             let target_at_start = target;
+            // The level a velocity means, worked out once for as long as it stays.
+            let mut heard = (f32::NAN, 0.0);
             for i in 0..BLOCK {
                 while voice.rebind_len > 0 && voice.rebinds[0].frame <= head + i as u64 {
                     voice.adopt_oldest();
@@ -661,12 +910,13 @@ impl Instrument {
                     voice.seg_at[k] = i as u8;
                     voice.seg_track[k] = voice.track;
                     voice.seg_len += 1;
-                    target = if is_heard(preview, voice.track, audible) {
+                    target = if !voice.hushed && is_heard(preview, voice.track, audible) {
                         1.0
                     } else {
                         0.0
                     };
                     fade = target;
+                    fader = fader_of(voice.track);
                 }
                 fade += (target - fade).clamp(-MUTE_FADE_STEP, MUTE_FADE_STEP);
                 let volume = if gliding {
@@ -674,7 +924,23 @@ impl Instrument {
                 } else {
                     self.vol_cur
                 };
-                lane[i] = (self.scratch[i] * volume).min(1.0) * fade;
+                let level = match &self.law {
+                    None => (self.scratch[i] * volume).min(1.0),
+                    Some(law) => {
+                        if struck[i] != heard.0 {
+                            heard = (struck[i], law.level(struck[i]));
+                        }
+                        heard.1 * self.scratch[i].min(1.0) * volume
+                    }
+                };
+                lane[i] = level * fade;
+                if let Some(fader) = fader {
+                    lane[i] *= fader.at[i];
+                }
+            }
+            voice.fader = fader.map_or(1.0, |lane| lane.at[BLOCK - 1]);
+            if self.law.is_some() {
+                self.frame.velocities_mut()[v] = voice.velocity;
             }
             voice.mute_fade = fade;
             // (A note that started in the block has its level event in the block, after
@@ -683,8 +949,11 @@ impl Instrument {
             voice.gain_clean = !gliding
                 && fade_at_start == target_at_start
                 && voice.rebind_len == 0
+                && still
                 && voice.gain.is_idle()
-                && voice.gain.played().0 <= head;
+                && voice.gain.played().0 <= head
+                && voice.struck.is_idle()
+                && voice.struck.played().0 <= head;
         }
     }
 }
@@ -701,10 +970,15 @@ impl Instrument {
 /// silence: no attack, and up to 5 times as loud for the first 40 ms (measured on
 /// the DAW's E. Piano and SawBass patches). One sample is enough to take the
 /// engine's lazy paths (37 patches of the DAW's songs and bank: no allocation in
-/// a note afterwards) and leaves an envelope under 0.5 % of its attack. Newer
-/// envelopes and what is struck or plucked make a note of that sample too:
-/// `PatchInfo::gate_strikes`, whose voices are put to rest afterwards. (Not the
-/// others: that would change the first note of every song there is by a hair.)
+/// a note afterwards) and leaves an envelope under 0.5 % of its attack.
+///
+/// The build ends that release at once (`AudioEngine::end_unheard_voice`). Left alone, every
+/// voice of every instrument plays it out together, silent but at full cost: the first
+/// seconds of a song just opened took up to five times what they take after a stop, and
+/// a browser or a phone that can play the song stuttered at its start. Newer envelopes
+/// and what is struck or plucked make a note of that sample too
+/// (`PatchInfo::gate_strikes`): their voices start over (`AudioEngine::reset_voice`).
+/// (Not the others: their oscillators would start elsewhere, and songs sound different.)
 fn warm_up(
     engine: &mut AudioEngine,
     frame: &mut AutomationFrame,
@@ -737,11 +1011,75 @@ fn warm_up(
 // The bank
 // ============================================================================
 
+/// Sets a macro, and sends it on to where a ramp ends.
+pub(super) fn set_macro<const N: usize>(
+    lane: &mut Lane<N>,
+    frame: u64,
+    value: f64,
+    glide: Option<(u64, MacroGlide)>,
+) {
+    match glide {
+        None => lane.set(frame, value as f32),
+        Some((until, g)) => match g.kind {
+            InterpKind::Linear => {
+                lane.set(frame, value as f32);
+                lane.linear_to(until, g.target as f32);
+            }
+            InterpKind::Exponential => {
+                lane.set(frame, (value as f32).max(1e-4));
+                lane.exp_to(until, (g.target as f32).max(1e-4));
+            }
+        },
+    }
+}
+
+/// An engine for the cells of a slot, or of one track on it, that is put into a playing bank
+/// ([`VoiceBank::attach`]).
+pub struct CellEngine(Box<Instrument>);
+
+impl CellEngine {
+    /// `track`: the track it is for alone, else it is the slot's for all others. **Takes
+    /// milliseconds and allocates: off the audio thread.**
+    pub fn build(
+        slot: &BankSlot,
+        track: Option<u8>,
+        rate: f32,
+        build: &NativeBuild,
+    ) -> Result<CellEngine, String> {
+        let mut instrument = Instrument::build(slot, rate, build)?;
+        if let Some(track) = track.filter(|t| (*t as usize) < MAX_TRACKS) {
+            instrument.own = track;
+        }
+        Ok(CellEngine(Box::new(instrument)))
+    }
+
+    pub fn slot(&self) -> u8 {
+        self.0.slot
+    }
+
+    pub fn track(&self) -> Option<u8> {
+        (self.0.own != NONE).then_some(self.0.own)
+    }
+
+    /// Whether the patch is a drum kit: cells play that on the engines of clips.
+    pub(super) fn is_kit(&self) -> bool {
+        self.0.kit
+    }
+}
+
 /// A native song's engines and voices: see the module docs.
 pub struct VoiceBank {
-    instruments: Vec<Instrument>,
+    /// (Boxed, so that one can be put in without moving the others or allocating.)
+    instruments: Vec<Box<Instrument>>,
     /// Slot -> index in `instruments` + 1; 0 = no engine for the slot.
     slot_map: [u16; SLOTS + 1],
+    /// The same by track and slot for the engines a track has to itself, `SLOTS + 1` a
+    /// track.
+    own_map: Vec<u16>,
+    /// By slot, the ways of the last [`set_paths`](Self::set_paths): the track whose strip the
+    /// slot's engine goes through, and those with their volume in its voices. For an engine that
+    /// is put in after them.
+    ways: [(u8, u32); SLOTS + 1],
     /// Per track, the instrument (index) and voice its last note started: the
     /// DAW's `trackVoiceOwner`. Not cleared when another track steals the voice.
     owner: [Option<(u16, u8)>; MAX_TRACKS],
@@ -793,8 +1131,10 @@ impl VoiceBank {
             return Err(format!("the sample rate {rate} is not 8000 to 384000 Hz"));
         }
         let mut bank = VoiceBank {
-            instruments: Vec::new(),
+            instruments: Vec::with_capacity(SLOTS + LATE_ENGINES),
             slot_map: [0; SLOTS + 1],
+            own_map: vec![0; MAX_TRACKS * (SLOTS + 1)],
+            ways: [(NONE, 0); SLOTS + 1],
             owner: [None; MAX_TRACKS],
             master: Lane::new(1.0, 0.0, 1.0, 1e-4),
             master_buf: [1.0; BLOCK],
@@ -816,10 +1156,176 @@ impl VoiceBank {
                 continue;
             }
             let instrument = Instrument::build(slot, rate, build)?;
-            bank.instruments.push(instrument);
+            bank.instruments.push(Box::new(instrument));
             bank.slot_map[slot.slot as usize] = bank.instruments.len() as u16;
         }
         Ok(bank)
+    }
+
+    /// [`build`](Self::build), with the engines that tracks have to themselves in `paths`
+    /// ([`CellPaths::own`]) and every track on its path. A slot that is not in `slots` is
+    /// left out for its tracks too.
+    pub fn build_with(
+        slots: &[BankSlot],
+        paths: &CellPaths,
+        rate: f32,
+        build: &NativeBuild,
+    ) -> Result<VoiceBank, String> {
+        let mut bank = VoiceBank::build(slots, rate, build)?;
+        for &(track, slot) in paths.own() {
+            let Some(patch) = slots.iter().find(|s| s.slot == slot) else {
+                continue;
+            };
+            let mut instrument = Instrument::build(patch, rate, build)?;
+            instrument.own = track;
+            bank.instruments.push(Box::new(instrument));
+            bank.own_map[track as usize * (SLOTS + 1) + slot as usize] =
+                bank.instruments.len() as u16;
+        }
+        bank.set_paths(paths);
+        Ok(bank)
+    }
+
+    /// Puts every track of cells on its path. The engines in `paths` that tracks should have
+    /// to themselves are not made here: a track without one plays on the slot's, and
+    /// [`lacks`](Self::lacks) says so. A strip at rest changes no sample, so a path that
+    /// changes before its strip moves is not heard. An engine a track had to itself and has no
+    /// more in `paths` stays for the note that sounds on it. Allocation-free.
+    pub fn set_paths(&mut self, paths: &CellPaths) {
+        for (slot, way) in self.ways.iter_mut().enumerate() {
+            let slot = slot as u8;
+            *way = (paths.strip_of(slot).unwrap_or(NONE), paths.voices_of(slot));
+        }
+        for inst in &mut self.instruments {
+            if inst.leaving.is_some() {
+                continue;
+            }
+            if inst.own != NONE {
+                inst.strip = inst.own;
+                inst.past = !paths.own().contains(&(inst.own, inst.slot));
+                continue;
+            }
+            (inst.strip, inst.fader_tracks) = self.ways[inst.slot as usize];
+        }
+    }
+
+    /// Puts an engine in while the bank plays, in the place of the one for the same slot, or
+    /// the same track and slot, if there is one: that one's notes end in a few milliseconds.
+    /// What comes back is an engine that is out of use, or the new one if there is no room.
+    /// Notes of a track that gets its first engine of its own end on the slot's, which goes on.
+    /// Set the paths before it ([`set_paths`](Self::set_paths)). Allocation-free.
+    pub fn attach(&mut self, engine: CellEngine) -> Option<CellEngine> {
+        let mut engine = engine.0;
+        let (track, slot) = (engine.own, engine.slot);
+        let now = if track == NONE {
+            self.index_of(slot)
+        } else {
+            self.own_index(track as usize, slot)
+        };
+        let mut all = self.instruments.iter();
+        let free = all.position(|inst| inst.leaving.is_some_and(|left| left <= 0.0));
+        if free.is_none() && self.instruments.len() == self.instruments.capacity() {
+            return Some(CellEngine(engine));
+        }
+        if let Some(now) = now {
+            let old = &mut self.instruments[now];
+            old.leaving = Some(old.awake as u8 as f32);
+            // It is no slot's any more: nothing finds it.
+            old.slot = 0;
+            for owner in &mut self.owner {
+                if owner.is_some_and(|(i, _)| i as usize == now) {
+                    *owner = None;
+                }
+            }
+            if self.preview == Some(now as u16) {
+                self.preview = None;
+            }
+        }
+        engine.engine.set_voice_capture(self.capture);
+        (engine.strip, engine.fader_tracks) = if track != NONE {
+            (track, 0)
+        } else {
+            self.ways[slot as usize]
+        };
+        let (at, out) = match free {
+            Some(at) => (
+                at,
+                Some(std::mem::replace(&mut self.instruments[at], engine)),
+            ),
+            None => {
+                self.instruments.push(engine);
+                (self.instruments.len() - 1, None)
+            }
+        };
+        if track == NONE {
+            self.slot_map[slot as usize] = at as u16 + 1;
+        } else {
+            self.own_map[track as usize * (SLOTS + 1) + slot as usize] = at as u16 + 1;
+        }
+        out.map(CellEngine)
+    }
+
+    /// Whether the slot's patch has a `playing`, so that the sequencer has to keep what a note
+    /// was struck with apart from its level.
+    pub fn has_law(&self, slot: u8) -> bool {
+        let mut all = self.instruments.iter().filter(|i| !i.past);
+        slot != 0 && all.any(|i| i.slot == slot && i.law.is_some())
+    }
+
+    /// The engines there are, those that fade out included.
+    pub fn engines(&self) -> usize {
+        self.instruments.len()
+    }
+
+    /// The engine a track of cells plays a slot on, if nobody else does.
+    fn only_for(&mut self, track: usize, slot: u8) -> Option<&mut Box<Instrument>> {
+        let index = self.index_for(track, slot as usize)?;
+        let inst = &mut self.instruments[index];
+        (inst.only_track() == Some(track)).then_some(inst)
+    }
+
+    /// A lane has a parameter of a track's engine at this place in this block.
+    pub(super) fn rule_param(&mut self, track: usize, lane: &ParamLane, at: f32) {
+        if let Some(inst) = self.only_for(track, lane.slot).filter(|i| i.awake) {
+            inst.moved.rule(&mut inst.engine, lane, at);
+        }
+    }
+
+    /// Moves the parameters the lanes hold, once they all have been told.
+    pub(super) fn run_params(&mut self) {
+        for inst in &mut self.instruments {
+            if inst.awake && !inst.moved.is_empty() {
+                let ran = inst.ran;
+                inst.moved.run(&mut inst.engine, !ran);
+            }
+        }
+    }
+
+    /// Adds what else sounds on a track (the notes of a clip, keys) to its level and, while the
+    /// scopes are on, to its scope.
+    pub(super) fn add_to_track(
+        &mut self,
+        track: usize,
+        left: &[f32; BLOCK],
+        right: &[f32; BLOCK],
+        level: f32,
+    ) {
+        if let Some(peak) = self.peaks.get_mut(track) {
+            *peak = peak.max(level);
+        }
+        if self.capture && track < MAX_TRACKS {
+            let scope = &mut self.scope[track * BLOCK..][..BLOCK];
+            for (i, x) in scope.iter_mut().enumerate() {
+                *x += 0.5 * (left[i] + right[i]);
+            }
+        }
+    }
+
+    /// The tracks and slots of `paths` that should have an engine to themselves and have
+    /// none here.
+    pub fn lacks<'a>(&'a self, paths: &'a CellPaths) -> impl Iterator<Item = (u8, u8)> + 'a {
+        let missing = |&(track, slot): &(u8, u8)| self.own_index(track as usize, slot).is_none();
+        paths.own().iter().copied().filter(missing)
     }
 
     /// The sample rate the bank was built for.
@@ -843,7 +1349,7 @@ impl VoiceBank {
 
     /// The slots that have an engine, in the order they were given.
     pub fn slots(&self) -> impl Iterator<Item = u8> + '_ {
-        self.instruments.iter().map(|i| i.slot)
+        self.instruments.iter().map(|i| i.slot).filter(|s| *s != 0)
     }
 
     pub fn has_slot(&self, slot: u8) -> bool {
@@ -914,6 +1420,16 @@ impl VoiceBank {
         }
     }
 
+    /// How many voices the slot's engine renders just now (tests and tools).
+    pub fn running_voices(&self, slot: u8) -> Option<usize> {
+        let inst = &self.instruments[self.index_of(slot)?];
+        Some(
+            (0..=inst.n)
+                .filter(|&v| inst.engine.voice_active(v))
+                .count(),
+        )
+    }
+
     /// Whether the slot's engine is running (not asleep).
     pub fn is_awake(&self, slot: u8) -> bool {
         self.index_of(slot)
@@ -932,6 +1448,7 @@ impl VoiceBank {
         for inst in &self.instruments {
             for v in &inst.voices {
                 total += v.gate.overflows() + v.pitch.overflows() + v.gain.overflows();
+                total += v.struck.overflows();
                 total += v.macros.iter().map(|l| l.overflows()).sum::<u32>();
             }
         }
@@ -943,6 +1460,25 @@ impl VoiceBank {
             0 => None,
             i => Some(i as usize - 1),
         }
+    }
+
+    /// The engine a track has to itself for a slot.
+    fn own_index(&self, track: usize, slot: u8) -> Option<usize> {
+        if track >= MAX_TRACKS || slot as usize > SLOTS {
+            return None;
+        }
+        match *self.own_map.get(track * (SLOTS + 1) + slot as usize)? {
+            0 => None,
+            i => Some(i as usize - 1),
+        }
+    }
+
+    /// The engine a track's cells play a slot on.
+    fn index_for(&self, track: usize, slot: usize) -> Option<usize> {
+        let slot = u8::try_from(slot).ok()?;
+        let own = self.own_index(track, slot);
+        own.filter(|&i| !self.instruments[i].past)
+            .or_else(|| self.index_of(slot))
     }
 
     // ---- commands ----------------------------------------------------------
@@ -967,7 +1503,8 @@ impl VoiceBank {
     /// * **Pitch, volume, pan**: the voice the track last started on the row's
     ///   instrument; none, dropped. A glide starts at the command's frame
     ///   from the lane's value there and ends at its `until`.
-    /// * **Macro**: every voice of the instrument, the preview voice too.
+    /// * **Macro**: every voice of the instrument, the preview voice too, on the slot's
+    ///   engine and on those tracks have to themselves for it.
     ///
     /// **The DAW's stale owner is kept.** When the pool takes a voice from a
     /// track that still holds it, that track keeps "owning" the voice (the DAW's
@@ -991,9 +1528,8 @@ impl VoiceBank {
         if slot == 0 || slot > SLOTS {
             return;
         }
-        let ii = match self.slot_map[slot] {
-            0 => return,
-            i => i as usize - 1,
+        let Some(ii) = self.index_for(track, slot) else {
+            return;
         };
         match *command {
             NativeCommand::NoteOn {
@@ -1006,14 +1542,7 @@ impl VoiceBank {
                 frequency,
                 ..
             } => {
-                self.note_on(
-                    head,
-                    frame,
-                    ii,
-                    track,
-                    frequency as f32,
-                    velocity as f32 / 127.0,
-                );
+                self.note_on(head, frame, ii, track, frequency, velocity as f32 / 127.0);
             }
             NativeCommand::NoteOff { .. } => {}
             NativeCommand::Pitch { frequency, end, .. } => {
@@ -1021,12 +1550,13 @@ impl VoiceBank {
                     PitchEnd::Step => None,
                     PitchEnd::Exponential { until } => Some(self.frame_at(until)),
                 };
+                let ii = self.sounding_on(ii, track, slot);
                 let inst = &mut self.instruments[ii];
                 let Some(voice) = last_voice(inst, track) else {
                     return;
                 };
+                let hz = inst.tuned(frequency);
                 let lane = &mut inst.voices[voice].pitch;
-                let hz = frequency as f32;
                 match until {
                     Some(until) if until > frame => {
                         // Glide from where the pitch is now: from the event the
@@ -1046,6 +1576,7 @@ impl VoiceBank {
                     _ => None,
                 };
                 let anchor = self.ramp_anchor;
+                let ii = self.sounding_on(ii, track, slot);
                 let inst = &mut self.instruments[ii];
                 let Some(voice) = last_voice(inst, track) else {
                     return;
@@ -1089,6 +1620,7 @@ impl VoiceBank {
                 inst.wake();
             }
             NativeCommand::Pan { pan } => {
+                let ii = self.sounding_on(ii, track, slot);
                 let inst = &mut self.instruments[ii];
                 let Some(voice) = last_voice(inst, track) else {
                     return;
@@ -1102,30 +1634,66 @@ impl VoiceBank {
                     return;
                 }
                 let glide = ramp.map(|g: MacroGlide| (self.frame_at(g.until), g));
-                let inst = &mut self.instruments[ii];
-                for voice in &mut inst.voices {
-                    let lane = &mut voice.macros[m];
-                    match glide {
-                        None => lane.set(frame, value as f32),
-                        Some((until, g)) => match g.kind {
-                            InterpKind::Linear => {
-                                lane.set(frame, value as f32);
-                                lane.linear_to(until, g.target as f32);
-                            }
-                            InterpKind::Exponential => {
-                                lane.set(frame, (value as f32).max(1e-4));
-                                lane.exp_to(until, (g.target as f32).max(1e-4));
-                            }
-                        },
+                let ours = |inst: &&mut Box<Instrument>| inst.slot as usize == slot;
+                for inst in self.instruments.iter_mut().filter(ours) {
+                    for voice in &mut inst.voices {
+                        set_macro(&mut voice.macros[m], frame, value, glide);
                     }
+                    inst.wake();
                 }
-                inst.wake();
             }
             NativeCommand::EnvelopePosition { .. } => {}
         }
     }
 
-    fn note_on(&mut self, head: u64, frame: u64, ii: usize, track: usize, hz: f32, level: f32) {
+    /// The engine a track's last note on a slot is on: the one it plays (`ii`), or the other
+    /// while a note from before it changed between its own and the slot's still sounds there.
+    fn sounding_on(&self, ii: usize, track: usize, slot: usize) -> usize {
+        if self.instruments[ii].last_voice[track] != NONE {
+            return ii;
+        }
+        let holds = |i: &usize| self.instruments[*i].last_voice[track] != NONE;
+        let other = self.other_index(ii, track, slot as u8);
+        other.filter(holds).unwrap_or(ii)
+    }
+
+    /// The slot's engine for a track's own, and the other way round.
+    fn other_index(&self, ii: usize, track: usize, slot: u8) -> Option<usize> {
+        if self.instruments[ii].own != NONE {
+            self.index_of(slot)
+        } else {
+            self.own_index(track, slot)
+        }
+    }
+
+    /// The volume column says anew what the note a track holds is struck with, for a slot
+    /// whose patch has a law for it. (The tone stays: a voice is struck once.)
+    pub fn velocity(&mut self, head: u64, ctx: &NativeCtx, velocity: f64) {
+        let slot = ctx.instrument as usize;
+        if ctx.track >= MAX_TRACKS || slot == 0 || slot > SLOTS {
+            return;
+        }
+        let Some(ii) = self.index_for(ctx.track, slot) else {
+            return;
+        };
+        let frame = self.frame_at(ctx.time).max(head);
+        let ii = self.sounding_on(ii, ctx.track, slot);
+        let inst = &mut self.instruments[ii];
+        if let (Some(voice), Some(_)) = (last_voice(inst, ctx.track), inst.law) {
+            inst.voices[voice].struck.set(frame, velocity as f32);
+            inst.wake();
+        }
+    }
+
+    fn note_on(
+        &mut self,
+        head: u64,
+        frame: u64,
+        ii: usize,
+        track: usize,
+        frequency: f64,
+        level: f32,
+    ) {
         let gate_at = frame.saturating_sub(self.gate_lead).max(head);
 
         // The voice the track owns (on any instrument) is released, never cut.
@@ -1162,6 +1730,7 @@ impl VoiceBank {
         let pulse = (allocation.stolen_held && (inst.n > 1 || !inst.portamento))
             || (released.contains(&(v as u8)) && frame < gate_at.saturating_add(pulse_len))
             || frame < inst.voices[v].cut_until;
+        let hz = inst.tuned(frequency);
         let voice = &mut inst.voices[v];
         voice.gate.cancel_from(frame);
         if pulse {
@@ -1173,8 +1742,14 @@ impl VoiceBank {
         voice.pitch.cancel_from(frame);
         voice.pitch.set(frame, hz);
         voice.gain.cancel_from(frame);
-        voice.gain.set(frame, level);
-        voice.start_note_at(frame, track as u8);
+        if inst.law.is_some() {
+            voice.struck.cancel_from(frame);
+            voice.struck.set(frame, level);
+            voice.gain.set(frame, 1.0);
+        } else {
+            voice.gain.set(frame, level);
+        }
+        voice.start_note_at(frame, track as u8, level.min(1.0));
 
         // The voice is this track's now and no other track's last voice (the DAW's
         // `setLastVoiceForTrack`). The track it was stolen from KEEPS it as its owner:
@@ -1188,9 +1763,17 @@ impl VoiceBank {
             }
         }
         inst.last_voice[track] = v as u8;
+        let slot = inst.slot;
+        // What is left of a note on the track's other engine is behind the track now.
+        if let Some(other) = self.other_index(ii, track, slot) {
+            let left = std::mem::replace(&mut self.instruments[other].last_voice[track], NONE);
+            if left != NONE {
+                self.instruments[other].release(left as usize, gate_at);
+            }
+        }
         self.notes_started += 1;
         self.last_note = Some(NoteRecord {
-            slot: inst.slot,
+            slot,
             track: track as u8,
             voice: v as u8,
             frame,
@@ -1198,7 +1781,7 @@ impl VoiceBank {
             pulse,
         });
         self.owner[track] = Some((ii as u16, v as u8));
-        inst.wake();
+        self.instruments[ii].wake();
     }
 
     /// `dispatchNoteOffAtTime`: the voice the track owns, instrument and voice
@@ -1214,13 +1797,11 @@ impl VoiceBank {
             inst.last_voice[track] = NONE;
             return;
         }
-        let Some(&index) = self.slot_map.get(slot) else {
+        let Some(index) = self.index_for(track, slot) else {
             return;
         };
-        if slot == 0 || index == 0 {
-            return;
-        }
-        let inst = &mut self.instruments[index as usize - 1];
+        let index = self.sounding_on(index, track, slot);
+        let inst = &mut self.instruments[index];
         let voice = inst.last_voice[track];
         if voice != NONE {
             inst.release(voice as usize, frame);
@@ -1289,6 +1870,7 @@ impl VoiceBank {
                 voice.gate.cancel_from(head);
                 voice.pitch.cancel_from(head);
                 voice.gain.cancel_from(head);
+                voice.struck.cancel_from(head);
                 for lane in &mut voice.macros {
                     lane.cancel_from(head);
                 }
@@ -1303,6 +1885,7 @@ impl VoiceBank {
     /// the global volume to 1: the state a song starts from.
     pub fn reset_macros(&mut self, head: u64) {
         for inst in &mut self.instruments {
+            let inst = &mut **inst;
             for voice in &mut inst.voices {
                 for (m, lane) in voice.macros.iter_mut().enumerate() {
                     lane.cancel_from(head);
@@ -1336,6 +1919,20 @@ impl VoiceBank {
         self.audible = mask;
     }
 
+    /// The notes that these tracks have started, or been given to start, are not heard any more,
+    /// whether the track is or not. The next ones are.
+    pub fn hush(&mut self, tracks: u32) {
+        let ours = |track: u8| (track as usize) < MAX_TRACKS && tracks >> track & 1 == 1;
+        for inst in &mut self.instruments {
+            for voice in &mut inst.voices[..inst.n] {
+                voice.hushed |= ours(voice.track);
+                for note in &mut voice.rebinds[..voice.rebind_len] {
+                    note.hushed |= ours(note.track);
+                }
+            }
+        }
+    }
+
     pub fn audible(&self) -> u32 {
         self.audible
     }
@@ -1367,8 +1964,8 @@ impl VoiceBank {
         self.preview_off(head);
         let pulse = self.gate_lead;
         let inst = &mut self.instruments[ii];
+        let hz = inst.tuned(440.0 * ((note as f64 - 69.0) / 12.0).exp2());
         let voice = &mut inst.voices[inst.n];
-        let hz = 440.0 * ((note as f64 - 69.0) / 12.0).exp2();
         voice.gate.cancel_from(head);
         let on_at = if busy {
             voice.gate.set(head, 0.0);
@@ -1383,10 +1980,17 @@ impl VoiceBank {
                 .set(head.saturating_add(on_at).saturating_add(duration), 0.0);
         }
         voice.pitch.cancel_from(head);
-        voice.pitch.set(head, hz as f32);
+        voice.pitch.set(head, hz);
         voice.gain.cancel_from(head);
-        voice.gain.set(head, velocity.clamp(0.0, 1.0));
+        if inst.law.is_some() {
+            voice.struck.cancel_from(head);
+            voice.struck.set(head, velocity.clamp(0.0, 1.0));
+            voice.gain.set(head, 1.0);
+        } else {
+            voice.gain.set(head, velocity.clamp(0.0, 1.0));
+        }
         voice.track = NONE;
+        voice.velocity = velocity.clamp(0.0, 1.0);
         inst.wake();
         self.preview = Some(ii as u16);
         true
@@ -1419,9 +2023,18 @@ impl VoiceBank {
     /// level is multiplied by, gliding there in about 10 ms), `PATCH_MACRO0 + i` a
     /// macro's value on every voice from `head` (and the value a restart goes back
     /// to), anything else the engine's own `edit_param`. Allocation-free.
+    ///
+    /// The engines tracks have to themselves for the slot take it as well.
     pub fn edit_param(&mut self, head: u64, slot: u8, edit: ParamEdit) -> Result<(), EditError> {
-        let ii = self.index_of(slot).ok_or(EditError::UnknownNode)?;
-        let inst = &mut self.instruments[ii];
+        let mut answer = Err(EditError::UnknownNode);
+        let ours = |inst: &&mut Box<Instrument>| slot != 0 && inst.slot == slot;
+        for inst in self.instruments.iter_mut().filter(ours) {
+            answer = Self::edit_instrument(inst, head, edit);
+        }
+        answer
+    }
+
+    fn edit_instrument(inst: &mut Instrument, head: u64, edit: ParamEdit) -> Result<(), EditError> {
         inst.wake();
         if edit.node == live::PATCH {
             if !edit.value.is_finite() {
@@ -1447,6 +2060,10 @@ impl VoiceBank {
                 _ => {}
             }
         }
+        if inst.moved.edit(&edit) {
+            // A lane has it: this is what it goes back to.
+            return Ok(());
+        }
         inst.engine.edit_param(edit)
     }
 
@@ -1456,6 +2073,57 @@ impl VoiceBank {
     /// into its frame, the engine, the mix, the global volume. A block of
     /// silence for a song with no engine. Allocates nothing.
     pub fn render_block(&mut self, head: u64, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+        self.render_engines(head, left, right, None);
+        self.apply_song_volume(head, left, right);
+    }
+
+    /// [`render_block`](Self::render_block) with the tracks' strips: every track of cells on
+    /// its path ([`set_paths`](Self::set_paths)), the sends, and the global volume over it
+    /// all. The strips are written to the end of the block, and ready for the next after it.
+    /// (A player that puts more through the strips than cells makes these steps itself.)
+    pub fn render_tracks(
+        &mut self,
+        head: u64,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+        strips: &mut TrackStrips,
+    ) {
+        strips.fill_tracks(self.awake_tracks());
+        self.render_engines(head, left, right, Some(strips));
+        strips.run_sends(left, right);
+        self.apply_song_volume(head, left, right);
+        strips.next_block(self.sounding_tracks());
+    }
+
+    /// The tracks that have an engine awake through their strip or their voices, a bit each:
+    /// their strips are read.
+    pub fn awake_tracks(&self) -> u32 {
+        let awake = self.instruments.iter().filter(|inst| inst.awake);
+        awake.fold(0, |mask, inst| {
+            mask | inst.fader_tracks | inst.strip_track()
+        })
+    }
+
+    /// Those among them that something was heard of in the last block, or would have been with
+    /// the fader up. (An engine is awake for some time after its last sound, and after every
+    /// start and seek of the song, and a strip that glided then would let the first note through
+    /// at the volume it had before.)
+    pub fn sounding_tracks(&self) -> u32 {
+        let awake = self.instruments.iter().filter(|inst| inst.awake);
+        awake.fold(0, |mask, inst| {
+            let strip = if inst.sounds() { inst.strip_track() } else { 0 };
+            mask | strip | inst.voice_tracks() & inst.fader_tracks
+        })
+    }
+
+    /// Every awake engine's block, over silence.
+    pub(crate) fn render_engines(
+        &mut self,
+        head: u64,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+        mut strips: Option<&mut TrackStrips>,
+    ) {
         left.fill(0.0);
         right.fill(0.0);
         self.peaks = [0.0; MAX_TRACKS];
@@ -1465,20 +2133,47 @@ impl VoiceBank {
         }
         let audible = self.audible;
         for inst in &mut self.instruments {
+            let inst = &mut **inst;
             if !inst.awake {
+                inst.ran = false;
                 continue;
             }
-            inst.fill_frame(head, audible);
+            inst.fill_frame(head, audible, strips.as_deref());
+            inst.ran = true;
             inst.engine
                 .process_with_frame(&inst.frame, 1.0, &mut inst.left, &mut inst.right);
-            if self.capture {
-                add_to_scopes(&mut self.scope, inst);
+            if let Some(left) = &mut inst.leaving {
+                for (l, r) in inst.left.iter_mut().zip(&mut inst.right) {
+                    *left = (*left - inst.leave_step).max(0.0);
+                    *l *= *left;
+                    *r *= *left;
+                }
+                inst.awake = *left > 0.0;
             }
-            let mut peak = 0.0f32;
+            let strip = strips
+                .as_deref()
+                .filter(|_| (inst.strip as usize) < MAX_TRACKS)
+                .map(|strips| strips.strip(inst.strip as usize));
+            let level = strip.map_or(1.0, |strip| strip.level_at(BLOCK - 1));
+            if self.capture {
+                add_to_scopes(&mut self.scope, inst, strip);
+            }
+            // (Whether the engine sounds is asked before the strip: a fader that is down
+            // does not end a note.)
+            let sound = largest(&inst.left).max(largest(&inst.right));
+            inst.loud = sound >= SILENCE;
+            let through = strip.is_some();
+            if let Some(strips) = strips.as_deref_mut().filter(|_| through) {
+                strips.place(
+                    inst.strip as usize,
+                    inst.sends,
+                    &mut inst.left,
+                    &mut inst.right,
+                );
+            }
             for i in 0..BLOCK {
                 left[i] += inst.left[i];
                 right[i] += inst.right[i];
-                peak = peak.max(inst.left[i].abs()).max(inst.right[i].abs());
             }
             // Who made the sound: per track, by the voices' own peaks.
             for (v, &p) in inst
@@ -1489,15 +2184,15 @@ impl VoiceBank {
                 .take(inst.n + 1)
             {
                 if v == inst.n {
-                    self.preview_peak = self.preview_peak.max(p);
+                    self.preview_peak = self.preview_peak.max(p * level);
                 } else if let Some(slot) = self.peaks.get_mut(inst.voices[v].track as usize) {
-                    *slot = slot.max(p);
+                    *slot = slot.max(p * level);
                 }
             }
             // An engine sleeps when nothing is gated and it has been silent for
             // longer than anything it could still ring with (a release, an echo).
             let gated = inst.voices.iter().any(Voice::gate_on);
-            if gated || peak >= SILENCE {
+            if gated || inst.loud {
                 inst.quiet_blocks = 0;
             } else {
                 inst.quiet_blocks += 1;
@@ -1507,6 +2202,15 @@ impl VoiceBank {
                 }
             }
         }
+    }
+
+    /// The song's volume (`Gxx`) over the block, scopes included.
+    pub(crate) fn apply_song_volume(
+        &mut self,
+        head: u64,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+    ) {
         self.master.fill(head, &mut self.master_buf);
         if self.master_buf.iter().any(|&g| g != 1.0) {
             for i in 0..BLOCK {
@@ -1539,6 +2243,7 @@ impl VoiceBank {
                 voice.gate.skip(head, BLOCK);
                 voice.pitch.skip(head, BLOCK);
                 voice.gain.skip(head, BLOCK);
+                voice.struck.skip(head, BLOCK);
                 for lane in &mut voice.macros {
                     lane.skip(head, BLOCK);
                 }
@@ -1618,9 +2323,14 @@ impl VoiceBank {
     }
 }
 
+fn largest(samples: &[f32; BLOCK]) -> f32 {
+    samples.iter().fold(0.0, |top, x| x.abs().max(top))
+}
+
 /// Adds the pooled voices of an engine that has just rendered a block to the tracks'
-/// scopes, each stretch of the block to the track whose note the voice was sounding.
-fn add_to_scopes(scope: &mut [f32], inst: &Instrument) {
+/// scopes, each stretch of the block to the track whose note the voice was sounding, at the
+/// level of the engine's strip if it goes through one.
+fn add_to_scopes(scope: &mut [f32], inst: &Instrument, strip: Option<&Strip>) {
     for (v, voice) in inst.voices.iter().enumerate().take(inst.n) {
         let capture = inst.engine.voice_capture(v);
         if capture.len() < BLOCK {
@@ -1637,7 +2347,7 @@ fn add_to_scopes(scope: &mut [f32], inst: &Instrument) {
             let track = voice.seg_track[s] as usize;
             if let Some(dst) = scope.get_mut(track * BLOCK..(track + 1) * BLOCK) {
                 for i in from..to {
-                    dst[i] += capture[i];
+                    dst[i] += capture[i] * strip.map_or(1.0, |strip| strip.level_at(i));
                 }
             }
         }
@@ -1701,6 +2411,10 @@ impl NativeObserver for BankSink<'_> {
 
     fn command(&mut self, ctx: &NativeCtx, command: &NativeCommand) {
         self.bank.command(self.head, ctx, command);
+    }
+
+    fn velocity(&mut self, ctx: &NativeCtx, velocity: f64) {
+        self.bank.velocity(self.head, ctx, velocity);
     }
 
     fn global_volume(&mut self, time: f64, volume: f64) {

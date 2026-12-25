@@ -10,6 +10,15 @@
 //!   moved) builds a new synth from the edited document where it is allowed to
 //!   allocate ([`SynthSource::from_patch_with`], with the notes that are held),
 //!   and swaps it in with a crossfade ([`swap_commands`]).
+//!
+//! # A patch that says how it is played
+//!
+//! A patch may carry a `playing` (`cubed_tracker::native::Playing`: what a program of the
+//! General MIDI bank says beside its patch). Its gain, dynamics and transposition are applied
+//! here, by the same [`NoteLaw`] as a song's cells, clips and keys, so a sound is as loud and
+//! as high alone as in a song. Its vibrato and its one voice are not made here, and a patch
+//! without `playing` plays as it is: the velocity goes to the patch alone. (`playing` is read
+//! by the tracker crate, so with the `songs` feature.)
 
 use cubed_dsp::audio_engine::native::AudioEngine;
 use cubed_dsp::AutomationFrame;
@@ -33,25 +42,104 @@ const STEAL_FADE: usize = 96;
 /// it is struck is still a note.
 const SHORTEST_NOTE: u64 = 48;
 
+/// What a patch's `playing` makes of a note's level and pitch: one rule for the MIDI synth,
+/// a song's cells, clips and keys, and a patch played alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NoteLaw {
+    pub gain: f32,
+    /// How much of the velocity goes to the level: 1 is General MIDI's curve, 0.5 a
+    /// straight line, 0 none of it.
+    pub dynamics: f32,
+    /// What a note's frequency is multiplied by.
+    pub tune: f32,
+}
+
+impl NoteLaw {
+    /// The level a velocity (0 to 1) plays at. Below the softest a key can be struck it
+    /// falls to silence, where the dynamics leave the level alone too: a volume of nothing, a
+    /// cut and a slide to the bottom end a sound.
+    pub(crate) fn level(&self, velocity: f32) -> f32 {
+        const SOFTEST: f32 = 1.0 / 127.0;
+        let level = |v: f32| self.gain * (v * v).powf(self.dynamics);
+        if velocity < SOFTEST {
+            level(SOFTEST) * (velocity / SOFTEST).max(0.0)
+        } else {
+            level(velocity)
+        }
+    }
+
+    /// The law in a patch's JSON; `None` if the patch has no `playing`, or one that says
+    /// something it cannot.
+    #[cfg(feature = "songs")]
+    pub(crate) fn of_patch(json: &str) -> Option<NoteLaw> {
+        // (Most patches have none, and a patch can be megabytes of samples.)
+        if !json.contains("\"playing\"") {
+            return None;
+        }
+        let info = cubed_tracker::native::PatchInfo::parse(json).ok()?;
+        info.playing.as_ref().map(NoteLaw::of_playing)
+    }
+
+    #[cfg(not(feature = "songs"))]
+    fn of_patch(_: &str) -> Option<NoteLaw> {
+        None
+    }
+
+    #[cfg(feature = "songs")]
+    pub(crate) fn of_playing(playing: &cubed_tracker::native::Playing) -> NoteLaw {
+        NoteLaw {
+            gain: playing.gain,
+            dynamics: playing.dynamics,
+            tune: (playing.transpose / 12.0).exp2(),
+        }
+    }
+}
+
+/// What a voice was playing when another note took it.
+#[derive(Clone, Copy, Debug)]
+struct Fading {
+    frequency: f32,
+    velocity: f32,
+    level: f32,
+}
+
 /// One of the engine's voices, as notes are handed out to them.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct VoiceState {
     note: Option<u8>,
     gate: bool,
     velocity: f32,
     frequency: f32,
+    /// What the note's sound is multiplied by, and where a voice that still sounds is on
+    /// the way there.
+    level: f32,
+    level_now: f32,
     /// When it last started a note, for stealing the oldest.
     started: u64,
     /// Frames until the note is released: one with a duration, or one just let go.
     release_in: Option<u64>,
     /// Frames its gate has been up in this note.
     held: u64,
-    /// The pitch and velocity the engine still plays, of the note this voice was
-    /// taken from: it fades out in the next block.
-    fading: Option<(f32, f32)>,
+    /// The note this voice was taken from, which the engine still plays: it fades out in
+    /// the next block.
+    fading: Option<Fading>,
     /// That block is over: the engine's voice is to be reset.
     faded: bool,
 }
+
+const AT_REST: VoiceState = VoiceState {
+    note: None,
+    gate: false,
+    velocity: 0.0,
+    frequency: 0.0,
+    level: 1.0,
+    level_now: 1.0,
+    started: 0,
+    release_in: None,
+    held: 0,
+    fading: None,
+    faded: false,
+};
 
 impl VoiceState {
     /// The key is up: the gate falls with the next block, or as soon as the note
@@ -125,6 +213,8 @@ pub struct SynthSource {
     engine: AudioEngine,
     frame: AutomationFrame,
     voices: Vec<VoiceState>,
+    /// The patch's `playing`, if it has one.
+    law: Option<NoteLaw>,
     notes_started: u64,
     /// The last engine block and how much of it has been handed out.
     left: Vec<f32>,
@@ -144,7 +234,9 @@ impl SynthSource {
     pub fn from_patch(json: &str, sample_rate: f32) -> Result<SynthSource, String> {
         let mut engine = AudioEngine::new_for_patch(sample_rate, 8, ENGINE_BLOCK);
         let voices = engine.init_with_patch(json)?;
-        Ok(SynthSource::new(engine, voices, sample_rate))
+        let mut source = SynthSource::new(engine, voices, sample_rate);
+        source.law = NoteLaw::of_patch(json);
+        Ok(source)
     }
 
     /// A patch built for swapping in for a playing synth: with its held notes
@@ -158,6 +250,7 @@ impl SynthSource {
         let voices = engine.init_with_patch(json)?;
         let mut source = SynthSource::idle(engine, voices, sample_rate);
         source.one_shot = build.one_shot;
+        source.law = NoteLaw::of_patch(json);
         for held in &build.held {
             source.note_on(held.note, held.velocity, 0);
         }
@@ -205,7 +298,8 @@ impl SynthSource {
         SynthSource {
             engine,
             frame,
-            voices: vec![VoiceState::default(); voices],
+            voices: vec![AT_REST; voices],
+            law: None,
             notes_started: 0,
             left: vec![0.0; ENGINE_BLOCK],
             right: vec![0.0; ENGINE_BLOCK],
@@ -235,7 +329,7 @@ impl SynthSource {
         self.notes_started += 1;
         // A silent voice, else one whose note is over, else one that is just being
         // let go, else any: the oldest.
-        let sounds = |i| self.engine.voice_active(i);
+        let sounds = |i: usize| self.engine.voice_active(i);
         let slot = self
             .voices
             .iter()
@@ -249,18 +343,29 @@ impl SynthSource {
         // wherever its envelopes are, often near silence.
         let legato = self.voices.len() == 1 && !old.is_ending() && old.note != Some(note);
         let fading = if old.held > 0 && !legato {
-            Some((old.frequency, old.velocity))
+            Some(Fading {
+                frequency: old.frequency,
+                velocity: old.velocity,
+                level: old.level_now,
+            })
         } else {
             old.fading
         };
+        let velocity = velocity.clamp(0.0, 1.0);
+        let level = self.law.map_or(1.0, |law| law.level(velocity));
+        let tune = self.law.map_or(1.0, |law| law.tune);
+        // What still sounds of the voice goes on under the new note: its level moves.
+        let goes_on = fading.is_none() && !old.faded && sounds(slot);
         self.voices[slot] = VoiceState {
             held: 0,
             fading,
             faded: old.faded,
             note: Some(note),
             gate: true,
-            velocity: velocity.clamp(0.0, 1.0),
-            frequency: 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0),
+            velocity,
+            frequency: 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0) * tune,
+            level,
+            level_now: if goes_on { old.level_now } else { level },
             started: self.notes_started,
             release_in: (duration > 0).then_some(duration as u64),
         };
@@ -278,7 +383,10 @@ impl SynthSource {
     /// Renders the next engine block into `left`/`right`.
     fn render_block(&mut self) {
         for (i, voice) in self.voices.iter_mut().enumerate() {
-            let (frequency, velocity) = voice.fading.unwrap_or((voice.frequency, voice.velocity));
+            let (frequency, velocity) = match voice.fading {
+                Some(old) => (old.frequency, old.velocity),
+                None => (voice.frequency, voice.velocity),
+            };
             let frequency = if frequency > 0.0 { frequency } else { 440.0 };
             self.frame
                 .set_voice_values(i, 0.0, frequency, velocity, 1.0);
@@ -286,16 +394,24 @@ impl SynthSource {
                 self.engine.reset_voice(i);
             }
             // The frames of this block the gate is up.
-            let up = if voice.fading.take().is_some() {
+            let lane = self.frame.gain_lane_mut(i);
+            let up = if let Some(old) = voice.fading.take() {
                 voice.faded = true;
-                let lane = self.frame.gain_lane_mut(i);
                 for (k, gain) in lane.iter_mut().enumerate() {
                     let left = 1.0 - (k + 1) as f32 / STEAL_FADE as f32;
-                    *gain = left.max(0.0);
+                    *gain = left.max(0.0) * old.level;
                 }
                 STEAL_FADE
             } else {
-                self.frame.gain_lane_mut(i).fill(1.0);
+                if voice.level_now == voice.level {
+                    lane.fill(voice.level);
+                } else {
+                    let step = (voice.level - voice.level_now) / ENGINE_BLOCK as f32;
+                    for (k, gain) in lane.iter_mut().enumerate() {
+                        *gain = voice.level_now + step * (k + 1) as f32;
+                    }
+                    voice.level_now = voice.level;
+                }
                 voice.gate_frames()
             };
             let gates = self.frame.gates_mut();

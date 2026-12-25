@@ -36,6 +36,11 @@ function playSource(voice, source, bus) {
   return new Uint8Array(v.buffer);
 }
 
+// Waits until `there` says so, 3 s at most (what is asserted after it says what is missing).
+async function until(there) {
+  for (let i = 0; i < 300 && !there(); i++) await new Promise((r) => setTimeout(r, 10));
+}
+
 async function mixerNode(context, onMessage) {
   await context.audioWorklet.addModule('../js/cubed-worklet.js');
   const node = new AudioWorkletNode(context, 'cubed-mixer', {
@@ -52,7 +57,7 @@ async function mixerNode(context, onMessage) {
     };
   });
   const wasm = await (await fetch('../../../target/wasm32-unknown-unknown/release/cubed_worklet.wasm')).arrayBuffer();
-  node.port.postMessage({ type: 'init', wasm, maxVoices: 0, maxBuses: 0, maxClips: 0, seedLo: 1, seedHi: 0 });
+  node.port.postMessage({ type: 'init', wasm, maxVoices: 0, maxBuses: 0, maxClips: 0, seedLo: 1, seedHi: 0, offline: context instanceof OfflineAudioContext });
   return { node, ready };
 }
 
@@ -367,6 +372,8 @@ async function songControlled() {
   // Opened stopped: the first report says where it is.
   const first = await waitFor((p) => p.source === 2);
   results.first = first && { playing: first.playing, order: first.order, row: first.row, channels: first.channels, alive: first.alive, speed: first.speed, tempo: first.tempo };
+  // (What follows a long build waits for the clock, and its answer with it.)
+  await until(() => replies.length >= 2);
   const openedOk = replies.length === 2 && replies[0].ok && !replies[1].ok;
   // A seek while stopped moves the position.
   send(songCommand(5, SONG.seek, 2, 8));
@@ -466,6 +473,8 @@ async function adlibControlled() {
   node.port.postMessage({ type: 'song', source: 4, format: 0, bytes: new ArrayBuffer(8), stopped: true });
   send(setBus(2, 0), playSource(5, 2, 2));
   const first = await waitFor((p) => p.source === 2);
+  // (What follows a long build waits for the clock, and its answer with it.)
+  await until(() => replies.length >= 3);
   const openedOk = replies.length === 3 && replies[0].ok && !replies[1].ok && !replies[2].ok;
   send(songCommand(5, SONG.seek, 1, 12));
   const seeked = await waitFor((p) => p.order === 1 && p.row === 12 && !p.playing);
@@ -532,6 +541,8 @@ async function ahxControlled() {
   node.port.postMessage({ type: 'song', source: 3, format: 0, bytes: new ArrayBuffer(8), stopped: true });
   send(setBus(2, 0), playSource(5, 2, 2));
   const first = await waitFor((p) => p.source === 2);
+  // (What follows a long build waits for the clock, and its answer with it.)
+  await until(() => replies.length >= 2);
   const openedOk = replies.length === 2 && replies[0].ok && !replies[1].ok;
   send(songCommand(5, SONG.seek, 1, 12));
   const seeked = await waitFor((p) => p.order === 1 && p.row === 12 && !p.playing);
@@ -613,6 +624,8 @@ async function nativeControlled() {
   node.port.postMessage({ type: 'song', source: 4, format: 99, bytes: new ArrayBuffer(8), stopped: true });
   send(setBus(2, 0), playSource(5, 2, 2));
   const first = await waitFor((p) => p.source === 2);
+  // (What follows a long build waits for the clock, and its answer with it.)
+  await until(() => replies.length >= 3);
   const openedOk = replies.length === 3 && replies[0].ok && !replies[1].ok && !replies[2].ok;
   const buildMs = repliedAt - sentAt;
   send(songCommand(5, SONG.seek, 1, 8));
@@ -751,6 +764,8 @@ async function sidControlled() {
   node.port.postMessage({ type: 'song', source: 3, format: 2, bytes: new ArrayBuffer(8), stopped: true });
   send(setBus(2, 0), playSource(5, 2, 2));
   const first = await waitFor((p) => p.source === 2);
+  // (What follows a long build waits for the clock, and its answer with it.)
+  await until(() => replies.length >= 2);
   const openedOk = replies.length === 2 && replies[0].ok && !replies[1].ok;
   send(songCommand(5, SONG.seek, 0, 24));
   const seeked = true;
@@ -830,6 +845,8 @@ async function psidControlled() {
   node.port.postMessage({ type: 'song', source: 3, format: 2, bytes: new ArrayBuffer(8), stopped: true });
   send(setBus(2, 0), playSource(5, 2, 2));
   const first = await waitFor((p) => p.source === 2);
+  // (What follows a long build waits for the clock, and its answer with it.)
+  await until(() => replies.length >= 2);
   const openedOk = replies.length === 2 && replies[0].ok && !replies[1].ok;
   const mark = positions.length;
   send(songCommand(5, SONG.play), songCommand(5, SONG.scopes, 0, 1));

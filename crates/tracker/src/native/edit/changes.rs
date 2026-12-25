@@ -2,11 +2,12 @@
 //! without being built again ([`LiveEdit`]).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use cubed_dsp::live::ParamEdit;
 use serde_json::{json, Value};
 
-use crate::native::LiveCell;
+use crate::native::{Lanes, LiveCell, Meter, NativeSong, NoteClip, Output, Strip, MAX_TRACKS};
 
 /// How many changed cells a [`Changes`] lists.
 pub const MAX_CELLS: usize = 1024;
@@ -55,6 +56,38 @@ pub struct Changes {
     /// listed: those set `layout`.
     pub cells: Vec<(usize, usize, usize)>,
     pub cells_overflow: bool,
+    /// Clips that changed: (pattern index, track, the clip's `rev` now, 0 when there is none any
+    /// more). Those of patterns that were swapped whole are not listed: those set `layout`.
+    pub clips: Vec<(usize, usize, u64)>,
+    /// Lanes that changed, by track likewise.
+    pub lanes: Vec<(usize, usize, u64)>,
+    /// Tracks whose strip (fader, pan, sends) changed.
+    pub strips: Vec<usize>,
+    /// The output stage or a meter.
+    pub mix: bool,
+    /// Tracks were moved, put between others or taken out: for each track there is now, which
+    /// one it was before (`None`: it is new). What a host keeps by track (a mute, a selection)
+    /// goes with them.
+    pub tracks: Option<Vec<Option<usize>>>,
+}
+
+/// Puts (pattern, track, rev) into a list that names each place once.
+fn place(list: &mut Vec<(usize, usize, u64)>, pattern: usize, track: usize, rev: u64) {
+    match list
+        .iter_mut()
+        .find(|(p, t, _)| (*p, *t) == (pattern, track))
+    {
+        Some(held) => held.2 = rev,
+        None => list.push((pattern, track, rev)),
+    }
+}
+
+fn places_json(list: &[(usize, usize, u64)]) -> Value {
+    Value::Array(
+        list.iter()
+            .map(|&(p, t, rev)| json!({"pattern": p, "channel": t, "rev": rev}))
+            .collect(),
+    )
 }
 
 impl Changes {
@@ -126,6 +159,52 @@ impl Changes {
         }
     }
 
+    pub(crate) fn clip(&mut self, pattern: usize, track: usize, rev: u64) {
+        place(&mut self.clips, pattern, track, rev);
+    }
+
+    pub(crate) fn lane(&mut self, pattern: usize, track: usize, rev: u64) {
+        place(&mut self.lanes, pattern, track, rev);
+    }
+
+    pub(crate) fn strip(&mut self, track: usize) {
+        if !self.strips.contains(&track) {
+            self.strips.push(track);
+            self.strips.sort_unstable();
+        }
+    }
+
+    /// Every track of every pattern may be another one than it was.
+    pub(crate) fn all_tracks(&mut self, song: &NativeSong) {
+        self.layout = true;
+        self.channels = true;
+        for (i, p) in song.patterns.iter().enumerate() {
+            self.pattern_rows(i, 0, (p.rows as usize).saturating_sub(1));
+        }
+    }
+
+    /// Tracks changed places: the one at `t` now was at `was(t)`. After others that did.
+    pub(crate) fn rearrange(&mut self, was: impl Fn(usize) -> Option<usize>) {
+        let before = self.tracks.take();
+        let first = |t: usize| match (&before, was(t)?) {
+            (Some(before), t) => before.get(t).copied().flatten(),
+            (None, t) => Some(t),
+        };
+        self.tracks = Some((0..MAX_TRACKS).map(first).collect());
+    }
+
+    /// The song has `count` tracks, now that all is done.
+    pub(crate) fn fit_tracks(&mut self, count: usize) {
+        if let Some(tracks) = &mut self.tracks {
+            tracks.truncate(count);
+        }
+    }
+
+    /// Whether clips, lanes, strips, the output or a meter changed.
+    pub fn touches_clips_or_mix(&self) -> bool {
+        self.mix || !self.clips.is_empty() || !self.lanes.is_empty() || !self.strips.is_empty()
+    }
+
     /// Folds `other` into this.
     pub(crate) fn merge(&mut self, other: &Changes) {
         for (&p, &(a, b)) in &other.patterns {
@@ -157,13 +236,27 @@ impl Changes {
         for &(p, t) in &other.interpolations {
             self.interpolation(p, t);
         }
+        for &(p, t, rev) in &other.clips {
+            self.clip(p, t, rev);
+        }
+        for &(p, t, rev) in &other.lanes {
+            self.lane(p, t, rev);
+        }
+        for &t in &other.strips {
+            self.strip(t);
+        }
+        self.mix |= other.mix;
+        if let Some(tracks) = &other.tracks {
+            self.rearrange(|t| tracks.get(t).copied().flatten());
+        }
     }
 
     /// `{"patterns": [{"pattern", "row0", "row1"}], "layout", "orders",
     /// "header", "timing", "channels", "names", "instruments": [n],
     /// "instrument_list", "patches": [n], "volumes": [n], "interpolations":
-    /// [{"pattern", "channel"}], "params": count}`; only what changed is
-    /// present. The cells are not here (the host lists them with its own
+    /// [{"pattern", "channel"}], "params": count, "clips": [{"pattern", "channel",
+    /// "rev"}], "lanes": [..] likewise, "strips": [channel], "mix", "tracks": [for each track
+    /// now, the one it was before; -1 for a new one]}`; only what changed is present. The cells are not here (the host lists them with its own
     /// numbering).
     pub fn to_json(&self) -> Value {
         let mut v = json!({});
@@ -183,6 +276,7 @@ impl Changes {
             ("channels", self.channels),
             ("names", self.names),
             ("instrument_list", self.instrument_list),
+            ("mix", self.mix),
         ] {
             if on {
                 v[key] = json!(true);
@@ -204,6 +298,21 @@ impl Changes {
                     .map(|&(p, c)| json!({"pattern": p, "channel": c}))
                     .collect(),
             );
+        }
+        if !self.clips.is_empty() {
+            v["clips"] = places_json(&self.clips);
+        }
+        if !self.lanes.is_empty() {
+            v["lanes"] = places_json(&self.lanes);
+        }
+        if !self.strips.is_empty() {
+            v["strips"] = json!(self.strips);
+        }
+        if let Some(tracks) = &self.tracks {
+            v["tracks"] = tracks
+                .iter()
+                .map(|was| was.map_or(-1, |t| t as i64))
+                .collect();
         }
         if !self.params.is_empty() {
             v["params"] = json!(self.params.len());
@@ -229,4 +338,30 @@ pub enum LiveEdit {
     /// A slot's volume is `ParamEdit { node: PATCH, param: PATCH_GAIN }`, a
     /// macro's base value `PATCH_MACRO0 + n`; everything else a node's parameter.
     PatchParam { instrument: u8, edit: ParamEdit },
+}
+
+/// One edit of a song that plays its clips, lanes and strips: a [`LiveEdit`], or a block to
+/// swap in whole. What [`NativeDoc::song_edits_of`](super::NativeDoc::song_edits_of) gives a
+/// player that can take them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SongEdit {
+    Live(LiveEdit),
+    /// The track's clip in the pattern (its index), or none any more.
+    Clip {
+        pattern: u16,
+        channel: u8,
+        clip: Option<Arc<NoteClip>>,
+    },
+    Lanes {
+        pattern: u16,
+        channel: u8,
+        lanes: Option<Arc<Lanes>>,
+    },
+    Strip {
+        channel: u8,
+        strip: Strip,
+    },
+    Output(Option<Output>),
+    /// The song's meter.
+    Meter(Meter),
 }

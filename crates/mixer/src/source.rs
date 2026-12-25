@@ -10,6 +10,8 @@ use crate::engine::EngineVoice;
 use crate::sfx::SfxVoice;
 use crate::smooth::{balance, fade_step, start_fade, step_ramp, GainRamp, Smoothed};
 use crate::song::{SongControl, SongReader};
+#[cfg(feature = "songs")]
+use crate::songs::{LiveControl, SongData};
 use crate::spatial::{equal_power, Hearing, Spatial, SpatialVoice};
 
 /// Makes sound as it plays. It runs on the audio thread: `render` must not
@@ -25,6 +27,20 @@ pub trait Source: Send {
     /// as a note for a synth. Sources that play by themselves ignore them.
     fn event(&mut self, event: SourceEvent) {
         let _ = event;
+    }
+
+    /// Takes a finished block of a song that is edited while it plays
+    /// (`Command::SongData`) and leaves what it replaced in its place. A source without any
+    /// leaves the block as it is. Must neither allocate nor free.
+    #[cfg(feature = "songs")]
+    fn deliver(&mut self, data: &mut SongData) {
+        let _ = data;
+    }
+
+    /// What is set by hand on a song that is edited (`Command::SongLive`). Must not allocate.
+    #[cfg(feature = "songs")]
+    fn live(&mut self, control: LiveControl) {
+        let _ = control;
     }
 
     /// What a host reads of a module song while it plays (see `song`): ask for it

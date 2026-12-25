@@ -36,7 +36,7 @@ pub struct SendSpec {
 
 impl SendSpec {
     /// A medium hall.
-    pub(super) fn default_reverb() -> SendSpec {
+    pub(crate) fn default_reverb() -> SendSpec {
         SendSpec::of(
             "reverb",
             &[
@@ -51,7 +51,7 @@ impl SendSpec {
     }
 
     /// A slow, wide chorus.
-    pub(super) fn default_chorus() -> SendSpec {
+    pub(crate) fn default_chorus() -> SendSpec {
         SendSpec::of(
             "chorus",
             &[
@@ -74,7 +74,7 @@ impl SendSpec {
     }
 
     /// Reads a bank's `reverb` or `chorus`.
-    pub(super) fn read(
+    pub(crate) fn read(
         value: Option<&Value>,
         at: &str,
         default: fn() -> SendSpec,
@@ -141,18 +141,18 @@ impl SendSpec {
 }
 
 /// A shared effect with its input. It sleeps while there is nothing in it.
-pub(super) struct Send {
+pub(crate) struct Send {
     effect: Box<dyn Insert>,
     level: f32,
     /// What the channels sent this block; the effect works in place.
-    pub(super) left: [f32; BLOCK],
-    pub(super) right: [f32; BLOCK],
+    pub(crate) left: [f32; BLOCK],
+    pub(crate) right: [f32; BLOCK],
     quiet: u32,
     quiet_limit: u32,
 }
 
 impl Send {
-    pub(super) fn new(spec: &SendSpec, rate: f32) -> Result<Send, String> {
+    pub(crate) fn new(spec: &SendSpec, rate: f32) -> Result<Send, String> {
         let mut effect = spec.build(rate)?;
         // Whatever grows on first use grows here.
         let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
@@ -169,13 +169,13 @@ impl Send {
     }
 
     /// Whether anything is still in the effect.
-    pub(super) fn is_silent(&self) -> bool {
+    pub(crate) fn is_silent(&self) -> bool {
         self.quiet >= self.quiet_limit
     }
 
     /// Runs the effect on what was sent, adds what comes back to the mix and
     /// clears the input for the next block.
-    pub(super) fn run(&mut self, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+    pub(crate) fn run(&mut self, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
         let sent = peak(&self.left, &self.right) > SILENT_IN;
         if !sent && self.is_silent() {
             return;
@@ -203,7 +203,7 @@ impl Send {
 }
 
 /// The largest sample of a stereo block; infinite if one is not a number.
-pub(super) fn peak(left: &[f32; BLOCK], right: &[f32; BLOCK]) -> f32 {
+pub(crate) fn peak(left: &[f32; BLOCK], right: &[f32; BLOCK]) -> f32 {
     let mut top = 0.0f32;
     let mut sum = 0.0f32;
     for i in 0..BLOCK {

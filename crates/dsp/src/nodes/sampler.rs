@@ -671,6 +671,9 @@ impl AudioNode for Sampler {
         } else {
             let sample_data = self.sample_data.clone();
             let sample_data = sample_data.borrow();
+            // A new gain is gone to over the block.
+            let gain_before = self.last_gain.replace(self.base_gain);
+            let gain_before = gain_before.unwrap_or(self.base_gain);
             for i in 0..buffer_size {
                 let gate = self.gate_buffer[i];
 
@@ -717,7 +720,9 @@ impl AudioNode for Sampler {
                 let playback_rate = (freq / root_freq) * sample_rate_ratio;
 
                 // Calculate gain for this sample
-                let gain = (self.base_gain + gain_add[i]) * gain_mult[i];
+                let t = (i + 1) as f32 / buffer_size as f32;
+                let base_gain = gain_before + (self.base_gain - gain_before) * t;
+                let gain = (base_gain + gain_add[i]) * gain_mult[i];
 
                 // Get sample value at current playhead with simple 2x oversampling
                 let (mut left, mut right) = if self.is_playing {

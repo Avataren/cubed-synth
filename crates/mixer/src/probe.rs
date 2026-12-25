@@ -13,7 +13,7 @@
 //! from the same block as another voice's. It is `cubed_tracker::Probe`'s design for songs that are
 //! not modules.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use crate::song::{
@@ -48,10 +48,12 @@ pub struct SongProbe {
     /// Rows started (low 32 bits) and the version (high 32).
     counters: AtomicU64,
     frames: AtomicU64,
-    channels: usize,
+    /// Frames left of a count-in.
+    count_in: AtomicU32,
+    channels: AtomicUsize,
     /// Peak per channel (f32 bits), then the preview's.
     levels: Box<[AtomicU32]>,
-    /// `channels` rings of [`SONG_SCOPE_FRAMES`] mono frames (f32 bits).
+    /// A ring of [`SONG_SCOPE_FRAMES`] mono frames (f32 bits) for each channel there may be.
     scopes: Box<[AtomicU32]>,
     /// Frames written to each ring since the probe was made.
     written: Box<[AtomicU64]>,
@@ -63,20 +65,34 @@ impl SongProbe {
     /// A probe for a song of `channels` channels (at most 32). Make it off the audio thread:
     /// it allocates the rings.
     pub fn new(channels: usize) -> Arc<SongProbe> {
+        SongProbe::with_room(channels, channels)
+    }
+
+    /// A probe for a song that has `channels` channels now and may get up to `most`
+    /// ([`set_channels`](Self::set_channels)).
+    pub fn with_room(channels: usize, most: usize) -> Arc<SongProbe> {
         let channels = channels.min(SONG_MAX_CHANNELS);
+        let most = most.clamp(channels, SONG_MAX_CHANNELS);
         let zeros32 = |n: usize| (0..n).map(|_| AtomicU32::new(0)).collect::<Box<[_]>>();
         Arc::new(SongProbe {
             position: AtomicU64::new(0),
             voices: std::array::from_fn(|_| AtomicU64::new(0)),
             counters: AtomicU64::new(0),
             frames: AtomicU64::new(0),
-            channels,
+            count_in: AtomicU32::new(0),
+            channels: AtomicUsize::new(channels),
             levels: zeros32(SONG_LEVEL_SLOTS),
-            scopes: zeros32(channels * SONG_SCOPE_FRAMES),
-            written: (0..channels).map(|_| AtomicU64::new(0)).collect(),
+            scopes: zeros32(most * SONG_SCOPE_FRAMES),
+            written: (0..most).map(|_| AtomicU64::new(0)).collect(),
             scopes_on: AtomicBool::new(false),
             alive: AtomicBool::new(true),
         })
+    }
+
+    /// The song has another number of channels now, as far as the probe has room.
+    pub fn set_channels(&self, channels: usize) {
+        self.channels
+            .store(channels.min(self.written.len()), Ordering::Relaxed);
     }
 
     /// Starts or stops filling the channel scope rings. While off they cost the audio thread
@@ -102,6 +118,7 @@ impl SongProbe {
         put(s.playing as u64, POS_PLAYING, 1);
         put(s.preview as u64, POS_PREVIEW, 1);
         let old = self.position.swap(p, Ordering::Relaxed);
+        let counted = self.count_in.swap(s.count_in, Ordering::Relaxed) != s.count_in;
         let mut voices_moved = false;
         for (cell, v) in self.voices.iter().zip(&s.voices) {
             let word = (v.order as u64) << VOICE_ORDER
@@ -112,7 +129,7 @@ impl SongProbe {
         }
         let c = self.counters.load(Ordering::Relaxed);
         let (mut rows, mut version) = (c as u32, (c >> 32) as u32);
-        let moved = old != p || rows != s.rows || voices_moved;
+        let moved = old != p || rows != s.rows || voices_moved || counted;
         rows = s.rows;
         if moved {
             version = version.wrapping_add(1);
@@ -143,7 +160,7 @@ impl SongProbe {
 
     /// Appends `frames` to `channel`'s scope ring.
     pub fn write_scope(&self, channel: usize, frames: &[f32]) {
-        if channel >= self.channels || frames.is_empty() {
+        if channel >= self.channels() || frames.is_empty() {
             return;
         }
         let ring = &self.scopes[channel * SONG_SCOPE_FRAMES..(channel + 1) * SONG_SCOPE_FRAMES];
@@ -189,29 +206,27 @@ impl SongReader for SongProbe {
                     valid: w >> VOICE_VALID & 1 == 1,
                 }
             }),
+            count_in: self.count_in.load(Ordering::Relaxed),
         }
     }
 
     fn channels(&self) -> usize {
-        self.channels
+        self.channels.load(Ordering::Relaxed)
     }
 
     fn levels(&self, out: &mut [f32]) -> usize {
-        let n = out.len().min(self.channels + 1);
+        let channels = self.channels();
+        let n = out.len().min(channels + 1);
         for (i, o) in out[..n].iter_mut().enumerate() {
             // The preview's slot is the one after the last channel.
-            let slot = if i < self.channels {
-                i
-            } else {
-                SONG_MAX_CHANNELS
-            };
+            let slot = if i < channels { i } else { SONG_MAX_CHANNELS };
             *o = f32::from_bits(self.levels[slot].load(Ordering::Relaxed));
         }
         n
     }
 
     fn scope(&self, channel: usize, out: &mut [f32]) -> usize {
-        if channel >= self.channels {
+        if channel >= self.channels() {
             return 0;
         }
         let ring = &self.scopes[channel * SONG_SCOPE_FRAMES..(channel + 1) * SONG_SCOPE_FRAMES];
@@ -264,7 +279,7 @@ impl std::fmt::Debug for SongProbe {
         write!(
             f,
             "SongProbe({} channels, {:?})",
-            self.channels,
+            self.channels(),
             SongReader::status(self)
         )
     }
@@ -290,6 +305,7 @@ mod tests {
             frames: 0,
             version: 0,
             voices: Default::default(),
+            count_in: 0,
         };
         probe.publish_position(&s);
         let back = probe.status();

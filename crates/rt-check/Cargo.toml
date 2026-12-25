@@ -15,7 +15,7 @@ cubed-dsp = { path = "../dsp" }
 cubed-mixer = { path = "../mixer", features = ["songs", "native"] }
 cubed-opl = { path = "../opl" }
 cubed-sid = { path = "../sid" }
-cubed-tracker = { path = "../tracker" }
+cubed-tracker = { path = "../tracker", features = ["native-edit"] }
 cubed-worklet = { path = "../worklet" }
 serde_json.workspace = true
 

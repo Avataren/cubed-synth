@@ -288,6 +288,7 @@ impl SongPlayer for SidPlayer {
             frames: s.frames,
             version: 0,
             voices,
+            count_in: 0,
         }
     }
 

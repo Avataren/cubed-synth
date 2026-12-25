@@ -41,9 +41,10 @@ use serde_json::ser::PrettyFormatter;
 use serde_json::value::RawValue;
 use serde_json::{Number, Value};
 
+use super::clip::{self, Kept, Studio};
 use super::model::{
-    clamp_pattern_rows, Extras, LenientList, NativePattern, NativeSlot, NativeSong, SlotElement,
-    DEFAULT_PATTERN_ROWS, DEFAULT_SPEED, FILE_VERSION, MAX_INITIAL_SPEED, SLOT_COUNT,
+    clamp_pattern_rows, read_or_keep, Extras, LenientList, NativePattern, NativeSlot, NativeSong,
+    SlotElement, DEFAULT_PATTERN_ROWS, DEFAULT_SPEED, FILE_VERSION, MAX_INITIAL_SPEED, SLOT_COUNT,
 };
 use super::zip;
 use crate::effects::js_round;
@@ -55,8 +56,9 @@ pub enum WriteMode {
     #[default]
     Lossless,
     /// What the DAW writes back: no unknown keys at the file, `data`,
-    /// `currentSong` or slot level (it keeps them in patterns, tracks, entries
-    /// and patches), no patch that no slot names.
+    /// `currentSong` or slot level, nor a studio (it keeps what it does not know in patterns,
+    /// tracks, entries and patches: clips, lanes, playing settings and kits), no patch that
+    /// no slot names.
     DawCanonical,
 }
 
@@ -262,6 +264,8 @@ struct RawData {
     active_instrument_id: Value,
     current_instrument_page: Value,
     patches: Vec<(String, Arc<str>)>,
+    studio: Option<Studio>,
+    studio_kept: Option<Kept>,
     extras: Extras,
 }
 
@@ -346,6 +350,10 @@ impl<'de> Deserialize<'de> for MaybeData {
                                 .next_value::<PatchMap>()
                                 .map_err(|e| ctx::<A::Error>("data.songPatches", e))?
                                 .0
+                        }
+                        "studio" => {
+                            (data.studio, data.studio_kept) =
+                                read_or_keep(&map.next_value::<Box<RawValue>>()?, clip::read_studio)
                         }
                         _ => {
                             data.extras.insert(key, map.next_value::<Value>()?);
@@ -517,6 +525,8 @@ fn finish(file: RawFile) -> Result<NativeSong, String> {
         None => Vec::new(),
     };
     song.patches = data.patches;
+    song.studio = data.studio.map(Arc::new);
+    song.studio_kept = data.studio_kept;
     song.data_extras = data.extras.into();
 
     song.normalize();
@@ -548,14 +558,28 @@ pub fn write_cmod_stored(song: &NativeSong) -> Result<Vec<u8>, String> {
     zip::write_single("song.json", json.as_bytes(), zip::Method::Stored)
 }
 
+/// The song for a player that is to take this document's edits live: as
+/// [`write_cmod_stored`], with the ids of the notes beside them (`"ids"` in a clip), so that
+/// the player that reads it knows a note by the id the document has for it. Not a file for a
+/// user: ids mean nothing in one.
+pub fn write_cmod_snapshot(song: &NativeSong) -> Result<Vec<u8>, String> {
+    let json = json_of(song, WriteMode::Lossless, true)?;
+    zip::write_single("song.json", json.as_bytes(), zip::Method::Stored)
+}
+
 /// The song's JSON, as the DAW writes it: 2-space indent, no trailing newline.
 /// What `write_cmod_with` puts in the ZIP; the plain JSON file of v1 and the
 /// autosave.
 pub fn to_json(song: &NativeSong, mode: WriteMode) -> Result<String, String> {
+    json_of(song, mode, false)
+}
+
+fn json_of(song: &NativeSong, mode: WriteMode, ids: bool) -> Result<String, String> {
     let patches = patches_to_write(song, mode)?;
     let out = SongOut {
         song,
         mode,
+        ids,
         patches: &patches,
     };
     let mut buf = Vec::new();
@@ -600,6 +624,8 @@ fn patches_to_write(song: &NativeSong, mode: WriteMode) -> Result<Vec<(&str, &Ra
 struct SongOut<'a> {
     song: &'a NativeSong,
     mode: WriteMode,
+    /// Notes with their ids.
+    ids: bool,
     patches: &'a [(&'a str, &'a RawValue)],
 }
 
@@ -622,7 +648,7 @@ impl Serialize for SongOut<'_> {
 struct DataOut<'a, 'b>(&'b SongOut<'a>);
 
 struct MetaOut<'a>(&'a NativeSong, WriteMode);
-struct PatternsOut<'a>(&'a [Arc<NativePattern>]);
+struct PatternsOut<'a>(&'a [Arc<NativePattern>], bool);
 struct SlotsOut<'a>(&'a [NativeSlot], WriteMode);
 struct PatchesOut<'a>(&'a [(&'a str, &'a RawValue)]);
 
@@ -631,6 +657,7 @@ impl Serialize for DataOut<'_, '_> {
         let SongOut {
             song,
             mode,
+            ids,
             patches,
         } = self.0;
         let mut map = s.serialize_map(None)?;
@@ -640,14 +667,23 @@ impl Serialize for DataOut<'_, '_> {
         map.serialize_entry("linearFrequency", &song.linear_frequency)?;
         map.serialize_entry("patternRows", &song.pattern_rows)?;
         map.serialize_entry("stepSize", &song.step_size)?;
-        map.serialize_entry("patterns", &PatternsOut(&song.patterns))?;
+        map.serialize_entry("patterns", &PatternsOut(&song.patterns, *ids))?;
         map.serialize_entry("sequence", &song.sequence)?;
         map.serialize_entry("currentPatternId", &song.current_pattern_id)?;
         map.serialize_entry("instrumentSlots", &SlotsOut(&song.slots, *mode))?;
         map.serialize_entry("activeInstrumentId", &song.active_instrument_id)?;
         map.serialize_entry("currentInstrumentPage", &song.current_instrument_page)?;
         map.serialize_entry("songPatches", &PatchesOut(patches))?;
-        const OWNED: [&str; 13] = [
+        // (Not in the canonical form: the DAW keeps clips and lanes, which are a pattern's,
+        // and drops every key of `data` it does not know.)
+        if *mode == WriteMode::Lossless {
+            if let Some(kept) = &song.studio_kept {
+                map.serialize_entry("studio", kept)?;
+            } else if let Some(studio) = &song.studio {
+                map.serialize_entry("studio", &**studio)?;
+            }
+        }
+        const OWNED: [&str; 14] = [
             "currentSong",
             "moduleFormat",
             "initialSpeed",
@@ -661,6 +697,7 @@ impl Serialize for DataOut<'_, '_> {
             "activeInstrumentId",
             "currentInstrumentPage",
             "songPatches",
+            "studio",
         ];
         match mode {
             WriteMode::Lossless => {
@@ -701,9 +738,15 @@ impl Serialize for MetaOut<'_> {
 
 impl Serialize for PatternsOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        struct One<'a>(&'a NativePattern, bool);
+        impl Serialize for One<'_> {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                self.0.write(s, self.1)
+            }
+        }
         let mut seq = s.serialize_seq(Some(self.0.len()))?;
         for pattern in self.0 {
-            seq.serialize_element(&**pattern)?;
+            seq.serialize_element(&One(pattern, self.1))?;
         }
         seq.end()
     }

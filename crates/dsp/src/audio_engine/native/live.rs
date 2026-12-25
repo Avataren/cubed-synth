@@ -26,7 +26,10 @@ use serde_json::Value;
 
 use super::*;
 use crate::audio_engine::patch::{ConvolverState, VelocityState};
-use crate::catalog::{self, Curve, NodeSpec, ParamKind, ParamSpec, StateShape};
+use crate::catalog::{
+    self, is_delay_time, is_direct, is_smooth_effect, Curve, NodeSpec, ParamKind, ParamSpec,
+    StateShape,
+};
 use crate::live::{self, ParamEdit};
 use crate::macros::MacroSmoother;
 use crate::nodes::OscillatorState;
@@ -487,29 +490,6 @@ fn relative_change(param: &ParamSpec, from: f32, to: f32) -> f32 {
     }
 }
 
-/// A delay line's time: a step in it jumps the read position, so it glides
-/// slowly however far it goes.
-fn is_delay_time(key: &str) -> bool {
-    matches!(key, "baseDelayMs" | "delayMs" | "depthMs")
-}
-
-/// Parameters that cannot click, applied at once: the pitch offsets (the phase
-/// goes on) and sync.
-fn is_direct(key: &str) -> bool {
-    matches!(key, "detune_oct" | "detune_semi" | "hard_sync")
-}
-
-/// Whether an effect of the stack takes a change of this parameter smoothly by itself:
-/// these glide or crossfade inside, sample by sample, and the stack crossfades any
-/// effect that is switched on or off. The output goes on, and so does a tail.
-fn is_smooth_effect(type_name: &str, key: &str) -> bool {
-    let smooth = matches!(
-        type_name,
-        "chorus" | "delay" | "freeverb" | "convolver" | "compressor" | "limiter"
-    );
-    smooth || key == "active"
-}
-
 impl AudioEngine {
     /// Builds the shadows from the patch the engine was just built from.
     pub(super) fn build_live(&mut self, patch: PatchFile) {
@@ -719,6 +699,43 @@ impl AudioEngine {
             });
         } else {
             return Err(EditError::QueueFull);
+        }
+        Ok(())
+    }
+
+    /// Sets a parameter to `value` at once, for a host that moves it itself, a small
+    /// step at a time: an automation lane of a song, once per block. Nothing glides
+    /// here and the output is not ducked, so how far a step may go is the host's
+    /// business ([`catalog::automation_speed`]) and which parameters bear it is the
+    /// catalogue's ([`catalog::automation`]). It takes over from an edit of the same
+    /// parameter that is still under way. Call it between blocks; it never allocates.
+    pub fn automate_param(&mut self, node: u128, param: u16, value: f32) -> Result<(), EditError> {
+        let shadow = self
+            .live
+            .shadows
+            .get_mut(&node)
+            .ok_or(EditError::UnknownNode)?;
+        let spec = shadow.spec().ok_or(EditError::UnknownNode)?;
+        let known = spec
+            .params
+            .get(param as usize)
+            .ok_or(EditError::UnknownParam)?;
+        if known.rebuild {
+            return Err(EditError::NeedsRebuild);
+        }
+        let value = known.sanitize(value);
+        let current = shadow.field(known.key).ok_or(EditError::UnknownParam)?;
+        let unchanged = current.get() == value;
+        if !self.live.is_idle() {
+            self.live
+                .ramps
+                .retain(|r| !(r.node == node && r.param == param));
+            self.live
+                .queued
+                .retain(|q| !(q.node == node && q.param == param));
+        }
+        if !unchanged {
+            self.set_and_apply(node, param, value);
         }
         Ok(())
     }

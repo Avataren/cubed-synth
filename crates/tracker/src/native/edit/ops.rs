@@ -3,8 +3,11 @@
 use serde_json::{json, Value};
 
 use super::instruments::InstrumentEdit;
+use super::reads::lanes_json;
 use super::view::{cell_from_json, letter_of_text, TextCols, NOTE_MIDI0, NOTE_OFF};
-use super::{CellUpdate, Changes, ClearMask, Clip, LiveEdit, NativeDoc, PasteMode, Region};
+use super::{
+    fields, Block, CellUpdate, Changes, ClearMask, LiveEdit, NativeDoc, PasteMode, Region,
+};
 use crate::edit::json::{
     field, opt_bool, opt_i64, opt_str, opt_usize, req_i64, req_str, req_usize, Res,
 };
@@ -30,6 +33,108 @@ const MODULE_ONLY: &[&str] = &[
     "samples",
     "peaks",
 ];
+
+/// What only reads, or walks the history: no undo step, and `group` and `label` say nothing.
+fn is_no_edit(name: &str, op: &Value) -> bool {
+    matches!(
+        name,
+        "info"
+            | "order"
+            | "patterns"
+            | "tracks"
+            | "instruments"
+            | "instrument"
+            | "validate"
+            | "live_edits"
+            | "rows"
+            | "copy_range"
+            | "patch"
+            | "patch_query"
+            | "interpolations"
+            | "revs"
+            | "track_notes"
+            | "lanes"
+            | "lane_curve"
+            | "targets"
+            | "mix"
+            | "play_settings"
+            | "kit"
+            | "ui"
+            | "overview"
+            | "begin_group"
+            | "end_group"
+            | "cancel_group"
+            | "undo"
+            | "redo"
+            | "set_ui"
+    ) || (matches!(name, "convert_track" | "set_pattern_rows")
+        && op.get("dry") == Some(&Value::Bool(true)))
+}
+
+/// What the undo step of an operation is called when the caller gives it no `label`.
+/// `None`: the operations inside it say.
+fn default_label(name: &str, op: &Value) -> Option<&'static str> {
+    let is = |key: &str, value: &str| op.get(key).and_then(Value::as_str) == Some(value);
+    Some(match name {
+        "batch" => return None,
+        "set_cell" => "Edit cell",
+        "clear_range" => "Clear",
+        "insert_row" => "Insert rows",
+        "delete_row" => "Delete rows",
+        "transpose" => "Transpose",
+        "paste" => "Paste",
+        "set_pattern_rows" => "Change pattern length",
+        "new_pattern" => "New pattern",
+        "duplicate_pattern" => "Duplicate pattern",
+        "delete_pattern" => "Delete pattern",
+        "set_pattern_name" => "Rename pattern",
+        "set_channels" => "Change track count",
+        "set_channel" => "Edit track",
+        "move_track" => "Move track",
+        "duplicate_track" => "Duplicate track",
+        "remove_track" => "Remove track",
+        "add_interpolation"
+        | "remove_interpolation"
+        | "clear_interpolations"
+        | "toggle_interpolation"
+        | "interpolate" => "Edit ramp",
+        "set_order" | "insert_order" | "delete_order" | "move_order" => "Edit arrangement",
+        "set_title" => "Change title",
+        "set_author" => "Change author",
+        "set_speed" => "Change speed",
+        "set_tempo" => "Change tempo",
+        "add_instrument" => "Add instrument",
+        "set_instrument" => "Change instrument",
+        "clear_instrument" | "remove_instrument" => "Remove instrument",
+        "copy_instrument" => "Copy instrument",
+        "patch_op" => "Edit sound",
+        "set_playing" => "Change how it plays",
+        "edit_notes" => "Edit notes",
+        "set_clip" => "Change clip",
+        "clear_clip" => "Remove clip",
+        "convert_track" if is("to", "cells") => "Convert to cells",
+        "convert_track" => "Convert to notes",
+        "transform_notes" => match op.get("action").and_then(Value::as_str) {
+            Some("move") => "Move notes",
+            Some("length") => "Change note length",
+            Some("velocity") => "Change velocity",
+            Some("quantise" | "quantize") => "Quantise",
+            Some("legato") => "Legato",
+            Some("duplicate") => "Duplicate notes",
+            Some("stretch") => "Stretch notes",
+            Some("split") => "Split notes",
+            Some("join") => "Join notes",
+            Some("mute") => "Mute notes",
+            _ => "Edit notes",
+        },
+        "edit_lane" => "Edit automation",
+        "clear_lane" => "Remove automation",
+        "set_strip" => "Change mix",
+        "set_output" => "Change output",
+        "set_meter" => "Change meter",
+        _ => "Edit",
+    })
+}
 
 fn opt_f64(op: &Value, key: &str) -> Res<Option<f64>> {
     match field(op, key) {
@@ -211,6 +316,12 @@ impl NativeDoc {
     /// - `{"op": "live_edits"}` -> `{"edits": [..]}` for the last edit when a
     ///   playing song can take it live, else `{"edits": null}` (build the song
     ///   again)
+    /// - `revs` (`pattern`), `track_notes` (`pattern`, `channel`), `lanes`
+    ///   (`pattern`, `channel`), `lane_curve` (`pattern`, `channel`, `target`,
+    ///   `tick0`, `tick1`, `count`), `targets` (`channel`, `instrument`?),
+    ///   `mix`, `play_settings` (`instrument`), `kit` (`instrument`), `ui`
+    ///   (`key`), `overview` (`pattern`, `columns`): the methods of the same
+    ///   names, as their `to_json`
     ///
     /// Cells:
     /// - `set_cell` (`pattern`, `row`, `channel`, and `cell: [note, instrument,
@@ -220,17 +331,31 @@ impl NativeDoc {
     ///   a note may be text, an effect a letter; the 8th element of a `cell`
     ///   is `text`) -> `{"cell": [7 numbers]}`
     /// - `clear_range` (a range as in `rows`, optional `columns: ["note",
-    ///   "instrument", "volume", "effect", "effect2"]`)
+    ///   "instrument", "volume", "effect", "effect2", "clip", "lanes"]`; without
+    ///   it all but the lanes)
     /// - `insert_row` / `delete_row` (`pattern`, `row`, `count`, optional
-    ///   `channel0`/`channel1` or `channel`)
+    ///   `channel0`/`channel1` or `channel`) -> `{"notes", "points"}` of clips
+    ///   and lanes that were lost
     /// - `transpose` (a range, `semitones`, `clamp`, `instrument`) -> `{"count"}`
     /// - `paste` (`pattern`, `row`, `channel`, `clip` or `cells`, `mode`:
-    ///   `"overwrite"` or `"mix"`) -> `{"rows", "channels", "clipped"}`
+    ///   `"overwrite"` or `"mix"`) -> `{"rows", "channels", "clipped",
+    ///   "notes", "moved", "dropped"}`
     ///
-    /// Patterns and tracks: `set_pattern_rows` (`pattern`, `rows`, `force`),
+    /// Clips and lanes (their fields are checked: one they do not know is an
+    /// error): `edit_notes`, `set_clip`, `clear_clip`, `transform_notes`,
+    /// `convert_track`, `edit_lane`, `clear_lane`. The mix: `set_strip`,
+    /// `set_output`, `set_meter`. How an instrument is played: `set_playing`.
+    /// `set_ui` (`key`, `value`) stores a view's state in the song: no undo
+    /// step, no revision.
+    ///
+    /// Patterns and tracks: `set_pattern_rows` (`pattern`, `rows`, `force`;
+    /// with `dry` -> `{"would_cut": {"cells", "notes", "points", "tracks"}}`),
     /// `new_pattern` (`rows`, `name`) -> `{"pattern"}`, `duplicate_pattern`,
     /// `delete_pattern`, `set_pattern_name`, `set_channels` (`count`,
-    /// `force`), `set_channel` (`channel`, `name`, `color`).
+    /// `force`), `set_channel` (`channel`, `name`, `color`). Whole tracks, through every
+    /// pattern and with all that is theirs, the strip too: `move_track` (`channel`, `to`),
+    /// `duplicate_track` (`channel`) -> `{"channel"}`, the copy behind it, and `remove_track`
+    /// (`channel`, `force`).
     ///
     /// Interpolation ranges: `add_interpolation` (`pattern`, `channel`,
     /// `row0`, `row1`, `macro`, `start`, `end`, `curve`) -> `{"index"}`,
@@ -251,14 +376,48 @@ impl NativeDoc {
     /// `patch_op` (`instrument`, `patch_edit`: a `PatchDoc` operation,
     /// `group`; a `group` inside `patch_edit` counts when there is none outside).
     ///
-    /// History: `begin_group`, `end_group`, `undo`, `redo` (each returns
-    /// `{"changed"}`), and `{"op": "batch", "ops": [...]}`, which runs the
+    /// Every edit takes a `label` (up to 80 characters) for its undo step, and a
+    /// `group`: it joins the step before it when that has the same one and
+    /// nothing came between (a drag). `cancel_group` (`group`) takes such a
+    /// step back and forgets it.
+    ///
+    /// History: `begin_group` (`label`?), `end_group`, `undo`, `redo` (each
+    /// returns `{"changed"}`), and `{"op": "batch", "ops": [...]}`, which runs the
     /// operations as one undo step and, if one fails, none of them. A batch
     /// cannot hold `begin_group`, `end_group`, `undo` or `redo` (it is one
     /// step: it opens and closes no group and walks no history); it may be
     /// run inside a group the caller opened, and is refused or done whole there.
     pub fn apply(&mut self, op: &Value) -> Res<Value> {
         let name = req_str(op, "op")?;
+        if is_no_edit(name, op) {
+            return self.run(name, op);
+        }
+        let label = opt_str(op, "label")?.map(fields::label_text).transpose()?;
+        let group = opt_str(op, "group")?;
+        // The step takes the first name it is given; a made-up one only until then.
+        let held = self.history.held_label();
+        match (label, default_label(name, op)) {
+            (Some(label), _) => self.history.name_step(label, true),
+            (None, Some(label)) => self.history.name_step(label.to_owned(), false),
+            (None, None) => {}
+        }
+        // (These two join by themselves: only edits of the same slot.)
+        let joins_itself = matches!(name, "set_instrument" | "patch_op");
+        let result = match group {
+            Some(key) if !joins_itself && self.is_outermost() => {
+                self.grouped(key, |d| d.run(name, op))
+            }
+            _ => self.run(name, op),
+        };
+        if result.is_err() {
+            self.history.put_label(held);
+        } else {
+            self.history.unname();
+        }
+        result
+    }
+
+    fn run(&mut self, name: &str, op: &Value) -> Res<Value> {
         let done = |changes: Changes| Ok(json!({"changed": changes.to_json()}));
         match name {
             // ---- reading
@@ -280,7 +439,7 @@ impl NativeDoc {
             ),
             "copy_range" => {
                 let region = self.region_from_op(op)?;
-                Ok(self.copy_range(region)?.to_json())
+                Ok(self.copy_block(region)?.to_json())
             }
             "patch" => {
                 let n = instrument_arg(op)?;
@@ -298,14 +457,49 @@ impl NativeDoc {
                 req_usize(op, "pattern")?,
                 opt_usize(op, "channel")?,
             ),
+            "revs" => Ok(json!(self.revs(req_usize(op, "pattern")?)?)),
+            "track_notes" => Ok(self
+                .track_notes(req_usize(op, "pattern")?, req_usize(op, "channel")?)?
+                .to_json()),
+            "lanes" => Ok(lanes_json(
+                &self.lanes(req_usize(op, "pattern")?, req_usize(op, "channel")?)?,
+            )),
+            "lane_curve" => {
+                let values = self.lane_curve(
+                    (req_usize(op, "pattern")?, req_usize(op, "channel")?),
+                    &fields::target(op)?,
+                    (req_usize(op, "tick0")?, req_usize(op, "tick1")?),
+                    req_usize(op, "count")?,
+                )?;
+                Ok(values.into_iter().map(super::convert::lane_number).collect())
+            }
+            "targets" => {
+                let groups =
+                    self.targets(req_usize(op, "channel")?, opt_usize(op, "instrument")?)?;
+                Ok(groups.iter().map(|g| g.to_json()).collect())
+            }
+            "mix" => Ok(self.mix()),
+            "play_settings" => Ok(self.play_settings(instrument_arg(op)?)?.to_json()),
+            "kit" => Ok(self
+                .kit(instrument_arg(op)?)?
+                .map_or(Value::Null, |k| k.to_json())),
+            "ui" => Ok(self.ui(req_str(op, "key")?).cloned().unwrap_or(Value::Null)),
+            "overview" => Ok(self
+                .overview(req_usize(op, "pattern")?, req_usize(op, "columns")?)?
+                .to_json()),
             // ---- history
-            "begin_group" | "end_group" | "undo" | "redo" if self.nesting > 0 => Err(format!(
+            "begin_group" | "end_group" | "undo" | "redo" | "cancel_group" if self.nesting > 0 => Err(format!(
                 "'{name}' cannot be run inside a batch: a batch is one undo step already (it would close or move a group the batch did not open)"
             )),
             "begin_group" => {
+                let label = opt_str(op, "label")?.map(fields::label_text).transpose()?;
                 self.begin_group();
+                if let Some(label) = label {
+                    self.history.name_step(label, true);
+                }
                 Ok(json!({}))
             }
+            "cancel_group" => done(self.cancel_group(req_str(op, "group")?)),
             "end_group" => {
                 self.end_group();
                 Ok(json!({}))
@@ -370,12 +564,9 @@ impl NativeDoc {
                 };
                 let last = self.tracks() - 1;
                 let channels = channels.map(|(a, b)| (a.min(last), b.min(last)));
-                let c = if name == "insert_row" {
-                    self.insert_row(pattern, row, channels, count)?
-                } else {
-                    self.delete_row(pattern, row, channels, count)?
-                };
-                done(c)
+                let ((notes, points), c) =
+                    self.shift_rows(pattern, row, channels, count, name == "insert_row")?;
+                Ok(json!({"notes": notes, "points": points, "changed": c.to_json()}))
             }
             "transpose" => {
                 let region = self.region_from_op(op)?;
@@ -390,7 +581,7 @@ impl NativeDoc {
                 Ok(json!({"count": count, "changed": changes.to_json()}))
             }
             "paste" => {
-                let clip = Clip::from_json(
+                let block = Block::from_json(
                     op.get("clip")
                         .or_else(|| op.get("cells"))
                         .ok_or("paste needs 'cells' (as copy_range returns them)")?,
@@ -402,18 +593,46 @@ impl NativeDoc {
                         return Err(format!("'{other}' is not a paste mode (overwrite, mix)"))
                     }
                 };
-                let (p, changes) = self.paste(
+                let (p, changes) = self.paste_block(
                     req_usize(op, "pattern")?,
                     req_usize(op, "row")?,
                     opt_usize(op, "channel")?.unwrap_or(0),
-                    &clip,
+                    &block,
                     mode,
                 )?;
-                Ok(
-                    json!({"rows": p.rows, "channels": p.channels, "clipped": p.clipped, "changed": changes.to_json()}),
-                )
+                Ok(json!({
+                    "rows": p.rows,
+                    "channels": p.channels,
+                    "clipped": p.clipped,
+                    "notes": p.notes,
+                    "moved": p.moved,
+                    "dropped": p.dropped,
+                    "changed": changes.to_json(),
+                }))
             }
+            // ---- clips, lanes, the mix
+            "edit_notes" => self.op_edit_notes(op),
+            "set_clip" => self.op_set_clip(op),
+            "clear_clip" => self.op_clear_clip(op),
+            "transform_notes" => self.op_transform_notes(op),
+            "convert_track" => self.op_convert_track(op),
+            "edit_lane" => self.op_edit_lane(op),
+            "clear_lane" => self.op_clear_lane(op),
+            "set_strip" => self.op_set_strip(op),
+            "set_output" => self.op_set_output(op),
+            "set_meter" => self.op_set_meter(op),
+            "set_playing" => self.op_set_playing(op),
+            "set_ui" => self.op_set_ui(op),
             // ---- patterns and tracks
+            "set_pattern_rows" if opt_bool(op, "dry")? == Some(true) => {
+                let cut = self.would_cut(req_usize(op, "pattern")?, req_usize(op, "rows")?)?;
+                Ok(json!({"would_cut": {
+                    "cells": cut.cells,
+                    "notes": cut.notes,
+                    "points": cut.points,
+                    "tracks": cut.tracks,
+                }}))
+            }
             "set_pattern_rows" => done(self.set_pattern_rows(
                 req_usize(op, "pattern")?,
                 req_usize(op, "rows")?,
@@ -440,6 +659,9 @@ impl NativeDoc {
                 opt_str(op, "name")?,
                 opt_str(op, "color")?,
             )?),
+            "move_track" => self.op_move_track(op),
+            "duplicate_track" => self.op_duplicate_track(op),
+            "remove_track" => self.op_remove_track(op),
             // ---- interpolation ranges
             "add_interpolation" => {
                 let kind = match opt_str(op, "curve")? {

@@ -606,13 +606,10 @@ fn mute_and_solo_work_by_track() {
 
 #[test]
 fn a_track_that_is_not_heard_is_silent_from_its_first_sample() {
-    let (song, mut pattern) = empty_song(16);
+    let (mut song, mut pattern) = empty_song(16);
     put(&mut pattern, 0, 0, "C-4", "01", "80");
     put(&mut pattern, 1, 4, "G-4", "01", "80");
-    let song = NativeSong {
-        patterns: vec![Arc::new(pattern)],
-        ..song
-    };
+    song.patterns = vec![Arc::new(pattern)];
     // Heard: the note of row 0 is in the first block.
     let mut open = rig(song.clone(), true);
     open.control(SongControl::Play);

@@ -1,0 +1,115 @@
+//! What reaches a native song while it plays, besides [`SongControl`](crate::song::SongControl):
+//! finished blocks, each in exchange for the one it replaces ([`SongData`]), and controls that
+//! are plain values ([`LiveControl`]).
+
+use std::sync::Arc;
+
+use cubed_tracker::native::{Meter, NativeProgram, Output, Strip};
+
+use super::native_bank::CellEngine;
+use super::native_engine::TrackEngine;
+use super::native_play::{ClipPlay, LanesPlay, SongPlay};
+use super::native_strips::{CellPaths, SongSends};
+
+/// A block of a song, built off the audio thread, for
+/// [`NativeSongPlayer::deliver`](super::NativeSongPlayer::deliver): the player takes what is in
+/// it and leaves what it replaced, or [`SongData::Nothing`], to be freed where it came from.
+///
+/// Patterns are by their place in the program the player has at the time.
+#[derive(Default)]
+pub enum SongData {
+    /// Nothing. Delivered, it fetches an engine that has faded out, if there is one: the last
+    /// one replaced is fetched so, some 10 ms after it was.
+    #[default]
+    Nothing,
+    /// The notes of a track in a pattern; `None`: it has none any more. (The engine for a new
+    /// instrument comes before it.)
+    Clip {
+        pattern: u16,
+        track: u8,
+        clip: Option<Arc<ClipPlay>>,
+    },
+    Lanes {
+        pattern: u16,
+        track: u8,
+        lanes: Option<Arc<LanesPlay>>,
+    },
+    /// An instrument for the clips and keys of a track, and for its cells on a drum kit.
+    Engine(Box<TrackEngine>),
+    /// An engine for cells: a slot's, or a track's own on it.
+    Cells(CellEngine),
+    /// Which engines the tracks' cells play on and where their strips are. Before the engines
+    /// it names.
+    Paths(Box<CellPaths>),
+    /// The reverb and the chorus.
+    Sends(Box<SongSends>),
+    /// The patterns' cells, the order list, the start tempo and the number of tracks.
+    Program(Box<SongProgram>),
+}
+
+impl SongData {
+    /// What it is, for a log.
+    pub fn name(&self) -> &'static str {
+        match self {
+            SongData::Nothing => "Nothing",
+            SongData::Clip { .. } => "Clip",
+            SongData::Lanes { .. } => "Lanes",
+            SongData::Engine(_) => "Engine",
+            SongData::Cells(_) => "Cells",
+            SongData::Paths(_) => "Paths",
+            SongData::Sends(_) => "Sends",
+            SongData::Program(_) => "Program",
+        }
+    }
+}
+
+/// See [`SongData::Program`].
+pub struct SongProgram {
+    pub program: NativeProgram,
+    /// The clips and lanes, by the patterns of `program`.
+    pub play: SongPlay,
+    /// Patterns the song had before keep the clips and lanes they have, whatever `play` says
+    /// of them: only new patterns need any in it.
+    pub keep: bool,
+}
+
+/// What is set on a playing song by hand, or by an edit that needs no block. Tracks count from 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LiveControl {
+    /// A track's faders.
+    Strip { track: u8, strip: Strip },
+    /// The song's own level and limiter; `None`: it has none.
+    Output(Option<Output>),
+    /// Rows of a beat and of a bar, of the song or of one pattern (which then has its own).
+    Meter { pattern: Option<u16>, meter: Meter },
+    /// A key on a track, played by an instrument the track has an engine of
+    /// ([`NativeBuild::armed`](super::NativeBuild::armed)), 1-127 strong, of which the patch is
+    /// told as much as `touch` says (0-1, that of the clip it is played along with). It is heard
+    /// on a muted track, too.
+    KeyOn {
+        track: u8,
+        slot: u8,
+        pitch: u8,
+        velocity: u8,
+        touch: f32,
+    },
+    /// Lets go of a key; `pitch` 255: of all of the track.
+    KeyOff { track: u8, pitch: u8 },
+    /// The pitch wheel, in semitones. While it is in hand the track's lane rests; not a number
+    /// gives it back.
+    Bend { track: u8, semitones: f32 },
+    /// A macro (0-3) by hand, 0-1, likewise.
+    Macro { track: u8, index: u8, value: f32 },
+    /// The pedal that holds the keys.
+    Pedal { track: u8, down: bool },
+    /// A click on every beat, this loud (0-2); 0 is off.
+    Metronome { level: f32 },
+    /// The next `Play` counts so many beats first; 0: it does not.
+    CountIn { beats: u8 },
+    /// The notes of these tracks (a bit each) that sound now, those of cells and those that ring
+    /// on, are not heard any more; held notes of clips are. For tracks that were muted, just
+    /// before the song has others in their places.
+    Hush { tracks: u32 },
+    /// The most notes of clips and keys at once.
+    NoteLimit(u16),
+}

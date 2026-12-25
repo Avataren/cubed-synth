@@ -16,10 +16,14 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::Value;
+
+use super::playing::{Kit, Playing};
 
 /// A hall or plate reverb rings at most this long (the generator clamps its
 /// decay time to 0.1..=10 s; so does the estimate of every effect).
@@ -59,6 +63,13 @@ pub struct PatchInfo {
     /// `shape` starts at once, and a module may be struck or plucked by its gate. No
     /// patch from before those has either, and its envelopes barely move in a sample.
     pub gate_strikes: bool,
+    /// The patch's own `playing`; `None` when it has none or one that cannot be read. What
+    /// to play it with is [`how_it_plays`](PatchInfo::how_it_plays).
+    pub playing: Option<Playing>,
+    /// The drum kit the patch carries. (The patch around it is one of its sounds.)
+    pub kit: Option<Arc<Kit>>,
+    /// Why its `playing` or its `kit` cannot be read (`"playing": gain 99 is not 0 to 16`).
+    pub problems: Vec<String>,
 }
 
 impl PatchInfo {
@@ -131,6 +142,26 @@ impl PatchInfo {
         let gate_strikes =
             any("envelopes", |e| field(e, "shape") != 0.0) || any("modules", |_| true);
 
+        let mut problems = Vec::new();
+        let mut playing = None;
+        // (`null` is how a tool says "none".)
+        if let Some(raw) = wire.playing.filter(|raw| raw.get() != "null") {
+            match serde_json::from_str::<Value>(raw.get())
+                .map_err(|e| e.to_string())
+                .and_then(|v| Playing::read(&v))
+            {
+                Ok(p) => playing = Some(p),
+                Err(e) => problems.push(format!("\"playing\": {e}")),
+            }
+        }
+        let mut kit = None;
+        if let Some(raw) = wire.kit.filter(|raw| raw.get() != "null") {
+            match Kit::read(raw.get()) {
+                Ok(k) => kit = Some(Arc::new(k)),
+                Err(e) => problems.push(format!("\"kit\": {e}")),
+            }
+        }
+
         Ok(PatchInfo {
             id: meta
                 .get("id")
@@ -152,7 +183,18 @@ impl PatchInfo {
             macro_values,
             effect_tail_s: effect_tail(state, &wire.audio_assets),
             gate_strikes,
+            playing,
+            kit,
+            problems,
         })
+    }
+
+    /// How keys and clip notes play the patch: its own `playing`, or what a patch without one
+    /// means.
+    pub fn how_it_plays(&self) -> Playing {
+        self.playing
+            .clone()
+            .unwrap_or_else(|| Playing::absent(self.daw_voices))
     }
 
     /// How long after its last note an instrument of this patch can still be
@@ -390,7 +432,11 @@ fn effect_tail(state: &Value, assets: &Option<Assets>) -> f64 {
 /// The patch object as read: the two small sections as values, `audioAssets`
 /// as the impulse responses' durations (the base64 is skipped).
 #[derive(Deserialize)]
-struct Wire {
+struct Wire<'a> {
+    #[serde(default, borrow)]
+    playing: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    kit: Option<&'a RawValue>,
     #[serde(default)]
     metadata: Value,
     #[serde(default, rename = "synthState")]

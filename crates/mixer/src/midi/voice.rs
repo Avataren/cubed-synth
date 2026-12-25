@@ -27,11 +27,11 @@ const VIBRATO_RISE_SECONDS: f32 = 0.25;
 const VIBRATO_DEPTH_REACH: f32 = 0.5;
 const VIBRATO_DELAY_REACH: f32 = 1.0;
 /// A gate that stays open until the key comes up.
-pub(super) const HELD: u32 = u32::MAX;
+pub(crate) const HELD: u32 = u32::MAX;
 
 /// The rates of a voice's glides, for a sample rate.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Pace {
+pub(crate) struct Pace {
     pub rate: f32,
     pitch_keep: f32,
     level_keep: f32,
@@ -41,7 +41,7 @@ pub(super) struct Pace {
 }
 
 impl Pace {
-    pub(super) fn new(rate: f32) -> Pace {
+    pub(crate) fn new(rate: f32) -> Pace {
         Pace {
             rate,
             pitch_keep: (-1.0 / (PITCH_SECONDS * rate)).exp(),
@@ -51,19 +51,19 @@ impl Pace {
         }
     }
 
-    pub(super) fn frames(&self, seconds: f32) -> f32 {
+    pub(crate) fn frames(&self, seconds: f32) -> f32 {
         (seconds * self.rate).max(1.0)
     }
 }
 
 /// A note to start, everything about it decided.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct NoteStart {
+pub(crate) struct NoteStart {
     pub key: u8,
     /// The MIDI note it sounds at, tuned.
     pub note: f32,
-    /// 1-127.
-    pub velocity: u8,
+    /// What the patch is told of how hard it was struck, 0-1.
+    pub velocity: f32,
     pub level: f32,
     /// How far from `note` it starts, in semitones, and how long it takes to get
     /// there.
@@ -77,12 +77,14 @@ pub(super) struct NoteStart {
     pub per_key: usize,
     /// Frames until the gate closes by itself, or [`HELD`].
     pub gate: u32,
-    /// Heard whatever is muted.
+    /// Heard whatever is muted, by itself: neither a key nor a group ends it.
     pub preview: bool,
+    /// Played by hand on a song's track: heard whatever is muted, and a note as any other.
+    pub live: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Stage {
+pub(crate) enum Stage {
     /// At rest, for any note to take.
     Free,
     /// The gate is open.
@@ -92,7 +94,7 @@ pub(super) enum Stage {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Voice {
+pub(crate) struct Voice {
     pub stage: Stage,
     pub start: NoteStart,
     /// Counts up over all notes of the synth: which is older.
@@ -135,7 +137,7 @@ pub(super) struct Voice {
 const AT_REST: NoteStart = NoteStart {
     key: 0,
     note: 69.0,
-    velocity: 1,
+    velocity: 0.0,
     level: 0.0,
     glide: 0.0,
     glide_frames: 1.0,
@@ -144,10 +146,11 @@ const AT_REST: NoteStart = NoteStart {
     per_key: 1,
     gate: HELD,
     preview: false,
+    live: false,
 };
 
 impl Voice {
-    pub(super) fn new() -> Voice {
+    pub(crate) fn new() -> Voice {
         Voice {
             stage: Stage::Free,
             start: AT_REST,
@@ -175,40 +178,40 @@ impl Voice {
     }
 
     /// Sounding, and not on its way out.
-    pub(super) fn is_sounding(&self) -> bool {
+    pub(crate) fn is_sounding(&self) -> bool {
         self.stage != Stage::Free && self.fade_step == 0.0
     }
 
-    pub(super) fn is_fading(&self) -> bool {
+    pub(crate) fn is_fading(&self) -> bool {
         self.stage != Stage::Free && self.fade_step != 0.0
     }
 
     /// Its note begins at this frame of the block.
-    pub(super) fn begins_at(&self, frame: usize) -> bool {
+    pub(crate) fn begins_at(&self, frame: usize) -> bool {
         self.fresh && self.age == 0 && self.filled >= frame
     }
 
     /// Faded out: it can be reset.
-    pub(super) fn is_spent(&self) -> bool {
+    pub(crate) fn is_spent(&self) -> bool {
         self.fade <= 0.0
     }
 
-    pub(super) fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.stage == Stage::Open
     }
 
     /// Open until something ends it: not let go already, and only waiting for the
     /// shortest gate to be over.
-    pub(super) fn is_held(&self) -> bool {
+    pub(crate) fn is_held(&self) -> bool {
         self.stage == Stage::Open && self.gate_left == HELD
     }
 
-    pub(super) fn level(&self) -> f32 {
+    pub(crate) fn level(&self) -> f32 {
         self.level
     }
 
     /// Starts a note on a voice at rest.
-    pub(super) fn begin(
+    pub(crate) fn begin(
         &mut self,
         v: usize,
         frame: usize,
@@ -243,11 +246,11 @@ impl Voice {
         lanes.gain_lane_mut(v)[..frame].fill(0.0);
         let first = self.base * exp2((self.bend + self.glide) / 12.0);
         lanes.frequencies_mut()[at..at + frame].fill(first);
-        lanes.velocities_mut()[v] = start.velocity as f32 / 127.0;
+        lanes.velocities_mut()[v] = start.velocity;
     }
 
     /// Carries the note on to another key without a new attack.
-    pub(super) fn slide(&mut self, to: &NoteStart) {
+    pub(crate) fn slide(&mut self, to: &NoteStart) {
         // The pitch goes on from where it is.
         let from = self.start.note + self.glide - to.note;
         self.start = NoteStart {
@@ -261,8 +264,17 @@ impl Voice {
         self.pedalled = false;
     }
 
+    /// Goes to another level, softly unless the note starts at this frame. What the patch made
+    /// of the velocity stays.
+    pub(crate) fn set_level(&mut self, level: f32, frame: usize) {
+        self.start.level = level;
+        if self.begins_at(frame) {
+            self.level = level;
+        }
+    }
+
     /// Closes the gate, once it has been open for long enough to be a note.
-    pub(super) fn release(&mut self, pace: &Pace) {
+    pub(crate) fn release(&mut self, pace: &Pace) {
         if self.stage == Stage::Open {
             let left = pace.shortest_gate.saturating_sub(self.age);
             self.gate_left = self.gate_left.min(left);
@@ -273,18 +285,18 @@ impl Voice {
     }
 
     /// Fades the voice out, after which it is free. A faster fade under way goes on.
-    pub(super) fn give_up(&mut self, frames: f32) {
+    pub(crate) fn give_up(&mut self, frames: f32) {
         if self.stage != Stage::Free {
             self.fade_step = self.fade_step.max(1.0 / frames.max(1.0));
         }
     }
 
-    pub(super) fn press(&mut self, pressure: u8) {
+    pub(crate) fn press(&mut self, pressure: u8) {
         self.pressure_target = pressure as f32 / 127.0;
     }
 
     /// The voice is at rest: its lanes stay as they are written here.
-    pub(super) fn rest(&mut self, v: usize, lanes: &mut AutomationFrame) {
+    pub(crate) fn rest(&mut self, v: usize, lanes: &mut AutomationFrame) {
         self.stage = Stage::Free;
         self.fade = 1.0;
         self.fade_step = 0.0;
@@ -294,7 +306,7 @@ impl Voice {
         lanes.gain_lane_mut(v).fill(0.0);
     }
 
-    pub(super) fn next_block(&mut self, pace: &Pace) {
+    pub(crate) fn next_block(&mut self, pace: &Pace) {
         self.filled = 0;
         self.fresh = false;
         let now = self.pressure.1;
@@ -309,7 +321,7 @@ impl Voice {
     }
 
     /// Writes the voice's lanes up to `to`. The strip's are written that far.
-    pub(super) fn fill(
+    pub(crate) fn fill(
         &mut self,
         v: usize,
         to: usize,
@@ -360,9 +372,14 @@ impl Voice {
                 self.level = self.start.level;
             }
         }
-        if !self.start.preview {
+        if !self.start.preview && !self.start.live {
             for (x, audible) in gain.iter_mut().zip(&strip.audible.at[from..]) {
                 *x *= audible;
+            }
+        }
+        if let Some(strip_gain) = strip.gain(from, from + gain.len()) {
+            for (x, strip_gain) in gain.iter_mut().zip(strip_gain) {
+                *x *= strip_gain;
             }
         }
         if self.fade_step != 0.0 {
@@ -450,7 +467,7 @@ impl Voice {
     }
 
     /// Writes the macros of the whole block, once the strip's lanes are.
-    pub(super) fn fill_macros(&mut self, v: usize, strip: &Strip, lanes: &mut AutomationFrame) {
+    pub(crate) fn fill_macros(&mut self, v: usize, strip: &Strip, lanes: &mut AutomationFrame) {
         for (m, lane) in strip.macros.iter().enumerate() {
             let keyed = m == 0 && self.pressure != (0.0, 0.0);
             let flat = !keyed && lane.is_flat(0, BLOCK);
@@ -471,13 +488,13 @@ impl Voice {
 }
 
 /// The frequency of a MIDI note, 69 being 440 Hz.
-pub(super) fn frequency(note: f32) -> f32 {
+pub(crate) fn frequency(note: f32) -> f32 {
     (440.0 * ((note as f64 - 69.0) / 12.0).exp2()) as f32
 }
 
 /// 2^x, to a thousandth of a cent, for |x| below 100: a loop of these becomes
 /// vector code, which the library's does not.
-pub(super) fn exp2(x: f32) -> f32 {
+pub(crate) fn exp2(x: f32) -> f32 {
     // Adding this leaves the nearest whole number in the low bits.
     const SHIFT: f32 = 12_582_912.0;
     let shifted = x + SHIFT;

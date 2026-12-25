@@ -25,7 +25,9 @@
 //!    levels and channel scopes of the songs that moved for the page, which
 //!    reads them with `cubed_mixer::WebSong`. A native song builds one synth
 //!    engine per instrument it uses, here, in the message handler (a stall of the
-//!    render callback: send it before it is needed, see `cw_prepare_module`).
+//!    render callback: send it before it is needed, see `cw_prepare_module`). While it
+//!    plays it is edited by blocks and controls (wire tags 35 and 36), and, for what needs
+//!    another engine, pattern or track, by `cw_song_update` and `cw_song_step`.
 //!    Analysis taps: `cw_set_tap(bus, on)` gives a bus a tap that keeps its latest
 //!    frames; `cw_taps_prepare(frames)` cuts them (about 40 times a second) into
 //!    `cw_tap_buses`, `cw_tap_written` and `cw_tap_data` for the page, which
@@ -41,6 +43,8 @@
 use std::cell::UnsafeCell;
 use std::sync::Arc;
 
+#[cfg(feature = "songs")]
+mod follow;
 mod swap;
 
 use cubed_mixer::effects::MAX_PARAMS;
@@ -73,6 +77,13 @@ struct State {
     /// Instrument slots (1-based) the next native song also builds an engine for
     /// (`cw_prepare_extra_slot`), then none.
     prepare_extra_slots: Vec<u8>,
+    /// What else the next native song, or an update of one, is given.
+    #[cfg(feature = "songs")]
+    asked: follow::Asked,
+    /// The native songs under live control, by source slot: what it takes to bring their players
+    /// to an edited version.
+    #[cfg(feature = "songs")]
+    followed: Vec<Option<follow::Followed>>,
     /// The chip SID songs and PSID tunes are built on (`cw_prepare_chip`): `SongControl::SidChip`'s
     /// model and revision codes. Kept for every song after.
     sid_chip: (u8, u8),
@@ -175,6 +186,10 @@ pub extern "C" fn cw_init(
         file: Vec::new(),
         prepare_start: 0.0,
         prepare_extra_slots: Vec::new(),
+        #[cfg(feature = "songs")]
+        asked: follow::Asked::default(),
+        #[cfg(feature = "songs")]
+        followed: (0..sources).map(|_| None).collect(),
         sid_chip: (0, 0),
         held: Vec::new(),
         effect_params: [0.0; MAX_PARAMS],
@@ -383,6 +398,10 @@ fn forget_song(s: &mut State, source: u32) {
     if let Some(slot) = s.songs.get_mut(source as usize) {
         *slot = None;
     }
+    #[cfg(feature = "songs")]
+    if let Some(slot) = s.followed.get_mut(source as usize) {
+        *slot = None;
+    }
 }
 
 /// The chip the SID songs and PSID tunes built from now on play on (`cw_prepare_song` and
@@ -417,6 +436,138 @@ pub extern "C" fn cw_prepare_extra_slot(slot: u32) {
     if (1..=130).contains(&slot) && !extra.contains(&(slot as u8)) {
         extra.push(slot as u8);
     }
+}
+
+/// Asks that the next native song, or the next update of one (`cw_song_update`), has an engine for
+/// keys played by hand (`LiveControl::KeyOn`, wire tag 36) on track `track` (from 0) with instrument
+/// slot `slot` (from 1). Call it once for each pair; the list is used once.
+#[no_mangle]
+pub extern "C" fn cw_prepare_armed(track: u32, slot: u32) {
+    #[cfg(feature = "songs")]
+    if track < 32 && (1..=130).contains(&slot) {
+        state().asked.armed.push((track as u8, slot as u8));
+    }
+    #[cfg(not(feature = "songs"))]
+    let _ = (track, slot);
+}
+
+/// Says of the next update (`cw_song_update`) that the patch and the volume of instrument slot `slot`
+/// changed since the last one only by parameters the song was told meanwhile (wire tag 33): its
+/// engines are not built again. Call it once for each slot; the list is used once.
+#[no_mangle]
+pub extern "C" fn cw_prepare_heard(slot: u32) {
+    #[cfg(feature = "songs")]
+    if (1..=130).contains(&slot) {
+        state().asked.heard.push(slot as u8);
+    }
+    #[cfg(not(feature = "songs"))]
+    let _ = slot;
+}
+
+/// Says of the next update (`cw_song_update`) that instrument slot `slot` got another patch since the
+/// last one, after the song was told parameters of the one before (wire tag 33): its engines are built
+/// anew, also if the patch is the one they were built of. Call it once for each slot; the list is used
+/// once.
+#[no_mangle]
+pub extern "C" fn cw_prepare_turned(slot: u32) {
+    #[cfg(feature = "songs")]
+    if (1..=130).contains(&slot) {
+        state().asked.turned.push(slot as u8);
+    }
+    #[cfg(not(feature = "songs"))]
+    let _ = slot;
+}
+
+/// How much the native songs built from now on may ask for: the most synth engines (what is over it is
+/// left out, track by track), and the most notes of clips and keys at once. 0: the build's own (96 and
+/// 48 on the web).
+#[no_mangle]
+pub extern "C" fn cw_song_limits(engines: u32, notes: u32) {
+    #[cfg(feature = "songs")]
+    {
+        let asked = &mut state().asked;
+        asked.engine_limit = engines as usize;
+        asked.note_limit = notes as usize;
+    }
+    #[cfg(not(feature = "songs"))]
+    let _ = (engines, notes);
+}
+
+/// Brings the native song in source slot `source` (opened by `cw_prepare_module`), playing on `voice`,
+/// to the version of it written at `cw_file_buffer`: the same song after an edit that no command
+/// carries (a pattern, the order list, a track, an instrument that has no engine yet). Each patch that
+/// was in an earlier version may be a number in it (`cubed_mixer::songs::PatchShelf`). It is read here;
+/// `cw_song_step` does the rest. What plays goes on. Returns 1, or 0 with the reason at `cw_error`:
+/// the song is as it was then.
+#[no_mangle]
+pub extern "C" fn cw_song_update(source: u32, voice: f64) -> u32 {
+    let s = state();
+    s.released.clear();
+    s.error.clear();
+    match update_song(s, source, voice) {
+        Ok(()) => 1,
+        Err(why) => {
+            say_error(s, &why);
+            0
+        }
+    }
+}
+
+#[cfg(feature = "songs")]
+fn update_song(s: &mut State, source: u32, voice: f64) -> Result<(), String> {
+    let extra = std::mem::take(&mut s.prepare_extra_slots);
+    let followed = s.followed.get_mut(source as usize).and_then(Option::as_mut);
+    let followed = followed.ok_or_else(|| format!("no native song in source slot {source}"))?;
+    followed.update(&s.file, VoiceId(voice as u64), &mut s.asked, extra)
+}
+
+#[cfg(not(feature = "songs"))]
+fn update_song(_: &mut State, _: u32, _: f64) -> Result<(), String> {
+    Err("this build of cubed-worklet plays no songs".into())
+}
+
+/// Goes on with the update of the song in source slot `source`: everything that is ready, and one
+/// synth engine that is built for it, which holds the render callback up for some 10 to 40 ms. So
+/// call it again and again, with time between, until it returns 0: how many steps are left. If an
+/// engine could not be built, the reason is at `cw_error` (else nothing), and the steps after it are
+/// good all the same.
+#[no_mangle]
+pub extern "C" fn cw_song_step(source: u32) -> u32 {
+    let s = state();
+    s.released.clear();
+    s.error.clear();
+    #[cfg(feature = "songs")]
+    if let Some(followed) = s.followed.get_mut(source as usize).and_then(Option::as_mut) {
+        let (left, done) = followed.step(&mut s.mixer);
+        if let Err(why) = done {
+            say_error(s, &why);
+        }
+        // (It may have more tracks now.)
+        reserve_scopes(s);
+        return left as u32;
+    }
+    let _ = source;
+    0
+}
+
+/// Whether the song in source slot `source` is as its last update has it: 1 with steps left means that
+/// those only fetch the engines that were replaced, some 50 ms later.
+#[no_mangle]
+pub extern "C" fn cw_song_updated(source: u32) -> u32 {
+    #[cfg(feature = "songs")]
+    if let Some(Some(followed)) = state().followed.get(source as usize) {
+        return followed.is_done() as u32;
+    }
+    let _ = source;
+    1
+}
+
+/// Puts a reason where the page reads it, as ASCII.
+fn say_error(s: &mut State, why: &str) {
+    s.error.extend(
+        why.chars()
+            .map(|c| if c.is_ascii() { c as u8 } else { b'?' }),
+    );
 }
 
 /// Builds the song written at `cw_file_buffer` as prepared source `source`, under live
@@ -476,7 +627,8 @@ fn prepare_module(
     stopped: bool,
     extra_slots: Vec<u8>,
 ) -> Result<(), String> {
-    use cubed_mixer::songs::{open_controlled_song_at, open_native_bytes, NativeBuild, SongFormat};
+    use cubed_mixer::songs::{open_controlled_song_at, SongFormat};
+    use follow::Followed;
     let live = format == MIDI_SYNTH;
     let format = match format {
         0 => SongFormat::Ahx,
@@ -512,11 +664,10 @@ fn prepare_module(
     } else if format == SongFormat::Native {
         // The engines of the instruments its cells use, and of those the page asked for (a preview of an
         // instrument no cell names).
-        let build = NativeBuild {
-            extra_slots,
-            ..NativeBuild::default()
-        };
-        open_native_bytes(&s.file, rate, options, stopped, &build)?
+        let build = s.asked.build(extra_slots);
+        let (song, followed) = Followed::open(&s.file, rate, options, stopped, &build)?;
+        s.followed[source as usize] = Some(followed);
+        song
     } else {
         open_controlled_song_at(format, &s.file, rate, options, stopped, start)?
     };
@@ -528,12 +679,19 @@ fn prepare_module(
     });
     s.mixer
         .apply(Command::PrepareSource(cubed_mixer::SourceId(source), song));
-    // Room for the scopes of every song followed, so `cw_songs_prepare` fills
-    // them without allocating.
-    let channels: usize = s.songs.iter().flatten().map(|x| x.reader.channels()).sum();
-    s.scope_data.reserve(channels * SONG_SCOPE_FRAMES);
-    s.scope_written.reserve(channels);
+    reserve_scopes(s);
     Ok(())
+}
+
+/// Room for the scopes of every song followed, so that `cw_songs_prepare` fills them without
+/// allocating.
+#[cfg(feature = "songs")]
+fn reserve_scopes(s: &mut State) {
+    let channels: usize = s.songs.iter().flatten().map(|x| x.reader.channels()).sum();
+    s.scope_data
+        .reserve((channels * SONG_SCOPE_FRAMES).saturating_sub(s.scope_data.len()));
+    s.scope_written
+        .reserve(channels.saturating_sub(s.scope_written.len()));
 }
 
 #[cfg(not(feature = "songs"))]

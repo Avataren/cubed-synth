@@ -173,6 +173,7 @@ impl SongPlayer for PsidSongPlayer {
             frames: self.player.frames(),
             version: 0,
             voices: Default::default(),
+            count_in: 0,
         }
     }
 

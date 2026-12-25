@@ -5,7 +5,9 @@
 //! Each message is a tag byte and fixed little-endian fields. Commands that
 //! carry objects (clips, inserts, sources, recordings) have no encoding; a
 //! host sends their data its own way (the worklet takes clip PCM and song
-//! files through its own exports). Decoding never allocates.
+//! files through its own exports). Decoding allocates nothing, but for the one command that is
+//! as long as what it carries: the notes or lanes of a song that is edited (`SONG_DATA`, see
+//! `wire/song.rs`). Decode where that is allowed: in a message handler, not in a render callback.
 
 use cubed_dsp::live::ParamEdit;
 
@@ -18,6 +20,9 @@ use crate::sfx::{Sfx, SfxWave};
 use crate::song::{SongCell, SongControl, SongInstrument, SongLoop};
 use crate::source::SourceEvent;
 use crate::spatial::{Listener, Rolloff, Spatial, SpatialMode};
+
+#[cfg(feature = "songs")]
+mod song;
 
 mod tag {
     pub const SET_BUS: u8 = 1;
@@ -54,6 +59,10 @@ mod tag {
     pub const SONG_INSTRUMENT: u8 = 32;
     pub const SONG_PARAM: u8 = 33;
     pub const SOURCE_MIDI: u8 = 34;
+    #[cfg(feature = "songs")]
+    pub const SONG_DATA: u8 = 35;
+    #[cfg(feature = "songs")]
+    pub const SONG_LIVE: u8 = 36;
 
     pub const ENDED: u8 = 1;
     pub const STOLEN: u8 = 2;
@@ -65,7 +74,7 @@ pub const EVENT_SIZE: usize = 9;
 
 /// Appends `command` to `out`. Returns false (and writes nothing) for the
 /// commands that carry objects: `SetInsert`, `AddClip`, `PrepareSource`,
-/// `Capture` and `SetTap`.
+/// `Capture`, `SetTap`, and `SongData` with an engine or a program in it.
 pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
     let mut w = Writer(out);
     match command {
@@ -402,6 +411,10 @@ pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
             w.u8(tag::STOP_ALL);
             w.u32(*fade);
         }
+        #[cfg(feature = "songs")]
+        Command::SongData { voice, data } => return song::encode_data(&mut w, *voice, data),
+        #[cfg(feature = "songs")]
+        Command::SongLive { voice, control } => song::encode_live(&mut w, *voice, control),
         Command::SetInsert { .. }
         | Command::AddClip(..)
         | Command::PrepareSource(..)
@@ -595,6 +608,8 @@ pub fn decode_events(bytes: &[u8]) -> impl Iterator<Item = Event> + '_ {
 pub enum WireError {
     UnknownTag(u8),
     Truncated,
+    /// What it says cannot be: a count past the format's limit, notes out of order. (The tag.)
+    Malformed(u8),
 }
 
 struct Writer<'a>(&'a mut Vec<u8>);
@@ -1067,6 +1082,10 @@ impl Reader<'_> {
                 position: self.vec3()?,
                 velocity: self.vec3()?,
             },
+            #[cfg(feature = "songs")]
+            tag::SONG_DATA => song::decode_data(self)?,
+            #[cfg(feature = "songs")]
+            tag::SONG_LIVE => song::decode_live(self)?,
             other => return Err(WireError::UnknownTag(other)),
         })
     }

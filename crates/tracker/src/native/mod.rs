@@ -20,11 +20,15 @@
 //! engine does and says, with song-second times, what each track's voice is
 //! told to do ([`NativeCommand`], to a [`NativeObserver`]).
 //!
+//! Beside its cells a track may hold a clip of notes and automation lanes, and a song a studio
+//! (faders, sends, output, meter): [`clip`].
+//!
 //! With the `native-edit` feature, `edit` adds `NativeDoc`: the song as a
 //! document to edit (operations as JSON, undo and redo, the edits a playing
 //! song takes live).
 
 mod cell;
+pub mod clip;
 mod cmod;
 #[cfg(feature = "native-edit")]
 pub mod edit;
@@ -32,6 +36,7 @@ mod live;
 mod model;
 mod patch;
 mod player;
+mod playing;
 mod program;
 mod zip;
 
@@ -39,9 +44,12 @@ pub use cell::{
     format_effect, format_instrument, format_note, format_volume, js_number, parse_effect,
     parse_instrument, parse_note, parse_volume, NativeCell, NativeNote, ParsedEffect,
 };
+pub use clip::{
+    Kept, Lane, Lanes, Meter, Note, NoteClip, Output, Point, Strip, Studio, Target, TICKS_PER_ROW,
+};
 pub use cmod::{
-    peek_cmod, read_cmod, read_cmod_json, to_json, write_cmod, write_cmod_stored, write_cmod_with,
-    CmodInfo, WriteMode,
+    peek_cmod, read_cmod, read_cmod_json, to_json, write_cmod, write_cmod_snapshot,
+    write_cmod_stored, write_cmod_with, CmodInfo, WriteMode,
 };
 pub use live::{pack, unpack, LiveCell, PackedCell};
 pub use model::{
@@ -55,8 +63,10 @@ pub use player::{
     MacroGlide, NativeCommand, NativeCtx, NativeObserver, NativeOptions, NativePlayer,
     NativeStatus, PitchEnd, RowInfo, VolumeEnd,
 };
+pub use playing::{GmProgram, Kit, KitKey, Playing, Vibrato, WheelSetting, MAX_POLYPHONY};
 pub use program::{
-    MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, RampKind, MAX_CELLS, MAX_TRACKS,
+    pattern_key, MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, RampKind, MAX_CELLS,
+    MAX_TRACKS,
 };
 
 pub use crate::profile::{Effect, EffectType, ExtSub};

@@ -6,6 +6,8 @@ use crate::clip::Clip;
 use crate::engine::{EngineControls, EngineSound};
 use crate::insert::Insert;
 use crate::sfx::Sfx;
+#[cfg(feature = "songs")]
+use crate::songs::{LiveControl, SongData};
 use crate::source::{Source, SourceEvent};
 use crate::spatial::{Listener, Spatial};
 use crate::tap::Tap;
@@ -328,6 +330,20 @@ pub enum Command {
         voice: VoiceId,
         event: SourceEvent,
     },
+    /// Hands the song playing on the voice a finished block of an edit (built off the audio
+    /// thread); what it replaced comes back as `Returned::SongData`.
+    #[cfg(feature = "songs")]
+    SongData {
+        voice: VoiceId,
+        data: Box<SongData>,
+    },
+    /// A track's strip, a key, the metronome: what is set by hand on the song playing on the
+    /// voice.
+    #[cfg(feature = "songs")]
+    SongLive {
+        voice: VoiceId,
+        control: LiveControl,
+    },
     /// Glides the voice's gain to `gain` over `frames` (a fade-in or a
     /// crossfade); `SetVoiceGain` cancels it.
     FadeVoice {
@@ -416,6 +432,12 @@ impl std::fmt::Debug for Command {
                 write!(f, "SetEngine({voice:?}, {controls:?})")
             }
             Command::SourceEvent { voice, event } => write!(f, "SourceEvent({voice:?}, {event:?})"),
+            #[cfg(feature = "songs")]
+            Command::SongData { voice, data } => {
+                write!(f, "SongData({voice:?}, {})", data.name())
+            }
+            #[cfg(feature = "songs")]
+            Command::SongLive { voice, control } => write!(f, "SongLive({voice:?}, {control:?})"),
             Command::FadeVoice {
                 voice,
                 gain,
@@ -467,4 +489,8 @@ pub enum Returned {
     Capture(Box<Capture>),
     /// A tap taken off a bus (replaced, switched off, or its bus removed).
     Tap(Arc<Tap>),
+    /// What a `Command::SongData` replaced in its song (or the block itself, if the song had no
+    /// use for it or its voice was gone).
+    #[cfg(feature = "songs")]
+    SongData(Box<SongData>),
 }

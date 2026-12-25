@@ -18,8 +18,23 @@
 //! second; a track that is muted, or that a solo leaves out, reads 0), then the preview's. The **preview** (`PreviewOn { instrument, note, velocity,
 //! duration }`) is a voice of its own on that instrument's engine, over a stopped or a playing
 //! song, whatever is muted; a note is MIDI, 69 is A4. An instrument the song has no engine for
-//! (no cell names it, and the build was not asked for it: `NativeBuild::extra_slots`) cannot be
-//! previewed: the host rebuilds the song with the slot added.
+//! (nothing plays it, and the build was not asked for it: `NativeBuild::extra_slots`) cannot be
+//! previewed until an update asks for the slot ([`SongFollow`](super::SongFollow)).
+//!
+//! # Clips, lanes, strips
+//!
+//! The notes and lanes of a track's clips, and keys played on it, are the [`Deck`]'s: they play
+//! by the same rows as the cells, on engines the track has for itself, and what comes out goes
+//! through the track's strip with the sound of its cells (on the path
+//! [`native_strips`](super::native_strips) finds for it), into the reverb and the chorus, the
+//! song's volume (`Gxx`) and at the end its output stage, if the song has one
+//! (`Studio::output`). Levels and scopes are behind the strips. A song that has none of it
+//! plays as it always did, to the sample, until it is given some.
+//!
+//! What those need while the song plays is delivered in finished blocks
+//! ([`deliver`](NativeSongPlayer::deliver)) and plain controls
+//! ([`live`](NativeSongPlayer::live)). The metronome is behind everything, and heard by nobody
+//! but who listens here: no level, no scope and no recording of the song has it.
 //!
 //! # Scopes
 //!
@@ -63,13 +78,15 @@
 //! Live (allocation-free): `SetCell` (see [`SongCell`](crate::song::SongCell) for the
 //! packing; a cell the song reaches after its edit plays as edited, one inside the look-ahead
 //! of about 20 ms plays as it was; on a song whose order list is longer than
-//! [`LIVE_CELL_MAX_ORDER_ROWS`] rows the edit is ignored, the host rebuilds), `SetPatchParam` (the instrument's slot volume,
+//! [`LIVE_CELL_MAX_ORDER_ROWS`] rows the edit is ignored), `SetPatchParam` (the instrument's slot volume,
 //! `ParamEdit { node: PATCH, param: PATCH_GAIN }`; a macro's value; any parameter of the
-//! patch), `Timing` (the next row's tempo and speed, a "set now" override: the document's own
-//! tempo and speed are a rebuild), mute and solo, loops, preview, the transport. A rebuild (the
-//! host opens the edited song into another slot and `swap_commands`): a pattern's rows, the
-//! order list or pattern list, tracks added or removed, interpolation ranges, a patch's
-//! structure, slot assignments, a fractional tempo, a cell whose instrument has no engine yet.
+//! patch), `Timing` (the next row's tempo and speed, a "set now" override), clips, lanes and
+//! strips, mute and solo, loops, preview, the transport. The rest is an update: a pattern's rows,
+//! the order list or pattern list, tracks added or removed, interpolation ranges, a patch's
+//! structure, slot assignments, the document's own tempo, a cell or a clip whose instrument has
+//! no engine yet, a cell the list is too long for. What the edited song needs is built off the
+//! audio thread and handed in while the song plays ([`SongFollow`](super::SongFollow),
+//! [`deliver`](NativeSongPlayer::deliver)).
 //!
 //! # Compatibility with the DAW
 //!
@@ -80,14 +97,21 @@
 
 use cubed_tracker::native::{
     read_cmod, unpack, NativeCommand, NativeCtx, NativeObserver, NativePlayer, NativeProgram,
-    NativeSong, PackedCell, RowInfo, MAX_TRACKS,
+    NativeSong, Output, PackedCell, RowInfo, VolumeEnd, MAX_TRACKS,
 };
 use cubed_tracker::Loop;
 
-use super::native_bank::{slots_to_build, BankSink, NativeBuild, VoiceBank, BLOCK};
+use super::native_bank::{set_macro, BankSink, NativeBuild, VoiceBank, BLOCK, SLOTS};
+use super::native_click::{Click, CountIn};
+use super::native_deck::{Block, Deck, KitCell};
+use super::native_live::{LiveControl, SongData, SongProgram};
+use super::native_play::{SongNeeds, SongPlay};
+use super::native_rows::{RowSpans, TICKS_PER_ROW};
+use super::native_strips::{SongSends, TrackStrips};
 use super::player::{PlayerSong, SongPlayer};
 use super::SongOptions;
-use crate::song::{SongControl, SongLoop, SongStatus, SONG_MAX_CHANNELS};
+use crate::midi::master::Master;
+use crate::song::{SongControl, SongLoop, SongStatus, MAX_COUNT_IN, SONG_MAX_CHANNELS};
 use crate::source::Source;
 
 /// Rows the position log remembers (the rows the sequencer started that are not yet
@@ -108,7 +132,7 @@ const SCOPE_MAX: usize = SCOPE_RING - BLOCK;
 
 /// The most rows a live `SetCell` is taken on: past this many rows of order list (every row of
 /// every order position: `NativeProgram::order_rows`) the adapter ignores the edit and the host
-/// rebuilds the song instead. An edit re-walks those rows (the tone-portamento pass), about a
+/// updates the song instead. An edit re-walks those rows (the tone-portamento pass), about a
 /// microsecond for every thousand in a release build: 0.25 ms at this limit, a tenth of a 128-frame
 /// block. Songs are a few hundred rows (the DAW's own 15 here: 64 to 512); the Studio's cap of 4096
 /// orders of 64 rows is under it. A host that sends cell edits compares its own song with it (the
@@ -155,6 +179,14 @@ impl PositionLog {
         self.marks[self.next] = mark;
         self.next = (self.next + 1) % LOG_ROWS;
         self.len = (self.len + 1).min(LOG_ROWS);
+    }
+
+    /// The rows are of another program now (see [`RowSpans::relabel`]).
+    fn relabel(&mut self, mut place: impl FnMut(u16, u16) -> (u16, u16)) {
+        for back in 0..self.len {
+            let mark = &mut self.marks[(self.next + LOG_ROWS - 1 - back) % LOG_ROWS];
+            (mark.order, mark.pattern) = place(mark.order, mark.pattern);
+        }
     }
 
     /// The newest row that starts at or before `frame`.
@@ -213,8 +245,63 @@ impl WrapLog {
 /// wraps (the only time the sequencer tells `all_notes_off`).
 struct Watch<'a> {
     sink: BankSink<'a>,
+    /// What cells do on a drum kit is the deck's, and their macros reach its engines too.
+    deck: &'a mut Deck,
+    kits: &'a [bool; SLOTS + 1],
+    /// The level of each track's cells on a kit, which a slide starts from.
+    kit_levels: &'a mut [f32; MAX_TRACKS],
+    head: u64,
     wraps: &'a mut WrapLog,
     rate: f64,
+}
+
+impl Watch<'_> {
+    fn kit_command(&mut self, ctx: &NativeCtx, command: &NativeCommand) {
+        let frame = frame_at(self.rate, ctx.time).max(self.head);
+        let (track, slot) = (ctx.track, ctx.instrument);
+        let Some(level) = self.kit_levels.get_mut(track) else {
+            return;
+        };
+        match *command {
+            NativeCommand::NoteOn { midi, velocity, .. }
+            | NativeCommand::Retrigger { midi, velocity, .. } => {
+                *level = 1.0;
+                if (0.0..128.0).contains(&midi) {
+                    let pitch = midi as u8;
+                    let what = KitCell::Strike { pitch, velocity };
+                    self.deck.cell(frame, track, slot, what);
+                }
+            }
+            NativeCommand::NoteOff { .. } => self.deck.cell(frame, track, slot, KitCell::Off),
+            NativeCommand::Volume { volume, end } => {
+                let from = std::mem::replace(level, volume as f32);
+                // A slide goes a step a tick.
+                let steps = match end {
+                    VolumeEnd::Linear { until } if ctx.tick_seconds > 0.0 => {
+                        ((until - ctx.time) / ctx.tick_seconds)
+                            .round()
+                            .clamp(1.0, 31.0) as u32
+                    }
+                    _ => 0,
+                };
+                for step in 1..steps {
+                    let time = ctx.time + step as f64 * ctx.tick_seconds;
+                    let to = from + (volume as f32 - from) * step as f32 / steps as f32;
+                    let frame = frame_at(self.rate, time).max(self.head);
+                    self.deck.cell(frame, track, slot, KitCell::Level(to));
+                }
+                let time = ctx.time + steps as f64 * ctx.tick_seconds;
+                let frame = frame_at(self.rate, time).max(self.head);
+                let what = KitCell::Level(volume as f32);
+                self.deck.cell(frame, track, slot, what);
+            }
+            _ => {}
+        }
+    }
+
+    fn is_kit(&self, slot: u8) -> bool {
+        self.kits.get(slot as usize).copied().unwrap_or(false)
+    }
 }
 
 impl NativeObserver for Watch<'_> {
@@ -223,7 +310,28 @@ impl NativeObserver for Watch<'_> {
     }
 
     fn command(&mut self, ctx: &NativeCtx, command: &NativeCommand) {
+        if let NativeCommand::Macro { index, value, ramp } = *command {
+            let frame = frame_at(self.rate, ctx.time).max(self.head);
+            let glide = ramp.map(|g| (frame_at(self.rate, g.until), g));
+            for lane in self.deck.macros_of(ctx.instrument, index as usize) {
+                set_macro(lane, frame, value, glide);
+            }
+        } else if self.is_kit(ctx.instrument) {
+            self.kit_command(ctx, command);
+            return;
+        }
         self.sink.command(ctx, command);
+    }
+
+    fn velocity(&mut self, ctx: &NativeCtx, velocity: f64) {
+        if self.is_kit(ctx.instrument) {
+            let frame = frame_at(self.rate, ctx.time).max(self.head);
+            let struck = (velocity * 127.0).round().clamp(1.0, 127.0) as u8;
+            let what = KitCell::Velocity(struck);
+            self.deck.cell(frame, ctx.track, ctx.instrument, what);
+            return;
+        }
+        self.sink.velocity(ctx, velocity);
     }
 
     fn global_volume(&mut self, time: f64, volume: f64) {
@@ -274,6 +382,26 @@ pub fn native_warnings(song: &NativeSong) -> Vec<String> {
 pub struct NativeSongPlayer {
     seq: NativePlayer,
     bank: VoiceBank,
+    /// The clips, the lanes and the keys.
+    deck: Deck,
+    strips: TrackStrips,
+    /// The song has, or had, something for the deck or the strips: its sound goes through
+    /// them. Until then the bank alone makes it.
+    mixing: bool,
+    /// The song's output stage, while it has one or is on its way to none.
+    output: Option<Master>,
+    /// The slots whose cells strike the keys of a drum kit.
+    kits: [bool; SLOTS + 1],
+    kit_levels: [f32; MAX_TRACKS],
+    click: Click,
+    /// The beats the next `Play` counts first, and those being counted now: the sequencer has
+    /// not been started.
+    count_in: u32,
+    counting: Option<CountIn>,
+    /// The frame the song starts on after it was counted in.
+    starts_at: u64,
+    /// The tracks and slots the song has no engine for.
+    left_out: Vec<(u8, u8)>,
     rate: f32,
     /// The first frame the bank has not rendered.
     head: u64,
@@ -284,6 +412,8 @@ pub struct NativeSongPlayer {
     /// Frames of the staged block already handed out (`BLOCK`: none is staged).
     read: usize,
     log: PositionLog,
+    /// The rows around the audio in time, for what plays between them.
+    spans: RowSpans,
     /// Where the sequencer wrapped a looped song to its top lately (forgotten by `Play` and `Seek`;
     /// a stopped song is not advanced, so `Stop` has nothing to forget).
     wraps: WrapLog,
@@ -336,15 +466,42 @@ impl NativeSongPlayer {
         build: &NativeBuild,
     ) -> Result<NativeSongPlayer, String> {
         let program = NativeProgram::build(&song)?;
-        let warnings = native_warnings(&song);
-        let slots = slots_to_build(&song, &program, build);
-        let bank = VoiceBank::build(&slots, sample_rate, build)?;
+        let needs = SongNeeds::of(&song, &program, build);
+        let mut warnings = native_warnings(&song);
+        warnings.extend(needs.warnings());
+        let mut bank = VoiceBank::build_with(&needs.slots, &needs.paths, sample_rate, build)?;
+        bank.set_audible(u32::MAX);
+        let mut deck = Deck::new(SongPlay::of_song(&song), sample_rate, build.note_limit);
+        let mut kits = [false; SLOTS + 1];
+        for need in &needs.engines {
+            let engine = need.build(sample_rate, build.seed)?;
+            kits[need.slot as usize] |= engine.is_kit();
+            deck.attach(engine);
+        }
+        let mut strips = TrackStrips::new(sample_rate, None)?;
+        if needs.sends {
+            strips.set_sends(Some(Box::new(SongSends::of_the_bank(sample_rate)?)));
+        }
+        for track in 0..MAX_TRACKS {
+            deck.set_strip(track, &song.strip(track));
+        }
+        let mixing = !deck.is_empty() || !deck.is_at_rest();
+        let output = song.output().map(|output| {
+            let mut stage = Master::new(output.level, sample_rate);
+            stage.set(output.level, output.limiter);
+            stage.arrive();
+            stage
+        });
+        let left_out = needs.left_out.clone();
         // The patches' text is held by the engines' own structures from here on.
-        drop(slots);
+        drop(needs);
         drop(song);
 
         let live_cells = program.order_rows() <= LIVE_CELL_MAX_ORDER_ROWS;
         let mut seq = NativePlayer::new(program, sample_rate, build.player_options(options.looped));
+        for slot in 1..=SLOTS as u8 {
+            seq.set_apart(slot, kits[slot as usize] || bank.has_law(slot));
+        }
         if options.subsong > 0 {
             seq.seek(options.subsong, 0, 0);
         }
@@ -355,10 +512,28 @@ impl NativeSongPlayer {
             .max()
             .unwrap_or(0) as u64
             * BLOCK as u64;
-        let tail_frames = longest_tail.min((MAX_TAIL_SECONDS * sample_rate as f64).ceil() as u64);
+        let most_tail = (MAX_TAIL_SECONDS * sample_rate as f64).ceil() as u64;
+        // The hall of the sends rings longer than any instrument, and what the deck's do is not
+        // known to the bank.
+        let tail_frames = if strips.has_sends() || deck.engines().next().is_some() {
+            most_tail
+        } else {
+            longest_tail.min(most_tail)
+        };
         let mut player = NativeSongPlayer {
             seq,
             bank,
+            deck,
+            strips,
+            mixing,
+            output,
+            kits,
+            kit_levels: [1.0; MAX_TRACKS],
+            click: Click::new(sample_rate),
+            count_in: 0,
+            counting: None,
+            starts_at: 0,
+            left_out,
             rate: sample_rate,
             head: 0,
             played: 0,
@@ -366,6 +541,7 @@ impl NativeSongPlayer {
             out_r: [0.0; BLOCK],
             read: BLOCK,
             log: PositionLog::new(),
+            spans: RowSpans::new(sample_rate),
             wraps: WrapLog::new(),
             rest: Mark::default(),
             rows: 0,
@@ -409,6 +585,44 @@ impl NativeSongPlayer {
         &self.bank
     }
 
+    /// The tracks, and the slots on them, that are not heard because the song would have more
+    /// engines than it may ([`NativeBuild::engine_limit`]).
+    pub fn left_out(&self) -> &[(u8, u8)] {
+        &self.left_out
+    }
+
+    /// The synth engines there are for clips and keys, and the notes of them that sound.
+    pub fn deck_load(&self) -> (usize, usize) {
+        let engines = self.deck.engines().map(|e| e.engines()).sum();
+        (engines, self.deck.notes())
+    }
+
+    /// Whether a track has an engine for the clips and keys of a slot.
+    pub fn has_engine(&self, track: u8, slot: u8) -> bool {
+        self.deck.has_engine(track as usize, slot)
+    }
+
+    /// The clips and lanes that are played.
+    pub fn clips(&self) -> &SongPlay {
+        self.deck.play()
+    }
+
+    /// The beats of the count-in that are left, 0 when none is counted.
+    pub fn count_in_left(&self) -> u32 {
+        self.counting.map_or(0, |count| count.left())
+    }
+
+    /// The rows around the first frame that is not rendered yet, and the few the sequencer is
+    /// ahead of it.
+    pub fn row_spans(&self) -> &RowSpans {
+        &self.spans
+    }
+
+    /// The first frame that is not rendered yet.
+    pub fn head(&self) -> u64 {
+        self.head
+    }
+
     /// The sequencer (tests and tools).
     pub fn sequencer(&self) -> &NativePlayer {
         &self.seq
@@ -446,6 +660,15 @@ impl NativeSongPlayer {
         self.running && !self.end.is_some_and(|end| end <= self.played)
     }
 
+    /// How far into its row the audio is, in 256ths.
+    fn place_in_row(&self) -> u8 {
+        let rate = self.rate as f64;
+        let row = self.spans.at(self.played).filter(|_| self.is_playing());
+        row.map_or(0, |row| {
+            (row.tick_at(self.played, rate) / TICKS_PER_ROW as f64 * 256.0).min(255.0) as u8
+        })
+    }
+
     fn apply_masks(&mut self) {
         let audible = if self.solo != 0 {
             self.solo
@@ -456,6 +679,8 @@ impl NativeSongPlayer {
     }
 
     fn play(&mut self) {
+        // (Asked for this one `Play`, whatever comes of it.)
+        let beats = std::mem::take(&mut self.count_in);
         if self.is_playing() {
             return;
         }
@@ -466,13 +691,44 @@ impl NativeSongPlayer {
             self.rows = self.rest.rows;
         }
         self.log.clear();
+        self.spans.clear();
         self.wraps.clear();
         self.end = None;
         // Cancels the look-ahead, releases what sounds and puts the macros and the song's
         // volume back to the start.
         self.bank.restart(self.head);
-        self.seq.play(self.head);
+        self.deck.restart(self.head);
+        self.kit_levels = [1.0; MAX_TRACKS];
         self.running = true;
+        self.counting = self.count_from_here(beats);
+        self.starts_at = match &self.counting {
+            Some(count) => count.start(),
+            None => {
+                self.seq.play(self.head);
+                0
+            }
+        };
+    }
+
+    /// The beats before the start, if some are asked for: at the tempo and in the meter of the
+    /// row the song starts on.
+    fn count_from_here(&self, beats: u32) -> Option<CountIn> {
+        if beats == 0 {
+            return None;
+        }
+        let at = self.seq.position();
+        let meter = self.deck.play().meter(at.pattern);
+        let rows = (meter.rows_per_beat as u32).max(1);
+        let beat = self.seq.sec_per_row() * rows as f64 * self.rate as f64;
+        let bar = (meter.rows_per_bar as u32).max(1);
+        let place = at.row as u32 % bar / rows;
+        Some(CountIn::new(
+            self.head,
+            beats,
+            beat,
+            place,
+            bar.div_ceil(rows),
+        ))
     }
 
     fn stop(&mut self) {
@@ -489,7 +745,10 @@ impl NativeSongPlayer {
         };
         self.seq.stop_at(order, row, self.head);
         self.bank.stop(self.head);
+        self.deck.stop(self.head);
+        self.counting = None;
         self.log.clear();
+        self.spans.clear();
         self.rows = audible.rows;
         self.rest = self.mark_at_sequencer(self.played, audible.rows);
         self.running = false;
@@ -500,13 +759,17 @@ impl NativeSongPlayer {
         let rows = self.audible().rows;
         let was_playing = self.is_playing();
         self.bank.restart(self.head);
+        self.deck.restart(self.head);
+        self.kit_levels = [1.0; MAX_TRACKS];
         if was_playing {
             self.seq.seek(order, row, self.head);
         } else {
             self.seq.stop_at(order, row, self.head);
             self.running = false;
+            self.counting = None;
         }
         self.log.clear();
+        self.spans.clear();
         self.wraps.clear();
         self.end = None;
         self.rows = rows;
@@ -544,19 +807,39 @@ impl NativeSongPlayer {
         if next_round_scheduled {
             // The next round is already scheduled behind the wrap: none of it is heard.
             self.bank.cancel_future(at);
+            self.deck.cancel_from(at);
         }
+        self.spans.cut(at);
         self.bank.release_all(at);
         self.end = Some(at);
     }
 
-    /// Runs the sequencer ahead of the audio, then renders the next block of the bank.
+    /// Starts the sequencer once the count-in is so far that it is ahead of the audio again.
+    /// The beats of the block that are counted.
+    fn count(&mut self) -> [Option<(usize, bool)>; 3] {
+        let Some(count) = &mut self.counting else {
+            return [None; 3];
+        };
+        let beats = count.beats(self.head);
+        let start = count.start();
+        if count.left() == 0 && start < self.head + BLOCK as u64 + self.bank.lead_frames() {
+            self.seq.play(start);
+            // The clicks counted last are as long as the look-ahead: there is no more to count.
+            self.counting = None;
+        }
+        beats
+    }
+
+    /// Runs the sequencer ahead of the audio, then renders the next block.
     fn next_block(&mut self) {
-        if self.running && self.end.is_none() {
+        let counted = self.count();
+        if self.running && self.end.is_none() && self.counting.is_none() {
             let until = self.head + BLOCK as u64 + self.bank.lead_frames();
             let rate = self.rate as f64;
-            let (log, rows) = (&mut self.log, &mut self.rows);
+            let (log, spans, rows) = (&mut self.log, &mut self.spans, &mut self.rows);
             let mut on_row = |info: &RowInfo| {
                 *rows += 1;
+                spans.push(info);
                 log.push(Mark {
                     frame: frame_at(rate, info.time),
                     order: info.order.min(u16::MAX as usize) as u16,
@@ -570,6 +853,10 @@ impl NativeSongPlayer {
             {
                 let mut watch = Watch {
                     sink: BankSink::new(&mut self.bank, self.head).on_row(&mut on_row),
+                    deck: &mut self.deck,
+                    kits: &self.kits,
+                    kit_levels: &mut self.kit_levels,
+                    head: self.head,
                     wraps: &mut self.wraps,
                     rate,
                 };
@@ -577,12 +864,37 @@ impl NativeSongPlayer {
             }
             self.settle();
         }
-        self.bank
-            .render_block(self.head, &mut self.out_l, &mut self.out_r);
+        let (left, right) = (&mut self.out_l, &mut self.out_r);
+        if self.mixing {
+            let (deck, bank, strips) = (&mut self.deck, &mut self.bank, &mut self.strips);
+            deck.prepare(&mut Block {
+                head: self.head,
+                spans: &self.spans,
+                end: self.end,
+                sequencer: &self.seq,
+                strips,
+                bank,
+            });
+            strips.fill_tracks(bank.awake_tracks() | deck.awake_tracks());
+            bank.render_engines(self.head, left, right, Some(strips));
+            deck.render(self.head, strips, bank, left, right);
+            strips.run_sends(left, right);
+            bank.apply_song_volume(self.head, left, right);
+            strips.next_block(bank.sounding_tracks() | deck.sounding_tracks());
+        } else {
+            self.bank.render_block(self.head, left, right);
+        }
+        if let Some(stage) = &mut self.output {
+            stage.run(left, right);
+            if stage.is_out() {
+                self.output = None;
+            }
+        }
         for (peak, &now) in self.track_peaks.iter_mut().zip(self.bank.track_peaks()) {
             *peak = peak.max(now);
         }
-        self.preview_peak = self.preview_peak.max(self.bank.preview_peak());
+        let preview = self.deck.preview().unwrap_or(0.0);
+        self.preview_peak = self.preview_peak.max(self.bank.preview_peak()).max(preview);
         if self.scopes {
             let at = (self.head % SCOPE_RING as u64) as usize;
             for t in 0..self.channels {
@@ -592,8 +904,216 @@ impl NativeSongPlayer {
                 }
             }
         }
+        self.tick(counted);
         self.head += BLOCK as u64;
         self.read = 0;
+    }
+
+    /// The clicks of the block, over everything.
+    fn tick(&mut self, counted: [Option<(usize, bool)>; 3]) {
+        let counting = counted[0].is_some();
+        let mut beats = counted;
+        if self.click.is_on() && !counting {
+            let until = self.end.unwrap_or(u64::MAX).min(self.head + BLOCK as u64);
+            let rows = self.spans.within(self.head, until);
+            let starts = rows.filter_map(|row| {
+                let frame = row.frame_of(0.0, self.rate as f64);
+                let meter = self.deck.play().meter(row.pattern as usize);
+                let beat = row.row % (meter.rows_per_beat as u16).max(1) == 0;
+                let first = row.row % meter.rows_per_bar.max(1) == 0;
+                let ours = (self.head..until).contains(&frame) && !row.held;
+                // (A bar of 7/8 in quarters has a last beat that is cut short.)
+                (ours && (beat || first)).then(|| ((frame - self.head) as usize, first))
+            });
+            for (place, beat) in beats.iter_mut().zip(starts) {
+                *place = Some(beat);
+            }
+        }
+        let (left, right) = (&mut self.out_l, &mut self.out_r);
+        self.click.run(&beats, counting, left, right);
+    }
+
+    // ----- edits while it plays ---------------------------------------------
+
+    /// Takes what is in a block and leaves what it replaced, to be freed off the audio thread
+    /// ([`SongData`]). What does not fit the song (a pattern it has not) stays in the block.
+    /// Allocates and frees nothing.
+    pub fn deliver(&mut self, data: &mut SongData) {
+        match data {
+            SongData::Nothing => {}
+            SongData::Clip {
+                pattern,
+                track,
+                clip,
+            } => {
+                let (p, t) = (*pattern as usize, *track as usize);
+                *clip = self.deck.play_mut().set_clip(p, t, clip.take());
+                self.deck.recheck(bit(*track));
+            }
+            SongData::Lanes {
+                pattern,
+                track,
+                lanes,
+            } => {
+                let (p, t) = (*pattern as usize, *track as usize);
+                *lanes = self.deck.play_mut().set_lanes(p, t, lanes.take());
+            }
+            SongData::Engine(_) => {
+                let SongData::Engine(engine) = std::mem::take(data) else {
+                    return;
+                };
+                let slot = engine.slot();
+                self.kits[slot as usize] = engine.is_kit();
+                *data = match self.deck.attach(engine) {
+                    Some(old) => SongData::Engine(old),
+                    None => SongData::Nothing,
+                };
+                self.follow_slot(slot);
+            }
+            SongData::Cells(_) => {
+                let SongData::Cells(engine) = std::mem::take(data) else {
+                    return;
+                };
+                let slot = engine.slot();
+                self.kits[slot as usize] = engine.is_kit();
+                *data = match self.bank.attach(engine) {
+                    Some(old) => SongData::Cells(old),
+                    None => SongData::Nothing,
+                };
+                self.follow_slot(slot);
+            }
+            SongData::Paths(paths) => {
+                self.bank.set_paths(paths);
+                (1..=SLOTS as u8).for_each(|slot| self.follow_slot(slot));
+            }
+            SongData::Sends(_) => {
+                let SongData::Sends(sends) = std::mem::take(data) else {
+                    return;
+                };
+                if let Some(old) = self.strips.set_sends(Some(sends)) {
+                    *data = SongData::Sends(old);
+                }
+                self.tail_frames = (MAX_TAIL_SECONDS * self.rate as f64).ceil() as u64;
+            }
+            SongData::Program(program) => self.swap_program(program),
+        }
+        if matches!(data, SongData::Nothing) {
+            if let Some(engine) = self.deck.spent() {
+                *data = SongData::Engine(engine);
+            }
+        }
+        self.mixing = true;
+    }
+
+    /// The sequencer is told how the slot's patch takes what a note is struck with.
+    fn follow_slot(&mut self, slot: u8) {
+        let kit = self.kits.get(slot as usize).copied().unwrap_or(false);
+        self.seq.set_apart(slot, kit || self.bank.has_law(slot));
+    }
+
+    fn swap_program(&mut self, data: &mut SongProgram) {
+        self.seq.swap_program(&mut data.program);
+        let old = std::mem::take(&mut data.play);
+        data.play = self.deck.swap_play(old, data.keep);
+        // What was logged is of the old program.
+        let (old, new) = (&data.program, self.seq.program());
+        let mut last = None::<((u16, u16), (u16, u16))>;
+        let mut place = |order: u16, pattern: u16| {
+            if let Some((_, to)) = last.filter(|(from, _)| *from == (order, pattern)) {
+                return to;
+            }
+            let key = old.pattern_key(pattern as usize);
+            let now = key.and_then(|key| new.pattern_of(key));
+            let to = (
+                old.order_in(order as usize, new).min(u16::MAX as usize) as u16,
+                // (A pattern that is gone plays its row to the end, without notes.)
+                now.map_or(u16::MAX, |p| p.min(u16::MAX as usize) as u16),
+            );
+            last = Some(((order, pattern), to));
+            to
+        };
+        self.spans.relabel(&mut place);
+        self.log.relabel(&mut place);
+        if self.log.len == 0 {
+            self.rest = self.mark_at_sequencer(self.rest.frame, self.rest.rows);
+        }
+        self.live_cells = new.order_rows() <= LIVE_CELL_MAX_ORDER_ROWS;
+        self.channels = new.tracks().min(SONG_MAX_CHANNELS);
+    }
+
+    /// A control that is no [`SongControl`]. Allocates nothing.
+    pub fn live(&mut self, control: LiveControl) {
+        match control {
+            LiveControl::Strip { track, strip } => self.deck.set_strip(track as usize, &strip),
+            LiveControl::Output(output) => {
+                self.set_output(output);
+                return;
+            }
+            LiveControl::Meter { pattern, meter } => {
+                let pattern = pattern.map(usize::from);
+                self.deck.play_mut().set_meter(pattern, meter);
+                return;
+            }
+            LiveControl::KeyOn {
+                track,
+                slot,
+                pitch,
+                velocity,
+                touch,
+            } => self
+                .deck
+                .key_on(track as usize, slot, pitch, velocity, touch),
+            LiveControl::KeyOff { track, pitch } => self.deck.key_off(track as usize, pitch),
+            LiveControl::Bend { track, semitones } => self.deck.set_bend(track as usize, semitones),
+            LiveControl::Macro {
+                track,
+                index,
+                value,
+            } => self.deck.set_macro(track as usize, index as usize, value),
+            LiveControl::Pedal { track, down } => self.deck.set_pedal(track as usize, down),
+            LiveControl::Metronome { level } => {
+                self.click.set_level(level);
+                return;
+            }
+            LiveControl::CountIn { beats } => {
+                self.count_in = beats as u32;
+                return;
+            }
+            LiveControl::Hush { tracks } => {
+                self.bank.hush(tracks);
+                self.deck.hush(tracks);
+            }
+            LiveControl::NoteLimit(limit) => {
+                self.deck.set_note_limit(limit as usize);
+                return;
+            }
+        }
+        self.mixing = true;
+    }
+
+    fn set_output(&mut self, output: Option<Output>) {
+        let to = output.unwrap_or(Output {
+            level: 1.0,
+            limiter: false,
+        });
+        if output.is_none() && self.output.is_none() {
+            return;
+        }
+        let rate = self.rate;
+        let stage = self.output.get_or_insert_with(|| {
+            // From no stage at all.
+            let mut stage = Master::new(1.0, rate);
+            stage.set(1.0, false);
+            stage.arrive();
+            stage
+        });
+        // (What comes over a wire may be no number.)
+        let level = if to.level.is_finite() {
+            to.level.clamp(0.0, 4.0)
+        } else {
+            1.0
+        };
+        stage.set(level, to.limiter);
     }
 
     /// The levels after `frames` frames were handed out: each rises to the loudest block
@@ -606,7 +1126,8 @@ impl NativeSongPlayer {
                 *level = 0.0;
             }
         };
-        let heard = self.bank.audible();
+        // (A key by hand is heard on a muted track.)
+        let heard = self.bank.audible() | self.deck.live_tracks();
         for (t, (level, peak)) in self
             .track_levels
             .iter_mut()
@@ -630,6 +1151,19 @@ fn bit(channel: u8) -> u32 {
 }
 
 impl SongPlayer for NativeSongPlayer {
+    /// (Tracks are added while it plays.)
+    fn most_channels(&self) -> usize {
+        MAX_TRACKS.min(SONG_MAX_CHANNELS)
+    }
+
+    fn deliver(&mut self, data: &mut SongData) {
+        NativeSongPlayer::deliver(self, data);
+    }
+
+    fn live(&mut self, control: LiveControl) {
+        NativeSongPlayer::live(self, control);
+    }
+
     fn channels(&self) -> usize {
         self.channels
     }
@@ -713,10 +1247,25 @@ impl SongPlayer for NativeSongPlayer {
                 } else {
                     0.0
                 };
-                self.bank
-                    .preview_on(self.head, instrument, note, velocity, duration as u64);
+                let kit = self.kits.get(instrument as usize) == Some(&true);
+                let struck = (velocity * 127.0).round().clamp(1.0, 127.0) as u8;
+                let long = duration as u64;
+                // A drum of a kit, or an instrument only clips play, sounds on the deck.
+                if kit && self.deck.preview_on(instrument, note, struck, long) {
+                    self.bank.preview_off(self.head);
+                    return;
+                }
+                let bank = &mut self.bank;
+                if bank.preview_on(self.head, instrument, note, velocity, long) {
+                    self.deck.preview_off();
+                } else if self.deck.preview_on(instrument, note, struck, long) {
+                    self.bank.preview_off(self.head);
+                }
             }
-            SongControl::PreviewOff => self.bank.preview_off(self.head),
+            SongControl::PreviewOff => {
+                self.bank.preview_off(self.head);
+                self.deck.preview_off();
+            }
             SongControl::SetCell(cell) => {
                 // A song with a huge order list is a rebuild: the edit would cost more than a
                 // block can spare.
@@ -743,6 +1292,7 @@ impl SongPlayer for NativeSongPlayer {
             SongControl::SetPatchParam { instrument, edit } => {
                 // An instrument with no engine, a node the patch lacks: nothing to change.
                 let _ = self.bank.edit_param(self.head, instrument, edit);
+                self.deck.edit(self.head, instrument, edit);
             }
             SongControl::Timing { tempo, speed } => {
                 self.seq.set_timing(tempo as f64, speed as u32);
@@ -784,17 +1334,23 @@ impl SongPlayer for NativeSongPlayer {
         };
         SongStatus {
             playing: self.is_playing(),
-            preview: self.bank.preview_active(),
+            preview: self.bank.preview_active() || self.deck.preview().is_some(),
             order,
             pattern,
             row,
-            tick: 0,
+            tick: self.place_in_row(),
             speed,
             tempo,
             rows,
             frames: self.played,
             version: 0,
             voices: Default::default(),
+            count_in: if self.is_playing() {
+                let left = self.starts_at.saturating_sub(self.played);
+                left.min(MAX_COUNT_IN as u64) as u32
+            } else {
+                0
+            },
         }
     }
 

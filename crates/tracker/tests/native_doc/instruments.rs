@@ -180,7 +180,17 @@ fn remove_instrument_is_refused_while_a_cell_names_it() {
     set(&mut d, 0, 1, 1, [62, 1, 0, 0, 0, 0, 0]);
     assert_eq!(d.instrument(1).unwrap()["uses"], 2);
     let e = err(&mut d, json!({"op": "remove_instrument", "instrument": 1}));
-    assert!(e.contains("2 cells") && e.contains("force"), "{e}");
+    assert_eq!(
+        e,
+        "instrument 1 is used by 2 cells (pass force to remove it anyway)"
+    );
+    ok(
+        &mut d,
+        json!({"op": "edit_notes", "pattern": 0, "channel": 3, "instrument": 1, "add": [[0, 9, 60]]}),
+    );
+    let e = err(&mut d, json!({"op": "remove_instrument", "instrument": 1}));
+    assert!(e.contains("is used by 2 cells and 1 clip ("), "{e}");
+    ok(&mut d, json!({"op": "undo"}));
     ok(
         &mut d,
         json!({"op": "remove_instrument", "instrument": 1, "force": true}),

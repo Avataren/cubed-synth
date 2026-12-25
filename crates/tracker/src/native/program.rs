@@ -143,6 +143,8 @@ pub struct PatternSummary {
 
 #[derive(Clone, Debug, PartialEq)]
 struct ProgPattern {
+    /// Its id as a number: what stays the same when patterns are added, moved or removed.
+    key: u64,
     rows: usize,
     tracks: usize,
     /// rows x tracks, row-major.
@@ -172,6 +174,13 @@ pub struct NativeProgram {
     speed: u32,
 }
 
+/// A pattern's id as a number (FNV-1a), the same in every program built of the song.
+pub fn pattern_key(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 fn pattern_rows(p: &NativePattern, default_rows: u32) -> usize {
     let rows = if p.rows == 0 { default_rows } else { p.rows };
     rows.clamp(MIN_PATTERN_ROWS, MAX_PATTERN_ROWS) as usize
@@ -182,6 +191,7 @@ impl ProgPattern {
         let rows = pattern_rows(p, default_rows);
         let tracks = p.tracks.len().min(MAX_TRACKS);
         let mut pattern = ProgPattern {
+            key: pattern_key(&p.id),
             rows,
             tracks,
             cells: vec![NativeCell::default(); rows * tracks],
@@ -430,6 +440,45 @@ impl NativeProgram {
 
     pub fn pattern_rows(&self, pattern: usize) -> Option<usize> {
         self.patterns.get(pattern).map(|p| p.rows)
+    }
+
+    /// The pattern's [`pattern_key`]: which one it is in another program of the same song.
+    pub fn pattern_key(&self, pattern: usize) -> Option<u64> {
+        self.patterns.get(pattern).map(|p| p.key)
+    }
+
+    /// The pattern that has a [`pattern_key`].
+    pub fn pattern_of(&self, key: u64) -> Option<usize> {
+        self.patterns.iter().position(|p| p.key == key)
+    }
+
+    fn key_at(&self, order: usize) -> Option<u64> {
+        self.pattern_key(self.pattern_at(order)?)
+    }
+
+    /// Where a position of this program's order list is in the list of another: what is
+    /// before and after the change stays with its neighbours; in the changed part it goes to
+    /// the nearest place that plays the same pattern, else stays where it is by number.
+    pub fn order_in(&self, order: usize, other: &NativeProgram) -> usize {
+        let (from, to) = (self.order.len(), other.order.len());
+        let last = to.saturating_sub(1);
+        let same = |a: usize, b: usize| self.key_at(a) == other.key_at(b);
+        let short = from.min(to);
+        let before = (0..short).take_while(|&i| same(i, i)).count();
+        if order < before {
+            return order;
+        }
+        let after = (0..short - before)
+            .take_while(|&i| same(from - 1 - i, to - 1 - i))
+            .count();
+        if order + after >= from {
+            return (order + to).saturating_sub(from).min(last);
+        }
+        let key = self.key_at(order);
+        (0..to)
+            .filter(|&i| key.is_some() && other.key_at(i) == key)
+            .min_by_key(|i| i.abs_diff(order))
+            .unwrap_or(order.min(last))
     }
 
     /// How many tracks a pattern has (up to [`MAX_TRACKS`]).

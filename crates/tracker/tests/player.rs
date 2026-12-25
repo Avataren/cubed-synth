@@ -221,3 +221,23 @@ fn audio_golden() {
     let hash = fnv(audio.iter().flat_map(|s| s.to_bits().to_le_bytes()));
     assert_eq!(hash, 16244030596330059174, "audio hash changed");
 }
+
+/// A damaged file may have no order list at all: there is nothing to play, and nothing goes wrong.
+#[test]
+fn a_song_without_orders_is_silent() {
+    for looped in [false, true] {
+        let mut module = demo();
+        module.orders.clear();
+        let options = PlayerOptions {
+            looped,
+            ..Default::default()
+        };
+        let mut p = Player::new(module, RATE, options);
+        p.seek(3, 5);
+        p.play();
+        let (_, audio) = play(&mut p, 0.5);
+        assert!(audio.iter().all(|s| *s == 0.0));
+        p.seek(0, 0);
+        play(&mut p, 0.5);
+    }
+}

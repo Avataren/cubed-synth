@@ -19,10 +19,13 @@ use cubed_dsp::live::ParamEdit;
 use cubed_dsp::patch_edit::PatchDoc;
 use serde_json::{json, Value};
 
+use super::fields::counted;
 use super::history::Change;
+use super::lanes::Remap;
+use super::reads::Sound;
 use super::{tempo_number, Changes, NativeDoc};
 use crate::edit::json::Res;
-use crate::native::{parse_instrument, NativeSlot, NativeSong, SLOT_COUNT};
+use crate::native::{parse_instrument, NativeSlot, NativeSong, SLOT_COUNT, TICKS_PER_ROW};
 
 /// A patch opened for reading or editing.
 #[derive(Debug)]
@@ -61,11 +64,12 @@ pub(crate) struct Cover {
     pub pos: usize,
 }
 
-/// The last instrument edit (a patch op or a `set_instrument`) that carried a
-/// `group` and changed something, to join the next one to it.
+/// The last edit that carried a `group` and changed something, to join the next one to it.
 #[derive(Clone, Debug)]
-pub(crate) struct PatchGroup {
-    pub slot: usize,
+pub(crate) struct EditGroup {
+    /// The slot, for a patch op or a `set_instrument`: those join only an edit of the same
+    /// instrument.
+    pub slot: Option<usize>,
     pub key: String,
     /// The document's revision after that edit: any other edit moves it.
     pub revision: u64,
@@ -144,7 +148,7 @@ fn summarize(doc: &PatchDoc) -> Summary {
     }
 }
 
-fn filled_id(slot: &NativeSlot) -> Option<&str> {
+pub(super) fn filled_id(slot: &NativeSlot) -> Option<&str> {
     slot.patch_id.as_deref().filter(|id| !id.is_empty())
 }
 
@@ -218,16 +222,20 @@ pub struct InstrumentResult {
     /// What `PatchDoc::validate` says about a patch put into the slot.
     pub warnings: Vec<String>,
     pub volume: f64,
+    /// What a new patch made of the lanes that move the instrument's parameters.
+    pub lanes: Remap,
 }
 
 impl InstrumentResult {
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "instrument": self.instrument,
             "patch_id": self.patch_id,
             "warnings": self.warnings,
             "volume": self.volume,
-        })
+        });
+        self.lanes.add_to(&mut v);
+        v
     }
 }
 
@@ -251,7 +259,7 @@ impl NativeDoc {
             .ok_or_else(|| format!("instrument {n} does not exist"))
     }
 
-    fn filled_slot(&self, n: usize) -> Res<usize> {
+    pub(super) fn filled_slot(&self, n: usize) -> Res<usize> {
         let index = self.slot_at(n)?;
         if !self.song.slots[index].is_filled() || self.slot_text(index).is_none() {
             return Err(format!(
@@ -262,7 +270,7 @@ impl NativeDoc {
     }
 
     /// The text of a slot's patch in the song (stale while it is being edited).
-    fn slot_text(&self, index: usize) -> Option<&Arc<str>> {
+    pub(super) fn slot_text(&self, index: usize) -> Option<&Arc<str>> {
         self.song.patch(filled_id(&self.song.slots[index])?)
     }
 
@@ -371,9 +379,15 @@ impl NativeDoc {
     /// read), not opened as a working document: reading many large patches one
     /// after the other leaves at most one decoded behind.
     pub fn patch_query(&self, n: usize, question: &Value) -> Res<Value> {
+        self.with_patch(n, |doc| doc.query(question))?
+    }
+
+    /// Reads instrument `n`'s patch, decoded as for [`patch_query`](Self::patch_query). `f` must
+    /// ask nothing of the document.
+    pub(super) fn with_patch<T>(&self, n: usize, f: impl FnOnce(&PatchDoc) -> T) -> Res<T> {
         let index = self.filled_slot(n)?;
         if let Some(w) = self.work.borrow().get(&index) {
-            return w.doc.query(question);
+            return Ok(f(&w.doc));
         }
         let text = self
             .slot_text(index)
@@ -392,8 +406,20 @@ impl NativeDoc {
         }
         queried.as_ref().map_or_else(
             || Err(format!("instrument {n} has no patch")),
-            |q| q.doc.query(question),
+            |q| Ok(f(&q.doc)),
         )
+    }
+
+    /// The voices the patch in slot `index` says it plays with.
+    pub(super) fn voices_of(&self, index: usize) -> usize {
+        self.summary(index).map_or(8, |s| s.voices)
+    }
+
+    /// A patch's text as a copy with an id of its own: (the id, the text).
+    pub(super) fn own_copy(&self, text: &str) -> Res<(String, String)> {
+        let fresh = self.fresh_patch_id();
+        let doc = with_id(PatchDoc::from_json(text)?, &fresh)?;
+        Ok((fresh, doc.to_json()))
     }
 
     /// How many patches are held decoded: the working documents (the patches being
@@ -457,11 +483,14 @@ impl NativeDoc {
 
     // ----- reads ------------------------------------------------------------------------------
 
-    /// How many cells name each slot (`[0]` unused).
+    /// How many cells name each slot and how many clips play it (`[0]` unused).
     fn uses(&self) -> [usize; SLOT_COUNT + 1] {
         let mut uses = [0usize; SLOT_COUNT + 1];
         for p in &self.song.patterns {
             for t in &p.tracks {
+                if let Some(clip) = &t.clip {
+                    uses[(clip.instrument as usize).min(SLOT_COUNT)] += 1;
+                }
                 for e in &t.entries {
                     if e.row_index().is_some_and(|r| r < p.rows) {
                         if let Some(n) = e.instrument.as_deref().and_then(parse_instrument) {
@@ -516,7 +545,7 @@ impl NativeDoc {
     /// The instruments in use: `{"instruments": [{"n", "instrument", "name",
     /// "patch_name", "patch_id", "bank_name", "volume" (the slot's, 0-2),
     /// "gain" (the patch's instrumentGain, shown only: songs ignore it),
-    /// "voices", "uses" (cells that name it), "patch_bytes", "has_assets",
+    /// "voices", "uses" (cells that name it and clips that play it), "patch_bytes", "has_assets",
     /// "instrument_type", "instrument_format", "source", "macros" [4 values],
     /// "routes" [{"macro", "target", "target_name", "port", "amount"}],
     /// "nodes" [{"id", "type", "name"}], "effects" [names of active effects]}]}`.
@@ -553,6 +582,7 @@ impl NativeDoc {
             *kind += 1;
         };
         let (mut patches, mut cells, mut texts, mut past, mut dups, mut shape) = (0, 0, 0, 0, 0, 0);
+        let (mut kept, mut dead) = (0, 0);
         for (i, slot) in song.slots.iter().enumerate() {
             let n = slot.slot;
             if let Some(id) = filled_id(slot) {
@@ -569,7 +599,9 @@ impl NativeDoc {
                                 Err(e) => vec![e],
                             },
                         };
-                        for p in problems {
+                        let sound = self.sound(i);
+                        let more = sound.iter().flat_map(|s| s.problems.iter().cloned());
+                        for p in problems.into_iter().chain(more) {
                             add(&mut patches, format!("instrument {n}: {p}"));
                         }
                     }
@@ -603,8 +635,100 @@ impl NativeDoc {
         if song.patterns.len() > super::MAX_PATTERNS || song.sequence.len() > super::MAX_ORDERS {
             add(&mut shape, "too many patterns or order entries".to_owned());
         }
+        if let Some(why) = song.kept_studio().and_then(|k| k.why()) {
+            add(
+                &mut kept,
+                format!("the song's studio (faders, output) cannot be read ({why}) and is kept but not used"),
+            );
+        }
         for (pi, p) in song.patterns.iter().enumerate() {
+            if let Some(why) = p.meter_kept.as_ref().and_then(|k| k.why()) {
+                add(
+                    &mut kept,
+                    format!(
+                        "pattern {pi}: its meter cannot be read ({why}) and is kept but not used"
+                    ),
+                );
+            }
             for (ti, t) in p.tracks.iter().enumerate() {
+                let place = format!("pattern {pi}, track {ti}");
+                if let Some(why) = t.kept_clip().and_then(|k| k.why()) {
+                    add(
+                        &mut kept,
+                        format!(
+                            "{place}: its clip cannot be read ({why}) and is kept but not played"
+                        ),
+                    );
+                }
+                if let Some(why) = t.kept_lanes().and_then(|k| k.why()) {
+                    add(
+                        &mut kept,
+                        format!(
+                            "{place}: its lanes cannot be read ({why}) and are kept but not played"
+                        ),
+                    );
+                }
+                let ticks = p.rows * TICKS_PER_ROW;
+                if let Some(clip) = &t.clip {
+                    let n = clip.instrument;
+                    let filled = song
+                        .slot_index(n as u32)
+                        .is_some_and(|i| song.slots[i].is_filled());
+                    if !filled {
+                        add(
+                            &mut cells,
+                            format!("{place}: its clip plays instrument {n}, an empty slot (it plays nothing)"),
+                        );
+                    }
+                    let beyond = clip.beyond(ticks);
+                    if beyond > 0 {
+                        add(
+                            &mut past,
+                            format!(
+                                "{place}: {} of its clip past the end of the pattern, never played",
+                                counted(beyond, "note")
+                            ),
+                        );
+                    }
+                }
+                for (_, k) in t.lanes.iter().flat_map(|l| &l.kept) {
+                    let target = k.target();
+                    let of = if target.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" for {target}")
+                    };
+                    add(
+                        &mut kept,
+                        format!(
+                            "{place}: a lane{of} cannot be read ({}) and is kept but not played",
+                            k.why().unwrap_or("it says nothing")
+                        ),
+                    );
+                }
+                for lane in t.lanes.iter().flat_map(|l| &l.list) {
+                    if let Some(why) = self.lane_problem(pi, ti, &lane.target) {
+                        add(
+                            &mut dead,
+                            format!("{place}: the lane for {} does nothing ({why})", lane.target),
+                        );
+                    }
+                    let beyond = lane
+                        .points
+                        .iter()
+                        .filter(|p| p.tick as u32 >= ticks)
+                        .count();
+                    if beyond > 0 {
+                        add(
+                            &mut past,
+                            format!(
+                                "{place}: {} of its lane for {} past the end of the pattern",
+                                counted(beyond, "point"),
+                                lane.target
+                            ),
+                        );
+                    }
+                }
                 let mut seen = std::collections::HashSet::new();
                 for e in &t.entries {
                     let place = |row: &str| format!("pattern {pi}, row {row}, track {ti}");
@@ -752,6 +876,8 @@ impl NativeDoc {
         // set, and what the patch says is only shown. A volume named wins.
         let volume = match fill.volume {
             Some(v) => Some(volume_value(v)?),
+            // (A patch that says how it is played has its level there.)
+            None if doc.value()["playing"]["gain"].is_number() => None,
             None if current.volume.is_none() => {
                 let gain = doc.instrument_gain();
                 Some(if gain.is_finite() {
@@ -803,29 +929,38 @@ impl NativeDoc {
             patch_id: slot.patch_id.clone().filter(|id| !id.is_empty()),
             warnings,
             volume: slot.volume_f64(),
+            lanes: Remap::default(),
         }
     }
 
-    /// Whether `group` continues the last grouped instrument edit of `index`:
-    /// nothing was done since, and the step that edit made is the newest one.
-    fn joins(&self, index: usize, group: Option<&str>) -> bool {
+    /// Whether `group` continues the last grouped edit (of the slot at `index`, for an edit
+    /// of an instrument): nothing was done since, and the step that edit made is the newest
+    /// one.
+    pub(crate) fn joins(&self, index: Option<usize>, group: Option<&str>) -> bool {
         self.history.can_undo()
             && group.is_some_and(|key| {
-                self.group
-                    .as_ref()
-                    .is_some_and(|g| g.slot == index && g.key == key && g.revision == self.revision)
+                self.group.as_ref().is_some_and(|g| {
+                    (index.is_none() || g.slot.is_none() || g.slot == index)
+                        && g.key == key
+                        && g.revision == self.revision
+                })
             })
     }
 
     /// Remembers a grouped edit so the next one with the same key joins it.
     /// An edit that changed nothing (the revision is still `before`) made no
     /// step and is no part of any group: what was remembered stays.
-    fn remember_group(&mut self, index: usize, group: Option<&str>, before: u64) {
+    pub(crate) fn remember_group(
+        &mut self,
+        index: Option<usize>,
+        group: Option<&str>,
+        before: u64,
+    ) {
         if self.revision == before {
             return;
         }
         self.group = match group {
-            Some(key) if self.history.depth == 0 => Some(PatchGroup {
+            Some(key) if self.history.depth == 0 => Some(EditGroup {
                 slot: index,
                 key: key.to_owned(),
                 revision: self.revision,
@@ -840,8 +975,12 @@ impl NativeDoc {
     /// A patch without a `volume` sets the slot's volume to its
     /// `instrumentGain` (0-2) when the slot has no volume yet (R4: a song
     /// ignores the patch's gain, so the level moves to the slot); a slot that
-    /// has one keeps it, and a `volume` named wins. Edits that name the same
-    /// `group` one after the other are one undo step.
+    /// has one keeps it, and a `volume` named wins; a patch whose `playing`
+    /// has a `gain` has its level there, and the slot's volume stays. Edits that
+    /// name the same `group` one after the other are one undo step.
+    ///
+    /// Lanes that move parameters of the old patch go to the same ones of the
+    /// new (`lanes` in the result says which, and which found none).
     pub fn set_instrument(
         &mut self,
         n: usize,
@@ -851,7 +990,8 @@ impl NativeDoc {
         let parsed = match &edit.patch_json {
             Some(text) => {
                 let doc = PatchDoc::from_json(text)?;
-                let warnings = doc.validate();
+                let mut warnings = doc.validate();
+                warnings.extend(Sound::read(text).problems);
                 Some((doc, warnings))
             }
             None => None,
@@ -860,11 +1000,14 @@ impl NativeDoc {
             volume_value(v)?;
         }
         let group = edit.group.as_deref();
-        let join = self.joins(index, group);
-        let run = |d: &mut NativeDoc| -> Res<Vec<String>> {
+        let join = self.joins(Some(index), group);
+        let number = self.song.slots[index].slot as u8;
+        let run = |d: &mut NativeDoc| -> Res<(Vec<String>, Remap)> {
             let mut warnings = Vec::new();
+            let mut remap = Remap::default();
             if let Some((doc, w)) = parsed {
                 warnings = w;
+                let old = d.parts_with_lanes(number);
                 d.fill_slot(
                     index,
                     doc,
@@ -875,6 +1018,9 @@ impl NativeDoc {
                         fresh: false,
                     },
                 )?;
+                if let Some(old) = old {
+                    remap = d.lanes_follow_patch(number, &old);
+                }
             } else {
                 let mut slot = d.song.slots[index].clone();
                 if let Some(name) = &edit.name {
@@ -894,54 +1040,18 @@ impl NativeDoc {
                     });
                 }
             }
-            Ok(warnings)
+            Ok((warnings, remap))
         };
         let before = self.revision;
-        let (warnings, changes) = if join {
+        let ((warnings, lanes), changes) = if join {
             self.joined(run)?
         } else {
             self.edit(run)?
         };
-        self.remember_group(index, group, before);
-        Ok((self.instrument_result(index, warnings), changes))
-    }
-
-    /// Runs an edit that joins the step before it (the newest one on the log,
-    /// which [`joins`](Self::joins) has checked is there): what the edit
-    /// records goes to the end of that step, so that undo puts back what this
-    /// edit overwrote and then what the step did. It counts a revision only if
-    /// something changed.
-    fn joined<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<(T, Changes)> {
-        self.history.depth += 1;
-        let mark = self.history.open.len();
-        let side = std::mem::take(&mut self.side);
-        let outer_bump = std::mem::replace(&mut self.bump, false);
-        let result = f(self);
-        let inner = std::mem::replace(&mut self.side, side);
-        let bump = std::mem::replace(&mut self.bump, outer_bump);
-        self.history.depth -= 1;
-        let value = match result {
-            Ok(v) => v,
-            Err(e) => {
-                while self.history.open.len() > mark {
-                    if let Some(c) = self.history.open.pop() {
-                        c.apply(self);
-                    }
-                }
-                return Err(e);
-            }
-        };
-        let kept: Vec<Change> = self.history.open.drain(mark..).collect();
-        let mut changes = inner;
-        for c in &kept {
-            c.touch(self, &mut changes);
-        }
-        if bump || !kept.is_empty() {
-            self.revision += 1;
-        }
-        self.last = changes.clone();
-        self.history.join_newest(kept);
-        Ok((value, changes))
+        self.remember_group(Some(index), group, before);
+        let mut result = self.instrument_result(index, warnings);
+        result.lanes = lanes;
+        Ok((result, changes))
     }
 
     /// Fills the lowest empty slot with a patch (a plain one-oscillator voice
@@ -963,7 +1073,8 @@ impl NativeDoc {
                 true,
             ),
         };
-        let warnings = doc.validate();
+        let mut warnings = doc.validate();
+        warnings.extend(patch_json.map_or_else(Vec::new, |text| Sound::read(text).problems));
         let ((), changes) = self.edit(|d| {
             d.fill_slot(
                 index,
@@ -997,13 +1108,28 @@ impl NativeDoc {
         Ok(changes)
     }
 
-    /// Empties a slot, refused while a cell names it unless `force`.
+    /// Empties a slot, refused while a cell names it or a clip plays it unless `force`.
     pub fn remove_instrument(&mut self, n: usize, force: bool) -> Res<Changes> {
         self.slot_at(n)?;
         let used = self.uses()[n];
+        let clips = self
+            .song
+            .patterns
+            .iter()
+            .flat_map(|p| &p.tracks)
+            .filter_map(|t| t.clip.as_ref())
+            .filter(|c| c.instrument as usize == n)
+            .count();
         if used > 0 && !force {
+            let cells = used.saturating_sub(clips);
+            let users = [(cells, "cell"), (clips, "clip")]
+                .into_iter()
+                .filter(|(n, _)| *n > 0)
+                .map(|(n, what)| counted(n, what))
+                .collect::<Vec<_>>();
             return Err(format!(
-                "instrument {n} is named by {used} cells (pass force to remove it anyway)"
+                "instrument {n} is used by {} (pass force to remove it anyway)",
+                users.join(" and ")
             ));
         }
         self.clear_instrument(n)
@@ -1084,7 +1210,7 @@ impl NativeDoc {
         }
         let number = self.song.slots[index].slot as usize;
         let open = self.work.borrow().get(&index).map(|w| w.dirty);
-        let join = self.joins(index, group) && open == Some(true);
+        let join = self.joins(Some(index), group) && open == Some(true);
         // Inside an open group the step may already hold what puts this patch back.
         let covered = self.covered(index);
         let run = |d: &mut NativeDoc| -> Res<Value> {
@@ -1099,7 +1225,7 @@ impl NativeDoc {
         } else {
             self.edit(run)?
         };
-        self.remember_group(index, group, before);
+        self.remember_group(Some(index), group, before);
         Ok((result, changes))
     }
 
@@ -1145,15 +1271,14 @@ impl NativeDoc {
             .any(|(i, s)| i != index && s.patch_id.as_deref() == Some(id.as_str()));
         if shared {
             // An edit must not move two instruments: this one gets its own copy.
-            let fresh = self.fresh_patch_id();
-            let doc = with_id(PatchDoc::from_json(&text)?, &fresh)?;
+            let (fresh, text) = self.own_copy(&text)?;
             let mut own = slot;
             own.patch_id = Some(fresh);
             let pos = self.song.patches.len();
             self.change(Change::Slot {
                 index,
                 slot: Box::new(own),
-                text: Some((pos, Arc::from(doc.to_json()))),
+                text: Some((pos, Arc::from(text))),
             });
         } else {
             let pos = self

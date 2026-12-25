@@ -7,11 +7,15 @@
 //! and an edit that rewrites a row leaves one entry there, at the place the
 //! winning entry held in the file.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::convert::pitch_name;
+use super::fields::{counted, NoteSet};
 use super::history::{Change, HeaderState, SequenceState};
+use super::notes::{by_pitch, overlaps, without_overlaps, NotesEdit};
 use super::view::{
     check_numbers, effect_text, effect_view, extra_text, instrument_text, note_text, numbers_of,
     volume_text, CellUpdate, ClearMask, Clip, ClipCell, Numbers, PasteMode, Pasted, Region,
@@ -22,6 +26,7 @@ use super::{
     MAX_PATTERNS,
 };
 use crate::edit::json::Res;
+use crate::native::clip::{note_order, Lanes, Note, MAX_SONG_POINTS, TICKS_PER_ROW};
 use crate::native::{
     js_number, parse_effect, InterpKind, Interpolation, NativeEntry, NativePattern, NativeTrack,
     Number, ParsedEffect, MAX_PATTERN_ROWS, MAX_TRACKS,
@@ -30,7 +35,7 @@ use crate::native::{
 /// The entry holds something a player reads: a text column that is not blank,
 /// or raw effect bytes (`effectCommand`, from a file another tool converted)
 /// that say an effect.
-fn has_content(e: &NativeEntry) -> bool {
+pub(super) fn has_content(e: &NativeEntry) -> bool {
     [&e.note, &e.instrument, &e.volume, &e.macro_, &e.macro2]
         .iter()
         .any(|c| c.as_deref().is_some_and(|s| !s.trim().is_empty()))
@@ -177,6 +182,28 @@ fn shifted_ranges(
     changed.then_some(out)
 }
 
+/// What a shorter pattern loses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WouldCut {
+    pub cells: usize,
+    /// Notes of clips that start past the new end.
+    pub notes: usize,
+    /// Points of lanes.
+    pub points: usize,
+    /// The tracks that lose something.
+    pub tracks: usize,
+}
+
+/// A clip's notes with overlapping ones of a pitch parted, the later one winning.
+fn parted(notes: Vec<Note>) -> Vec<Note> {
+    if !overlaps(&notes) {
+        return notes;
+    }
+    let mut notes = without_overlaps(by_pitch(notes), |_, _| {});
+    notes.sort_unstable_by(note_order);
+    notes
+}
+
 impl NativeDoc {
     // ----- regions --------------------------------------------------------------
 
@@ -215,7 +242,7 @@ impl NativeDoc {
 
     /// The tracks of a pattern are padded to hold track `track` (a pattern
     /// with fewer tracks than the song's most: a write pads it).
-    fn ensure_track(&mut self, pattern: usize, track: usize) {
+    pub(super) fn ensure_track(&mut self, pattern: usize, track: usize) {
         let have = self.song.patterns[pattern].tracks.len();
         if track < have {
             return;
@@ -234,7 +261,13 @@ impl NativeDoc {
     /// that already says so is left alone; otherwise it ends up as ONE entry,
     /// at the place the winning (last) entry held, or, for a cell that had
     /// none, in row order.
-    fn put_cell(&mut self, pattern: usize, track: usize, row: u32, new: Option<NativeEntry>) {
+    pub(super) fn put_cell(
+        &mut self,
+        pattern: usize,
+        track: usize,
+        row: u32,
+        new: Option<NativeEntry>,
+    ) {
         // A pattern with fewer tracks than the song's most reads as empty there: an
         // empty cell written to a track it lacks is nothing to write, so nothing is padded.
         if new.is_none() && track >= self.song.patterns[pattern].tracks.len() {
@@ -300,7 +333,7 @@ impl NativeDoc {
     }
 
     /// The entry that plays at a cell.
-    fn entry_ref(&self, pattern: usize, track: usize, row: u32) -> Option<&NativeEntry> {
+    pub(super) fn entry_ref(&self, pattern: usize, track: usize, row: u32) -> Option<&NativeEntry> {
         self.song
             .patterns
             .get(pattern)?
@@ -314,7 +347,7 @@ impl NativeDoc {
     /// The entry a cell becomes when `u` is applied to `base`: named columns
     /// are rewritten as canonical text (or as the raw text of `u.text`), the
     /// rest keep theirs. `None`: the cell is empty.
-    fn updated_entry(
+    pub(super) fn updated_entry(
         &self,
         base: Option<&NativeEntry>,
         row: u32,
@@ -412,7 +445,8 @@ impl NativeDoc {
         Ok((numbers, changes))
     }
 
-    /// Clears the columns of `mask` in a region.
+    /// Clears the columns of `mask` in a region: of the cells, and the notes of clips that
+    /// start in its rows and the points of lanes in them.
     pub fn clear_range(&mut self, region: Region, mask: ClearMask) -> Res<Changes> {
         let region = self.region(
             region.pattern,
@@ -445,15 +479,71 @@ impl NativeDoc {
                     }
                     d.put_cell(region.pattern, ch, row as u32, has_content(&e).then_some(e));
                 }
+                let rows = (region.row0 as u32, region.row1 as u32 + 1);
+                if mask.clip {
+                    d.clear_notes(region.pattern, ch, rows);
+                }
+                if mask.lanes {
+                    d.clear_points(region.pattern, ch, rows);
+                }
             }
             Ok(())
         })?;
         Ok(changes)
     }
 
+    /// Takes the notes that start in rows `rows.0` up to `rows.1` out of a track's clip.
+    pub(super) fn clear_notes(&mut self, pattern: usize, channel: usize, rows: (u32, u32)) {
+        let ticks = rows.0 * TICKS_PER_ROW..rows.1 * TICKS_PER_ROW;
+        let Some(clip) = self.clip_ref(pattern, channel) else {
+            return;
+        };
+        if clip.notes.iter().any(|n| ticks.contains(&(n.tick as u32))) {
+            let mut clip = (**clip).clone();
+            clip.notes.retain(|n| !ticks.contains(&(n.tick as u32)));
+            self.put_clip(pattern, channel, Some(clip));
+        }
+    }
+
+    /// Takes the points in those rows out of a track's lanes; a lane without points goes.
+    fn clear_points(&mut self, pattern: usize, channel: usize, rows: (u32, u32)) {
+        let ticks = rows.0 * TICKS_PER_ROW..rows.1 * TICKS_PER_ROW;
+        let all = rows.0 == 0 && rows.1 >= self.song.patterns[pattern].rows;
+        let track = self.song.patterns[pattern].tracks.get(channel);
+        // The whole track: what could not be read goes too.
+        let unread = track.is_some_and(|t| {
+            t.kept_lanes().is_some() || t.lanes.as_ref().is_some_and(|l| !l.kept.is_empty())
+        });
+        let hit = |l: &Lanes| {
+            l.list
+                .iter()
+                .flat_map(|l| &l.points)
+                .any(|p| ticks.contains(&(p.tick as u32)))
+        };
+        let held = self.lanes_ref(pattern, channel);
+        if !(all && unread || held.is_some_and(|l| hit(l))) {
+            return;
+        }
+        let mut lanes = held.map(|l| (**l).clone()).unwrap_or_default();
+        for i in (0..lanes.list.len()).rev() {
+            let had = !lanes.list[i].points.is_empty();
+            lanes.list[i]
+                .points
+                .retain(|p| !ticks.contains(&(p.tick as u32)));
+            if had && lanes.list[i].points.is_empty() {
+                lanes.take(i);
+            }
+        }
+        if all {
+            lanes.kept.clear();
+        }
+        self.put_lanes(pattern, channel, lanes);
+    }
+
     /// Inserts `count` empty rows at `row`, pushing the rows below down in the
     /// tracks given (all by default); rows pushed past the end of the pattern
-    /// are lost. The tracks' interpolation ranges follow their rows.
+    /// are lost. The tracks' interpolation ranges, the notes of their clips and the points of
+    /// their lanes follow their rows.
     pub fn insert_row(
         &mut self,
         pattern: usize,
@@ -462,6 +552,7 @@ impl NativeDoc {
         count: usize,
     ) -> Res<Changes> {
         self.shift_rows(pattern, row, channels, count, true)
+            .map(|(_, changes)| changes)
     }
 
     /// Deletes `count` rows at `row`, pulling the rows below up in the tracks
@@ -474,16 +565,85 @@ impl NativeDoc {
         count: usize,
     ) -> Res<Changes> {
         self.shift_rows(pattern, row, channels, count, false)
+            .map(|(_, changes)| changes)
     }
 
-    fn shift_rows(
+    /// Moves the notes and points of a track that are at or past `row` by `count` rows, later
+    /// (`insert`) or earlier: those of deleted rows, or moved past the pattern's end, go.
+    /// Returns how many.
+    fn shift_ticks(
+        &mut self,
+        pattern: usize,
+        channel: usize,
+        (row, count): (u32, u32),
+        insert: bool,
+    ) -> (usize, usize) {
+        let from = row * TICKS_PER_ROW;
+        let by = count * TICKS_PER_ROW;
+        let end = self.song.patterns[pattern].rows * TICKS_PER_ROW;
+        // Where a tick goes; `None`: away. (What lies past the end stays there.)
+        let moved = |tick: u16| -> Option<u16> {
+            let t = tick as u32;
+            if t < from || t >= end {
+                Some(tick)
+            } else if insert {
+                (t + by < end).then_some((t + by) as u16)
+            } else {
+                (t >= from + by).then(|| (t - by) as u16)
+            }
+        };
+        let mut lost = (0, 0);
+        if let Some(clip) = self.clip_ref(pattern, channel).cloned() {
+            if clip.notes.iter().any(|n| moved(n.tick) != Some(n.tick)) {
+                let mut next = (*clip).clone();
+                next.notes.retain_mut(|n| match moved(n.tick) {
+                    Some(tick) => {
+                        n.tick = tick;
+                        true
+                    }
+                    None => false,
+                });
+                lost.0 = clip.notes.len() - next.notes.len();
+                // Rows taken out from under a long note can bring the next one of its pitch
+                // into it.
+                next.notes = parted(next.notes);
+                self.put_clip(pattern, channel, Some(next));
+            }
+        }
+        if let Some(lanes) = self.lanes_ref(pattern, channel).cloned() {
+            let all = || lanes.list.iter().flat_map(|l| &l.points);
+            if all().any(|p| moved(p.tick) != Some(p.tick)) {
+                let mut next = (*lanes).clone();
+                for i in (0..next.list.len()).rev() {
+                    let had = !next.list[i].points.is_empty();
+                    next.list[i].points.retain_mut(|p| match moved(p.tick) {
+                        Some(tick) => {
+                            p.tick = tick;
+                            true
+                        }
+                        None => false,
+                    });
+                    if had && next.list[i].points.is_empty() {
+                        next.take(i);
+                    }
+                }
+                lost.1 = lanes.points() - next.points();
+                self.put_lanes(pattern, channel, next);
+            }
+        }
+        lost
+    }
+
+    /// [`insert_row`](Self::insert_row) or [`delete_row`](Self::delete_row) with the numbers
+    /// of clip notes and lane points that were lost.
+    pub fn shift_rows(
         &mut self,
         pattern: usize,
         row: usize,
         channels: Option<(usize, usize)>,
         count: usize,
         insert: bool,
-    ) -> Res<Changes> {
+    ) -> Res<((usize, usize), Changes)> {
         let total = self.pattern_ref(pattern)?.rows as usize;
         if count == 0 {
             return Err("count must be at least 1".into());
@@ -491,8 +651,11 @@ impl NativeDoc {
         let r = self.region(pattern, (row, total - 1), channels)?;
         let k = count.min(total) as u32;
         let (row, total) = (row as u32, total as u32);
-        let ((), changes) = self.edit(|d| {
+        self.edit(|d| {
+            let mut lost = (0, 0);
             for ch in r.channel0..=r.channel1 {
+                let gone = d.shift_ticks(pattern, ch, (row, k), insert);
+                lost = (lost.0 + gone.0, lost.1 + gone.1);
                 let Some(track) = d.song.patterns[pattern].tracks.get(ch) else {
                     continue;
                 };
@@ -549,16 +712,16 @@ impl NativeDoc {
                     });
                 }
             }
-            Ok(())
-        })?;
-        Ok(changes)
+            Ok(lost)
+        })
     }
 
     /// Moves the notes of a region by `semitones` (1-127 and MIDI 0; notes
     /// past 127 and text that is no note stay). A note that would leave
     /// 0-127 refuses the whole edit, or is held at the edge when `clamp` is
-    /// set. `instrument` restricts it to cells that play that instrument.
-    /// Returns the number of cells changed.
+    /// set. `instrument` restricts it to cells that play that instrument, and
+    /// to clips of it. The notes of clips that start in the rows move too (they
+    /// win over notes that stay). Returns the number of cells and notes changed.
     pub fn transpose(
         &mut self,
         region: Region,
@@ -608,10 +771,52 @@ impl NativeDoc {
                 plan.push((ch, row, e));
             }
         }
-        let count = plan.len();
+        let ticks = region.row0 as u32 * TICKS_PER_ROW..(region.row1 as u32 + 1) * TICKS_PER_ROW;
+        let mut clips = Vec::new();
+        for ch in region.channel0..=region.channel1 {
+            let Some(clip) = self.clip_ref(region.pattern, ch) else {
+                continue;
+            };
+            if instrument.is_some_and(|i| i != clip.instrument as u32) {
+                continue;
+            }
+            let mut edit = NotesEdit::default();
+            for n in clip
+                .notes
+                .iter()
+                .filter(|n| ticks.contains(&(n.tick as u32)))
+            {
+                let moved = (n.pitch as i32).saturating_add(semitones);
+                if !(0..=127).contains(&moved) && !clamp {
+                    return Err(format!(
+                        "{} moved by {semitones} leaves the range ({} to {}) at pattern {}, tick {}, track {ch}",
+                        pitch_name(n.pitch),
+                        pitch_name(0),
+                        pitch_name(127),
+                        region.pattern,
+                        n.tick,
+                    ));
+                }
+                let moved = moved.clamp(0, 127) as u8;
+                if moved != n.pitch {
+                    edit.set.push(NoteSet {
+                        id: n.id,
+                        pitch: Some(moved),
+                        ..NoteSet::default()
+                    });
+                }
+            }
+            if !edit.set.is_empty() {
+                clips.push((ch, edit));
+            }
+        }
+        let count = plan.len() + clips.iter().map(|(_, e)| e.set.len()).sum::<usize>();
         let ((), changes) = self.edit(|d| {
             for (ch, row, e) in plan {
                 d.put_cell(region.pattern, ch, row as u32, Some(e));
+            }
+            for (ch, edit) in clips {
+                d.edit_notes(region.pattern, ch, &edit)?;
             }
             Ok(())
         })?;
@@ -706,6 +911,9 @@ impl NativeDoc {
                 rows,
                 channels,
                 clipped: rows < clip.rows || channels < clip.channels,
+                notes: 0,
+                moved: 0,
+                dropped: 0,
             },
             changes,
         ))
@@ -744,8 +952,40 @@ impl NativeDoc {
 
     // ----- the pattern list --------------------------------------------------------
 
+    /// What a pattern of `rows` rows would lose.
+    pub fn would_cut(&self, pattern: usize, rows: usize) -> Res<WouldCut> {
+        let p = self.pattern_ref(pattern)?;
+        if !(1..=MAX_PATTERN_ROWS as usize).contains(&rows) {
+            return Err(format!(
+                "a pattern has 1-{MAX_PATTERN_ROWS} rows, not {rows}"
+            ));
+        }
+        let mut cut = WouldCut::default();
+        for t in &p.tracks {
+            let past: HashSet<u32> = t
+                .entries
+                .iter()
+                .filter(|e| has_content(e))
+                .filter_map(NativeEntry::row_index)
+                .filter(|r| (rows as u32..p.rows).contains(r))
+                .collect();
+            let ticks = rows as u32 * TICKS_PER_ROW..p.rows * TICKS_PER_ROW;
+            let starts = |tick: u16| ticks.contains(&(tick as u32));
+            let notes = t.clip.iter().flat_map(|c| &c.notes);
+            let notes = notes.filter(|n| starts(n.tick)).count();
+            let points = t.lanes.iter().flat_map(|l| &l.list).flat_map(|l| &l.points);
+            let points = points.filter(|p| starts(p.tick)).count();
+            cut.cells += past.len();
+            cut.notes += notes;
+            cut.points += points;
+            cut.tracks += usize::from(past.len() + notes + points > 0);
+        }
+        Ok(cut)
+    }
+
     /// Gives a pattern `rows` rows. Shortening drops the rows past the new end
-    /// (and cuts or drops the ranges there): refused when they hold cells
+    /// (and cuts or drops the ranges there) with the notes of clips that start in
+    /// them and the points of lanes: refused when they hold any
     /// unless `force`.
     pub fn set_pattern_rows(&mut self, pattern: usize, rows: usize, force: bool) -> Res<Changes> {
         let p = self.pattern_ref(pattern)?;
@@ -776,9 +1016,20 @@ impl NativeDoc {
                 }
             }
         }
+        let cut = self.would_cut(pattern, rows)?;
+        if !force && cut.notes + cut.points > 0 {
+            return Err(format!(
+                "rows={rows} would drop {} and {} on {} of pattern {pattern} (pass force to drop them)",
+                counted(cut.notes, "note"),
+                counted(cut.points, "point"),
+                counted(cut.tracks, "track")
+            ));
+        }
         let ((), changes) = self.edit(|d| {
             if rows < old {
                 for t in 0..d.song.patterns[pattern].tracks.len() {
+                    d.clear_notes(pattern, t, (new_rows, old as u32));
+                    d.clear_points(pattern, t, (new_rows, old as u32));
                     let track = &d.song.patterns[pattern].tracks[t];
                     let gone: Vec<usize> = track
                         .entries
@@ -892,9 +1143,21 @@ impl NativeDoc {
             return Err(format!("a song holds {MAX_PATTERNS} patterns"));
         }
         let mut copy = source.clone();
+        let (mut notes, mut points) = (0, 0);
+        for t in &copy.tracks {
+            notes += t.clip.as_ref().map_or(0, |c| c.notes.len());
+            points += t.lanes.as_ref().map_or(0, |l| l.points());
+        }
+        self.room_for_notes(notes)?;
+        if points > 0 && self.song.note_and_point_count().1 + points > MAX_SONG_POINTS {
+            return Err(format!("a song holds {MAX_SONG_POINTS} points in lanes"));
+        }
         copy.id = fresh_pattern_id(&self.pattern_ids());
         copy.name = format!("{} copy", source.name);
         let index = self.song.patterns.len();
+        for track in &mut copy.tracks {
+            self.number_track(track);
+        }
         let ((), changes) = self.edit(|d| {
             d.change(Change::PatternInsert {
                 index,
@@ -951,8 +1214,8 @@ impl NativeDoc {
     }
 
     /// Gives every pattern exactly `count` tracks: tracks are added at the end
-    /// (`T09` / `Track 9` in the DAW's palette), or the last ones removed,
-    /// which is refused when they hold cells unless `force`.
+    /// (`T09` / `Track 9` in the DAW's palette), or the last ones removed with their strips,
+    /// which is refused when they hold cells, notes or lanes unless `force`.
     pub fn set_channels(&mut self, count: usize, force: bool) -> Res<Changes> {
         if !(1..=MAX_TRACKS).contains(&count) {
             return Err(format!("a song has 1-{MAX_TRACKS} tracks, not {count}"));
@@ -960,7 +1223,11 @@ impl NativeDoc {
         if !force {
             for (i, p) in self.song.patterns.iter().enumerate() {
                 for (t, track) in p.tracks.iter().enumerate().skip(count) {
-                    if track.entries.iter().any(has_content) {
+                    let more = track.clip.as_ref().is_some_and(|c| !c.notes.is_empty())
+                        || track.lanes.as_ref().is_some_and(|l| l.len() > 0)
+                        || track.kept_clip().is_some_and(|k| k.why().is_some())
+                        || track.kept_lanes().is_some_and(|k| k.why().is_some());
+                    if more || track.entries.iter().any(has_content) {
                         return Err(format!(
                             "track {t} of pattern {i} has data that {count} tracks would drop (pass force to drop it)"
                         ));
@@ -968,6 +1235,7 @@ impl NativeDoc {
                 }
             }
         }
+        let ids = self.track_ids(count);
         let ((), changes) = self.edit(|d| {
             for i in 0..d.song.patterns.len() {
                 let len = d.song.patterns[i].tracks.len();
@@ -977,13 +1245,16 @@ impl NativeDoc {
                 let mut next = (*d.song.patterns[i]).clone();
                 next.tracks.truncate(count);
                 for t in len..count {
-                    next.tracks.push(NativeTrack::new(t));
+                    let mut track = NativeTrack::new(t);
+                    track.id.clone_from(&ids[t]);
+                    next.tracks.push(track);
                 }
                 d.change(Change::Pattern {
                     index: i,
                     pattern: Arc::new(next),
                 });
             }
+            d.drop_strips(count);
             Ok(())
         })?;
         Ok(changes)

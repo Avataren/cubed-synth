@@ -183,6 +183,7 @@ impl SongPlayer for A2mPlayer {
             frames: s.frames,
             version: 0,
             voices: Default::default(),
+            count_in: 0,
         }
     }
 

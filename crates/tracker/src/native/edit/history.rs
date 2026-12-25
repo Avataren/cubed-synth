@@ -12,8 +12,14 @@
 //! its undo leaves the song byte for byte as it was.
 //!
 //! One user action is one step: edits made between `begin_group` and
-//! `end_group` (they nest) are undone together. The log is bounded in steps
-//! and in bytes; the oldest steps are dropped first.
+//! `end_group` (they nest) are undone together, and an edit may join the step
+//! before it (a drag). A step has a label for a menu, and it holds one swap of
+//! a clip or of a track's lanes however often the action moved them. The log is
+//! bounded in steps and in bytes; the oldest steps are dropped first.
+//!
+//! A step also knows which **state** of the song it starts from and which it leads
+//! to (a number, never used twice), so that a document can say whether it is as it
+//! was when it was saved, after an undo back to there too.
 
 use std::collections::VecDeque;
 use std::mem::size_of;
@@ -21,8 +27,10 @@ use std::sync::Arc;
 
 use super::changes::Changes;
 use super::NativeDoc;
+use crate::native::clip::KeptKeys;
 use crate::native::{
-    parse_instrument, Interpolation, NativeEntry, NativePattern, NativeSlot, NativeSong, Number,
+    parse_instrument, Interpolation, Kept, Lanes, Meter, NativeEntry, NativePattern, NativeSlot,
+    NativeSong, NativeTrack, Note, NoteClip, Number, Output, Point, Strip, Studio,
 };
 
 /// The song-wide fields.
@@ -50,6 +58,60 @@ impl HeaderState {
 pub(crate) struct SequenceState {
     pub sequence: Vec<String>,
     pub current: Option<String>,
+}
+
+/// The song's studio without the editor's state, which no undo touches.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct MixState {
+    pub meter: Option<Meter>,
+    pub tracks: Vec<Option<Strip>>,
+    pub output: Option<Output>,
+    /// The file's studio when it cannot be read: an edit of the studio replaces it.
+    pub kept: Option<Kept>,
+    /// The file has a studio though there is nothing in it (`{}`). No edit makes one.
+    pub empty: bool,
+}
+
+impl MixState {
+    pub fn of(song: &NativeSong) -> MixState {
+        let studio = song.studio.as_deref();
+        MixState {
+            meter: studio.and_then(|s| s.meter),
+            tracks: studio.map_or_else(Vec::new, |s| s.tracks.clone()),
+            output: studio.and_then(|s| s.output),
+            kept: song.studio_kept.clone(),
+            empty: studio.is_some_and(Studio::is_empty),
+        }
+    }
+
+    /// Puts this into `song` and returns what was there.
+    fn swap(self, song: &mut NativeSong) -> MixState {
+        let old = MixState::of(song);
+        let studio = Studio {
+            meter: self.meter,
+            tracks: self.tracks,
+            output: self.output,
+            ui: song
+                .studio
+                .as_ref()
+                .map_or_else(Default::default, |s| s.ui.clone()),
+            extras: song
+                .studio
+                .as_ref()
+                .map_or_else(Default::default, |s| s.extras.clone()),
+        };
+        song.studio = (self.empty || !studio.is_empty()).then(|| Arc::new(studio));
+        song.studio_kept = self.kept;
+        old
+    }
+
+    fn strip(&self, track: usize) -> Strip {
+        self.tracks
+            .get(track)
+            .copied()
+            .flatten()
+            .unwrap_or_default()
+    }
 }
 
 /// A recorded change: applying it to the document puts back what it holds and
@@ -90,9 +152,28 @@ pub(crate) enum Change {
         track: usize,
         list: Option<Vec<Interpolation>>,
     },
+    /// A track's clip, and the file's text in its place when that cannot be read.
+    Clip {
+        pattern: usize,
+        track: usize,
+        clip: Option<Arc<NoteClip>>,
+        kept: Option<Kept>,
+    },
+    /// A track's lanes, likewise.
+    Lanes {
+        pattern: usize,
+        track: usize,
+        lanes: Option<Arc<Lanes>>,
+        kept: Option<Kept>,
+    },
     PatternRows {
         index: usize,
         rows: u32,
+    },
+    PatternMeter {
+        index: usize,
+        meter: Option<Meter>,
+        kept: Option<Kept>,
     },
     PatternName {
         index: usize,
@@ -114,8 +195,23 @@ pub(crate) enum Change {
     PatternRemove {
         index: usize,
     },
+    /// The track at `from` goes to the place `to`, in every pattern that has all the tracks
+    /// from the one to the other.
+    TrackMove {
+        from: usize,
+        to: usize,
+    },
+    /// A track more at `at`: what each pattern gets there.
+    TrackInsert {
+        at: usize,
+        tracks: Vec<Option<Box<NativeTrack>>>,
+    },
+    TrackRemove {
+        at: usize,
+    },
     Sequence(SequenceState),
     Header(Box<HeaderState>),
+    Mix(Box<MixState>),
     /// Slot `index` (its position in the slot list) and the text of its
     /// patch: `text` is `(position in songPatches, text)` for the slot's
     /// `patchId`, to put there when it is not there already or differs.
@@ -135,15 +231,102 @@ fn entry_bytes(e: &NativeEntry) -> usize {
         + e.extras.len() * 64
 }
 
+fn clip_bytes(clip: &Option<Arc<NoteClip>>, kept: Option<&Kept>) -> usize {
+    clip.as_ref()
+        .map_or(0, |c| 64 + c.notes.len() * size_of::<Note>())
+        + kept.map_or(0, |k| k.text().len())
+}
+
+fn lanes_bytes(lanes: &Option<Arc<Lanes>>, kept: Option<&Kept>) -> usize {
+    lanes.as_ref().map_or(0, |l| {
+        l.list.len() * 96
+            + l.points() * size_of::<Point>()
+            + l.kept.iter().map(|(_, k)| k.text().len()).sum::<usize>()
+    }) + kept.map_or(0, |k| k.text().len())
+}
+
+fn track_bytes(t: &NativeTrack) -> usize {
+    t.entries.len() * (size_of::<NativeEntry>() + 16)
+        + t.interpolations.as_ref().map_or(0, Vec::len) * size_of::<Interpolation>()
+        + clip_bytes(&t.clip, t.kept_clip())
+        + lanes_bytes(&t.lanes, t.kept_lanes())
+}
+
 fn pattern_bytes(p: &NativePattern) -> usize {
-    p.name.len()
-        + p.tracks
-            .iter()
-            .map(|t| {
-                t.entries.len() * (size_of::<NativeEntry>() + 16)
-                    + t.interpolations.as_ref().map_or(0, Vec::len) * size_of::<Interpolation>()
-            })
-            .sum::<usize>()
+    p.name.len() + p.tracks.iter().map(track_bytes).sum::<usize>()
+}
+
+/// What a change that swaps something whole swaps: a later swap of the same thing in the same
+/// step adds nothing, since undo puts back what the first one found.
+#[derive(PartialEq)]
+enum Place {
+    Clip(usize, usize),
+    Lanes(usize, usize),
+    Interps(usize, usize),
+    Rows(usize),
+    Meter(usize),
+    Sequence,
+    Header,
+    Mix,
+}
+
+impl Change {
+    fn place(&self) -> Option<Place> {
+        Some(match self {
+            Change::Clip { pattern, track, .. } => Place::Clip(*pattern, *track),
+            Change::Lanes { pattern, track, .. } => Place::Lanes(*pattern, *track),
+            Change::Interps { pattern, track, .. } => Place::Interps(*pattern, *track),
+            Change::PatternRows { index, .. } => Place::Rows(*index),
+            Change::PatternMeter { index, .. } => Place::Meter(*index),
+            Change::Sequence(_) => Place::Sequence,
+            Change::Header(_) => Place::Header,
+            Change::Mix(_) => Place::Mix,
+            _ => return None,
+        })
+    }
+
+    /// Whether the numbers of the patterns or tracks after it name other ones than before it.
+    fn renumbers(&self) -> bool {
+        matches!(
+            self,
+            Change::PatternInsert { .. }
+                | Change::PatternRemove { .. }
+                | Change::TrackMove { .. }
+                | Change::TrackInsert { .. }
+                | Change::TrackRemove { .. }
+        )
+    }
+}
+
+/// Whether undoing `held` (the changes of a step, in the order made) puts back what a further
+/// change `c` would.
+fn covered(held: &[Change], c: &Change) -> bool {
+    let Some(place) = c.place() else {
+        return false;
+    };
+    held.iter()
+        .rev()
+        .take_while(|k| !k.renumbers())
+        .any(|k| k.place().as_ref() == Some(&place))
+}
+
+/// The changes of a step without those the earlier ones cover.
+fn squeezed(changes: Vec<Change>) -> Vec<Change> {
+    if changes.iter().filter(|c| c.place().is_some()).count() < 2 {
+        return changes;
+    }
+    let mut out: Vec<Change> = Vec::with_capacity(changes.len());
+    for c in changes {
+        if !covered(&out, &c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Two studios' strips that differ, by track.
+fn strips_between<'a>(a: &'a MixState, b: &'a MixState) -> impl Iterator<Item = usize> + use<'a> {
+    (0..a.tracks.len().max(b.tracks.len())).filter(|&t| a.strip(t) != b.strip(t))
 }
 
 /// The slot (1-130) an entry's instrument column names.
@@ -231,6 +414,57 @@ impl Change {
                     list,
                 }
             }
+            Change::Clip {
+                pattern,
+                track,
+                mut clip,
+                mut kept,
+            } => {
+                let t = doc.track_mut(pattern, track);
+                std::mem::swap(&mut t.clip, &mut clip);
+                let keys = t.kept.get_or_insert_default();
+                std::mem::swap(&mut keys.clip, &mut kept);
+                if **keys == KeptKeys::default() {
+                    t.kept = None;
+                }
+                Change::Clip {
+                    pattern,
+                    track,
+                    clip,
+                    kept,
+                }
+            }
+            Change::Lanes {
+                pattern,
+                track,
+                mut lanes,
+                mut kept,
+            } => {
+                let t = doc.track_mut(pattern, track);
+                std::mem::swap(&mut t.lanes, &mut lanes);
+                let keys = t.kept.get_or_insert_default();
+                std::mem::swap(&mut keys.lanes, &mut kept);
+                if **keys == KeptKeys::default() {
+                    t.kept = None;
+                }
+                Change::Lanes {
+                    pattern,
+                    track,
+                    lanes,
+                    kept,
+                }
+            }
+            Change::PatternMeter {
+                index,
+                mut meter,
+                mut kept,
+            } => {
+                let p = doc.pattern_mut(index);
+                std::mem::swap(&mut p.meter, &mut meter);
+                std::mem::swap(&mut p.meter_kept, &mut kept);
+                Change::PatternMeter { index, meter, kept }
+            }
+            Change::Mix(state) => Change::Mix(Box::new(state.swap(&mut doc.song))),
             Change::PatternRows { index, mut rows } => {
                 std::mem::swap(&mut doc.pattern_mut(index).rows, &mut rows);
                 Change::PatternRows { index, rows }
@@ -249,6 +483,7 @@ impl Change {
             }
             Change::Pattern { index, pattern } => {
                 let old = std::mem::replace(&mut doc.song.patterns[index], pattern);
+                doc.pattern_revs[index] = doc.counters.rev();
                 Change::Pattern {
                     index,
                     pattern: old,
@@ -256,11 +491,39 @@ impl Change {
             }
             Change::PatternInsert { index, pattern } => {
                 doc.song.patterns.insert(index, pattern);
+                doc.pattern_revs.insert(index, doc.counters.rev());
                 Change::PatternRemove { index }
             }
             Change::PatternRemove { index } => {
                 let pattern = doc.song.patterns.remove(index);
+                doc.pattern_revs.remove(index);
                 Change::PatternInsert { index, pattern }
+            }
+            Change::TrackMove { from, to } => {
+                for index in 0..doc.song.patterns.len() {
+                    if doc.song.patterns[index].tracks.len() > from.max(to) {
+                        let tracks = &mut doc.pattern_mut(index).tracks;
+                        let track = tracks.remove(from);
+                        tracks.insert(to, track);
+                    }
+                }
+                Change::TrackMove { from: to, to: from }
+            }
+            Change::TrackInsert { at, tracks } => {
+                for (index, track) in tracks.into_iter().enumerate() {
+                    if let Some(track) = track {
+                        doc.pattern_mut(index).tracks.insert(at, *track);
+                    }
+                }
+                Change::TrackRemove { at }
+            }
+            Change::TrackRemove { at } => {
+                let mut taken = Vec::with_capacity(doc.song.patterns.len());
+                for index in 0..doc.song.patterns.len() {
+                    let there = doc.song.patterns[index].tracks.len() > at;
+                    taken.push(there.then(|| Box::new(doc.pattern_mut(index).tracks.remove(at))));
+                }
+                Change::TrackInsert { at, tracks: taken }
             }
             Change::Sequence(mut s) => {
                 std::mem::swap(&mut doc.song.sequence, &mut s.sequence);
@@ -306,7 +569,13 @@ impl Change {
                 if let (Some(id), Some((pos, held))) = (&new_id, text) {
                     match song.patches.iter().position(|(k, _)| k == id) {
                         Some(p) => {
-                            replaced = Some((p, std::mem::replace(&mut song.patches[p].1, held)))
+                            // Its place too: a step that put other patches here in between
+                            // holds only the first swap, and that knows where it was.
+                            let (_, old) = song.patches.remove(p);
+                            let at = if gone.is_none() { pos } else { p };
+                            let at = at.min(song.patches.len());
+                            song.patches.insert(at, (id.clone(), held));
+                            replaced = Some((p, old));
                         }
                         None => {
                             let at = pos.min(song.patches.len());
@@ -332,11 +601,28 @@ impl Change {
             Change::EntrySet { entry, .. } | Change::EntryInsert { entry, .. } => {
                 BASE + entry_bytes(entry)
             }
-            Change::EntryRemove { .. } | Change::PatternRemove { .. } => BASE,
+            Change::EntryRemove { .. }
+            | Change::PatternRemove { .. }
+            | Change::TrackMove { .. }
+            | Change::TrackRemove { .. } => BASE,
+            Change::TrackInsert { tracks, .. } => {
+                let there = tracks.iter().flatten();
+                BASE + tracks.len() * 8
+                    + there
+                        .map(|t| size_of::<NativeTrack>() + track_bytes(t))
+                        .sum::<usize>()
+            }
             Change::Interps { list, .. } => {
                 BASE + list.as_ref().map_or(0, Vec::len) * size_of::<Interpolation>()
             }
+            Change::Clip { clip, kept, .. } => BASE + clip_bytes(clip, kept.as_ref()),
+            Change::Lanes { lanes, kept, .. } => BASE + lanes_bytes(lanes, kept.as_ref()),
             Change::PatternRows { .. } => BASE,
+            Change::PatternMeter { kept, .. } => BASE + kept.as_ref().map_or(0, |k| k.text().len()),
+            Change::Mix(m) => {
+                BASE + m.tracks.len() * size_of::<Option<Strip>>()
+                    + m.kept.as_ref().map_or(0, |k| k.text().len())
+            }
             Change::PatternName { name, .. } => BASE + name.len(),
             Change::TrackMeta { items } => BASE + items.len() * 64,
             Change::Pattern { pattern, .. } | Change::PatternInsert { pattern, .. } => {
@@ -405,6 +691,44 @@ impl Change {
                 out.uses(*inst);
             }
             Change::Interps { pattern, track, .. } => out.interpolation(*pattern, *track),
+            Change::Clip {
+                pattern,
+                track,
+                clip,
+                ..
+            } => {
+                let now = song
+                    .patterns
+                    .get(*pattern)
+                    .and_then(|p| p.tracks.get(*track))
+                    .and_then(|t| t.clip.as_ref());
+                out.clip(*pattern, *track, now.map_or(0, |c| c.rev));
+                let slot = |c: Option<&Arc<NoteClip>>| c.map(|c| c.instrument as u16);
+                if slot(clip.as_ref()) != slot(now) {
+                    out.uses(slot(clip.as_ref()));
+                    out.uses(slot(now));
+                }
+            }
+            Change::Lanes { pattern, track, .. } => {
+                let now = song
+                    .patterns
+                    .get(*pattern)
+                    .and_then(|p| p.tracks.get(*track))
+                    .and_then(|t| t.lanes.as_ref());
+                out.lane(*pattern, *track, now.map_or(0, |l| l.rev));
+            }
+            // A pattern's own meter comes with the build of a song.
+            Change::PatternMeter { .. } => {
+                out.layout = true;
+                out.mix = true;
+            }
+            Change::Mix(was) => {
+                let now = MixState::of(song);
+                for track in strips_between(was, &now) {
+                    out.strip(track);
+                }
+                out.mix |= was.meter != now.meter || was.output != now.output;
+            }
             Change::PatternRows { index, .. } => {
                 out.layout = true;
                 let rows = song.patterns.get(*index).map_or(1, |p| p.rows as usize);
@@ -419,6 +743,29 @@ impl Change {
                 out.pattern_rows(*index, 0, rows.saturating_sub(1));
             }
             Change::PatternInsert { .. } | Change::PatternRemove { .. } => out.layout = true,
+            // (The edit did the opposite of what these do.)
+            Change::TrackMove { from: to, to: from } => {
+                out.all_tracks(song);
+                out.rearrange(|t| {
+                    Some(match t {
+                        t if t == *to => *from,
+                        t if (*from..*to).contains(&t) => t + 1,
+                        t if (*to..=*from).contains(&t) => t - 1,
+                        t => t,
+                    })
+                });
+            }
+            Change::TrackRemove { at } => {
+                out.all_tracks(song);
+                out.rearrange(|t| match t {
+                    t if t == *at => None,
+                    t => Some(t - usize::from(t > *at)),
+                });
+            }
+            Change::TrackInsert { at, .. } => {
+                out.all_tracks(song);
+                out.rearrange(|t| Some(t + usize::from(t >= *at)));
+            }
             Change::Sequence(_) => out.orders = true,
             Change::Header(h) => {
                 if h.title != song.title || h.author != song.author {
@@ -460,12 +807,23 @@ impl Change {
 pub(crate) struct Step {
     pub changes: Vec<Change>,
     bytes: usize,
+    /// What a menu calls it.
+    pub label: Option<String>,
+    /// The states of the song it lies between.
+    pub before: u64,
+    pub after: u64,
 }
 
 impl Step {
-    fn new(changes: Vec<Change>) -> Step {
+    fn new(changes: Vec<Change>, label: Option<String>, before: u64, after: u64) -> Step {
         let bytes = changes.iter().map(Change::bytes).sum();
-        Step { changes, bytes }
+        Step {
+            changes,
+            bytes,
+            label,
+            before,
+            after,
+        }
     }
 }
 
@@ -481,6 +839,12 @@ pub(crate) struct History {
     /// taken in (see `PatchWork::cover`).
     pub step: u64,
     pub depth: usize,
+    /// The label of the step being recorded, and whether its caller named it (a name made
+    /// from an operation gives way to one that was given).
+    label: Option<(String, bool)>,
+    /// The state the song is in, and the last number given to one.
+    state: u64,
+    states: u64,
     bytes: usize,
     pub max_steps: usize,
     pub max_bytes: usize,
@@ -498,6 +862,9 @@ impl History {
             open: Vec::new(),
             step: 0,
             depth: 0,
+            label: None,
+            state: 0,
+            states: 0,
             bytes: 0,
             max_steps: DEFAULT_MAX_STEPS,
             max_bytes: DEFAULT_MAX_BYTES,
@@ -524,14 +891,74 @@ impl History {
         self.bytes + self.open.iter().map(Change::bytes).sum::<usize>()
     }
 
+    /// The state the song is in: equal numbers are equal songs. (While a step is being
+    /// recorded it is on its way to another.)
+    pub fn state(&self) -> Option<u64> {
+        self.open.is_empty().then_some(self.state)
+    }
+
+    fn new_state(&mut self) -> u64 {
+        self.states += 1;
+        self.state = self.states;
+        self.state
+    }
+
+    /// Names the step being recorded, or the next one: `given` by the caller, or made up.
+    pub fn name_step(&mut self, label: String, given: bool) {
+        if !self.label.as_ref().is_some_and(|(_, g)| *g || !given) {
+            self.label = Some((label, given));
+        }
+    }
+
+    /// Forgets a name that no step took.
+    pub fn unname(&mut self) {
+        if self.depth == 0 {
+            self.label = None;
+        }
+    }
+
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.back()?.label.as_deref()
+    }
+
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last()?.label.as_deref()
+    }
+
+    /// Forgets the changes at the end of the open group, from `mark` on, that earlier ones of
+    /// it cover.
+    pub fn drop_covered(&mut self, mark: usize) {
+        while self.open.len() > mark {
+            let Some((last, held)) = self.open.split_last() else {
+                return;
+            };
+            if !covered(held, last) {
+                return;
+            }
+            self.open.pop();
+        }
+    }
+
+    /// The label being kept for the step in the making, to put it back.
+    pub fn held_label(&self) -> Option<(String, bool)> {
+        self.label.clone()
+    }
+
+    pub fn put_label(&mut self, label: Option<(String, bool)>) {
+        self.label = label;
+    }
+
     /// Closes the open group as an undo step (a new edit ends the redo line).
     pub fn commit(&mut self) {
         self.step += 1;
+        let label = self.label.take().map(|(text, _)| text);
         if self.open.is_empty() {
             return;
         }
         self.redo.clear();
-        let step = Step::new(std::mem::take(&mut self.open));
+        let changes = squeezed(std::mem::take(&mut self.open));
+        let before = self.state;
+        let step = Step::new(changes, label, before, self.new_state());
         self.bytes += step.bytes;
         self.undo.push_back(step);
         self.trim();
@@ -547,15 +974,24 @@ impl History {
     /// so no later swap of the slot is kept (a drag of many applies stays two
     /// patches big at most, not as many as it has applies); one without
     /// text (a volume, a name) leaves the patch as it is, so a swap that
-    /// carries text is kept after it, and a text-less one is not. The caller
-    /// has checked that there is a step to join ([`can_undo`](Self::can_undo)).
+    /// carries text is kept after it, and a text-less one is not. What else is
+    /// swapped whole (a clip, a track's lanes, the strips) is held once too.
+    /// The step keeps its label unless the edit that joins it was given one. The
+    /// caller has checked that there is a step to join
+    /// ([`can_undo`](Self::can_undo)); it has changed the song, whether or not
+    /// it recorded anything.
     pub fn join_newest(&mut self, changes: Vec<Change>) {
+        // The places in `open` that an edit took note of are none any more.
+        self.step += 1;
+        let label = self.label.take().filter(|(_, given)| *given);
+        let after = self.new_state();
         let Some(top) = self.undo.back_mut() else {
             debug_assert!(false, "an edit joined a step that is not there");
             return;
         };
-        if changes.is_empty() {
-            return;
+        top.after = after;
+        if let Some((text, _)) = label {
+            top.label = Some(text);
         }
         let mut added = 0;
         for c in changes {
@@ -569,6 +1005,9 @@ impl History {
                 {
                     continue;
                 }
+            }
+            if covered(&top.changes, &c) {
+                continue;
             }
             added += c.bytes();
             top.changes.push(c);
@@ -590,22 +1029,27 @@ impl History {
         }
     }
 
+    /// Takes the newest step off: the song goes back to the state before it.
     pub fn pop_undo(&mut self) -> Option<Step> {
         let step = self.undo.pop_back()?;
         self.bytes -= step.bytes;
+        self.state = step.before;
         Some(step)
     }
 
     pub fn pop_redo(&mut self) -> Option<Step> {
-        self.redo.pop()
+        let step = self.redo.pop()?;
+        self.state = step.after;
+        Some(step)
     }
 
-    pub fn push_redo(&mut self, changes: Vec<Change>) {
-        self.redo.push(Step::new(changes));
+    /// The step that takes back what undoing one did.
+    pub fn push_redo(&mut self, changes: Vec<Change>, of: (Option<String>, u64, u64)) {
+        self.redo.push(Step::new(changes, of.0, of.1, of.2));
     }
 
-    pub fn push_undo_keep_redo(&mut self, changes: Vec<Change>) {
-        let step = Step::new(changes);
+    pub fn push_undo_keep_redo(&mut self, changes: Vec<Change>, of: (Option<String>, u64, u64)) {
+        let step = Step::new(changes, of.0, of.1, of.2);
         self.bytes += step.bytes;
         self.undo.push_back(step);
         self.trim();
@@ -614,7 +1058,11 @@ impl History {
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
-        self.open.clear();
+        // (An open group that is forgotten did change the song.)
+        if !std::mem::take(&mut self.open).is_empty() {
+            self.new_state();
+        }
+        self.label = None;
         self.step += 1;
         self.depth = 0;
         self.bytes = 0;

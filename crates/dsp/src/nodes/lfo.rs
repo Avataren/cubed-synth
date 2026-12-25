@@ -151,6 +151,13 @@ fn step_of(hz: f32, sample_rate: f32) -> f32 {
     (hz / sample_rate).max(0.0).min(1.0)
 }
 
+/// From `from` to `to` in `frames` even steps; `to` itself, exactly, if they are one.
+#[inline(always)]
+fn glide(from: f32, to: f32, frames: usize) -> impl Iterator<Item = f32> {
+    let step = 1.0 / frames.max(1) as f32;
+    (1..=frames).map(move |i| from + (to - from) * (i as f32 * step))
+}
+
 /// The `n`th value of a random sequence, -1 to 1.
 #[inline(always)]
 fn noise(seed: u32, n: u32) -> f32 {
@@ -174,6 +181,9 @@ pub struct Lfo {
     sample_rate: f32,
     base_frequency: f32,
     base_gain: f32,
+    /// The gain at the end of the last block, if there was one: a gain that is set
+    /// anew is gone to over a block.
+    last_gain: Option<f32>,
     waveform: LfoWaveform,
     phase_offset: f32, // Applied *before* table lookup
     /// How far apart the voices are, 0 for together to 1 for all over the cycle, and
@@ -206,6 +216,9 @@ pub struct Lfo {
     /// the sequences of the LFO and of this voice.
     cycle: u32,
     values: (f32, f32),
+    /// The frequency this cycle was first heard at (0: not yet). The edge of a sample and
+    /// hold is measured by it, so that a frequency that moves does not jump about in it.
+    edge_hz: f32,
     seed: u32,
     voice_seed: u32,
     /// Samples since the gate opened (`u32::MAX`: it has not yet), and how much of the
@@ -232,6 +245,7 @@ impl Lfo {
             sample_rate,
             base_frequency: 1.0,
             base_gain: 1.0,
+            last_gain: None,
             waveform: LfoWaveform::Sine,
             phase_offset: 0.0,
             phase_spread: 0.0,
@@ -254,6 +268,7 @@ impl Lfo {
             lost: 0.0,
             cycle: 0,
             values: (0.0, 0.0),
+            edge_hz: 0.0,
             seed: 0,
             voice_seed: 0,
             since_gate: u32::MAX,
@@ -324,6 +339,7 @@ impl Lfo {
     }
     fn next_cycle(&mut self) {
         self.cycle = self.cycle.wrapping_add(1);
+        self.edge_hz = 0.0;
         self.pick_values();
     }
     /// Seconds from the gate until the LFO begins, and how many more until it has
@@ -636,11 +652,11 @@ impl Lfo {
         self.base_frequency < SLOW_STEP * self.sample_rate
     }
 
-    /// What the output is multiplied by: a gain set above 0 is not modulated below
-    /// it, one set below (the waveform upside down) is what it is.
+    /// What the output is multiplied by: a gain set above 0 (`set`) is not modulated
+    /// below it, one set below (the waveform upside down) is what it is.
     #[inline(always)]
-    fn gain(&self, gain: f32) -> f32 {
-        if self.base_gain >= 0.0 {
+    fn gain(set: f32, gain: f32) -> f32 {
+        if set >= 0.0 {
             gain.max(0.0)
         } else if gain.is_finite() {
             gain
@@ -677,7 +693,13 @@ impl Lfo {
     /// A block of a table's waveform from the phase on, with nothing to look out
     /// for: the operations of `lookup_sample_at_phase` and
     /// `internal_advance_phase`.
-    fn run_plain(&mut self, out: &mut [f32], freq_modulated: bool, gain_modulated: bool) {
+    fn run_plain(
+        &mut self,
+        out: &mut [f32],
+        freq_modulated: bool,
+        gain_modulated: bool,
+        gain_before: f32,
+    ) {
         let table = LFO_TABLES
             .get_or_init(LfoTables::new)
             .get_table(self.waveform);
@@ -720,13 +742,19 @@ impl Lfo {
                 *o = self.shape_sample(*o);
             }
         }
-        if gain_modulated {
+        if gain_modulated || gain_before != self.base_gain {
+            let set = glide(gain_before, self.base_gain, out.len());
             let mods = self.scratch_gain_add.iter().zip(&self.scratch_gain_mult);
-            for (o, (add, mult)) in out.iter_mut().zip(mods) {
-                *o *= self.gain((self.base_gain + add) * mult);
+            for ((o, set), (add, mult)) in out.iter_mut().zip(set).zip(mods) {
+                let (add, mult) = if gain_modulated {
+                    (*add, *mult)
+                } else {
+                    (0.0, 1.0)
+                };
+                *o *= Self::gain(set, (set + add) * mult);
             }
         } else {
-            let gain = self.gain(self.base_gain);
+            let gain = Self::gain(self.base_gain, self.base_gain);
             for o in out.iter_mut() {
                 *o *= gain;
             }
@@ -1000,6 +1028,9 @@ impl AudioNode for Lfo {
             .fold(true, |same, g| same & ((*g > 0.0) == gate_was_high));
         let out = &mut output_buffer[..buffer_size];
 
+        let gain_before = self.last_gain.replace(self.base_gain);
+        let gain_before = gain_before.unwrap_or(self.base_gain);
+
         // --- 2) Nothing starts or stops in the block: just the waveform ---
         let runs_on = match self.retrigger_mode {
             LfoRetriggerMode::FreeRunning => true,
@@ -1008,13 +1039,14 @@ impl AudioNode for Lfo {
             LfoRetriggerMode::OneShot => false,
         };
         if runs_on && !gate_moves && !self.waveform.is_random() && !self.is_slow() {
-            self.run_plain(out, freq_modulated, gain_modulated);
+            self.run_plain(out, freq_modulated, gain_modulated, gain_before);
             self.last_gate = self.gate_buffer[buffer_size - 1];
             self.apply_onset(out, gate_was_high);
             return;
         }
 
         // --- 3) Main Processing Loop (Sample by Sample) ---
+        let mut set_gain = glide(gain_before, self.base_gain, buffer_size);
         for i in 0..buffer_size {
             // --- Handle Gate Input & Retriggering ---
             let current_gate = self.gate_buffer[i];
@@ -1093,7 +1125,10 @@ impl AudioNode for Lfo {
                 // Running, or paused where it is (Retrigger with the gate low,
                 // StartOnGate before the first note).
                 if self.waveform.is_random() {
-                    self.random_at(self.phase, phase_increment * self.sample_rate)
+                    if self.edge_hz == 0.0 {
+                        self.edge_hz = phase_increment * self.sample_rate;
+                    }
+                    self.random_at(self.phase, self.edge_hz)
                 } else {
                     self.lookup_sample_at_phase(self.phase)
                 }
@@ -1105,7 +1140,8 @@ impl AudioNode for Lfo {
             }
 
             // Apply final gain and write to output
-            out[i] = output_sample * self.gain((self.base_gain + gain_add) * gain_mult);
+            let set = set_gain.next().unwrap_or(self.base_gain);
+            out[i] = output_sample * Self::gain(set, (set + gain_add) * gain_mult);
         }
         self.apply_onset(out, gate_was_high);
     }
@@ -1120,6 +1156,7 @@ impl AudioNode for Lfo {
         self.last_gate = 0.0;
         self.since_gate = u32::MAX;
         self.depth = 1.0;
+        self.last_gain = None;
     }
 
     fn runs_on(&self) -> bool {

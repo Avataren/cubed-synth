@@ -3,7 +3,6 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use cubed_midi::channel::curve;
 use cubed_midi::sequence::PatchUse;
 use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
 
@@ -272,6 +271,7 @@ impl MidiSynth {
                     vibrato: planned.vibrato,
                     wheel: planned.wheel,
                     pan: planned.pan,
+                    patch_gain: true,
                     seed: options.seed.wrapping_add(i as u64),
                 },
                 &pace,
@@ -878,18 +878,13 @@ impl MidiSynth {
     }
 }
 
-/// The level a velocity plays at.
-fn level(playing: &Playing, velocity: u8) -> f32 {
-    playing.gain * curve(velocity).powf(playing.dynamics)
-}
-
 impl Melodic {
     fn note(&self, key: u8, velocity: u8) -> NoteStart {
         NoteStart {
             key,
             note: key as f32 + self.transpose,
-            velocity,
-            level: level(&self.playing, velocity),
+            velocity: velocity as f32 / 127.0,
+            level: self.playing.level(velocity),
             glide: 0.0,
             glide_frames: 1.0,
             one_shot: self.playing.one_shot,
@@ -897,6 +892,7 @@ impl Melodic {
             per_key: PER_KEY,
             gate: HELD,
             preview: false,
+            live: false,
         }
     }
 }
@@ -906,8 +902,8 @@ impl Hit {
         NoteStart {
             key,
             note: self.note,
-            velocity,
-            level: level(&self.playing, velocity),
+            velocity: velocity as f32 / 127.0,
+            level: self.playing.level(velocity),
             glide: 0.0,
             glide_frames: 1.0,
             one_shot: self.playing.one_shot,
@@ -915,6 +911,7 @@ impl Hit {
             per_key: self.playing.polyphony,
             gate: HELD,
             preview: false,
+            live: false,
         }
     }
 }

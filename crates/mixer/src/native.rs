@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
@@ -19,6 +19,32 @@ use crate::{
 
 /// The callback renders at most this many frames between ring checks.
 const CHUNK: usize = 1024;
+
+/// How long the device's delay is averaged over, in seconds: on a device that asks in uneven steps it
+/// moves from callback to callback.
+const LATENCY_SECONDS: f32 = 0.5;
+/// A delay beyond this is a device's mistake, not a delay.
+const LATENCY_MAX: Duration = Duration::from_secs(5);
+
+/// The delay a callback's time stamps tell, in seconds: from the callback until what it writes is
+/// heard. `None` for a device that does not know (both stamps the same, or the wrong way round).
+fn told_latency(info: &cpal::OutputCallbackInfo) -> Option<f32> {
+    let stamps = info.timestamp();
+    stamps
+        .playback
+        .checked_duration_since(stamps.callback)
+        .filter(|delay| !delay.is_zero() && *delay < LATENCY_MAX)
+        .map(|delay| delay.as_secs_f32())
+}
+
+/// The averaged delay after a callback of `seconds` that told `told`; the first is taken as it is.
+fn averaged_latency(average: f32, told: Option<f32>, seconds: f32) -> f32 {
+    match told {
+        None => average,
+        Some(told) if average == 0.0 => told,
+        Some(told) => average + (told - average) * (seconds / LATENCY_SECONDS).min(1.0),
+    }
+}
 
 /// Sizes for [`NativeHost::open`], and what to ask the device for.
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +106,29 @@ pub struct HostStatus {
     pub failed: bool,
 }
 
+/// The audio thread's work since the stream began. Two readings give the load between them
+/// ([`load_since`](HostWork::load_since)), which one callback's time ([`HostStatus::load`]) is too
+/// restless for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HostWork {
+    /// Frames rendered.
+    pub frames: u64,
+    /// Time spent rendering them.
+    pub busy_ns: u64,
+    /// Callbacks that took longer than the audio they rendered: sound was lost, or nearly.
+    pub late: u64,
+}
+
+impl HostWork {
+    /// The share of its time the audio thread was busy since `earlier` (1 = all of it). `None` if
+    /// nothing was rendered in between, or `earlier` is another stream's.
+    pub fn load_since(&self, earlier: &HostWork, sample_rate: u32) -> Option<f32> {
+        let frames = self.frames.checked_sub(earlier.frames).filter(|&n| n > 0)?;
+        let busy = self.busy_ns.checked_sub(earlier.busy_ns)?;
+        Some((busy as f64 * 1e-9 * f64::from(sample_rate) / frames as f64) as f32)
+    }
+}
+
 enum Back {
     Event(Event),
     Returned(Returned),
@@ -92,8 +141,13 @@ struct Shared {
     /// (f32 bits).
     meters: Box<[AtomicU32]>,
     callback_frames: AtomicU32,
+    /// The device's delay in seconds (f32 bits), 0 until it has told one.
+    latency: AtomicU32,
     callback_ns: AtomicU64,
     callback_max_ns: AtomicU64,
+    /// See [`HostWork`]; written by the callback alone.
+    busy_ns: AtomicU64,
+    late: AtomicU64,
     rejected_commands: AtomicU64,
     dropped_events: AtomicU64,
     freed_on_audio_thread: AtomicU64,
@@ -112,8 +166,11 @@ impl Shared {
                 .map(|_| AtomicU32::new(0))
                 .collect(),
             callback_frames: AtomicU32::new(0),
+            latency: AtomicU32::new(0),
             callback_ns: AtomicU64::new(0),
             callback_max_ns: AtomicU64::new(0),
+            busy_ns: AtomicU64::new(0),
+            late: AtomicU64::new(0),
             rejected_commands: AtomicU64::new(0),
             dropped_events: AtomicU64::new(0),
             freed_on_audio_thread: AtomicU64::new(0),
@@ -132,19 +189,31 @@ struct Callback {
     left: Vec<f32>,
     right: Vec<f32>,
     channels: usize,
+    sample_rate: f32,
+    /// The device's delay in seconds (`averaged_latency`), 0 until it has told one.
+    latency: f32,
     /// Released objects the full return ring could not take, kept for the
     /// next callback instead of being freed here.
     lost: u64,
 }
 
 impl Callback {
-    fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T]) {
+    fn fill<T: SizedSample + FromSample<f32>>(
+        &mut self,
+        data: &mut [T],
+        info: &cpal::OutputCallbackInfo,
+    ) {
         let started = Instant::now();
         while let Ok(command) = self.commands.pop() {
             self.mixer.apply(command);
         }
         let channels = self.channels.max(1);
         let frames = data.len() / channels;
+        let seconds = frames as f32 / self.sample_rate;
+        // The first callback finds the device empty: what it tells is not the delay to come.
+        if self.mixer.frame() > 0 {
+            self.latency = averaged_latency(self.latency, told_latency(info), seconds);
+        }
         let mut done = 0;
         while done < frames {
             let n = (frames - done).min(CHUNK);
@@ -218,8 +287,15 @@ impl Callback {
         shared
             .callback_frames
             .store(frames as u32, Ordering::Relaxed);
+        shared
+            .latency
+            .store(self.latency.to_bits(), Ordering::Relaxed);
         shared.callback_ns.store(elapsed, Ordering::Relaxed);
         shared.callback_max_ns.fetch_max(elapsed, Ordering::Relaxed);
+        shared.busy_ns.fetch_add(elapsed, Ordering::Relaxed);
+        if elapsed as f64 * 1e-9 * f64::from(self.mixer.config().sample_rate) > frames as f64 {
+            shared.late.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -413,6 +489,8 @@ impl NativeHost {
             left: vec![0.0; CHUNK],
             right: vec![0.0; CHUNK],
             channels: channels as usize,
+            sample_rate: sample_rate as f32,
+            latency: 0.0,
             lost: 0,
         };
         let errors = shared.clone();
@@ -429,25 +507,25 @@ impl NativeHost {
         let stream = match format {
             cpal::SampleFormat::F32 => device.build_output_stream(
                 stream_config,
-                move |data: &mut [f32], _: &cpal::OutputCallbackInfo| callback.fill(data),
+                move |data: &mut [f32], info: &cpal::OutputCallbackInfo| callback.fill(data, info),
                 on_error,
                 None,
             ),
             cpal::SampleFormat::I16 => device.build_output_stream(
                 stream_config,
-                move |data: &mut [i16], _: &cpal::OutputCallbackInfo| callback.fill(data),
+                move |data: &mut [i16], info: &cpal::OutputCallbackInfo| callback.fill(data, info),
                 on_error,
                 None,
             ),
             cpal::SampleFormat::U16 => device.build_output_stream(
                 stream_config,
-                move |data: &mut [u16], _: &cpal::OutputCallbackInfo| callback.fill(data),
+                move |data: &mut [u16], info: &cpal::OutputCallbackInfo| callback.fill(data, info),
                 on_error,
                 None,
             ),
             cpal::SampleFormat::I32 => device.build_output_stream(
                 stream_config,
-                move |data: &mut [i32], _: &cpal::OutputCallbackInfo| callback.fill(data),
+                move |data: &mut [i32], info: &cpal::OutputCallbackInfo| callback.fill(data, info),
                 on_error,
                 None,
             ),
@@ -512,6 +590,24 @@ impl NativeHost {
                 Back::Returned(other) => drop(other),
             }
         }
+    }
+
+    /// The output's delay in seconds: from the moment the device asks for a block until the block's
+    /// first frame is heard. What the device tells with each callback, averaged over half a second; for
+    /// one that tells nothing, one buffer. `None` before the first callback.
+    pub fn output_latency(&self) -> Option<f64> {
+        let told = f32::from_bits(self.shared.latency.load(Ordering::Relaxed));
+        if told > 0.0 {
+            return Some(f64::from(told));
+        }
+        let frames = self.shared.callback_frames.load(Ordering::Relaxed);
+        (frames > 0).then(|| f64::from(frames) / f64::from(self.sample_rate.max(1)))
+    }
+
+    /// How long the blocks are that the device asks for, in seconds; 0 before the first.
+    pub fn block_seconds(&self) -> f64 {
+        let frames = self.shared.callback_frames.load(Ordering::Relaxed);
+        f64::from(frames) / f64::from(self.sample_rate.max(1))
     }
 
     /// Frames rendered so far.
@@ -583,6 +679,16 @@ impl NativeHost {
         }
     }
 
+    /// The audio thread's work so far; costs three loads.
+    pub fn work(&self) -> HostWork {
+        let s = &self.shared;
+        HostWork {
+            frames: s.frame.load(Ordering::Relaxed),
+            busy_ns: s.busy_ns.load(Ordering::Relaxed),
+            late: s.late.load(Ordering::Relaxed),
+        }
+    }
+
     pub fn failed(&self) -> bool {
         self.shared.failed.load(Ordering::Relaxed)
     }
@@ -603,6 +709,43 @@ impl Analysis for NativeHost {
 
     fn levels(&self, bus: BusId) -> Option<BusMeter> {
         self.meter(bus)
+    }
+}
+
+#[cfg(test)]
+mod latency_tests {
+    use super::*;
+    use cpal::{OutputCallbackInfo, OutputStreamTimestamp, StreamInstant};
+
+    fn told(callback_ms: u64, playback_ms: u64) -> Option<f32> {
+        told_latency(&OutputCallbackInfo::new(OutputStreamTimestamp {
+            callback: StreamInstant::from_millis(callback_ms),
+            playback: StreamInstant::from_millis(playback_ms),
+        }))
+    }
+
+    #[test]
+    fn a_devices_delay_is_the_time_between_its_stamps() {
+        assert_eq!(told(1000, 1021), Some(0.021));
+        // Unknown: the same instant, one before the callback, one that cannot be.
+        assert_eq!(told(1000, 1000), None);
+        assert_eq!(told(1000, 990), None);
+        assert_eq!(told(1000, 7000), None);
+    }
+
+    #[test]
+    fn the_delay_settles_on_the_middle_of_what_the_device_tells() {
+        // The first figure counts at once; a device that tells nothing changes nothing.
+        let mut average = averaged_latency(0.0, Some(0.020), 0.01);
+        assert_eq!(average, 0.020);
+        assert_eq!(averaged_latency(average, None, 0.01), 0.020);
+        // Two seconds of 10 ms callbacks that swing between 20 and 30 ms.
+        for i in 0..200 {
+            average = averaged_latency(average, Some(0.020 + 0.010 * (i % 2) as f32), 0.01);
+        }
+        assert!((average - 0.025).abs() < 0.001, "{average}");
+        // A callback longer than the average takes over, never past it.
+        assert_eq!(averaged_latency(average, Some(0.040), 2.0), 0.040);
     }
 }
 
@@ -658,5 +801,24 @@ mod config_tests {
             buffer_for(Some(0), &range),
             cpal::BufferSize::Default
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_load_is_the_time_spent_between_two_readings() {
+        let at = |frames, busy_ns| HostWork {
+            frames,
+            busy_ns,
+            late: 0,
+        };
+        // A quarter of a second of audio that took 50 ms.
+        let (a, b) = (at(48_000, 900_000_000), at(60_000, 950_000_000));
+        assert!((b.load_since(&a, 48_000).unwrap() - 0.2).abs() < 1e-6);
+        assert_eq!(a.load_since(&a, 48_000), None, "nothing rendered");
+        assert_eq!(a.load_since(&b, 48_000), None, "a stream opened again");
     }
 }

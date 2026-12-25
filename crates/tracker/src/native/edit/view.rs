@@ -479,20 +479,27 @@ pub struct ClearMask {
     pub volume: bool,
     pub effect: bool,
     pub effect2: bool,
+    /// The clip's notes that start in the rows.
+    pub clip: bool,
+    /// The lanes' points in the rows.
+    pub lanes: bool,
 }
 
 impl ClearMask {
+    /// The cells and the clip. (Lanes stay unless they are named.)
     pub const ALL: ClearMask = ClearMask {
         note: true,
         instrument: true,
         volume: true,
         effect: true,
         effect2: true,
+        clip: true,
+        lanes: false,
     };
 
     /// From a list of column names (`note`, `instrument`, `volume`, `effect`,
     /// `effect2`; `param` and `param2` alias their effect, `macro` and
-    /// `macro2` too).
+    /// `macro2` too), `clip` and `lanes`.
     pub fn from_names(names: &[&str]) -> Res<ClearMask> {
         let mut m = ClearMask {
             note: false,
@@ -500,6 +507,8 @@ impl ClearMask {
             volume: false,
             effect: false,
             effect2: false,
+            clip: false,
+            lanes: false,
         };
         for n in names {
             match *n {
@@ -508,9 +517,11 @@ impl ClearMask {
                 "volume" => m.volume = true,
                 "effect" | "param" | "macro" => m.effect = true,
                 "effect2" | "param2" | "macro2" => m.effect2 = true,
+                "clip" => m.clip = true,
+                "lanes" => m.lanes = true,
                 other => {
                     return Err(format!(
-                        "'{other}' is not a column (note, instrument, volume, effect, effect2)"
+                        "'{other}' is not a column (note, instrument, volume, effect, effect2, clip, lanes)"
                     ))
                 }
             }
@@ -538,6 +549,12 @@ pub struct Pasted {
     pub channels: usize,
     /// Part of the clip fell outside the pattern and was left out.
     pub clipped: bool,
+    /// Notes put into clips, or made cells of, or read from cells into a clip.
+    pub notes: usize,
+    /// Notes whose start moved to a row.
+    pub moved: usize,
+    /// Notes and lanes that found no place.
+    pub dropped: usize,
 }
 
 /// The fields of one cell an edit changes (`None` leaves a column alone).
@@ -693,7 +710,9 @@ impl NativeDoc {
     }
 
     /// The patterns: `{"patterns": [{"pattern", "id", "name", "rows", "tracks",
-    /// "entries"}]}`.
+    /// "entries", "clips", "lanes", "rows_per_beat", "rows_per_bar", "own_meter",
+    /// "rev"}]}`: the meter is the pattern's, its own or the song's; `rev` moves with
+    /// every change of the pattern.
     pub fn patterns(&self) -> Value {
         json!({"patterns": self.song.patterns.iter().enumerate().map(|(i, p)| json!({
             "pattern": i,
@@ -702,11 +721,18 @@ impl NativeDoc {
             "rows": p.rows,
             "tracks": p.tracks.len(),
             "entries": p.tracks.iter().map(|t| t.entries.len()).sum::<usize>(),
+            "clips": p.tracks.iter().filter(|t| t.clip.is_some()).count(),
+            "lanes": p.tracks.iter().filter_map(|t| t.lanes.as_ref()).map(|l| l.list.len()).sum::<usize>(),
+            "rows_per_beat": self.song.meter(i).rows_per_beat,
+            "rows_per_bar": self.song.meter(i).rows_per_bar,
+            "own_meter": p.meter.is_some(),
+            "rev": self.pattern_revs[i],
         })).collect::<Vec<_>>()})
     }
 
     /// The tracks of a pattern: `{"pattern", "tracks": [{"track", "id", "name",
-    /// "color"}]}`.
+    /// "color", "kind" ("clip", "cells", "empty"), "instrument" (the clip's), "notes"
+    /// (in the clip), "lanes"}]}`.
     pub fn track_info(&self, pattern: usize) -> Res<Value> {
         let p = self.pattern_ref(pattern)?;
         Ok(
@@ -715,6 +741,16 @@ impl NativeDoc {
             "id": t.id,
             "name": t.name,
             "color": t.color,
+            "kind": if t.clip.is_some() {
+                "clip"
+            } else if self.track_is_empty(pattern, i) {
+                "empty"
+            } else {
+                "cells"
+            },
+            "instrument": t.clip.as_ref().map(|c| c.instrument),
+            "notes": t.clip.as_ref().map_or(0, |c| c.notes.len()),
+            "lanes": t.lanes.as_ref().map_or(0, |l| l.list.len()),
         })).collect::<Vec<_>>()}),
         )
     }

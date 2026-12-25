@@ -6,11 +6,14 @@
 // outputChannelCount: [2]})` and talk to its port.
 //
 // From the page, in order (messages before 'ready' are queued):
-//   {type: 'init', wasm: ArrayBuffer, maxVoices, maxBuses, maxClips, seedLo, seedHi, tapHz?, songHz?}
+//   {type: 'init', wasm: ArrayBuffer, maxVoices, maxBuses, maxClips, seedLo, seedHi, tapHz?, songHz?, offline?}
+//    `offline`: the context is an OfflineAudioContext, which renders as fast as it can. There is no clock to fall
+//    behind there, so no message waits after a long build (LONG_BUILD_MS).
 //   {type: 'commands', bytes: ArrayBuffer}  cubed_mixer::wire commands
 //   {type: 'clip', id, sampleRate, left: Float32Array, right?: Float32Array}
 //   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native synth song, a .cmod, 7 MIDI file, 8 MIDI synth), bytes: ArrayBuffer,
-//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, extraSlots?}  prepares source
+//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, extraSlots?, armed?,
+//    engineLimit?, noteLimit?}  prepares source
 //    slot `source` for a PlaySource command; separation (0-1) is a module's stereo width; sidModel
 //    (0 the song's own, 1 6581, 2 8580) and sidRevision (0 the default 6581, R3; 1 gt, 2 r2, 3 r3, 4 r4,
 //    5 r4ar) the chip a SID song or PSID tune plays on (kept for the songs after, until a message
@@ -29,7 +32,10 @@
 //    `extraSlots` (a native song only: an array of 1-based instrument slots, 1-130) builds an engine for
 //    each of those slots as well as for the instruments the cells use, so a note of an instrument no cell
 //    names can be previewed (`SongControl::PreviewOn`); without it that preview is silent. It is used by
-//    this message only; a preview of a slot the song was not built with needs a new 'song' message.
+//    this message only; a preview of a slot the song was not built with needs a 'songUpdate'. `armed`
+//    ([[track from 0, slot from 1], ...]) builds an engine for keys on those tracks (wire tag 36), and
+//    `engineLimit` and `noteLimit` say how much the song may ask for (0 or left out: the build's own, 96
+//    engines and 48 notes).
 //    A MIDI file (7: .mid, .kar, .rmi) is a song like the others: a channel is a MIDI channel, an order a
 //    bar, a row a sixteenth of it. It is built here as well, one synth engine for each program and drum
 //    it uses. Format 8 is no song but a MIDI synth to play: `bytes` is JSON (UTF-8), the sounds to build,
@@ -37,6 +43,17 @@
 //    "keys": [36, 38, 42]}]} (channels from 0; `bank` and a kit's `program` and `keys` can be left out:
 //    without `keys` it builds every drum). It plays the MIDI messages it is sent, wire tag 34: 12 bytes, the
 //    tag, the voice id (u64) and the message's three bytes.
+//   {type: 'songUpdate', source, voice, bytes: ArrayBuffer, armed?, extraSlots?, heard?, turned?}  a native song
+//    that was opened `stopped` and plays on `voice`, after an edit no command carries (a pattern, the
+//    order list, a track, an instrument that has no engine yet): the whole song again, but each patch
+//    that an earlier message had may be a number (`cubed_mixer::songs::PatchShelf`). The player is
+//    brought to it, and what sounds goes on. `heard` ([slot, ...]) names the instruments whose patch
+//    differs only by parameters the song was told as they changed (wire tag 33), and `turned` those that got
+//    another patch after they were told some: they are built anew, whatever the patch. Answered by a
+//    'songUpdate'; one synth engine at most is built in this message, if one is needed, and one more in each
+//   {type: 'songStep', source, all?}  which is to be sent, one at a time, until the answer says none is left.
+//    `all` builds everything at once: for a page that is about to seek to a place the update brings.
+//    (Notes, lanes, strips and keys are 'commands': wire tags 35 and 36.)
 //   {type: 'effect', bus, slot, kind (EffectKind index; -1 empties the slot),
 //    params: Float32Array}  the effect's parameters in the order of
 //    `EffectKind::params()`, as many as cw_effect_param_count() (52 since the equaliser,
@@ -70,7 +87,13 @@
 // To the page:
 //   {type: 'ready'}
 //   {type: 'song', source, ok, error?}  after each 'song' or 'synth' message
+//   {type: 'songUpdate', source, ok, left, done, error?}  after each 'songUpdate' and 'songStep': how
+//    many steps are left at least. `done`: the song is as the update has it, and what is left only gets
+//    engines back that were replaced, 50 ms later. `ok` false with `left` 0: the song is as it was. An
+//    `error` with `ok` true: an engine could not be built, and its notes are silent; the rest is done.
 //   {type: 'telemetry', frame, voices, rejected, badBatches,
+//    load, dropouts,  the share of its time this thread was busy (1: all of it) in the last quarter
+//    of a second, and how often sound was lost since the start
 //    events: ArrayBuffer (wire events), meters: Float32Array (5 per bus)}
 //   {type: 'swap', phase: 'started' | 'failed' | 'done' | 'cancelled', error?, old?,
 //    new?, frame?}  'started' (the synth is built, warming begins) or 'failed' answers
@@ -108,6 +131,83 @@ const METER_FIELDS = 5;
 const TAP_FRAMES = 2048;
 const TAP_HZ = 40;
 const SONG_HZ = 60;
+// A song, a synth or an engine of a song that is edited is built on this thread, which renders nothing
+// meanwhile. If that took this long (ms), the browser may run the quanta it missed in one go and drop what
+// they make: the messages after it (the song's Play) wait until a stretch of quanta came at the clock's pace.
+const LONG_BUILD_MS = 6;
+// An edited song that took this long to read (ms) has the first engine it needs built by the next message.
+const READ_MS = 2;
+const BUILDS = new Set(['song', 'synth', 'songUpdate', 'songStep']);
+const SETTLE_BLOCKS = 12;
+const SETTLE_TRIES = 25;
+// The load is measured over this many quanta (about a quarter of a second at 48 kHz). The clock may count whole
+// milliseconds only; over that many quanta the rounding evens out to a percent or two.
+const LOAD_BLOCKS = 94;
+// Quanta come in bursts (a device buffer at a time), so how far the wall clock is ahead of the audio swings all the time,
+// by about a burst. A thread that was held up swings further: sound was lost, whether the browser leaves it out or renders
+// it afterwards all at once. This many ms (or another burst, if that is more) over the usual swing is a dropout; more than
+// `PAUSE_MS` is none: the context was suspended, or the computer asleep.
+const DROPOUT_MS = 25;
+const PAUSE_MS = 2000;
+const USUAL_OF = 8;
+
+const clock = typeof performance === 'object' && performance?.now ? () => performance.now() : () => Date.now();
+
+/** How much of its time the audio thread is busy (1: all of it), and how often sound was lost. */
+class LoadMeter {
+  constructor() {
+    this.load = 0;
+    this.dropouts = 0;
+    this.busy = 0;
+    this.blocks = 0;
+    // The audio rendered so far (ms); how far the wall clock was ahead of it: last, and the least and the most in this
+    // measurement; the swings of the last measurements, and whether the last one was a dropout (its end may reach into this).
+    this.audio = 0;
+    this.last = NaN;
+    this.least = Infinity;
+    this.most = -Infinity;
+    this.swings = new Float64Array(USUAL_OF).fill(Infinity);
+    this.turn = 0;
+    this.lost = false;
+    // Whether anything sounded in this measurement, and in the last: a gap in silence is no dropout.
+    this.sounds = false;
+    this.sounded = false;
+  }
+
+  /** A message was handled since `from`: work too (a song's build is one, and the sound waits for it). */
+  worked(from) {
+    this.busy += clock() - from;
+  }
+
+  /** A quantum was rendered since `from`: `left` is its left channel. */
+  rendered(from, left) {
+    const now = clock();
+    const frames = left.length;
+    for (let i = 0; i < frames && !this.sounds; i += 16) this.sounds = Math.abs(left[i]) > 1e-4;
+    const length = (frames * 1000) / sampleRate;
+    this.busy += now - from;
+    this.audio += length;
+    this.last = now - this.audio;
+    this.least = Math.min(this.least, this.last);
+    this.most = Math.max(this.most, this.last);
+    this.blocks += 1;
+    if (this.blocks < LOAD_BLOCKS) return;
+    const swing = this.most - this.least;
+    const usual = this.swings.reduce((a, b) => Math.min(a, b));
+    const lost = swing > usual + Math.max(DROPOUT_MS, usual) && swing < PAUSE_MS;
+    if (lost && !this.lost && (this.sounds || this.sounded)) this.dropouts += 1;
+    this.lost = lost;
+    this.sounded = this.sounds;
+    this.sounds = false;
+    this.swings[this.turn] = swing;
+    this.turn = (this.turn + 1) % USUAL_OF;
+    this.load = this.busy / (this.blocks * length);
+    this.busy = 0;
+    this.blocks = 0;
+    this.least = this.last;
+    this.most = this.last;
+  }
+}
 
 class CubedMixerProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -119,6 +219,9 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     this.songsOn = false;
     this.warming = false;
     this.quiet = false;
+    this.settling = null;
+    this.offline = false;
+    this.meter = new LoadMeter();
     this.tapEvery = 1;
     this.songEvery = 1;
     this.port.onmessage = (event) => this.receive(event.data);
@@ -149,6 +252,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         message.seedHi >>> 0,
       );
       this.exports = x;
+      this.offline = !!message.offline;
       // Taps go out about `tapHz` times a second (a render quantum is 128 frames).
       this.tapEvery = Math.max(1, Math.round(sampleRate / 128 / (message.tapHz > 0 ? message.tapHz : TAP_HZ)));
       this.songEvery = Math.max(1, Math.round(sampleRate / 128 / (message.songHz > 0 ? message.songHz : SONG_HZ)));
@@ -160,9 +264,42 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     }
   }
 
+  handle(message) {
+    const from = clock();
+    this.receiveInOrder(message);
+    this.meter.worked(from);
+  }
+
+  receiveInOrder(message) {
+    if (this.settling) {
+      this.settling.held.push(message);
+      return;
+    }
+    const started = Date.now();
+    this.apply(message);
+    if (!this.offline && BUILDS.has(message.type) && Date.now() - started >= LONG_BUILD_MS) {
+      this.settling = { held: [], blocks: 0, tries: 0, from: 0 };
+    }
+  }
+
+  // Called each quantum while messages wait after a long build (LONG_BUILD_MS).
+  settle() {
+    const s = this.settling;
+    if (s.blocks === 0) s.from = Date.now();
+    if (s.blocks++ < SETTLE_BLOCKS) return;
+    const paced = Date.now() - s.from >= (0.6 * SETTLE_BLOCKS * 128 * 1000) / sampleRate;
+    if (!paced && ++s.tries < SETTLE_TRIES) {
+      s.blocks = 0;
+      return;
+    }
+    this.settling = null;
+    // Another build among them starts the wait again, for what follows it.
+    for (const message of s.held) this.receiveInOrder(message);
+  }
+
   // Memory can grow on any call that allocates, which detaches old views,
   // so every view is made right before it is used.
-  handle(message) {
+  apply(message) {
     const x = this.exports;
     try {
       if (message.type === 'commands') {
@@ -198,6 +335,10 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
             if (typeof slot === 'number') x.cw_prepare_extra_slot(slot >>> 0);
           }
         }
+        if (message.format === 6 && x.cw_song_limits) {
+          for (const [track, slot] of message.armed ?? []) x.cw_prepare_armed(track >>> 0, slot >>> 0);
+          x.cw_song_limits((message.engineLimit ?? 0) >>> 0, (message.noteLimit ?? 0) >>> 0);
+        }
         // The formats that can be put under live control: AHX/HVL, A2M, SID, MOD, S3M, XM, the native synth song, MIDI files and the MIDI synth (all of them).
         const module = message.format <= 8;
         let ok;
@@ -226,6 +367,34 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         const reply = { type: 'song', source: message.source, ok };
         if (!ok) {
           // No TextDecoder in a worklet scope; the reason is ASCII.
+          const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
+          reply.error = String.fromCharCode(...why);
+        }
+        this.port.postMessage(reply);
+      } else if (message.type === 'songUpdate' || message.type === 'songStep') {
+        const started = Date.now();
+        let ok = true;
+        if (message.type === 'songUpdate') {
+          const bytes = new Uint8Array(message.bytes);
+          const at = x.cw_file_buffer(bytes.length);
+          new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+          for (const [track, slot] of message.armed ?? []) x.cw_prepare_armed(track >>> 0, slot >>> 0);
+          for (const slot of message.extraSlots ?? []) x.cw_prepare_extra_slot(slot >>> 0);
+          for (const slot of message.heard ?? []) x.cw_prepare_heard(slot >>> 0);
+          for (const slot of message.turned ?? []) x.cw_prepare_turned(slot >>> 0);
+          ok = x.cw_song_update(message.source >>> 0, message.voice) === 1;
+        }
+        // (A long song took its time to read: what it needs is for the next messages.)
+        const later = ok && message.type === 'songUpdate' && Date.now() - started >= READ_MS;
+        let left = later ? 1 : 0;
+        let done = !later;
+        while (ok && !later) {
+          left = x.cw_song_step(message.source >>> 0);
+          done = left === 0 || x.cw_song_updated(message.source >>> 0) === 1;
+          if (done || !message.all) break;
+        }
+        const reply = { type: 'songUpdate', source: message.source, ok, left, done };
+        if (x.cw_error_len() > 0) {
           const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
           reply.error = String.fromCharCode(...why);
         }
@@ -317,6 +486,14 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     if (!x || !out || out.length === 0) return true;
     const frames = out[0].length;
+    const from = clock();
+    this.render(x, out, frames);
+    this.meter.rendered(from, out[0]);
+    return true;
+  }
+
+  render(x, out, frames) {
+    if (this.settling) this.settle();
     if (this.warming) this.warm(x, frames);
     x.cw_process(frames);
     const memory = x.memory.buffer;
@@ -336,16 +513,17 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           voices: x.cw_voices(),
           rejected: x.cw_rejected(),
           badBatches: x.cw_bad_batches(),
+          load: this.meter.load,
+          dropouts: this.meter.dropouts,
           events: events.buffer,
           meters,
         },
         [events.buffer, meters.buffer],
       );
     }
-    if (this.quiet) return true;
+    if (this.quiet) return;
     if (this.tapsOn && this.blocks % this.tapEvery === 0) this.postTaps(x);
     if (this.songsOn && this.blocks % this.songEvery === 0) this.postSongs(x);
-    return true;
   }
 
   // A pending swap's slice of warm-up, ahead of the quantum; tells the page how

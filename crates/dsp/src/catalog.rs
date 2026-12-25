@@ -1347,6 +1347,116 @@ pub fn param_index(type_name: &str, key: &str) -> Option<usize> {
     node_spec(type_name)?.param_index(key)
 }
 
+/// How a lane of a song moves a parameter while notes play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Automation {
+    /// A number that takes any value on the way: a lane may draw lines and curves.
+    Smooth,
+    /// A whole number, a switch or a choice: a lane holds one value until the next.
+    Step,
+}
+
+impl Automation {
+    pub fn name(self) -> &'static str {
+        match self {
+            Automation::Smooth => "smooth",
+            Automation::Step => "step",
+        }
+    }
+}
+
+/// Parameters that would click on a lane, or do nothing there, as a survey of every
+/// parameter found (`crates/dsp/tests/automation.rs`, which also checks the rest).
+const NOT_AUTOMATED: &[(&str, &[&str])] = &[
+    // Moving a loop's ends throws what plays into another place: a sampler's read
+    // position, an LFO's phase.
+    ("sampler", &["loopStart", "loopEnd"]),
+    (
+        "lfo",
+        &["phaseOffset", "phaseSpread", "loopStart", "loopEnd"],
+    ),
+    // It restarts the wave where the gate opens, in the middle of what still rings.
+    ("oscillator", &["hard_sync"]),
+    ("wavetable_oscillator", &["hard_sync"]),
+    // One number for a whole block: a stair.
+    ("global_velocity", &["sensitivity", "randomize"]),
+    // It retunes the filter's comb in one step.
+    ("filter", &["keytracking"]),
+    // What has a body that rings, or tables of its own for a pitch, answers a jump of
+    // its tuning with a burst. (The cents are fine.)
+    ("string", &["detune_oct", "detune_semi"]),
+    ("modal", &["detune_oct", "detune_semi"]),
+    ("blown_bowed", &["detune_oct", "detune_semi", "body"]),
+    ("spectral_pad", &["detune_oct", "detune_semi"]),
+    ("percussion", &["detune_oct"]),
+    ("harmonic", &["detune_oct"]),
+    // How a patch from before the parameter is played: nothing to hear in a song.
+    ("freeverb", &["rate_free"]),
+];
+
+/// How the parameter `spec` of the node type `type_name` can be automated; `None`
+/// if it cannot: its change builds something, or clicks, or is only clean with a dip
+/// of the output around it, which a lane would repeat at every step. The patch's own
+/// parameters are no node's: a song's lanes have the volume and the macros for them.
+pub fn automation(type_name: &str, spec: &ParamSpec) -> Option<Automation> {
+    let excluded = NOT_AUTOMATED
+        .iter()
+        .any(|(node, keys)| *node == type_name && keys.contains(&spec.key));
+    if spec.rebuild || excluded || node_spec(type_name).is_none() {
+        return None;
+    }
+    let effect = effect_spec(type_name).is_some();
+    match spec.kind {
+        ParamKind::Float => Some(Automation::Smooth),
+        _ if spec.glides
+            || is_direct(spec.key)
+            || (effect && is_smooth_effect(type_name, spec.key)) =>
+        {
+            Some(Automation::Step)
+        }
+        _ => None,
+    }
+}
+
+/// The farthest a smooth parameter may be moved in one block of 128 frames while it
+/// is automated, as a fraction of its range (along its curve: the
+/// [`position`](ParamSpec::position)): a jump over the whole range takes 27 blocks,
+/// 71 ms at 48 kHz.
+pub const AUTOMATION_SPEED: f32 = 0.0375;
+
+/// [`AUTOMATION_SPEED`], or less for a parameter that needs it: the time of a delay
+/// line, which bends the pitch of what is in it as it moves.
+pub fn automation_speed(type_name: &str, spec: &ParamSpec) -> f32 {
+    if is_delay_time(spec.key) || (type_name, spec.key) == ("tape_delay", "time") {
+        AUTOMATION_SPEED / 4.0
+    } else {
+        AUTOMATION_SPEED
+    }
+}
+
+/// A delay line's time: a step in it jumps the read position, so it glides
+/// slowly however far it goes.
+pub(crate) fn is_delay_time(key: &str) -> bool {
+    matches!(key, "baseDelayMs" | "delayMs" | "depthMs")
+}
+
+/// Parameters that cannot click, applied at once: the pitch offsets (the phase
+/// goes on) and sync.
+pub(crate) fn is_direct(key: &str) -> bool {
+    matches!(key, "detune_oct" | "detune_semi" | "hard_sync")
+}
+
+/// Whether an effect of the stack takes a change of this parameter smoothly by itself:
+/// these glide or crossfade inside, sample by sample, and the stack crossfades any
+/// effect that is switched on or off. The output goes on, and so does a tail.
+pub(crate) fn is_smooth_effect(type_name: &str, key: &str) -> bool {
+    let smooth = matches!(
+        type_name,
+        "chorus" | "delay" | "freeverb" | "convolver" | "compressor" | "limiter"
+    );
+    smooth || key == "active"
+}
+
 // ---------------------------------------------------------------------------
 // JSON
 
@@ -1365,7 +1475,7 @@ fn port_json(spec: &PortSpec, input: bool) -> Value {
     port
 }
 
-fn param_json(spec: &ParamSpec) -> Value {
+fn param_json(type_name: &str, spec: &ParamSpec) -> Value {
     let mut param = json!({
         "key": spec.key,
         "label": spec.label,
@@ -1398,6 +1508,9 @@ fn param_json(spec: &ParamSpec) -> Value {
     if spec.rebuild {
         param["rebuild"] = json!(true);
     }
+    if let Some(how) = automation(type_name, spec) {
+        param["automation"] = json!(how.name());
+    }
     param
 }
 
@@ -1412,7 +1525,11 @@ fn node_json(spec: &NodeSpec) -> Value {
         "deletable": spec.deletable,
         "inputs": spec.inputs.iter().map(|p| port_json(p, true)).collect::<Vec<_>>(),
         "outputs": spec.outputs.iter().map(|p| port_json(p, false)).collect::<Vec<_>>(),
-        "params": spec.params.iter().map(param_json).collect::<Vec<_>>(),
+        "params": spec
+            .params
+            .iter()
+            .map(|p| param_json(spec.type_name, p))
+            .collect::<Vec<_>>(),
     });
     if let Some(slot) = spec.slot {
         node["slot"] = json!(slot);
@@ -1440,9 +1557,9 @@ pub fn catalog_json() -> Value {
             .map(|p| json!({"id": *p as u32, "name": p.name()}))
             .collect::<Vec<_>>(),
         "patch": {
-            "params": PATCH_PARAMS.iter().map(param_json).collect::<Vec<_>>(),
+            "params": PATCH_PARAMS.iter().map(|p| param_json("", p)).collect::<Vec<_>>(),
             "macro_count": MACRO_COUNT,
-            "macro_value": param_json(&MACRO_VALUE),
+            "macro_value": param_json("", &MACRO_VALUE),
         },
     })
 }

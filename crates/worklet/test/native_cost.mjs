@@ -10,7 +10,11 @@
 //
 // With no files: the tracker's n56 fixture (2 instruments) and the worklet's demo (16 tracks on 6 instruments; two
 // of its patches carry wavetables). WASM=<file> measures another build of the module. SECONDS=<n> (default 15) is how
-// much of each song is rendered.
+// much of each song is rendered. EDITED=<file> is the (one) song after an edit: it is given to the song while that plays,
+// as the page does after an edit that needs an engine, and each message of that is a stall of the render callback, too.
+//   cargo run --release -p cubed-mixer --features songs --example clip_song -- song.cmod edited.cmod
+// writes such a pair, of twelve tracks of notes on an instrument each. (BUDGET=1 fails if that song takes over 500 ms to
+// build or 35 % of a quantum to play.)
 //
 // For each song, two things:
 //  * the 'song' message handler, which builds the song (one synth engine per instrument its cells use) on the audio
@@ -82,10 +86,16 @@ async function instance() {
   return p;
 }
 
+/** After a long build the processor holds messages back until its quanta come at the clock's pace: here they never do. */
+function settle(p) {
+  while (p.settling) p.process([], [[new Float32Array(128), new Float32Array(128)]]);
+}
+
 /** The 'song' message handler on `bytes`, in ms: the stall of the render callback. */
 function build(p, bytes, source) {
   const format = String.fromCharCode(...bytes.subarray(0, 4)) === 'MThd' ? 7 : 6;
   const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  settle(p);
   p.sent.length = 0;
   const start = performance.now();
   p.receive({ type: 'song', source, format, bytes: copy, subsong: 0, looped: true, stopped: true });
@@ -122,6 +132,7 @@ for (const file of files) {
   const q = await instance();
   build(q, bytes, 0);
   q.receive({ type: 'commands', bytes: new Uint8Array([...setBus(1, 0), ...playSource(5, 0, 1), ...songPlay(5)]).buffer });
+  settle(q);
   const out = [new Float32Array(128), new Float32Array(128)];
   const blocks = Math.floor((SECONDS * RATE) / 128);
   const times = new Float64Array(blocks);
@@ -138,6 +149,28 @@ for (const file of files) {
   console.log(`  render, next ${SECONDS - 1} s: mean ${us(mean(rest))} (${pct(mean(rest))}), 99th percentile ${us(percentile(rest, 0.99))} (${pct(percentile(rest, 0.99))}), worst ${us(Math.max(...rest))} (${pct(Math.max(...rest))}); peak sample ${peak.toFixed(2)}`);
   const worst = Array.from(times, (t, i) => [t, i]).slice(Math.floor(RATE / 128)).sort((a, b) => b[0] - a[0]).slice(0, 3);
   console.log(`  the worst blocks: ${worst.map(([t, i]) => `${us(t)} at ${((i * 128) / RATE).toFixed(2)} s`).join(', ')}`);
+  if (process.env.BUDGET && (median(colds) > 500 || mean(rest) > 0.35 * QUANTUM_US)) { console.log('  OVER THE BUDGET'); failed = true; }
+  if (process.env.EDITED) {
+    const edited = readFileSync(process.env.EDITED);
+    const messages = [];
+    const ask = (message) => {
+      settle(q);
+      q.sent.length = 0;
+      const start = performance.now();
+      q.receive(message);
+      messages.push(performance.now() - start);
+      return q.sent.find((m) => m.type === 'songUpdate') ?? { ok: false, error: 'no reply' };
+    };
+    let reply = ask({ type: 'songUpdate', source: 0, voice: 5, bytes: edited.buffer.slice(edited.byteOffset, edited.byteOffset + edited.byteLength) });
+    while (reply.ok && !reply.done) reply = ask({ type: 'songStep', source: 0 });
+    let silent = 0;
+    for (let i = 0; i < 2 * RATE / 128; i++) {
+      q.process([], [out]);
+      if (out[0].every((s) => s === 0)) silent++;
+    }
+    console.log(`  an edit of it as it plays (${edited.length} bytes): ${messages.map((ms) => ms.toFixed(1)).join(' + ')} ms of messages; ${silent} silent blocks in the 2 s after it`);
+    if (!reply.ok || silent > 0) { console.log(`  THE EDIT FAILED ${reply.error ?? ''}`); failed = true; }
+  }
   if (!(peak > 0.01)) { console.log('  NOTHING WAS HEARD'); failed = true; }
   const rejected = q.sent.filter((m) => m.type === 'telemetry').map((m) => m.badBatches + m.rejected);
   if (rejected.some((n) => n > 0)) { console.log('  the worklet rejected commands'); failed = true; }

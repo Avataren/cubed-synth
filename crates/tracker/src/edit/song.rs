@@ -263,7 +263,11 @@ impl ModuleDoc {
     /// A MOD's header has no speed or tempo: they are `Fxx` effects on the
     /// first row. Places (or replaces, or removes when it is the default) one.
     fn set_mod_start_effect(&mut self, tempo: bool, value: u8, default: u8) -> Res<()> {
-        let p = self.module.orders[0];
+        let Some(&p) = self.module.orders.first() else {
+            return Err(
+                "the song has no order to start at: put a pattern in the order list".into(),
+            );
+        };
         let pattern = &self.module.patterns[p];
         let class = |param: u8| {
             if tempo {

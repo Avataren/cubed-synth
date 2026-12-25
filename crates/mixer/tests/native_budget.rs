@@ -7,9 +7,9 @@
 //! 15 times slower. A debug build checks that the songs build, sound and stay finite, and prints what it measured.
 //!
 //! * mean time of a 128-frame block: under **50 %** of the block's own duration (2.667 ms at 48 kHz) for a
-//!   16-track, 6-engine song (measured on a Ryzen 9 5950X: the worklet's demo 18 %, the DAW's six instruments
-//!   23 %, six 8-voice reverb pads 28 %); under **70 %** for 32 engines (measured 35 %).
-//! * building: under **1 s** for 32 engines (measured 0.18 s).
+//!   16-track, 6-engine song (measured on a Ryzen 9 5950X: the worklet's demo 5 %, the DAW's six instruments
+//!   7 %, six 8-voice reverb pads 9 %); under **70 %** for 32 engines (measured 14 %).
+//! * building: under **1 s** for 32 engines (measured 0.02 s).
 //!
 //! The rule that keeps an engine awake while a gate is high is part of what this measures: see
 //! `a_held_note_keeps_its_engine_awake...` in `native_bank_audio.rs` for why it stays.

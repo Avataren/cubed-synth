@@ -655,8 +655,8 @@ impl Player {
     /// Speed and tempo as the last rows before `order`/`row` set them.
     fn apply_timing_for_start(&mut self, order: usize, row: usize) {
         let (mut speed, mut bpm) = (self.module.speed as u32, self.module.tempo as f64);
-        for index in 0..=order.min(self.module.orders.len().saturating_sub(1)) {
-            let Some(pattern) = self.module.patterns.get(self.module.orders[index]) else {
+        for (index, &pattern) in self.module.orders.iter().enumerate().take(order + 1) {
+            let Some(pattern) = self.module.patterns.get(pattern) else {
                 continue;
             };
             let limit = if index == order {
@@ -688,7 +688,8 @@ impl Player {
             return;
         }
         for index in 0..=order {
-            let Some(pattern) = self.module.patterns.get(self.module.orders[index]) else {
+            let pattern = self.module.orders.get(index);
+            let Some(pattern) = pattern.and_then(|&p| self.module.patterns.get(p)) else {
                 continue;
             };
             let limit = if index == order { row } else { pattern.rows() };

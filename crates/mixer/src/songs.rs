@@ -8,7 +8,8 @@
 //! plays them, one synth engine per instrument, voices handed out to the tracks as
 //! the DAW's song bank hands them out.
 //!
-//! MIDI files ([`open_midi`]) play on the synth of [`crate::midi`].
+//! MIDI files ([`open_midi`]) play on the synth of [`crate::midi`]. [`import_midi`] makes a
+//! native song of one, to edit, and [`export_midi`] a file of a native song.
 
 use std::sync::Arc;
 
@@ -24,9 +25,20 @@ use crate::source::{Source, SourceEvent};
 mod a2m;
 mod ahx;
 mod audition;
+mod midi_export;
+mod midi_import;
 mod native;
 mod native_bank;
+mod native_click;
+mod native_deck;
+mod native_engine;
+mod native_follow;
 mod native_lane;
+mod native_live;
+mod native_play;
+mod native_reach;
+mod native_rows;
+mod native_strips;
 mod player;
 mod psid;
 mod sid;
@@ -34,16 +46,33 @@ mod sid;
 pub use a2m::A2mPlayer;
 pub use ahx::AhxSongPlayer;
 pub use audition::OplAuditionSource;
+pub use midi_export::{export_midi, ExportOptions, ExportReport, Exported, Guessed, Shared};
+pub use midi_import::{
+    import_midi, import_midi_into, midi_notes, midi_song_info, ImportOptions, ImportReport,
+    Imported, Lost, MidiNotes, MidiSongInfo, MidiTrackInfo, Replaced,
+};
 pub use native::{
     native_warnings, open_native, open_native_bytes, open_native_with, NativeSongPlayer,
     LIVE_CELL_MAX_ORDER_ROWS,
 };
 pub use native_bank::{
     gate_lead_frames, lead_frames, ramp_anchor_frames, slots_to_build, used_slots, Allocation,
-    BankSink, BankSlot, LaneKind, NativeBuild, NoteRecord, Pool, VoiceBank, BLOCK as NATIVE_BLOCK,
-    MAX_VOICES as NATIVE_MAX_VOICES,
+    BankSink, BankSlot, CellEngine, LaneKind, NativeBuild, NoteRecord, Pool, VoiceBank,
+    BLOCK as NATIVE_BLOCK, MAX_VOICES as NATIVE_MAX_VOICES,
+};
+pub use native_engine::{EngineNeed, ParamLane, TrackEngine};
+pub use native_follow::{
+    PatchShelf, SongFollow, SongStep, SongUpdate, StepDone, FETCH_AFTER_SECONDS,
 };
 pub use native_lane::{Ev, Lane, Seg};
+pub use native_live::{LiveControl, SongData, SongProgram};
+pub use native_play::{
+    ClipPlay, LaneNodes, LanePlay, LaneTarget, LanesPlay, Needed, SongNeeds, SongPlay, Spot,
+    TrackPlay,
+};
+pub use native_reach::SongReach;
+pub use native_rows::{RowSpan, RowSpans, TICKS_PER_ROW};
+pub use native_strips::{CellPath, CellPaths, SongSends, StripUse, TrackStrips};
 pub use player::{PlayerSong, SongPlayer, CHUNK as PLAYER_CHUNK};
 pub use psid::PsidSongPlayer;
 pub use sid::SidPlayer;
@@ -687,6 +716,7 @@ impl From<cubed_tracker::Status> for SongStatus {
             frames: s.frames,
             version: s.version,
             voices: Default::default(),
+            count_in: 0,
         }
     }
 }

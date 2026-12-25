@@ -1,0 +1,111 @@
+//! One sound of the General MIDI bank without the rest of it: its entry and the patches that
+//! names, read as a bank of their own. Reading the whole bank takes some 50 ms in a browser,
+//! which a page that puts one instrument into a song would show as a frame that is late.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use serde_json::value::RawValue;
+use serde_json::{json, Map, Value};
+
+use super::bank::MidiBank;
+
+type Text = &'static RawValue;
+
+/// Where everything is in the bank's text. Nothing of it is read yet.
+struct Entries {
+    patches: HashMap<String, Text>,
+    /// With the number of each.
+    programs: Vec<(u64, Text)>,
+    kits: Vec<(u64, Text)>,
+}
+
+fn entries() -> Option<&'static Entries> {
+    static ENTRIES: OnceLock<Option<Entries>> = OnceLock::new();
+    ENTRIES.get_or_init(|| find().ok()).as_ref()
+}
+
+fn find() -> serde_json::Result<Entries> {
+    type Fields = HashMap<String, Text>;
+    let mut root: Fields = serde_json::from_str(MidiBank::GENERAL_MIDI)?;
+    let mut text = |key| root.remove(key).map_or("null", RawValue::get);
+    let numbered = |list: &'static str| -> serde_json::Result<Vec<(u64, Text)>> {
+        let list: Vec<Text> = serde_json::from_str(list)?;
+        let number = |entry: Text| {
+            let fields: Fields = serde_json::from_str(entry.get())?;
+            let program = fields.get("program").map_or("0", |n| n.get());
+            Ok((serde_json::from_str(program)?, entry))
+        };
+        list.into_iter().map(number).collect()
+    };
+    Ok(Entries {
+        patches: serde_json::from_str(text("patches"))?,
+        programs: numbered(text("programs"))?,
+        kits: numbered(text("kits"))?,
+    })
+}
+
+impl Entries {
+    /// A bank of these programs and kits, and the patches they name.
+    fn bank(&self, programs: Vec<Value>, kits: Vec<Value>) -> Option<MidiBank> {
+        let drums = kits.iter().filter_map(|k| k["keys"].as_array()).flatten();
+        let mut patches = Map::new();
+        for name in programs.iter().chain(drums) {
+            let name = name["patch"].as_str()?;
+            if !patches.contains_key(name) {
+                let patch = self.patches.get(name)?;
+                patches.insert(name.to_owned(), read(patch)?);
+            }
+        }
+        let bank = json!({"patches": patches, "programs": programs, "kits": kits});
+        MidiBank::read(&bank).ok()
+    }
+}
+
+fn read(text: Text) -> Option<Value> {
+    serde_json::from_str(text.get()).ok()
+}
+
+/// The sounds with a program number, of every bank.
+pub(super) fn programs(program: u8) -> Option<MidiBank> {
+    let all = entries()?;
+    let ours = all.programs.iter().filter(|(n, _)| *n == program as u64);
+    all.bank(ours.filter_map(|(_, text)| read(text)).collect(), vec![])
+}
+
+/// A drum kit, and the one it is made from.
+pub(super) fn kit(program: u8) -> Option<MidiBank> {
+    let all = entries()?;
+    let one = |program: u64| all.kits.iter().find(|(n, _)| *n == program);
+    let kit = read(one(program as u64)?.1)?;
+    let base = kit["base"].as_u64().and_then(one);
+    let mut kits: Vec<Value> = base.and_then(|(_, text)| read(text)).into_iter().collect();
+    kits.push(kit);
+    all.bank(vec![], kits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sound_read_alone_is_the_one_of_the_whole_bank() {
+        let whole = MidiBank::general_midi();
+        for program in whole.programs() {
+            let part = programs(program.program).unwrap();
+            let same = part.programs().iter().find(|p| p.banks == program.banks);
+            assert_eq!(part.song_patch(same.unwrap()), whole.song_patch(program));
+        }
+        for kit in whole.kits() {
+            let part = super::kit(kit.program).unwrap();
+            let same = part.kits().iter().find(|k| k.program == kit.program);
+            let same = same.unwrap();
+            assert_eq!(part.kit_patch(same), whole.kit_patch(kit));
+            for key in 0..128 {
+                assert_eq!(part.drum_patch(same, key), whole.drum_patch(kit, key));
+            }
+        }
+        assert!(super::kit(1).is_none());
+        assert!((0..128).all(|n| programs(n).is_some()));
+    }
+}

@@ -32,11 +32,13 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde::ser::{Serialize, SerializeMap, Serializer};
+use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
+use serde_json::value::RawValue;
 use serde_json::Map;
 
 pub use serde_json::{Number, Value};
 
+use super::clip::{self, Kept, KeptKeys, Lanes, Meter, NoteClip, Raw, Studio};
 use crate::effects::js_round;
 
 /// Instrument slots in a song (`1..=130`).
@@ -151,6 +153,12 @@ pub struct NativeSong {
     /// verbatim. Patches no slot names (orphans) are kept; the DAW drops them
     /// on its next save, [`WriteMode::DawCanonical`](super::WriteMode) too.
     pub patches: Vec<(String, Arc<str>)>,
+    /// `data.studio`: the faders, the output, the meter and the editor's state. See
+    /// [`clip`](super::clip).
+    pub studio: Option<Arc<Studio>>,
+    /// The file's studio when it cannot be read: it is written back in its place, and what
+    /// `studio` holds beside it is not.
+    pub(crate) studio_kept: Option<Kept>,
     /// Unknown keys of the file object (beside `version` and `data`).
     pub file_extras: SharedExtras,
     /// Unknown keys of `data` (the DAW drops these on re-save).
@@ -169,6 +177,10 @@ pub struct NativePattern {
     /// Tracks. Patterns of one song may have different counts; the player
     /// indexes tracks by position (and plays at most 32).
     pub tracks: Vec<NativeTrack>,
+    /// The pattern's own meter, where it differs from the song's.
+    pub meter: Option<Meter>,
+    /// The file's meter when it cannot be read.
+    pub(crate) meter_kept: Option<Kept>,
     pub extras: Extras,
 }
 
@@ -184,6 +196,12 @@ pub struct NativeTrack {
     /// not add one). `Some(vec![])`: it holds `[]` (what the DAW writes for a
     /// track it made).
     pub interpolations: Option<Vec<Interpolation>>,
+    /// Notes beside the cells, played by one instrument.
+    pub clip: Option<Arc<NoteClip>>,
+    /// The automation of the track in this pattern.
+    pub lanes: Option<Arc<Lanes>>,
+    /// The file's `clip` and `lanes` when they cannot be read.
+    pub(crate) kept: Option<Box<KeptKeys>>,
     pub extras: Extras,
 }
 
@@ -593,8 +611,22 @@ impl NativeTrack {
             color: Some(DEFAULT_TRACK_COLORS[index % DEFAULT_TRACK_COLORS.len()].to_owned()),
             entries: Vec::new(),
             interpolations: Some(Vec::new()),
+            clip: None,
+            lanes: None,
+            kept: None,
             extras: Extras::new(),
         }
+    }
+
+    /// The JSON the file has for the track's clip when it cannot be read.
+    pub fn kept_clip(&self) -> Option<&Kept> {
+        self.kept.as_ref()?.clip.as_ref()
+    }
+
+    /// The JSON the file has for the track's lanes when the list as a whole cannot be read
+    /// (a single lane that cannot is in [`Lanes::kept`]).
+    pub fn kept_lanes(&self) -> Option<&Kept> {
+        self.kept.as_ref()?.lanes.as_ref()
     }
 
     /// The entry that plays on `row`: the LAST one in the file whose row is
@@ -621,6 +653,8 @@ impl<'de> Deserialize<'de> for NativeTrack {
                 let mut color = None;
                 let mut entries: Option<Vec<NativeEntry>> = None;
                 let mut interpolations = None;
+                let (mut clip, mut lanes) = (None, None);
+                let mut kept = KeptKeys::default();
                 let mut extras = Extras::new();
                 while let Some(key) = map.next_key::<String>()? {
                     match key.as_str() {
@@ -656,6 +690,14 @@ impl<'de> Deserialize<'de> for NativeTrack {
                                 ))
                             }
                         },
+                        "clip" => {
+                            (clip, kept.clip) =
+                                read_or_keep(&map.next_value::<Box<RawValue>>()?, clip::read_clip)
+                        }
+                        "lanes" => {
+                            (lanes, kept.lanes) =
+                                read_or_keep(&map.next_value::<Box<RawValue>>()?, clip::read_lanes)
+                        }
                         _ => {
                             extras.insert(key, map.next_value::<Value>()?);
                         }
@@ -673,6 +715,9 @@ impl<'de> Deserialize<'de> for NativeTrack {
                     color,
                     entries,
                     interpolations,
+                    clip: clip.map(Arc::new),
+                    lanes: lanes.map(Arc::new),
+                    kept: (kept != KeptKeys::default()).then(|| Box::new(kept)),
                     extras,
                 })
             }
@@ -681,8 +726,30 @@ impl<'de> Deserialize<'de> for NativeTrack {
     }
 }
 
+/// A value that is read whole or kept as its text: a `null` says nothing and is kept without
+/// a word.
+pub(crate) fn read_or_keep<T>(
+    raw: &RawValue,
+    read: impl FnOnce(&str) -> Result<T, String>,
+) -> (Option<T>, Option<Kept>) {
+    match raw.get() {
+        "null" => (None, Some(Kept::new("null", None))),
+        text => match read(text) {
+            Ok(value) => (Some(value), None),
+            Err(why) => (None, Some(Kept::new(text, why))),
+        },
+    }
+}
+
 impl Serialize for NativeTrack {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.write(s, false)
+    }
+}
+
+impl NativeTrack {
+    /// Writes the track; `ids` puts the notes' ids into its clip (a snapshot for a player).
+    fn write<S: Serializer>(&self, s: S, ids: bool) -> Result<S::Ok, S::Error> {
         let mut map = s.serialize_map(None)?;
         map.serialize_entry("id", &self.id)?;
         map.serialize_entry("name", &self.name)?;
@@ -693,6 +760,16 @@ impl Serialize for NativeTrack {
         if let Some(list) = &self.interpolations {
             map.serialize_entry("interpolations", list)?;
         }
+        if let Some(clip) = &self.clip {
+            map.serialize_entry("clip", &Raw(clip.text(ids)))?;
+        } else if let Some(kept) = self.kept_clip() {
+            map.serialize_entry("clip", kept)?;
+        }
+        if let Some(lanes) = &self.lanes {
+            map.serialize_entry("lanes", &Raw(lanes.text()))?;
+        } else if let Some(kept) = self.kept_lanes() {
+            map.serialize_entry("lanes", kept)?;
+        }
         Fields {
             extras: &self.extras,
             owned: &[
@@ -701,6 +778,8 @@ impl Serialize for NativeTrack {
                 ("color", self.color.is_some()),
                 ("entries", true),
                 ("interpolations", self.interpolations.is_some()),
+                ("clip", self.clip.is_some() || self.kept_clip().is_some()),
+                ("lanes", self.lanes.is_some() || self.kept_lanes().is_some()),
             ],
         }
         .write(&mut map)?;
@@ -723,6 +802,8 @@ impl NativePattern {
             name: name.into(),
             rows: rows.clamp(MIN_PATTERN_ROWS, MAX_PATTERN_ROWS),
             tracks: (0..tracks).map(NativeTrack::new).collect(),
+            meter: None,
+            meter_kept: None,
             extras: Extras::new(),
         }
     }
@@ -741,6 +822,7 @@ impl<'de> Deserialize<'de> for NativePattern {
                 let mut name = None;
                 let mut rows = 0u32;
                 let mut tracks: Option<Vec<NativeTrack>> = None;
+                let (mut meter, mut meter_kept) = (None, None);
                 let mut extras = Extras::new();
                 while let Some(key) = map.next_key::<String>()? {
                     match key.as_str() {
@@ -763,6 +845,10 @@ impl<'de> Deserialize<'de> for NativePattern {
                                 custom::<A::Error, _>(format!("a pattern's tracks: {e}"))
                             })?)
                         }
+                        "meter" => {
+                            (meter, meter_kept) =
+                                read_or_keep(&map.next_value::<Box<RawValue>>()?, clip::read_meter)
+                        }
                         _ => {
                             extras.insert(key, map.next_value::<Value>()?);
                         }
@@ -781,6 +867,8 @@ impl<'de> Deserialize<'de> for NativePattern {
                     name: name.unwrap_or_default(),
                     rows,
                     tracks,
+                    meter,
+                    meter_kept,
                     extras,
                 })
             }
@@ -791,11 +879,46 @@ impl<'de> Deserialize<'de> for NativePattern {
 
 impl Serialize for NativePattern {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.write(s, false)
+    }
+}
+
+/// The tracks of a pattern, with the ids of their notes.
+struct TracksWithIds<'a>(&'a [NativeTrack]);
+
+impl Serialize for TracksWithIds<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        struct One<'a>(&'a NativeTrack);
+        impl Serialize for One<'_> {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                self.0.write(s, true)
+            }
+        }
+        let mut seq = s.serialize_seq(Some(self.0.len()))?;
+        for track in self.0 {
+            seq.serialize_element(&One(track))?;
+        }
+        seq.end()
+    }
+}
+
+impl NativePattern {
+    /// Writes the pattern; `ids` as in a track.
+    pub(crate) fn write<S: Serializer>(&self, s: S, ids: bool) -> Result<S::Ok, S::Error> {
         let mut map = s.serialize_map(None)?;
         map.serialize_entry("id", &self.id)?;
         map.serialize_entry("name", &self.name)?;
         map.serialize_entry("rows", &self.rows)?;
-        map.serialize_entry("tracks", &self.tracks)?;
+        if ids {
+            map.serialize_entry("tracks", &TracksWithIds(&self.tracks))?;
+        } else {
+            map.serialize_entry("tracks", &self.tracks)?;
+        }
+        if let Some(meter) = &self.meter {
+            map.serialize_entry("meter", meter)?;
+        } else if let Some(kept) = &self.meter_kept {
+            map.serialize_entry("meter", kept)?;
+        }
         Fields {
             extras: &self.extras,
             owned: &[
@@ -803,6 +926,7 @@ impl Serialize for NativePattern {
                 ("name", true),
                 ("rows", true),
                 ("tracks", true),
+                ("meter", self.meter.is_some() || self.meter_kept.is_some()),
             ],
         }
         .write(&mut map)?;
@@ -1108,6 +1232,8 @@ impl NativeSong {
             active_instrument_id: None,
             current_instrument_page: Number::from(0),
             patches: Vec::new(),
+            studio: None,
+            studio_kept: None,
             file_extras: SharedExtras::new(),
             data_extras: SharedExtras::new(),
             song_extras: SharedExtras::new(),
@@ -1191,7 +1317,9 @@ impl NativeSong {
     /// * the slots are cut or padded with empty ones to exactly 130, keeping
     ///   each slot's own number;
     /// * a slot without `instrumentType`/`instrumentFormat` gets them inferred
-    ///   (the DAW's `inferSlotTags`: a slot with a patch is `synth`/`native`).
+    ///   (the DAW's `inferSlotTags`: a slot with a patch is `synth`/`native`);
+    /// * clips and lanes over the limits of a whole song become text that is kept and not
+    ///   played, and every note, point, clip and set of lanes gets its id and `rev`.
     pub fn normalize(&mut self) {
         self.initial_speed = self.initial_speed.clamp(1, MAX_INITIAL_SPEED);
         self.pattern_rows = self.pattern_rows.clamp(MIN_PATTERN_ROWS, MAX_PATTERN_ROWS);
@@ -1237,6 +1365,13 @@ impl NativeSong {
         for i in 0..self.slots.len() {
             self.infer_slot_tags(i);
         }
+        self.hold_to_limits();
+        self.number_notes();
+    }
+
+    /// The JSON the file has for `data.studio` when it cannot be read.
+    pub fn kept_studio(&self) -> Option<&Kept> {
+        self.studio_kept.as_ref()
     }
 
     /// The DAW's `inferSlotTags` for one slot (native song).

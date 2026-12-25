@@ -106,6 +106,10 @@ pub struct RowInfo {
     /// A repeat of the row by a pattern delay (`EEx`): it holds the row's
     /// notes and runs only its effects again.
     pub repeat: bool,
+    /// The song came back here by a loop: the first row after the last one of a looped
+    /// pattern or range, or of a looped song. (A `Bxx`, a `Dxx` and an `E6x` are the song's
+    /// own way and no loop, but for a `Dxx` that a looped pattern or range holds inside.)
+    pub wrap: bool,
     pub sec_per_row: f64,
     pub sec_per_tick: f64,
 }
@@ -268,6 +272,11 @@ pub trait NativeObserver {
     fn filter(&mut self, time: f64, on: bool) {
         let _ = (time, on);
     }
+    /// The volume column of a row without a note, on a slot whose strikes are kept apart
+    /// ([`NativePlayer::set_apart`]): the note the track holds counts as struck with this, 0-1.
+    fn velocity(&mut self, ctx: &NativeCtx, velocity: f64) {
+        let _ = (ctx, velocity);
+    }
     /// The song looped back to its start and every note was cut.
     fn all_notes_off(&mut self, time: f64) {
         let _ = time;
@@ -287,14 +296,31 @@ struct Track {
     /// The effect that has work on the ticks after the first of this row, when
     /// it is not collapsed into a ramp.
     tick_effect: Option<Effect>,
+    /// What the volume column says a note is struck with, 0-255, for a slot that keeps it
+    /// apart from the level.
+    struck: u8,
     /// `lastTrackNote`: the midi and the 0-255 velocity of the last note-on
     /// the track made (a retrigger does not count).
     last_note: Option<(f64, u8)>,
 }
 
+impl Track {
+    fn new(profile: Profile) -> Track {
+        Track {
+            fx: EffectState::new(profile),
+            tick_effect: None,
+            struck: 255,
+            last_note: None,
+        }
+    }
+}
+
 /// Plays a [`NativeProgram`]: see the module docs.
 pub struct NativePlayer {
     program: NativeProgram,
+    /// By slot: the volume column is what a note is struck with and `Cxx`, `Axy` and the like
+    /// are a level on top of it, instead of one volume for both.
+    apart: [bool; 256],
     profile: Profile,
     rate: f64,
     options: NativeOptions,
@@ -327,6 +353,8 @@ pub struct NativePlayer {
     repeat: Loop,
     /// A seek has put the playhead on a row that has not played yet.
     fresh_seek: bool,
+    /// A loop has gone back, to a row that has not started yet.
+    wrap_pending: bool,
     rows_started: u32,
     wrapped_at: Option<u64>,
 
@@ -373,17 +401,13 @@ impl NativePlayer {
     /// [`play`](Self::play)). Everything is allocated here.
     pub fn new(program: NativeProgram, sample_rate: f32, options: NativeOptions) -> NativePlayer {
         let profile = Profile::native(options.daw_pitch);
-        let tracks = (0..program.tracks().min(MAX_TRACKS))
-            .map(|_| Track {
-                fx: EffectState::new(profile),
-                tick_effect: None,
-                last_note: None,
-            })
-            .collect();
+        let mut tracks = Vec::with_capacity(MAX_TRACKS);
+        tracks.resize_with(program.tracks().min(MAX_TRACKS), || Track::new(profile));
         let mut player = NativePlayer {
             speed: program.speed().clamp(1, 255),
             bpm: program.bpm().clamp(32.0, 255.0),
             program,
+            apart: [false; 256],
             profile,
             rate: sample_rate as f64,
             options,
@@ -405,6 +429,7 @@ impl NativePlayer {
             playing: false,
             repeat: Loop::None,
             fresh_seek: false,
+            wrap_pending: false,
             rows_started: 0,
             wrapped_at: None,
             row: 0,
@@ -432,6 +457,65 @@ impl NativePlayer {
     /// song plays the new cell the next time it reaches it.
     pub fn program_mut(&mut self) -> &mut NativeProgram {
         &mut self.program
+    }
+
+    /// Keeps what a slot's notes are struck with apart from their level: a note's velocity is
+    /// then the volume column's alone and is told again when the column changes it
+    /// ([`NativeObserver::velocity`]), and every `Volume` is what `Cxx` and the effects make of
+    /// it, 1 at rest. For a slot whose sound follows the velocity in a way of its own. Off,
+    /// the way it always was, the two are one.
+    pub fn set_apart(&mut self, slot: u8, apart: bool) {
+        self.apart[slot as usize] = apart;
+    }
+
+    /// Goes on with another program of the same song in the place of this one, which is left in
+    /// `program`: patterns were added, removed, moved or made longer, or the song has another start
+    /// tempo or more tracks. The row that plays goes on as it began, the next one is the new
+    /// program's: the playhead stays with its pattern ([`NativeProgram::order_in`]), a row past
+    /// the end of a shorter pattern is its last. Tempo and speed stay unless the start tempo or
+    /// speed changed. A song that has come to its end stays there. Allocates and frees nothing:
+    /// the old program is the caller's to free.
+    pub fn swap_program(&mut self, program: &mut NativeProgram) {
+        std::mem::swap(&mut self.program, program);
+        let (old, program) = (&*program, &self.program);
+        self.tracks.truncate(program.tracks().min(MAX_TRACKS));
+        while self.tracks.len() < program.tracks().min(MAX_TRACKS) {
+            self.tracks.push(Track::new(self.profile));
+        }
+        self.repeat = match self.repeat {
+            Loop::Pattern(order) => Loop::Pattern(old.order_in(order, program)),
+            Loop::Range { order, row0, row1 } => Loop::Range {
+                order: old.order_in(order, program),
+                row0,
+                row1,
+            },
+            none => none,
+        };
+        let order = old.order_in(self.position.order, program);
+        let retimed = (old.bpm(), old.speed()) != (program.bpm(), program.speed());
+        if !self.playing {
+            self.seek(order, self.position.row, self.frame);
+            return;
+        }
+        self.position.order = order;
+        self.position.pattern = self.program.pattern_at(order).unwrap_or(0);
+        if self.finished {
+            return;
+        }
+        self.order = order;
+        self.load_pattern();
+        let last = self.length as isize - 1;
+        self.position.row = self.position.row.min(last as usize);
+        self.last_row = self.last_row.min(last);
+        if self.loop_start > last as usize {
+            self.loop_start = 0;
+            self.loop_count = 0;
+            self.loop_pending = false;
+        }
+        if retimed {
+            let next = (self.last_row + 1).max(0) as usize;
+            self.apply_timing_for_start(order, next);
+        }
     }
 
     pub fn options(&self) -> NativeOptions {
@@ -539,6 +623,7 @@ impl NativePlayer {
         self.apply_timing_for_start(order, row);
         self.prime_instrument_latches(order, row);
         self.fresh_seek = true;
+        self.wrap_pending = false;
         self.position = Position {
             order,
             pattern: self.program.pattern_at(order).unwrap_or(0),
@@ -737,9 +822,7 @@ impl NativePlayer {
     fn reset_effect_states(&mut self) {
         let profile = self.profile;
         for track in &mut self.tracks {
-            track.fx = EffectState::new(profile);
-            track.tick_effect = None;
-            track.last_note = None;
+            *track = Track::new(profile);
         }
         self.pending_position = None;
         self.loop_start = 0;
@@ -797,6 +880,7 @@ impl NativePlayer {
                             first
                         };
                         self.last_row = row as isize - 1;
+                        self.wrap_pending = true;
                     }
                     continue;
                 }
@@ -838,6 +922,7 @@ impl NativePlayer {
                 // sought to beyond the loop plays once first.
                 if !self.fresh_seek && current > last as isize {
                     self.last_row = first as isize - 1;
+                    self.wrap_pending = true;
                     self.loop_start = 0;
                     self.loop_count = 0;
                     self.loop_pending = false;
@@ -899,6 +984,7 @@ impl NativePlayer {
     fn wrap_or_finish(&mut self, observer: &mut dyn NativeObserver) -> bool {
         if self.options.looped {
             self.order = 0;
+            self.wrap_pending = true;
             let time = self.next_row_time;
             observer.all_notes_off(time);
             if self.wrapped_at.is_none() {
@@ -1025,6 +1111,7 @@ impl NativePlayer {
             speed: self.speed,
             bpm: self.bpm,
             repeat,
+            wrap: std::mem::take(&mut self.wrap_pending),
             sec_per_row,
             sec_per_tick: self.sec_per_tick,
         });
@@ -1107,7 +1194,7 @@ impl NativePlayer {
                         None => {
                             // No note recorded yet: the track state's own.
                             new_note = Some(js_round(track.fx.current_midi));
-                            if new_velocity.is_none() {
+                            if new_velocity.is_none() && !self.apart[instrument as usize] {
                                 new_velocity =
                                     Some(js_round(track.fx.current_volume.clamp(0.0, 1.0) * 255.0)
                                         as u8);
@@ -1126,6 +1213,13 @@ impl NativePlayer {
                 if new_note.is_some() && !tone_porta {
                     track.fx.reset_for_note(false);
                 }
+                // The column is what the note is struck with, and the level starts anew.
+                let mut own_volume = step.velocity;
+                if self.apart[instrument as usize] {
+                    track.struck = new_velocity.unwrap_or(track.struck);
+                    new_velocity = new_velocity.map(|_| 255);
+                    own_volume = own_volume.map(|_| 255);
+                }
                 let mut out = Commands::default();
                 track.fx.tick0(
                     effect.as_ref(),
@@ -1139,6 +1233,14 @@ impl NativePlayer {
                     &mut out,
                 );
                 self.dispatch(t, instrument, time, &out, observer);
+                let struck = |c: &Command| matches!(c, Command::NoteOn { .. });
+                if self.apart[instrument as usize]
+                    && step.velocity.is_some()
+                    && !out.as_slice().iter().any(struck)
+                {
+                    let velocity = self.tracks[t].struck as f64 / 255.0;
+                    observer.velocity(&self.context(t, instrument, time), velocity);
+                }
                 // The row's own volume (a `Cxx`, a volume cell, or the
                 // instrument column's full volume) is an instantaneous set,
                 // unless tick 0 already stated one.
@@ -1146,7 +1248,7 @@ impl NativePlayer {
                     .as_slice()
                     .iter()
                     .any(|c| matches!(c, Command::Volume { .. }));
-                if let (Some(v), false) = (step.velocity, stated) {
+                if let (Some(v), false) = (own_volume, stated) {
                     self.emit(
                         t,
                         instrument,
@@ -1253,21 +1355,48 @@ impl NativePlayer {
         commands: &Commands,
         observer: &mut dyn NativeObserver,
     ) {
+        let apart = self.apart[instrument as usize];
         for command in commands.as_slice() {
-            if let Command::NoteOn { midi, velocity, .. } = *command {
-                // `lastTrackNote`, on the 0-255 scale the volume cell uses.
-                self.tracks[t].last_note = Some((
-                    midi,
-                    js_round(velocity as f64 / 127.0 * 255.0).clamp(0.0, 255.0) as u8,
-                ));
+            let mut command = NativeCommand::from(*command);
+            let struck = self.tracks[t].struck;
+            if apart {
+                let at = js_round(struck as f64 / 255.0 * 127.0) as u8;
+                match &mut command {
+                    NativeCommand::NoteOn { velocity, .. }
+                    | NativeCommand::Retrigger { velocity, .. } => *velocity = at,
+                    _ => {}
+                }
             }
-            self.emit(
-                t,
-                instrument,
-                time,
-                &NativeCommand::from(*command),
-                observer,
-            );
+            if let NativeCommand::NoteOn { midi, velocity, .. } = command {
+                // `lastTrackNote`, on the 0-255 scale the volume cell uses.
+                let column = js_round(velocity as f64 / 127.0 * 255.0).clamp(0.0, 255.0) as u8;
+                self.tracks[t].last_note = Some((midi, if apart { struck } else { column }));
+            }
+            self.emit(t, instrument, time, &command, observer);
+            if apart && matches!(command, NativeCommand::Retrigger { .. }) {
+                // The strike says nothing of the level any more: it goes on where it was.
+                let volume = self.tracks[t].fx.current_volume.clamp(0.0, 1.0);
+                let end = VolumeEnd::Step;
+                self.emit(
+                    t,
+                    instrument,
+                    time,
+                    &NativeCommand::Volume { volume, end },
+                    observer,
+                );
+            }
+        }
+    }
+
+    fn context(&self, t: usize, instrument: u8, time: f64) -> NativeCtx {
+        NativeCtx {
+            time,
+            order: self.position.order,
+            pattern: self.position.pattern,
+            row: self.row,
+            track: t,
+            instrument,
+            tick_seconds: self.sec_per_tick,
         }
     }
 
@@ -1279,17 +1408,6 @@ impl NativePlayer {
         command: &NativeCommand,
         observer: &mut dyn NativeObserver,
     ) {
-        observer.command(
-            &NativeCtx {
-                time,
-                order: self.position.order,
-                pattern: self.position.pattern,
-                row: self.row,
-                track: t,
-                instrument,
-                tick_seconds: self.sec_per_tick,
-            },
-            command,
-        );
+        observer.command(&self.context(t, instrument, time), command);
     }
 }

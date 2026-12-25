@@ -38,36 +38,69 @@
 //! ([`LiveEdit::PatchParam`]); every other patch edit is heard by building
 //! the song again.
 //!
+//! # Clips, lanes and the mix
+//!
+//! A track of a pattern may hold a clip of notes beside its cells and automation
+//! lanes (see [`crate::native::clip`]), and the song a studio: a strip per track, an
+//! output, a meter and the editor's state. Time is 240 ticks a row; notes and points
+//! are named by their ids. Clips and lanes are replaced whole by every edit and are
+//! `Arc`s: [`NativeDoc::song_edits_of`] hands a player the very block that is in the
+//! song. A view reads [`NativeDoc::revs`] and only what differs there.
+//!
 //! # Undo
 //!
 //! Every edit is undoable: [`NativeDoc::undo`] and [`NativeDoc::redo`] step
 //! through the log and return what changed. Edits made between
-//! [`NativeDoc::begin_group`] and [`NativeDoc::end_group`] are one step. The
+//! [`NativeDoc::begin_group`] and [`NativeDoc::end_group`] are one step, and so are
+//! operations in a row that carry the same `group` (a drag): the step holds one old
+//! block however long the drag, and [`NativeDoc::cancel_group`] takes it back
+//! without a trace. A step has a label for a menu. The
 //! log records only what each edit overwrites (see `history.rs`), so it is
 //! small, it is bounded in steps and bytes, and a patch is never copied.
 
+mod block;
 mod changes;
+mod clips;
+mod convert;
 mod doc;
+mod fields;
 mod history;
 mod instruments;
+mod lanes;
+mod mix;
+mod notes;
 mod ops;
+mod overview;
+mod reads;
+mod tracks;
 mod view;
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 use crate::edit::json::Res;
+use crate::native::clip::{
+    Counters, MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS, MAX_SONG_NOTES, MAX_SONG_POINTS,
+};
 use crate::native::{
-    read_cmod, to_json, write_cmod, write_cmod_stored, write_cmod_with, LiveCell, NativeEntry,
-    NativePattern, NativeSong, Number, WriteMode, FILE_VERSION, MAX_CELLS as PROGRAM_MAX_CELLS,
-    MAX_PATTERN_ROWS, MAX_TRACKS, SLOT_COUNT,
+    read_cmod, to_json, write_cmod, write_cmod_snapshot, write_cmod_stored, write_cmod_with,
+    LiveCell, NativeEntry, NativePattern, NativeSong, Number, WriteMode, FILE_VERSION,
+    MAX_CELLS as PROGRAM_MAX_CELLS, MAX_PATTERN_ROWS, MAX_TRACKS, SLOT_COUNT, TICKS_PER_ROW,
 };
 
-pub use changes::{Changes, LiveEdit, MAX_CELLS};
+pub use block::{Block, BlockLane, BlockNotes};
+pub use changes::{Changes, LiveEdit, SongEdit, MAX_CELLS};
+pub use clips::{NotesEdit, NotesEdited};
+pub use convert::{Chords, ConvertReport, Lost};
+pub use doc::WouldCut;
+pub use fields::{NoteSet, PointSet};
 pub use instruments::{InstrumentEdit, InstrumentResult};
+pub use lanes::{LaneEdit, LaneEdited, Remap};
+pub use overview::Overview;
+pub use reads::{KitView, LaneView, PlaySettings, TargetGroup, TargetView, TrackNotes};
 pub use view::{
     check_numbers, effect_letter, effect_text, effect_view, instrument_text, letter_index,
     note_number, note_text, numbers_of, volume_text, CellUpdate, ClearMask, Clip, ClipCell,
@@ -76,7 +109,7 @@ pub use view::{
 };
 
 use history::{Change, History};
-use instruments::{PatchGroup, PatchWork, Queried, Summary};
+use instruments::{EditGroup, PatchWork, Queried, Summary};
 
 /// The most patterns (and order entries) a song may have: the mixer's probe
 /// carries a position in 12 bits.
@@ -142,8 +175,22 @@ pub struct NativeDoc {
     /// Where the outermost running `edit` began in the open step's log: a
     /// refused batch is undone back to here (meaningful while `nesting > 0`).
     pub(crate) edit_mark: usize,
-    /// The last `group`ed instrument edit that changed something, to join the next one to it.
-    pub(crate) group: Option<PatchGroup>,
+    /// The last `group`ed edit that changed something, to join the next one to it.
+    pub(crate) group: Option<EditGroup>,
+    /// The next ids of notes and points and the next `rev`. They only go up: what an undo
+    /// took away keeps its numbers for a redo.
+    pub(crate) counters: Counters,
+    /// A number per pattern that moves with every change of it (see
+    /// [`pattern_revisions`](NativeDoc::pattern_revisions)).
+    pub(crate) pattern_revs: Vec<u64>,
+    /// What patterns hand on to the next, by their revision (see `convert.rs`).
+    pub(crate) hands: RefCell<HashMap<u64, Arc<convert::Hands>>>,
+    /// How instruments are played and what kits they are, by slot index, valid as `summaries`.
+    pub(crate) sounds: RefCell<HashMap<usize, (Arc<str>, Arc<reads::Sound>)>>,
+    /// [`engine_count`](Self::engine_count) of a revision.
+    pub(crate) engines: Cell<Option<(u64, usize)>>,
+    /// The state of the song when it was last saved (see `History::state`).
+    saved: Option<u64>,
 }
 
 impl NativeDoc {
@@ -206,8 +253,16 @@ impl NativeDoc {
                 song.sequence.len()
             ));
         }
+        let mut counters = song.number_notes();
+        let pattern_revs = song.patterns.iter().map(|_| counters.rev()).collect();
         Ok(NativeDoc {
             song,
+            counters,
+            pattern_revs,
+            hands: RefCell::default(),
+            sounds: RefCell::default(),
+            engines: Cell::new(None),
+            saved: Some(0),
             work: RefCell::default(),
             summaries: RefCell::default(),
             queried: RefCell::new(None),
@@ -241,6 +296,13 @@ impl NativeDoc {
     /// it does not compress megabytes (the reader takes both).
     pub fn to_bytes_stored(&self) -> Res<Vec<u8>> {
         write_cmod_stored(&self.song())
+    }
+
+    /// The song for a player on the other side of a message (the web's audio thread): a
+    /// stored `.cmod` whose clips carry the ids of their notes, so that the edits sent
+    /// after it name them. Not a file to keep.
+    pub fn to_snapshot(&self) -> Res<Vec<u8>> {
+        write_cmod_snapshot(&self.song())
     }
 
     /// The song as a `.cmod` in the given mode (`DawCanonical` is what the DAW
@@ -305,7 +367,64 @@ impl NativeDoc {
     /// plus the host's warm slots). [`Changes::instruments`] names the slots a
     /// cell began to name; the host checks those against what it built and
     /// opens the edited song when one is missing.
+    ///
+    /// A change of a clip, a lane, a strip, the output or a meter is no [`LiveEdit`]: `None`.
+    /// A player that takes those asks [`song_edits_of`](Self::song_edits_of).
     pub fn live_edits_of(&self, c: &Changes) -> Option<Vec<LiveEdit>> {
+        if c.touches_clips_or_mix() {
+            return None;
+        }
+        self.cell_edits_of(c)
+    }
+
+    /// [`live_edits_of`](Self::live_edits_of) for a player that also takes clips, lanes,
+    /// strips, the output and the song's meter live: those come after the cells, each
+    /// place once and as it is now. `None`: build the song again.
+    pub fn song_edits_of(&self, c: &Changes) -> Option<Vec<SongEdit>> {
+        let mut out: Vec<SongEdit> = self
+            .cell_edits_of(c)?
+            .into_iter()
+            .map(SongEdit::Live)
+            .collect();
+        let at = |p: usize, t: usize| {
+            let track = self.song.patterns.get(p).and_then(|p| p.tracks.get(t));
+            Some((u16::try_from(p).ok()?, u8::try_from(t).ok()?, track))
+        };
+        for &(p, t, _) in &c.clips {
+            let (pattern, channel, track) = at(p, t)?;
+            out.push(SongEdit::Clip {
+                pattern,
+                channel,
+                clip: track.and_then(|t| t.clip.clone()),
+            });
+        }
+        for &(p, t, _) in &c.lanes {
+            let (pattern, channel, track) = at(p, t)?;
+            out.push(SongEdit::Lanes {
+                pattern,
+                channel,
+                lanes: track.and_then(|t| t.lanes.clone()),
+            });
+        }
+        for &t in &c.strips {
+            out.push(SongEdit::Strip {
+                channel: u8::try_from(t).ok()?,
+                strip: self.song.strip(t),
+            });
+        }
+        if c.mix {
+            out.push(SongEdit::Output(self.song.output()));
+            out.push(SongEdit::Meter(self.song.song_meter()));
+        }
+        Some(out)
+    }
+
+    /// The last change as [`song_edits_of`](Self::song_edits_of) says it.
+    pub fn song_edits(&self) -> Option<Vec<SongEdit>> {
+        self.song_edits_of(&self.last)
+    }
+
+    fn cell_edits_of(&self, c: &Changes) -> Option<Vec<LiveEdit>> {
         if c.layout
             || c.orders
             || c.timing
@@ -389,10 +508,33 @@ impl NativeDoc {
     /// "rows_per_beat", "instruments", "used_instruments", "step_size",
     /// "pattern_rows", "limits", "patch_bytes", "playable" (null, or why not),
     /// "revision", "can_undo", "can_redo", "undo_steps", "redo_steps",
-    /// "history_bytes"}`. A row lasts `2.5 * speed / tempo` seconds.
+    /// "history_bytes", "tpr" (ticks per row, 240), "rows_per_beat",
+    /// "rows_per_bar" (the song's; a pattern's own are in `patterns()`), "clips",
+    /// "notes" (in clips), "lanes", "engines" (what clips, keys and lanes need of
+    /// their own: see [`engine_count`](Self::engine_count)), "modified" (since
+    /// [`saved`](Self::saved)), "undo_label", "redo_label" (null when there is
+    /// nothing)}`. A row lasts `2.5 * speed / tempo` seconds.
     pub fn info(&self) -> Value {
         let song = &self.song;
         let tempo = whole(&song.bpm);
+        let meter = song.song_meter();
+        let tracks = || song.patterns.iter().flat_map(|p| &p.tracks);
+        let limits = json!({
+            "tracks": [1, MAX_TRACKS],
+            "rows": [1, MAX_PATTERN_ROWS],
+            "patterns": MAX_PATTERNS,
+            "orders": MAX_ORDERS,
+            "instruments": SLOT_COUNT,
+            "speed": [1, 31],
+            "tempo": [32, 255],
+            "volume": {"none": 0, "min": 1, "max": 255, "silent": VOLUME_SILENT},
+            "slot_volume": [0, 2],
+            "macros": 4,
+            "patch_voices": [1, 8],
+            "notes": {"clip": MAX_CLIP_NOTES, "song": MAX_SONG_NOTES},
+            "points": {"lane": MAX_LANE_POINTS, "song": MAX_SONG_POINTS},
+            "lanes": MAX_LANES,
+        });
         json!({
             "format": "cmod",
             "module_format": "native",
@@ -408,24 +550,21 @@ impl NativeDoc {
             "speed": song.initial_speed,
             "tempo": tempo,
             "bpm": tempo,
-            "rows_per_beat": 4,
+            "tpr": TICKS_PER_ROW,
+            "rows_per_beat": meter.rows_per_beat,
+            "rows_per_bar": meter.rows_per_bar,
+            "clips": tracks().filter(|t| t.clip.is_some()).count(),
+            "notes": song.note_and_point_count().0,
+            "lanes": tracks().filter_map(|t| t.lanes.as_ref()).map(|l| l.list.len()).sum::<usize>(),
+            "engines": self.engine_count(),
+            "modified": self.is_modified(),
+            "undo_label": self.undo_label(),
+            "redo_label": self.redo_label(),
             "instruments": SLOT_COUNT,
             "used_instruments": song.slots.iter().filter(|s| s.is_filled()).count(),
             "step_size": whole(&song.step_size),
             "pattern_rows": song.pattern_rows,
-            "limits": {
-                "tracks": [1, MAX_TRACKS],
-                "rows": [1, MAX_PATTERN_ROWS],
-                "patterns": MAX_PATTERNS,
-                "orders": MAX_ORDERS,
-                "instruments": SLOT_COUNT,
-                "speed": [1, 31],
-                "tempo": [32, 255],
-                "volume": {"none": 0, "min": 1, "max": 255, "silent": VOLUME_SILENT},
-                "slot_volume": [0, 2],
-                "macros": 4,
-                "patch_voices": [1, 8],
-            },
+            "limits": limits,
             "patch_bytes": self.patch_bytes(),
             "decoded_patches": self.decoded_patches(),
             "playable": self.refusal(),
@@ -454,6 +593,11 @@ impl NativeDoc {
 
     pub fn pattern_count(&self) -> usize {
         self.song.patterns.len()
+    }
+
+    /// The length of a pattern in ticks.
+    pub(crate) fn pattern_ticks(&self, pattern: usize) -> Res<u32> {
+        Ok(self.pattern_ref(pattern)?.rows * TICKS_PER_ROW)
     }
 
     pub fn pattern_rows(&self, pattern: usize) -> Option<usize> {
@@ -496,6 +640,58 @@ impl NativeDoc {
         self.history.trim();
     }
 
+    /// What a menu calls the step that [`undo`](Self::undo) takes back.
+    pub fn undo_label(&self) -> Option<&str> {
+        self.can_undo()
+            .then(|| self.history.undo_label().unwrap_or("Edit"))
+    }
+
+    /// What a menu calls the step that [`redo`](Self::redo) does again.
+    pub fn redo_label(&self) -> Option<&str> {
+        self.can_redo()
+            .then(|| self.history.redo_label().unwrap_or("Edit"))
+    }
+
+    /// Names the open group, or the step the next edit makes (up to 80 characters).
+    pub fn set_label(&mut self, label: &str) -> Res<()> {
+        self.history.name_step(fields::label_text(label)?, true);
+        Ok(())
+    }
+
+    /// Says that the song was written to a file as it is now: it is not modified until
+    /// something changes, and again when undo comes back to here.
+    pub fn saved(&mut self) {
+        self.saved = self.history.state();
+    }
+
+    /// Whether the song differs from what was last saved (or opened). Editor state
+    /// (`set_ui`) does not count.
+    pub fn is_modified(&self) -> bool {
+        self.history
+            .state()
+            .is_none_or(|now| self.saved != Some(now))
+    }
+
+    /// Takes back the step that edits with this `group` are making and forgets it: it is
+    /// neither in undo nor in redo (Escape in a drag). Nothing happens when the last step
+    /// is not that group's.
+    pub fn cancel_group(&mut self, key: &str) -> Changes {
+        let ours = self.history.can_undo()
+            && self.nesting == 0
+            && self
+                .group
+                .as_ref()
+                .is_some_and(|g| g.key == key && g.revision == self.revision);
+        let step = if ours { self.history.pop_undo() } else { None };
+        let Some(step) = step else {
+            self.last = Changes::default();
+            return Changes::default();
+        };
+        let (_, changes) = self.run_step(step.changes);
+        self.finish_history_move(&changes);
+        changes
+    }
+
     /// Forgets all undo and redo steps (after a save, say).
     pub fn clear_history(&mut self) {
         self.history.clear();
@@ -510,7 +706,8 @@ impl NativeDoc {
         }
         let step = self.history.pop_undo()?;
         let (produced, changes) = self.run_step(step.changes);
-        self.history.push_redo(produced);
+        self.history
+            .push_redo(produced, (step.label, step.before, step.after));
         self.finish_history_move(&changes);
         Some(changes)
     }
@@ -522,7 +719,8 @@ impl NativeDoc {
         }
         let step = self.history.pop_redo()?;
         let (produced, changes) = self.run_step(step.changes);
-        self.history.push_undo_keep_redo(produced);
+        self.history
+            .push_undo_keep_redo(produced, (step.label, step.before, step.after));
         self.finish_history_move(&changes);
         Some(changes)
     }
@@ -535,6 +733,7 @@ impl NativeDoc {
             inverse.touch(self, &mut out);
             produced.push(inverse);
         }
+        out.fit_tracks(self.tracks());
         (produced, out)
     }
 
@@ -572,6 +771,7 @@ impl NativeDoc {
                 for c in &self.history.open[mark..] {
                     c.touch(self, &mut changes);
                 }
+                changes.fit_tracks(self.tracks());
                 if self.nesting == 1 && (self.history.open.len() > mark || inner_bump) {
                     self.revision += 1;
                 }
@@ -598,8 +798,74 @@ impl NativeDoc {
         self.nesting -= 1;
         if self.history.depth == 0 {
             self.history.commit();
+        } else if self.nesting == 0 {
+            // In a group that stays open for long, a clip that is replaced again and again
+            // is held once.
+            self.history.drop_covered(mark);
         }
         out
+    }
+
+    /// Runs an edit that joins the step before it (the newest one on the log, which the
+    /// caller has checked is there): what the edit records goes to the end of that step, so
+    /// that undo puts back what this edit overwrote and then what the step did. It counts a
+    /// revision only if something changed.
+    pub(crate) fn joined<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<(T, Changes)> {
+        self.history.depth += 1;
+        let mark = self.history.open.len();
+        // The edits inside count as parts of this one.
+        self.nesting += 1;
+        let outer_mark = std::mem::replace(&mut self.edit_mark, mark);
+        let side = std::mem::take(&mut self.side);
+        let outer_bump = std::mem::replace(&mut self.bump, false);
+        let result = f(self);
+        let inner = std::mem::replace(&mut self.side, side);
+        let bump = std::mem::replace(&mut self.bump, outer_bump);
+        self.edit_mark = outer_mark;
+        self.nesting -= 1;
+        self.history.depth -= 1;
+        let value = match result {
+            Ok(v) => v,
+            Err(e) => {
+                while self.history.open.len() > mark {
+                    if let Some(c) = self.history.open.pop() {
+                        c.apply(self);
+                    }
+                }
+                return Err(e);
+            }
+        };
+        let kept: Vec<Change> = self.history.open.drain(mark..).collect();
+        let mut changes = inner;
+        for c in &kept {
+            c.touch(self, &mut changes);
+        }
+        changes.fit_tracks(self.tracks());
+        self.last = changes.clone();
+        if bump || !kept.is_empty() {
+            self.revision += 1;
+            self.history.join_newest(kept);
+        }
+        Ok((value, changes))
+    }
+
+    /// Runs an operation that carries a `group`: it joins the step before it when that is
+    /// the same group's and nothing came between. Inside another edit or an open group the
+    /// key says nothing: that is one step already.
+    pub(crate) fn grouped<T>(&mut self, key: &str, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        let before = self.revision;
+        let value = if self.joins(None, Some(key)) {
+            self.joined(f)?.0
+        } else {
+            f(self)?
+        };
+        self.remember_group(None, Some(key), before);
+        Ok(value)
+    }
+
+    /// No edit is running and no group is open: the next edit is a step of its own.
+    pub(crate) fn is_outermost(&self) -> bool {
+        self.nesting == 0 && self.history.depth == 0
     }
 
     // ----- small helpers the layers share ---------------------------------------
@@ -620,6 +886,7 @@ impl NativeDoc {
     /// The pattern, made unique (a frozen copy of the song elsewhere keeps the
     /// old one).
     pub(crate) fn pattern_mut(&mut self, index: usize) -> &mut NativePattern {
+        self.pattern_revs[index] = self.counters.rev();
         Arc::make_mut(&mut self.song.patterns[index])
     }
 

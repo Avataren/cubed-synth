@@ -437,7 +437,11 @@ impl Envelope {
     /// computed again.
     pub(crate) fn update_config_with(&mut self, config: EnvelopeConfig, twin: Option<&Envelope>) {
         let config = config.checked();
+        let same = self.has_curves_of(&config);
         let old = std::mem::replace(&mut self.config, config);
+        if same {
+            return;
+        }
         let new = &self.config;
         let shape = new.shape;
         // The tables depend on the curves alone: a time or a level that changes
@@ -480,6 +484,13 @@ impl Envelope {
             twin.map(|t| (&t.config, t.config.release_curve, &t.release_table[..])),
         );
         self.update_limits();
+    }
+
+    /// Whether the tables and the limits, which depend on the curves alone, are those of this
+    /// configuration too.
+    pub(crate) fn has_curves_of(&self, config: &EnvelopeConfig) -> bool {
+        let curves = |c: &EnvelopeConfig| (c.shape, c.attack_curve, c.decay_curve, c.release_curve);
+        curves(&self.config) == curves(config)
     }
 
     pub fn get_phase(&self) -> EnvelopePhase {

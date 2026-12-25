@@ -139,6 +139,21 @@ impl Voice {
         self.was_gated = false;
     }
 
+    /// Ends a voice nobody hears: what keeps it running after its gate (an envelope's
+    /// release) is over, the rest stays as it is, so its oscillators and LFOs go on from
+    /// where they are. [`silence`](Self::silence) starts everything over.
+    pub fn end_unheard(&mut self) {
+        for node in self.graph.nodes.values_mut() {
+            if node.keeps_sounding() {
+                node.reset();
+            }
+        }
+        self.active = false;
+        self.was_releasing = false;
+        self.was_gated = false;
+        self.ring = Ring::NEW;
+    }
+
     pub fn set_output_node(&mut self, node: NodeId) {
         self.output_node = node;
         self.graph.set_output_node(node);

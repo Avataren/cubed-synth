@@ -302,18 +302,25 @@ pub struct SongStatus {
     /// Each voice's own position, for a format that has them (SID: `order`, `pattern` and `row`
     /// above are voice 0's, which `voices[0]` repeats); all `valid == false` otherwise.
     pub voices: [VoicePos; SONG_MAX_VOICES],
+    /// Frames until the song starts, while it is counted in (a native song's
+    /// `LiveControl::CountIn`): it is `playing` then, and stands on its first row. 0 otherwise.
+    pub count_in: u32,
 }
+
+/// The most frames of a count-in a status can say: 24 bits.
+pub(crate) const MAX_COUNT_IN: u32 = (1 << 24) - 1;
 
 impl SongStatus {
     /// The words the worklet posts for a song: flags (bit 0 playing, 1 preview, 2
-    /// alive, 3 scopes on), order, pattern, row, tick, speed, tempo, rows,
-    /// frames (low, high), version, channels.
+    /// alive, 3 scopes on, from bit 8 the frames left of a count-in), order, pattern, row,
+    /// tick, speed, tempo, rows, frames (low, high), version, channels.
     pub fn to_words(&self, channels: usize, alive: bool, scopes: bool) -> [u32; SONG_STATUS_WORDS] {
         [
             self.playing as u32
                 | (self.preview as u32) << 1
                 | (alive as u32) << 2
-                | (scopes as u32) << 3,
+                | (scopes as u32) << 3
+                | self.count_in.min(MAX_COUNT_IN) << 8,
             self.order as u32,
             self.pattern as u32,
             self.row as u32,
@@ -378,6 +385,7 @@ impl SongStatus {
                 frames: w[8] as u64 | (w[9] as u64) << 32,
                 version: w[10],
                 voices: [VoicePos::default(); SONG_MAX_VOICES],
+                count_in: w[0] >> 8,
             },
             (w[11] as usize).min(SONG_MAX_CHANNELS),
             w[0] & 4 != 0,
@@ -655,6 +663,7 @@ mod tests {
             frames: 0x1_2345_6789,
             version: 7,
             voices: Default::default(),
+            count_in: 0,
         };
         let words = s.to_words(8, true, false);
         assert_eq!(words.len(), SONG_STATUS_WORDS);

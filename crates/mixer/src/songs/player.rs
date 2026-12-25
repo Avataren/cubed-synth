@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use super::{LiveControl, SongData};
 use crate::probe::SongProbe;
 use crate::song::{SongControl, SongReader, SongStatus, SONG_LEVEL_SLOTS, SONG_MAX_CHANNELS};
 use crate::source::{Source, SourceEvent};
@@ -26,6 +27,11 @@ pub const CHUNK: usize = 256;
 pub trait SongPlayer: Send + 'static {
     /// The song's channels (tracks, voices) at most 32: what `levels` and `scope` index.
     fn channels(&self) -> usize;
+
+    /// The most channels an edit while it plays may give it.
+    fn most_channels(&self) -> usize {
+        self.channels()
+    }
 
     /// Writes the next `left.len()` frames (`CHUNK` at most) over `left` and `right`:
     /// silence while the transport is stopped.
@@ -45,6 +51,19 @@ pub trait SongPlayer: Send + 'static {
     /// song. Must not allocate.
     fn event(&mut self, event: SourceEvent) {
         let _ = event;
+    }
+
+    /// Takes a finished block of a song that is edited while it plays, and leaves what it
+    /// replaced in its place, to be freed off the audio thread. A format without any leaves
+    /// the block as it is. Must neither allocate nor free.
+    fn deliver(&mut self, data: &mut SongData) {
+        let _ = data;
+    }
+
+    /// What is set by hand on a song that is edited, whether it plays or not: a track's strip,
+    /// a key, the metronome. Must not allocate.
+    fn live(&mut self, control: LiveControl) {
+        let _ = control;
     }
 
     /// The host's `SongControl::Looped`: whether the song starts again from the top at its end.
@@ -109,7 +128,8 @@ impl<P: SongPlayer> PlayerSong<P> {
     pub fn new(player: P, controlled: bool, looped: bool) -> PlayerSong<P> {
         let channels = player.channels().min(SONG_MAX_CHANNELS);
         let song = PlayerSong {
-            probe: SongProbe::new(channels),
+            // (A block may bring more channels.)
+            probe: SongProbe::with_room(channels, player.most_channels()),
             player,
             controlled,
             looped,
@@ -187,6 +207,17 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
             }
             other => self.player.control(other),
         }
+    }
+
+    /// A block may bring another number of tracks: they are published from the next block on.
+    fn deliver(&mut self, data: &mut SongData) {
+        self.player.deliver(data);
+        self.channels = self.player.channels().min(SONG_MAX_CHANNELS);
+        self.probe.set_channels(self.channels);
+    }
+
+    fn live(&mut self, control: LiveControl) {
+        self.player.live(control);
     }
 
     fn song_reader(&self) -> Option<Arc<dyn SongReader>> {

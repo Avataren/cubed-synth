@@ -409,19 +409,17 @@ fn parse_instrument(bytes: &[u8], at: usize, signed: bool) -> Sample {
         | ((bytes[at + 15] as usize) << 12)
         | ((bytes[at + 13] as usize) << 20);
     if length > 0 && !stereo && !packed {
-        let available = bytes.len().saturating_sub(data_at);
+        // (A damaged header may point past the end.)
+        let data = bytes.get(data_at..).unwrap_or(&[]);
         sample.data = if bits16 {
-            let frames = length.min(available / 2);
-            (0..frames)
-                .map(|i| {
-                    i16::from_le_bytes([bytes[data_at + i * 2], bytes[data_at + i * 2 + 1]]) as f32
-                        / 32768.0
-                })
+            let (frames, _) = data.as_chunks::<2>();
+            let frames = frames.iter().take(length);
+            frames
+                .map(|b| i16::from_le_bytes(*b) as f32 / 32768.0)
                 .collect()
         } else {
-            let frames = length.min(available);
-            bytes[data_at..data_at + frames]
-                .iter()
+            data.iter()
+                .take(length)
                 .map(|&b| {
                     if signed {
                         b as i8 as f32 / 128.0
