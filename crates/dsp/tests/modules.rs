@@ -300,6 +300,7 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "shaker",
         "section",
         "piano",
+        "plucked",
         "engine",
         "rotor",
     ] {
@@ -325,6 +326,7 @@ fn a_reset_leaves_no_setting_on_its_way() {
         "amp",
         "rotary",
         "stereo_width",
+        "sympathetic",
     ] {
         let spec = modules::spec_of(name).unwrap();
         for low in [true, false] {

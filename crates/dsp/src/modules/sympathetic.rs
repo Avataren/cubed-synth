@@ -19,7 +19,6 @@
 
 use cubed_simd::f32x4;
 use cubed_simd::num::SimdFloat;
-use cubed_simd::StdFloat;
 
 use super::kit::{self, exp2, Rng};
 use super::{Context, EffectModule};
@@ -257,7 +256,7 @@ impl Sympathetic {
         }
     }
 
-    fn run(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn run<const BUZZES: bool>(&mut self, left: &mut [f32], right: &mut [f32]) {
         let now = self.now;
         // How much of the bridge is the strings' and how much the sound that comes in. (The
         // heavier the bridge, the longer they ring and the less they take.)
@@ -270,6 +269,9 @@ impl Sympathetic {
         let one = Lanes::splat(1.0);
         let wide = Lanes::splat(now.width);
         let wet = own * theirs * now.level;
+        let (half, fifth) = (Lanes::splat(0.5), Lanes::splat(0.2));
+        let keep: [Lanes; GROUPS] =
+            std::array::from_fn(|g| self.fours.get(g).map_or(hand, |four| four.keep * hand));
         let (mut fade, fades) = (self.fade, self.fades);
         let two = 2.0 * theirs;
         let mask = self.mask;
@@ -279,19 +281,26 @@ impl Sympathetic {
             let x = 0.5 * (*left + *right);
             let mut waves = [Lanes::splat(0.0); GROUPS];
             let (mut sum, mut lefts, mut rights) = (waves[0], waves[0], waves[0]);
-            for (four, wave) in fours.iter_mut().zip(&mut waves) {
+            for ((four, wave), keep) in fours.iter_mut().zip(&mut waves).zip(&keep) {
                 let line = &four.line[..mask + 1];
                 let back = |lane: usize| line[at.wrapping_sub(four.whole[lane]) & mask][lane];
                 let came = Lanes::from_array([back(0), back(1), back(2), back(3)]);
                 let here = four.part * (came - four.last[1]) + four.last[0];
                 four.last = [came, here];
                 four.low += four.dull * (here - four.low);
-                let end = four.keep * hand * four.low;
-                // The spring: a turn by an angle that follows the swing.
-                let lean = bend * (four.spring * opens).simd_max(-one).simd_min(one);
-                let up = (one - lean * lean).sqrt();
-                *wave = lean * end + up * four.spring;
-                four.spring = up * end - lean * four.spring;
+                let end = *keep * four.low;
+                // The spring: a turn by an angle that follows the swing. (The root of
+                // `1 - lean^2`, or a hair less.)
+                if BUZZES {
+                    let lean = bend * (four.spring * opens).simd_max(-one).simd_min(one);
+                    let square = lean * lean;
+                    let up = one - square * (half + fifth * square);
+                    *wave = lean * end + up * four.spring;
+                    four.spring = up * end - lean * four.spring;
+                } else {
+                    *wave = four.spring;
+                    four.spring = end;
+                }
                 let pulls = four.pull * *wave;
                 sum += pulls;
                 lefts += pulls * (one + four.left * wide);
@@ -425,7 +434,12 @@ impl EffectModule for Sympathetic {
                 self.left = TICK;
             }
             let n = self.left.min(left.len() - from);
-            self.run(&mut left[from..from + n], &mut right[from..from + n]);
+            let (left, right) = (&mut left[from..from + n], &mut right[from..from + n]);
+            if self.now.buzz.max(self.goal.buzz) > 1e-4 {
+                self.run::<true>(left, right);
+            } else {
+                self.run::<false>(left, right);
+            }
             self.rings |= loudest > 0.0;
             self.left -= n;
             from += n;

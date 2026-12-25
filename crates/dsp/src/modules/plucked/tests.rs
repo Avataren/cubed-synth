@@ -486,6 +486,7 @@ fn a_course_beats_and_octave_strings_are_an_octave_up() {
     let part = |settings: &[(usize, f32)], hz: f32| {
         let mut rig = Rig::new(RATE, &[(STRINGS, 2.0), (VARIATION, 0.0), (EXCITER, 1.0)]);
         rig.set(LOAD, 0.0);
+        rig.set(BODY_TYPE, 0.0);
         settings.iter().for_each(|(i, v)| rig.set(*i, *v));
         let x = mono(&rig.note(57.0, 0.7, 2.0));
         x.chunks(4800).map(|x| at(x, hz, RATE)).collect::<Vec<_>>()

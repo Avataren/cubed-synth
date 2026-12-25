@@ -38,17 +38,17 @@ struct Kind {
 /// halves and thirds (Christensen and Vistisen 1980; Woodhouse 2004).
 const GUITAR: Kind = Kind {
     few: &[
-        (98.0, 14.0, 0.22, 0.95),
-        (205.0, 22.0, 1.0, 1.35),
+        (98.0, 14.0, 0.22, -0.9),
+        (205.0, 22.0, 1.0, 1.25),
         (238.0, 30.0, 0.35, 0.5),
-        (296.0, 32.0, 0.16, -0.45),
-        (388.0, 30.0, 0.5, 0.75),
-        (452.0, 34.0, 0.24, -0.6),
-        (538.0, 32.0, 0.3, 0.7),
-        (616.0, 34.0, 0.26, -0.6),
-        (702.0, 34.0, 0.3, 0.65),
-        (790.0, 34.0, 0.24, -0.6),
-        (884.0, 34.0, 0.26, 0.6),
+        (296.0, 28.0, 0.16, -0.6),
+        (388.0, 26.0, 0.5, 0.85),
+        (452.0, 28.0, 0.24, -0.75),
+        (538.0, 28.0, 0.3, 0.85),
+        (616.0, 30.0, 0.26, -0.75),
+        (702.0, 30.0, 0.3, 0.75),
+        (790.0, 32.0, 0.24, -0.7),
+        (884.0, 32.0, 0.26, 0.65),
     ],
     from: 960.0,
     q: 30.0,
@@ -61,10 +61,10 @@ const GUITAR: Kind = Kind {
 /// A steel-strung flat-top: larger, stiffer, its crowd louder.
 const FLAT_TOP: Kind = Kind {
     few: &[
-        (102.0, 15.0, 0.16, 0.9),
-        (188.0, 22.0, 0.75, 1.15),
+        (102.0, 15.0, 0.16, -0.8),
+        (188.0, 22.0, 0.75, 1.1),
         (226.0, 28.0, 0.35, 0.55),
-        (268.0, 30.0, 0.14, -0.4),
+        (268.0, 28.0, 0.14, -0.55),
         (354.0, 28.0, 0.4, 0.75),
         (422.0, 32.0, 0.22, -0.6),
         (506.0, 32.0, 0.3, 0.75),
@@ -84,9 +84,9 @@ const FLAT_TOP: Kind = Kind {
 /// A round back of thin ribs, a flat top without much air under it: lute, oud, mandolin.
 const LUTE: Kind = Kind {
     few: &[
-        (124.0, 12.0, 0.2, 0.8),
+        (124.0, 12.0, 0.2, -0.8),
         (218.0, 18.0, 0.8, 1.1),
-        (305.0, 22.0, 0.45, 0.8),
+        (305.0, 22.0, 0.45, 0.7),
         (402.0, 24.0, 0.4, -0.7),
         (495.0, 26.0, 0.5, 0.95),
         (610.0, 26.0, 0.4, -0.8),
@@ -105,7 +105,7 @@ const LUTE: Kind = Kind {
 /// modes are a membrane's, damped by all the air they move.
 const BANJO: Kind = Kind {
     few: &[
-        (212.0, 7.0, 0.55, 0.7),
+        (212.0, 7.0, 0.55, -0.6),
         (318.0, 9.0, 1.0, 1.1),
         (505.0, 11.0, 0.95, -0.95),
         (678.0, 12.0, 0.9, 1.0),
@@ -124,7 +124,7 @@ const BANJO: Kind = Kind {
 /// A small thick skin glued over a box of wood: it speaks from its own pitch up.
 const SHAMISEN: Kind = Kind {
     few: &[
-        (190.0, 8.0, 0.2, 0.22),
+        (190.0, 8.0, 0.2, -0.3),
         (418.0, 8.0, 0.8, 0.85),
         (596.0, 9.0, 1.0, 1.2),
         (830.0, 10.0, 0.9, -1.0),
@@ -141,9 +141,9 @@ const SHAMISEN: Kind = Kind {
 /// A gourd behind a thin face of wood, with the hollow neck joined on: sitar, veena, kora.
 const GOURD: Kind = Kind {
     few: &[
-        (118.0, 11.0, 0.2, 0.7),
-        (196.0, 16.0, 0.45, 0.8),
-        (276.0, 16.0, 0.8, 1.05),
+        (118.0, 11.0, 0.2, 0.6),
+        (196.0, 16.0, 0.45, -0.75),
+        (276.0, 16.0, 0.8, 1.0),
         (372.0, 20.0, 0.4, -0.7),
         (468.0, 20.0, 0.5, 0.85),
         (612.0, 22.0, 0.4, -0.75),
@@ -162,10 +162,10 @@ const GOURD: Kind = Kind {
 /// them much louder than the rest.
 const PLANK: Kind = Kind {
     few: &[
-        (92.0, 16.0, 0.3, 0.6),
+        (92.0, 16.0, 0.3, -0.6),
         (138.0, 20.0, 0.4, 0.75),
         (182.0, 22.0, 0.45, 0.9),
-        (236.0, 24.0, 0.45, 0.95),
+        (236.0, 24.0, 0.45, 0.85),
         (302.0, 26.0, 0.4, -0.85),
         (368.0, 26.0, 0.4, 0.9),
         (437.0, 28.0, 0.38, -0.85),
@@ -185,8 +185,8 @@ const PLANK: Kind = Kind {
 /// A spun cone of aluminium under the bridge: resonator guitar.
 const CONE: Kind = Kind {
     few: &[
-        (138.0, 8.0, 0.25, 0.6),
-        (262.0, 9.0, 0.7, 0.85),
+        (138.0, 8.0, 0.25, 0.5),
+        (262.0, 9.0, 0.7, -0.8),
         (390.0, 10.0, 0.9, 1.0),
         (575.0, 11.0, 1.0, 1.25),
         (790.0, 12.0, 0.9, -1.15),
@@ -290,8 +290,10 @@ impl Body {
                 (1000.0, 10.0, 0.0, 0.0)
             } else {
                 let at = hz;
+                // Thin wood and skin lose more the higher they swing.
+                let q = kind.q * (2000.0 / at).min(1.0).sqrt();
                 // As far from the next as they are wide, more or less: hills and valleys.
-                hz *= 1.0 + (1.5 + 0.8 * rng.bipolar()) / kind.q;
+                hz *= 1.0 + (1.5 + 0.8 * rng.bipolar()) / q;
                 sign = -sign;
                 let (middle, wide, db) = kind.hill;
                 let off = (at / middle).log2() / wide;
@@ -299,7 +301,7 @@ impl Body {
                 let db = db * exp2(-off * off) - slope * (at / top).log2().max(0.0);
                 let shape = exp2(db / 6.02);
                 let one = 1.0 + 0.45 * rng.bipolar();
-                (at, kind.q, kind.moves, sign * kind.loud * shape * one)
+                (at, q, kind.moves, sign * kind.loud * shape * one)
             };
             let turn = std::f32::consts::TAU * at / size;
             self.turn[m] = turn;

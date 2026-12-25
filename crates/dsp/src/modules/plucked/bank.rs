@@ -6,7 +6,7 @@
 use cubed_simd::f32x4;
 use cubed_simd::num::SimdFloat;
 
-use super::super::kit::sin_cycle;
+use super::super::kit::{sin_cycle, Rng};
 
 /// Modes of a chunk, which run together and end together.
 pub const WIDE: usize = 16;
@@ -131,13 +131,26 @@ impl Chunk {
     /// Whether anything is left to hear, and how far the string is stretched; puts the chunk
     /// to rest if not.
     pub fn settle(&mut self) -> f32 {
-        let (mut most, mut stretched) = (0.0f32, 0.0f32);
-        for i in 0..WIDE {
-            let behind = (self.speed[i] - self.place[i] * self.lean[i]) / self.turn[i];
-            let swing = self.place[i] * self.place[i] + behind * behind;
-            most = most.max(swing);
-            stretched += swing * self.stretch[i];
+        let zero = Lanes::splat(0.0);
+        let (mut most, mut stretched) = (zero, zero);
+        for g in 0..FOURS {
+            let load = |of: &Row| Lanes::from_slice(&of[g * LANES..]);
+            let place = load(&self.place);
+            let behind = (load(&self.speed) - place * load(&self.lean)) / load(&self.turn);
+            let swing = place * place + behind * behind;
+            most = most.simd_max(swing);
+            stretched += swing * load(&self.stretch);
+            if swing.reduce_min() < 1e-28 {
+                // (Some are gone long before their neighbours: no denormals.)
+                for (i, swing) in swing.to_array().into_iter().enumerate() {
+                    if swing < 1e-28 {
+                        self.place[g * LANES + i] = 0.0;
+                        self.speed[g * LANES + i] = 0.0;
+                    }
+                }
+            }
         }
+        let (most, stretched) = (most.reduce_max(), stretched.reduce_sum());
         let sounds = most > SILENT * SILENT && most < 1e6;
         if !sounds {
             self.silence();
@@ -155,10 +168,30 @@ impl Chunk {
         }
     }
 
-    /// The chunk's `air` for modes that a noise is to keep `swing` wide.
-    pub fn swing_in_noise(&mut self, i: usize, swing: f32, per_frame: f32) {
-        let lost = (self.loss[i] * per_frame).max(1e-7).min(0.02);
-        self.air[i] = swing * self.turn[i] * (12.0 * lost).sqrt();
+    /// The wind keeps the modes swinging as wide as `goal`: it gives back what they lose and a
+    /// little more, for as long as they fall short of it. `rough` is how uneven it is.
+    /// (`tick` is the time since the last such look.) Whether it woke the chunk.
+    pub fn waft(&mut self, goal: &Row, tick: f32, rough: f32, rng: &mut Rng) -> bool {
+        let slept = !self.live;
+        for i in 0..WIDE {
+            let goal = goal[i];
+            if goal < SILENT {
+                continue;
+            }
+            self.live = true;
+            let behind = (self.speed[i] - self.place[i] * self.lean[i]) / self.turn[i];
+            let swing = (self.place[i] * self.place[i] + behind * behind).sqrt();
+            let short = (1.0 - swing / goal).max(-1.0);
+            let lost = (0.5 * (1.0 - self.keep[i]) * GRID as f32).min(0.5);
+            let more =
+                1.0 + lost * (1.0 + 4.0 * short).max(0.0).min(1.0) + 3.0 * tick * short.max(0.0);
+            self.place[i] *= more;
+            self.speed[i] *= more;
+            // What it starts from, and what makes it tremble.
+            let push = 0.02 * short.max(0.0) + rough * tick.sqrt();
+            self.speed[i] += rng.bipolar() * push * goal * self.turn[i];
+        }
+        slept && self.live
     }
 
     /// Runs the modes for `sums.len()` frames and adds them up, lane by lane.
@@ -258,6 +291,21 @@ impl Edge {
         air: Option<&[f32]>,
         sums: &mut [Lanes],
     ) {
+        if drives.is_some() || air.is_some() {
+            self.graze::<true>(chunks, drives, air, sums);
+        } else {
+            self.graze::<false>(chunks, None, None, sums);
+        }
+    }
+
+    #[inline(always)]
+    fn graze<const DRIVEN: bool>(
+        &self,
+        chunks: &mut [Chunk],
+        drives: Option<&Drives<'_>>,
+        air: Option<&[f32]>,
+        sums: &mut [Lanes],
+    ) {
         const MOST: usize = TOUCHED * FOURS;
         let zero = [Lanes::splat(0.0); MOST];
         let count = (chunks.len() * FOURS).min(MOST);
@@ -297,28 +345,41 @@ impl Edge {
         let below = -self.gap.max(0.0);
         let once = 1.0 / mass;
         let bounce = self.hard * (1.0 + self.gives) * once;
+        // `speed` is always that of the frame to come.
+        let kicked: [Lanes; MOST] = std::array::from_fn(|g| kick[g] * keep[g]);
+        let mut height = zero[0];
+        for g in 0..count {
+            height += read[g] * place[g];
+            speed[g] = keep[g] * speed[g] - pull[g] * place[g];
+        }
+        let mut height = height.reduce_sum();
         for (i, sum) in sums.iter_mut().enumerate() {
-            let hand = Lanes::splat(drives.map_or(0.0, |d| d.hands[0][i]));
-            let blow = Lanes::splat(air.map_or(0.0, |air| air[i]));
-            let (mut height, mut rises, mut moves) = (zero[0], zero[0], zero[0]);
-            for g in 0..count {
-                speed[g] = keep[g] * speed[g] - pull[g] * place[g];
-                place[g] += speed[g];
-                if drives.is_some() {
-                    place[g] += re[g] * hand;
-                    speed[g] += push[g] * hand;
+            let mut was = height;
+            if DRIVEN {
+                let hand = Lanes::splat(drives.map_or(0.0, |d| d.hands[0][i]));
+                let blow = Lanes::splat(air.map_or(0.0, |air| air[i]));
+                let mut jumps = zero[0];
+                for g in 0..count {
+                    // (What starts now was where its speed says that it was.)
+                    let faster = push[g] * hand + breath[g] * blow;
+                    place[g] += re[g] * hand - faster;
+                    speed[g] += faster;
+                    jumps += read[g] * (re[g] * hand - faster);
                 }
-                if air.is_some() {
-                    speed[g] += breath[g] * blow;
-                }
-                height += read[g] * place[g];
-                rises += read[g] * speed[g];
-                moves += read[g] * (keep[g] * speed[g] - pull[g] * place[g]);
-                *sum += place[g];
+                was += jumps.reduce_sum();
             }
-            let (height, rises) = (height.reduce_sum(), rises.reduce_sum());
-            // Where it was, where it goes, and how fast that is.
-            let (was, goes) = (height - rises, height + moves.reduce_sum());
+            let (mut now, mut moves, mut all) = (zero[0], zero[0], zero[0]);
+            for g in 0..count {
+                place[g] += speed[g];
+                speed[g] = keep[g] * speed[g] - pull[g] * place[g];
+                now += read[g] * place[g];
+                moves += read[g] * speed[g];
+                all += place[g];
+            }
+            *sum += all;
+            height = now.reduce_sum();
+            // Where it goes, and how fast that is.
+            let goes = height + moves.reduce_sum();
             let climbs = 0.5 * (goes - was);
             let on = height < below;
             let push = if on && climbs < 0.0 {
@@ -338,9 +399,13 @@ impl Edge {
             if push != 0.0 {
                 let push = Lanes::splat(push);
                 for g in 0..count {
-                    speed[g] += kick[g] * push;
+                    speed[g] += kicked[g] * push;
                 }
             }
+        }
+        let tiny = Lanes::splat(1e-6);
+        for g in 0..count {
+            speed[g] = (speed[g] + pull[g] * place[g]) / keep[g].simd_max(tiny);
         }
         for (c, chunk) in chunks.iter_mut().take(TOUCHED).enumerate() {
             for g in 0..FOURS {

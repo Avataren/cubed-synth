@@ -234,8 +234,6 @@ fn harmonica() -> Patch {
 // Guitars
 
 fn guitars(bank: &mut Bank) {
-    let acoustic = bank.patch(acoustic());
-    let nylon = bank.patch(nylon());
     let clean = json!({
         "character": "Clean", "drive": 0.5, "bass": -3, "cabinet": "Open 1x12", "level": -8,
     });
@@ -258,9 +256,6 @@ fn guitars(bank: &mut Bank) {
                 "vibrato": {"wheel": 0.6}, "set": changes,
             }));
         };
-    let soft = json!({"buzz": 0.0, "pickup": 0.0, "mute": 0.0, "release": 0.05787, "release_noise": 0.2341, "decay": 10.5, "decay_key": 0.7, "damping": 0.44, "hardness": 0.78, "position": 0.3, "coupling": 0.1, "body": 0.45, "body_size": 0.85, "stiffness": 0.06, "knock": 0.25, "noise": 0.2, "vel_hardness": 0.9});
-    guitar(24, &nylon, 0.8435, soft, None);
-    guitar(25, &acoustic, 1.29, json!({}), None);
     let jazz = json!({
         "position": 0.25, "hardness": 0.45, "damping": 0.28, "decay": 9, "decay_key": 0.5,
         "pickup": 0.09, "release": 0.08,
@@ -296,18 +291,6 @@ fn guitars(bank: &mut Bank) {
             "gain": gain, "polyphony": 8, "vibrato": {"wheel": 0.6}, "set": changes,
         }));
     };
-    let ukulele = json!({
-        "position": 0.24, "hardness": 0.55, "damping": 0.45, "decay": 3.5, "noise": 0.12,
-        "body": 0.5, "body_size": 0.55, "vel_hardness": 0.9, "release": 0.15,
-    });
-    other([24, 8, 1], "Ukulele", &acoustic, 1.4, ukulele);
-    let twelve = json!({"strings": 2, "spread": 9});
-    other([25, 8, 1], "12-string Guitar", &acoustic, 1.55, twelve);
-    let mandolin = json!({
-        "strings": 2, "spread": 5, "position": 0.11, "decay": 4, "body": 0.4, "body_size": 0.6,
-        "release": 0.15,
-    });
-    other([25, 16, 2], "Mandolin", &acoustic, 1.6, mandolin);
     let funk = json!({
         "position": 0.2, "decay": 6, "mute": 0.15, "pickup": 0.08, "noise": 0.25,
         "release_noise": 0.04,
@@ -333,46 +316,6 @@ fn plucked(p: &mut Patch, settings: Value) -> Node {
     p.knob_down(knob::BRIGHTNESS, &string, PortId::ParamMod2, By::Add, 0.4);
     p.knob(knob::BRIGHTNESS, &string, PortId::ParamMod3, By::Add, 0.4);
     string
-}
-
-/// The strings of a box guitar.
-fn boxed() -> Value {
-    json!({
-        "position": 0.14, "hardness": 0.85, "damping": 0.28, "decay": 13, "decay_key": 0.22,
-        "stiffness": 0.25, "coupling": 0.28, "noise": 0.28, "knock": 0.4, "body": 0.22,
-        "body_size": 0.88, "width": 0.3, "release": 0.25,
-    })
-}
-
-/// Box guitars.
-fn acoustic() -> Patch {
-    let mut p = Patch::new("guitar_acoustic");
-    let string = plucked(&mut p, boxed());
-    p.out(&string, 1.0);
-    p
-}
-
-/// A box guitar strung with nylon. The hand plucks nearer the middle of high strings, and
-/// thick low ones lose their overtones sooner.
-fn nylon() -> Patch {
-    let mut p = Patch::new("guitar_nylon");
-    let string = plucked(&mut p, boxed());
-    p.out(&string, 1.0);
-    let hand = p.add(
-        "performance",
-        "Hand",
-        json!({"depth": 0.0, "human": 0.0, "drift_amount": 0.0, "key_centre": 60}),
-    );
-    let key = PortId::AudioOutput2;
-    p.connect((&hand, key), (&string, PortId::ParamMod1), By::Add, 0.06, 0);
-    p.connect(
-        (&hand, key),
-        (&string, PortId::ParamMod2),
-        By::Add,
-        -0.21,
-        0,
-    );
-    p
 }
 
 /// A solid guitar, its pickup and the one amplifier all its strings share. A program's

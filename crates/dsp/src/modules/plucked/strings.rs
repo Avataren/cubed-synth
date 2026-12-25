@@ -21,6 +21,8 @@ use super::hands::{Hammer, Release};
 /// other strings of the course).
 pub const PARTIALS: usize = 8 * WIDE;
 pub const BESIDE: usize = 4 * WIDE;
+/// The partials of one string whose swing along the top is heard beside that into it.
+const ALONG: usize = 2 * WIDE;
 /// The chunks of a note: the string, what is beside it, the third and the fourth string, the
 /// body.
 pub const FIRST: usize = PARTIALS / WIDE;
@@ -94,6 +96,8 @@ pub struct Strings {
     pub body: Body,
     /// How much of the sound goes through the body.
     amount: f32,
+    /// The chunks of the first string that the edge reaches.
+    pub touched: usize,
     /// The level the last stroke was given.
     pub level: f32,
     pair: bool,
@@ -148,6 +152,7 @@ impl Strings {
             },
             body: Body::new(),
             amount: 0.0,
+            touched: 0,
             level: 1.0,
             pair: false,
         }
@@ -225,7 +230,7 @@ impl Strings {
             };
             if make.strings == 1 {
                 mode(n, part.turn[n], low + dies);
-                if n < BESIDE {
+                if n < ALONG {
                     // Along the top: a little apart, as no string is perfectly round.
                     let apart = 1.0 + 0.000_35 * (1.0 + 0.4 * rng.bipolar());
                     mode(PARTIALS + n, turn * apart, low + 0.1 * dies);
@@ -301,6 +306,7 @@ impl Strings {
             }
         }
         // Where the edge touches it.
+        self.touched = 0;
         if make.edge {
             for (c, chunk) in chunks[..TOUCHED].iter_mut().enumerate() {
                 for i in 0..WIDE {
@@ -310,6 +316,9 @@ impl Strings {
                     let heard = self.heard(n).max(0.2);
                     let felt = chunk.hz[i] < 9_500.0f32.min(0.22 * make.rate);
                     let there = if n < count && felt { there } else { 0.0 };
+                    if there != 0.0 {
+                        self.touched = c + 1;
+                    }
                     chunk.read[i] = there / heard;
                     chunk.kick[i] = there * angle * angle * heard;
                 }
@@ -365,11 +374,6 @@ impl Strings {
         let along = (1.0 - upright * upright).max(0.0).sqrt() * 0.55;
         // How loud that will be.
         let mut power = 0.0;
-        let beats = if self.pair {
-            make.spread / 1200.0 * std::f32::consts::LN_2
-        } else {
-            0.0
-        };
         for n in 0..count.min(64) {
             let hz = part.turn[n] / TAU;
             let push = if stroke.hammer {
@@ -379,22 +383,26 @@ impl Strings {
             };
             let (chunk, i) = (&chunks[n / WIDE], n % WIDE);
             let swing = (a[n] + b[n]) * push * self.heard(n);
-            let loss = if self.pair && n < BESIDE {
-                0.5 * (chunk.loss[i] + chunks[FIRST + n / WIDE].loss[i])
+            let octaves = make.hz < make.octave_below;
+            let lasts = if self.pair && n < BESIDE && !octaves {
+                self.together(chunks, make, n, damping_now)
             } else {
-                chunk.loss[i]
+                let fades = 0.2 * (chunk.loss[i] + damping_now * chunk.high[i]);
+                (1.0 - (-fades).exp()) / fades
             };
-            let fades = 0.2 * (loss + damping_now * chunk.high[i]);
-            let lasts = (1.0 - (-fades).exp()) / fades;
-            // Strings that are apart drift out of step.
-            let drift = 0.2 * part.turn[n] * beats;
-            let agree = 0.5 + 0.5 / (1.0 + drift * drift * (1.0 / 6.0));
-            power += 0.5 * swing * swing * ear(hz) * lasts * agree;
+            let heard = if self.pair && octaves {
+                shares(make.strings).0.powi(2) * (ear(hz) + ear(2.0 * hz))
+            } else {
+                ear(hz)
+            };
+            power += 0.5 * swing * swing * heard * lasts;
         }
         let usual: f32 = if stroke.hammer { 0.5 } else { 0.27 };
         // (There is an end to how hard a silent note can be leaned on.)
         let power = (power.sqrt() / usual).max(0.12);
-        let level = LEVEL / usual * power.powf(-EVEN);
+        // Short strings are over sooner, and are played a little harder for it.
+        let short = (make.hz / 220.0).max(0.1).min(10.0).powf(0.15);
+        let level = LEVEL * short / usual * power.powf(-EVEN);
         self.level = level;
         let edge = make.edge;
         for n in 0..count {
@@ -425,12 +433,12 @@ impl Strings {
             };
             if !self.pair {
                 set(n, 0, upright * re, upright * im, stretch(1.0));
-                if n < BESIDE {
+                if n < ALONG {
                     set(PARTIALS + n, 0, along * re, along * im, stretch(0.55));
                 }
                 continue;
             }
-            let each = if make.strings > 2 { 0.5 } else { 0.7 };
+            let (each, one) = shares(make.strings);
             if n < BESIDE {
                 for hand in 0..2 {
                     let (cr, ci) = (part.pair[n][hand], part.pair_im[n][hand]);
@@ -445,7 +453,6 @@ impl Strings {
                 set(n, 1, each * re, each * im, stretch(1.0));
             }
             if make.strings > 2 && n < OTHERS * WIDE {
-                let one = if make.strings > 3 { 0.7 } else { 0.5 };
                 set(
                     (FIRST + SECOND) * WIDE + n,
                     1,
@@ -456,6 +463,47 @@ impl Strings {
             }
         }
         self.knock(chunks, make, (&a, &b), still, level * upright);
+    }
+
+    /// The power of a partial of a course over the first tenth of a second and the beats that
+    /// follow, where 1 is that of one string which does not die: the sum over its modes, each
+    /// with each, of what they are together.
+    fn together(&self, chunks: &[Chunk; CHUNKS], make: &Make, n: usize, damping: f32) -> f32 {
+        let part = &self.partials;
+        let (each, one) = shares(make.strings);
+        let (re, im) = (
+            part.pair[n][0] + part.pair[n][1],
+            part.pair_im[n][0] + part.pair_im[n][1],
+        );
+        let third = make.strings > 2 && n < OTHERS * WIDE;
+        let modes = [
+            (n, each * (1.0 + re), each * im),
+            (FIRST * WIDE + n, each * (1.0 - re), -each * im),
+            ((FIRST + SECOND) * WIDE + n, one, 0.0),
+        ];
+        let modes = &modes[..if third { 3 } else { 2 }];
+        let mut power = 0.0;
+        for (at, re, im) in modes {
+            let (c, i) = (&chunks[at / WIDE], at % WIDE);
+            for (with, re2, im2) in modes {
+                let (d, j) = (&chunks[with / WIDE], with % WIDE);
+                let fades = 0.25 * (c.loss[i] + d.loss[j] + damping * (c.high[i] + d.high[j]));
+                let apart = 0.08 * TAU * (c.hz[i] - d.hz[j]);
+                // (1 - exp(-z)) / z, z = fades - i apart.
+                let size = (-fades).exp();
+                let (up, side) = (1.0 - size * apart.cos(), -size * apart.sin());
+                let of = 1.0 / (fades * fades + apart * apart).max(1e-9);
+                let (kr, ki) = (
+                    (up * fades - side * apart) * of,
+                    (up * apart + side * fades) * of,
+                );
+                // Re(a_i conj(a_j) k).
+                let (ar, ai) = (re * re2 + im * im2, im * re2 - re * im2);
+                power += ar * kr - ai * ki;
+            }
+        }
+        // (Two that beat are heard as less than they are.)
+        0.7 * power.max(0.0)
     }
 
     /// What of the stroke rings in the body itself, at its own pitches: the knock at the start
@@ -495,6 +543,15 @@ impl Strings {
                 chunk.shake[i] = 240.0 / make.rate * quick * self.body.heard[at] * self.amount;
             }
         }
+    }
+}
+
+/// What the first two strings of a course are struck with, and what the others are.
+fn shares(strings: usize) -> (f32, f32) {
+    match strings {
+        2 => (0.7, 0.0),
+        3 => (0.5, 0.5),
+        _ => (0.5, 0.7),
     }
 }
 

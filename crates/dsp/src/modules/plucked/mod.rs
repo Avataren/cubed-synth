@@ -26,7 +26,7 @@ mod tests;
 
 use self::bank::{Chunk, Drives, Edge, Lanes, GRID, TOUCHED, WIDE};
 use self::hands::{Hammer, Release, Scrape};
-use self::strings::{Make, Strings, Stroke, BODY, CHUNKS, FIRST};
+use self::strings::{Make, Strings, Stroke, BODY, CHUNKS, FIRST, SECOND};
 use super::kit::{self, connected, exp2, Edge as GateEdge, Gate, Lane, Pitch, Rng};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_in, audio_out, modulated, system, Category, NodeSpec, ParamSpec};
@@ -146,6 +146,8 @@ struct Controls<'a> {
 struct Core {
     rate: f32,
     rng: Rng,
+    /// The noises have a chance of their own: how a block is cut up is not to be heard.
+    grain: Rng,
     chunks: Box<[Chunk; CHUNKS]>,
     strings: Box<Strings>,
     edge: Edge,
@@ -333,6 +335,8 @@ impl VoiceModule for Plucked {
                 *x = x.max(-4.0).min(4.0);
             }
         }
+        // (Silence from a cable is no cable: strings may go to sleep under it.)
+        let heard = driven && self.input[..frames].iter().any(|x| x.abs() > 1e-7);
         let controls = Controls {
             hz: self.pitch.fill(inputs, frames),
             position: self.position.fill(inputs, frames),
@@ -343,7 +347,7 @@ impl VoiceModule for Plucked {
             tremolo: self.tremolo.fill(inputs, frames),
             width: self.width.fill(inputs, frames),
             gain: self.gain.fill(inputs, frames),
-            input: driven.then_some(&self.input[..frames]),
+            input: heard.then_some(&self.input[..frames]),
         };
         let [left, right] =
             outputs.get_disjoint_mut([&PortId::AudioOutput0, &PortId::AudioOutput1]);
@@ -399,6 +403,7 @@ impl Core {
         Core {
             rate: ctx.sample_rate,
             rng: Rng::new(ctx.seed),
+            grain: Rng::new(ctx.seed ^ 0x6772_6169),
             chunks: Box::new([Chunk::EMPTY; CHUNKS]),
             strings: Box::new(Strings::new()),
             edge: Edge::default(),
@@ -444,7 +449,7 @@ impl Core {
     }
 
     fn rings(&self) -> bool {
-        self.chunks.iter().any(|c| c.live)
+        self.wind.blows > 1e-3 || self.chunks.iter().any(|c| c.live)
     }
 
     fn make(&self, hz: f32, set: &Settings) -> Make {
@@ -527,10 +532,7 @@ impl Core {
         let vary = set.variation;
         self.loud = v.powf(2.0 * set.vel_level) * exp2(0.12 * vary * self.rng.bipolar());
         if set.exciter == WIND {
-            self.wind.blows = self.wind.blows.max(1e-3);
-            for chunk in &mut self.chunks[..BODY] {
-                chunk.live = true;
-            }
+            self.wind.blows = self.wind.blows.max(2e-3);
             self.until = 0;
             return;
         }
@@ -627,9 +629,11 @@ impl Core {
 
     /// Follows the pitch and the hands, and lets go of what has died away.
     fn look(&mut self, at: usize, on: bool, set: &Settings, controls: &Controls<'_>) {
-        let listens =
-            controls.input.is_some() || set.exciter == WIND && (on || self.wind.blows > 1e-3);
-        if listens && self.made_hz == 0.0 && controls.input.is_some() {
+        let listens = controls.input.is_some();
+        if set.exciter != WIND {
+            self.wind.blows = 0.0;
+        }
+        if listens && self.made_hz == 0.0 {
             // A sound wakes strings that nobody has struck.
             let make = self.make(controls.hz[at], set);
             self.strings
@@ -639,16 +643,21 @@ impl Core {
         }
         let driving = self.driving();
         let mut stretched = 0.0;
-        for chunk in self.chunks.iter_mut() {
+        let mut grazes = 0;
+        for (c, chunk) in self.chunks.iter_mut().enumerate() {
             if listens {
                 chunk.live = true;
             }
             if chunk.live {
                 let was = *chunk;
                 stretched += chunk.settle();
-                if !chunk.live && (driving || listens) {
+                if !chunk.live && (driving || listens || c < grazes) {
                     *chunk = was;
                 }
+            }
+            if c == 0 && chunk.live && self.edge.hard > 0.0 {
+                // What the edge pushes goes into all the partials it reaches: none may sleep.
+                grazes = self.strings.touched;
             }
         }
         if !stretched.is_finite() {
@@ -702,6 +711,14 @@ impl Core {
         } else {
             0.0
         };
+        if self.edge.hard > 0.0 && self.chunks[0].live {
+            for chunk in &mut self.chunks[..self.strings.touched] {
+                if !chunk.live {
+                    chunk.live = true;
+                    self.tuned.0 = 0.0;
+                }
+            }
+        }
         self.edge.gives = 0.97;
         self.edge.gap = 0.5 * self.strings.level * gap;
         let bend = controls.hz[at].max(LOWEST) / self.made_hz.max(LOWEST);
@@ -733,7 +750,8 @@ impl Core {
     }
 
     /// Wind sheds whirls behind a string as often as it is fast, and they rock the partial
-    /// that is near that pitch. A stronger gust reaches a higher one.
+    /// that is near that pitch. A stronger gust reaches a higher one (Strouhal; Lord Rayleigh,
+    /// "Aeolian tones", 1915).
     fn blow(&mut self, on: bool, set: &Settings, speed: f32, tick: f32) {
         let wind = &mut self.wind;
         let goal = if on { 1.0 } else { 0.0 };
@@ -742,19 +760,22 @@ impl Core {
         wind.gust += -0.6 * tick * wind.gust + 0.5 * step * self.rng.bipolar();
         wind.reach += -0.35 * tick * wind.reach + 0.6 * step * self.rng.bipolar();
         let swell = exp2(wind.gust.max(-2.0).min(1.2)) * wind.blows * self.loud;
-        let reach = 4.4 * speed + 0.8 * wind.reach.max(-1.5).min(1.5);
-        let per_frame = 1.0 / self.rate;
+        // (Counted in octaves above the string's own pitch: high strings are played on their
+        // lowest partials, low ones on higher ones.)
+        let low = 0.6 * (self.made_hz.max(LOWEST) / 300.0).log2();
+        let reach = 4.4 * speed - low + 0.8 * wind.reach.max(-1.5).min(1.5);
+        let reach = reach.max(0.0);
+        let rough = 0.8 * set.noise;
         for (c, chunk) in self.chunks[..BODY].iter_mut().enumerate() {
-            for i in 0..WIDE {
-                let n = if c < FIRST { c } else { (c - FIRST) % TOUCHED } * WIDE + i;
-                let off = (((n + 1) as f32).log2() - reach) / 0.45;
-                let near = exp2(-1.5 * off * off);
-                let swing = if chunk.high[i] > 0.0 {
-                    0.32 * near * swell
-                } else {
-                    0.0
-                };
-                chunk.swing_in_noise(i, swing, per_frame);
+            let first = WIDE * if c < FIRST { c } else { (c - FIRST) % SECOND };
+            let goal = std::array::from_fn(|i| {
+                let off = (((first + i + 1) as f32).log2() - reach) / 0.45;
+                let sounds = if chunk.high[i] > 0.0 { 0.32 } else { 0.0 };
+                sounds * exp2(-1.5 * off * off) * swell
+            });
+            if chunk.waft(&goal, tick, rough, &mut self.rng) {
+                // (It slept while the others were tuned.)
+                self.tuned.0 = 0.0;
             }
         }
     }
@@ -783,7 +804,7 @@ impl Core {
             let mut hands = [&mut one[..n], &mut two[..n]];
             self.release.fill(&mut hands, &mut self.rng);
             self.hammer.fill(&mut hands);
-            self.click.fill(&mut shake[..n], &mut self.rng);
+            self.click.fill(&mut shake[..n], &mut self.grain);
         }
         let drives = Drives {
             hands: [&one[..n], &two[..n]],
@@ -792,10 +813,6 @@ impl Core {
         let drives = driving.then_some(&drives);
         let mut air = [0.0f32; GRID];
         let mut blown = false;
-        if set.exciter == WIND {
-            blown = true;
-            air[..n].iter_mut().for_each(|a| *a = self.rng.bipolar());
-        }
         if let Some(input) = controls.input {
             blown = true;
             // The louder the strings are, the less they take: a sound at their own pitch would
@@ -807,13 +824,13 @@ impl Core {
         }
         let air = blown.then_some(&air[..n]);
         let touched = if self.edge.hard > 0.0 && self.chunks[0].live {
-            TOUCHED
+            self.strings.touched
         } else {
             0
         };
         if touched > 0 {
-            self.edge
-                .run(&mut self.chunks[..TOUCHED], drives, air, &mut string[..n]);
+            let chunks = &mut self.chunks[..touched];
+            self.edge.run(chunks, drives, air, &mut string[..n]);
         }
         for (c, chunk) in self.chunks.iter_mut().enumerate().skip(touched) {
             if !chunk.live {
