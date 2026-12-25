@@ -204,6 +204,16 @@ impl Plate {
         }
     }
 
+    /// How much rings in band `b`, and how much of a hit of power 1 its modes take.
+    pub fn power(&self, b: usize) -> f32 {
+        let of = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
+        of(&self.re[self.places(b)]) + of(&self.im[self.places(b)])
+    }
+
+    pub fn taken(&self, b: usize) -> f32 {
+        self.take[self.places(b)].iter().map(|x| x * x).sum()
+    }
+
     /// One hit on all modes at once.
     pub fn kick(&mut self, force: f32) {
         // (On their way through the middle, where they start without a jump.)

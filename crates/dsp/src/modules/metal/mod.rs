@@ -13,6 +13,10 @@
 //! modes give away at once what the others keep. The stick is heard by itself, too
 //! (`stick`). `strike` is where it lands, from the bell to the edge.
 //!
+//! What a hard stroke gives a plate, the plate cannot keep: much of it is gone within a
+//! twentieth of a second, and only then the ringing begins that one takes for the sound of
+//! the cymbal. That outburst is the `punch`. Without it a crash is brushed, not hit.
+//!
 //! With a `swell` what rings grows instead, for so long, and then dies: a stroke played
 //! backwards, or, over in 30 ms, a foot that brings two plates together.
 //!
@@ -26,7 +30,7 @@ mod tests;
 
 use std::f32::consts::LOG2_E;
 
-use self::models::{Modes, Piece, KINDS};
+use self::models::{Modes, Octaves, Piece, KINDS};
 use self::plate::{Drive, Plate, BANDS, MODES, SLOWEST, TICK};
 use super::kit::{self, exp2, sin_cycle, Edge, Gate, Lane, Rng};
 use super::{Context, VoiceModule};
@@ -42,26 +46,46 @@ const DAMPING: usize = 6;
 const BRIGHTNESS: usize = 7;
 const PING: usize = 8;
 const BLOOM: usize = 9;
-const SWELL: usize = 10;
-const SIZZLE: usize = 11;
-const HOLD: usize = 12;
-const GRAIN: usize = 13;
-const STICK: usize = 14;
-const STICK_COLOR: usize = 15;
-const PLAY: usize = 16;
-const DAMP_TIME: usize = 17;
-const VELOCITY: usize = 18;
-const VEL_TONE: usize = 19;
-const VARIATION: usize = 20;
-const WIDTH: usize = 21;
-const GAIN: usize = 22;
-const PARAMS: usize = 23;
+const PUNCH: usize = 10;
+const SWELL: usize = 11;
+const SIZZLE: usize = 12;
+const HOLD: usize = 13;
+const GRAIN: usize = 14;
+const STICK: usize = 15;
+const STICK_COLOR: usize = 16;
+const PLAY: usize = 17;
+const DAMP_TIME: usize = 18;
+const VELOCITY: usize = 19;
+const VEL_TONE: usize = 20;
+const VARIATION: usize = 21;
+const WIDTH: usize = 22;
+const GAIN: usize = 23;
+const PARAMS: usize = 24;
 
 const DAMPED: f32 = 1.0;
 /// The RMS of a full stroke at its loudest.
 const LOUD: f32 = 0.3;
 /// The stick's own sound is over after this, in seconds to -60 dB.
 const STICK_RING: f32 = 0.012;
+
+/// How much more than what will ring a full `punch` gives at once, in octaves, by the octave
+/// from 250 Hz to 16 kHz, and after how many seconds a third of it is left.
+const OUTBURST: Octaves = [2.0, 2.4, 2.1, 1.7, 1.5, 1.4, 1.3];
+const OUTBURST_TIME: f32 = 0.05;
+
+/// How much is left of a power once an outburst of `above` octaves has died, if it came in
+/// little by little, over `time` seconds, `stages` times delayed. (The mean of
+/// `exp(-a exp(-t / OUTBURST_TIME))` over the time of its coming, as a series.)
+fn outlives(above: f32, time: f32, stages: i32) -> f32 {
+    let a = (2.0 * std::f32::consts::LN_2 * above) as f64;
+    let slow = (time / OUTBURST_TIME) as f64;
+    let (mut sum, mut term) = (1.0, 1.0);
+    for k in 1..40 {
+        term *= -a / k as f64;
+        sum += term / (1.0 + k as f64 * slow).powi(stages);
+    }
+    sum.max(0.0).min(1.0) as f32
+}
 
 /// What rings from before a swell is stopped in so many seconds.
 const CLEAR: f32 = 0.006;
@@ -130,6 +154,7 @@ impl VoiceModule for Metal {
                 .modulated_by(PortId::ParamMod2),
             ParamSpec::float("ping", "Ping", 0.0, 1.0, 0.0),
             ParamSpec::float("bloom", "Bloom", 0.0, 1.0, 0.5),
+            ParamSpec::float("punch", "Punch", 0.0, 1.0, 0.0),
             ParamSpec::float("swell", "Swell", 0.0, 8.0, 0.0).unit("s"),
             ParamSpec::float("sizzle", "Sizzle", 0.0, 1.0, 0.0).modulated_by(PortId::ParamMod4),
             ParamSpec::float("hold", "Sizzle time", 0.005, 4.0, 0.1)
@@ -288,6 +313,8 @@ struct Core {
     bend: [[f32; 2]; BANDS],
     blow_keep: f32,
     bend_keep: [f32; BANDS],
+    /// The octaves by which each band is still above what is to ring.
+    above: [f32; BANDS],
     /// The octaves a swell lets each band grow by in a tick, on average, and what makes up
     /// for its own decay meanwhile; the swell's ticks to come, and one over all of them.
     growth: [f32; BANDS],
@@ -332,6 +359,7 @@ impl Core {
             bend: [[0.0; 2]; BANDS],
             blow_keep: 0.0,
             bend_keep: [0.0; BANDS],
+            above: [0.0; BANDS],
             growth: [0.0; BANDS],
             lost: [0.0; BANDS],
             swelling: 0,
@@ -356,6 +384,7 @@ impl Core {
         self.stick = Stick::default();
         self.blow = [0.0; BANDS];
         self.bend = [[0.0; 2]; BANDS];
+        self.above = [0.0; BANDS];
         self.swelling = 0;
         self.clearing = 0;
         self.hold = 0.0;
@@ -445,7 +474,9 @@ impl Core {
         // The blow, and what comes after it in the highs.
         let per_second = self.plate.rate / TICK as f32;
         let ticks = |seconds: f32| seconds * per_second;
-        self.blow_keep = exp2(-LOG2_E / ticks(0.0009 + 0.0014 * soft));
+        // (The more is given at once, the longer it takes to give: else all of it is a click.)
+        let contact = 0.0009 + 0.0014 * soft + 0.0035 * set[PUNCH];
+        self.blow_keep = exp2(-LOG2_E / ticks(contact));
         let swell = ticks(swell * (1.0 + 0.1 * vary * self.rng.bipolar()));
         self.swelling = if swell > 1.0 { swell as u32 } else { 0 };
         self.swell_step = 1.0 / swell.max(1.0);
@@ -462,6 +493,7 @@ impl Core {
                 // 30 dB, more where the metal dies faster.
                 let grown = 5.0 * self.sooner[b].max(0.7).min(2.0);
                 let lost = 9.966 * self.sooner[b] / decay.max(1e-3) / ticks(1.0);
+                self.above[b] = 0.0;
                 self.growth[b] = grown / swell;
                 self.lost[b] = lost;
                 self.blow[b] = force * force * exp2(-2.0 * grown);
@@ -474,9 +506,30 @@ impl Core {
                 continue;
             }
             let late = set[BLOOM] * up;
-            self.blow[b] += force * force * (1.0 - late);
-            self.bend[b][0] += force * force * late;
+            // More than it will keep, the harder the more. What it loses again is what makes
+            // of all there is now, the ringing of the stroke before too, what there would be
+            // without: a soft stroke does not hush a loud one.
+            let punch = set[PUNCH] * (0.3 + 0.7 * velocity);
+            let more = exp2(2.0 * punch * models::read(&OUTBURST, self.octave[b]));
+            let before = self.plate.power(b);
+            let mut blow = force * force * (1.0 - late) * more;
+            let mut bend = force * force * late;
             let time = self.piece.bloom * (0.5 + 0.5 * up) * (0.6 + 0.8 * soft);
+            let taken = self.plate.taken(b);
+            let later = before + taken * force * force;
+            if punch > 0.0 && later > 1e-12 {
+                let now = before + taken * (blow + bend);
+                self.above[b] += 0.5 * (now / later).log2().max(0.0).min(6.0);
+                // What comes in later loses less, and would ring on louder.
+                let above = self.above[b];
+                let stays = blow * outlives(above, contact, 1) + bend * outlives(above, time, 2);
+                let wanted = later - before * exp2(-2.0 * above);
+                let fair = (wanted / (taken * stays).max(1e-12)).max(0.0).min(1.0);
+                blow *= fair;
+                bend *= fair;
+            }
+            self.blow[b] += blow;
+            self.bend[b][0] += bend;
             self.bend_keep[b] = exp2(-LOG2_E / ticks(time).max(0.3));
         }
         if self.piece.bell_like && self.swelling == 0 {
@@ -553,6 +606,7 @@ impl Core {
         if self.swelling > 0 {
             turned = 0.0;
         }
+        let settle = tick / OUTBURST_TIME;
         let through = self.age as f32 / self.hold.max(1.0);
         let touching = if stopped || self.swelling > 0 {
             0.0
@@ -573,6 +627,11 @@ impl Core {
                 // Quickly at first and slower towards the end, so that it is heard half way.
                 let to_come = 2.0 * self.swelling as f32 * self.swell_step;
                 octaves += self.growth[b] * to_come + self.lost[b];
+            }
+            if self.above[b] > 0.0 {
+                let less = self.above[b].min((self.above[b] * settle).max(2e-4));
+                self.above[b] -= less;
+                octaves -= less;
             }
             self.drive.keep[b] = if octaves == 0.0 { 1.0 } else { exp2(octaves) };
 

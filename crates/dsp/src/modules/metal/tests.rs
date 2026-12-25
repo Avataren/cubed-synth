@@ -352,3 +352,27 @@ fn a_piece_is_as_loud_at_every_rate() {
         );
     }
 }
+
+#[test]
+fn a_punch_is_an_outburst_and_the_ring_after_it_is_the_same() {
+    let take = |punch: f32, hits: &'static [(f32, f32, f32)]| {
+        Take {
+            settings: &format!("kind=2 decay=3 stick=0 variation=0 punch={punch}"),
+            seconds: 1.6,
+            hits,
+            ..TAKE
+        }
+        .left()
+    };
+    let level = |x: &[f32], from: f32, to: f32| band(part(x, from, to), 200.0, 12_000.0);
+    let once: &[_] = &[(0.0, 1.0, 0.1)];
+    let (plain, hard) = (take(0.0, once), take(1.0, once));
+    let first = level(&hard, 0.0, 0.03) - level(&plain, 0.0, 0.03);
+    assert!((5.0..16.0).contains(&first), "{first} dB more at first");
+    let after = level(&hard, 0.4, 1.4) - level(&plain, 0.4, 1.4);
+    assert!(after.abs() < 1.5, "{after} dB more once it rings");
+    // What is struck softly while it rings loudly goes on ringing.
+    let (soft, alone) = (take(1.0, &[(0.0, 1.0, 0.1), (0.5, 0.15, 0.1)]), hard);
+    let hushed = level(&soft, 0.8, 1.4) - level(&alone, 0.8, 1.4);
+    assert!(hushed > -1.5, "a tap takes {hushed} dB of the ring");
+}

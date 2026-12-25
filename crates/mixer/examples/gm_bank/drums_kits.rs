@@ -54,15 +54,15 @@ HAT_OPEN HAT
   Plate decay=1.1 sizzle=0.6 hold=0.4 brightness=0.42 damping=0.55
 46 HAT_OPEN gain=0.321 pan=0.3 reverb=0.5
 CRASH metal
-  Plate kind=Crash strike=1 decay=3.4 damping=0.5 ping=0.2 bloom=0.9 stick=0.15 stick_color=5000
+  Plate kind=Crash strike=1 decay=3.4 damping=0.5 ping=0.2 bloom=0.5 punch=0.8 stick=0.25 stick_color=5000
     vel_tone=0.55 width=0.6
-49 CRASH gain=0.783 pan=0.25 reverb=0.8
+49 CRASH gain=0.74 pan=0.25 reverb=0.8
 RIDE metal
   Plate kind=Ride strike=0.6 decay=3.4 ping=0.8 bloom=0.1 stick=0.7 stick_color=9000
     vel_tone=0.55 width=0.4
 51 RIDE gain=0.251 pan=-0.25 reverb=0.8
-52 metal gain=0.295 pan=-0.35 reverb=0.8
-  Plate kind=China decay=2 ping=0.3 bloom=0.8 stick=0.15 vel_tone=0.55 width=0.6
+52 metal gain=0.283 pan=-0.35 reverb=0.8
+  Plate kind=China decay=2 ping=0.3 bloom=0.6 punch=0.4 stick=0.2 vel_tone=0.55 width=0.6
 53 RIDE gain=0.435 pan=-0.25 reverb=0.8
   Plate strike=0 decay=2.4 ping=0.5 stick=0.5 stick_color=8000
 54 metal gain=0.124 pan=0.1
@@ -73,7 +73,7 @@ RIDE metal
 56 metal gain=0.229 pan=0.2
   Plate kind=Cowbell decay=0.4 size=1.1 strike=0.4 stick=0.5 stick_color=2500 vel_tone=0.55
     width=0.2
-57 CRASH gain=0.66 pan=-0.3 reverb=0.8
+57 CRASH gain=0.604 pan=-0.3 reverb=0.8
   Plate size=0.86 decay=3.1
 59 RIDE gain=0.246 pan=0.3 reverb=0.8
   Plate size=0.88 decay=3.1 stick_color=10000
@@ -410,8 +410,8 @@ TIMPANI skins
 51 TIMPANI gain=0.346 note=51 group=0 name=Timpani_D_sharp
 52 TIMPANI gain=0.346 note=52 group=0 name=Timpani_E
 53 TIMPANI gain=0.332 note=53 group=0 name=Timpani_F
-57 CRASH gain=0.3 pan=0 reverb=1.2 name=Concert_Cymbal_2
-  Plate kind=Hand_cymbals size=1.15 decay=3.8 sizzle=0.3 hold=0.15 stick=0 width=0.7 ping=0
-59 CRASH gain=0.342 pan=0 reverb=1.2 name=Concert_Cymbal_1
-  Plate kind=Hand_cymbals decay=2.5 sizzle=0.35 hold=0.1 stick=0 width=0.7 ping=0
+57 CRASH gain=0.296 pan=0 reverb=1.2 name=Concert_Cymbal_2
+  Plate kind=Hand_cymbals size=1.15 decay=3.8 bloom=0.6 punch=0.6 sizzle=0.3 hold=0.15 stick=0 width=0.7 ping=0
+59 CRASH gain=0.338 pan=0 reverb=1.2 name=Concert_Cymbal_1
+  Plate kind=Hand_cymbals decay=2.5 bloom=0.6 punch=0.6 sizzle=0.35 hold=0.1 stick=0 width=0.7 ping=0
 ";

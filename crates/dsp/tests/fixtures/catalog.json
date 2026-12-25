@@ -11654,6 +11654,16 @@
           "automation": "smooth",
           "curve": "linear",
           "default": 0,
+          "key": "punch",
+          "kind": "float",
+          "label": "Punch",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
           "key": "swell",
           "kind": "float",
           "label": "Swell",
