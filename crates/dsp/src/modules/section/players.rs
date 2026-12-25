@@ -21,6 +21,12 @@ const ROUND: usize = 16;
 
 /// The deepest a player is off the note, in cents, before the hand finds it.
 const SCOOP: f32 = 22.0;
+/// It halves in this many seconds.
+const MISS_SECONDS: f32 = 0.03;
+const PER_E: f32 = std::f32::consts::LOG2_E;
+
+/// When it is looked how loud a note begins, in seconds.
+const HEARD_AT: [f32; 2] = [0.03, 0.09];
 
 /// How much of a slip's lateness the next one has too.
 const SAME: f32 = 0.6;
@@ -164,6 +170,8 @@ pub struct Players {
     sway_step: All,
     turn: usize,
     lean: Lean,
+    /// What brings the start of the note to the level of the others.
+    even: f32,
     parts: [f32; DESKS],
     /// 1 as the bow catches the string, then falling.
     pub catch: f32,
@@ -208,6 +216,7 @@ impl Players {
             sway_step: [0.0; PLAYERS],
             turn: 0,
             lean: Lean::default(),
+            even: 1.0,
             parts: [1.0; DESKS],
             catch: 0.0,
             rough: [0.0; PLAYERS],
@@ -242,7 +251,7 @@ impl Players {
 
     /// The conductor's hand comes down. `lean`: what each desk's body makes of the first two
     /// partials.
-    pub fn start(&mut self, manner: &Manner, lean: Lean) {
+    pub fn start(&mut self, manner: &Manner, lean: Lean, hz: f32) {
         let fresh = self.silent();
         self.playing = manner.players.clamp(1, PLAYERS);
         self.gate = true;
@@ -251,12 +260,6 @@ impl Players {
         self.catch = 1.0;
         let n = self.playing;
         let hop = if n.is_multiple_of(7) { 5 } else { 7 };
-        if fresh {
-            self.lean = lean;
-            self.parts = manner.parts;
-            self.left = self.begin(n);
-            self.late = [0.0; PLAYERS];
-        }
         for k in 0..PLAYERS {
             // Evenly over the spread, each a little off its place, so that no two notes beat
             // alike and none has a hole in the middle.
@@ -273,6 +276,12 @@ impl Players {
         for desk in 0..DESKS {
             self.stroke[desk] = self.rng.unit();
         }
+        if fresh {
+            self.lean = lean;
+            self.parts = manner.parts;
+            (self.left, self.even) = self.begin(n, manner, hz);
+            self.late = [0.0; PLAYERS];
+        }
     }
 
     /// Whether the desks play in octaves.
@@ -281,55 +290,78 @@ impl Players {
     }
 
     /// Cycles to the first slip of each player: of a few ways to begin, the one that is nearest
-    /// to as loud as strangers are on average, in all partials that are heard.
-    fn begin(&mut self, n: usize) -> All {
-        let mut best = (f32::INFINITY, [0.5; PLAYERS]);
+    /// to as loud as strangers are on average, in all partials that are heard, as the note
+    /// speaks and a little later, when they are where their tuning takes them. And what is
+    /// missing to that loudness.
+    fn begin(&mut self, n: usize, manner: &Manner, hz: f32) -> (All, f32) {
+        let mut best = (f32::INFINITY, [0.5; PLAYERS], 1.0);
         if self.divided() {
             // Each desk is a section of its own.
             let row = BEGIN[self.rng.next_u32() as usize % BEGIN.len()];
             let turn: [f32; DESKS] = std::array::from_fn(|_| self.rng.unit());
-            return std::array::from_fn(|k| {
-                1.0 - (row[k / DESKS] + turn[k % DESKS]).rem_euclid(1.0)
-            });
+            let left = |k: usize| 1.0 - (row[k / DESKS] + turn[k % DESKS]).rem_euclid(1.0);
+            return (std::array::from_fn(left), 1.0);
         }
-        for _ in 0..6 {
+        // Cycles a player is ahead of the note at each of the times.
+        let ahead = HEARD_AT.map(|time| {
+            let slid = MISS_SECONDS * PER_E * (1.0 - exp2(-time / MISS_SECONDS));
+            let part = hz * std::f32::consts::LN_2 / 1200.0;
+            let own = |k: usize| manner.spread * self.tune[k] + manner.drift * self.stray[k];
+            let way: All = std::array::from_fn(|k| part * (own(k) * time + self.miss[k] * slid));
+            way
+        });
+        for _ in 0..8 {
             let row = BEGIN[self.rng.next_u32() as usize % BEGIN.len()];
             let (turn, back) = (self.rng.unit(), self.rng.bipolar() < 0.0);
             let mut left = [0.5; PLAYERS];
-            let mut sum = [[[0.0f32; 2]; 2]; HEARD];
-            let mut mean = [1e-12f32; HEARD];
-            for k in 0..PLAYERS {
+            for (k, left) in left.iter_mut().enumerate() {
                 let phase = if back { 1.0 - row[k] } else { row[k] };
                 let phase = phase + turn - self.lean.turn[k % DESKS] + 0.05 * self.rng.bipolar();
-                left[k] = 1.0 - phase.rem_euclid(1.0);
-                if k >= n {
-                    continue;
-                }
-                let (s, c) = (sin_cycle(phase), sin_cycle(phase + 0.25));
-                let (mut re, mut im) = (c, s);
-                for (partial, [a, b]) in self.lean.partials.iter().enumerate() {
-                    let (a, b) = (a[k % DESKS], b[k % DESKS]);
-                    for (sum, side) in sum[partial].iter_mut().zip(&self.lean.sides) {
-                        let side = side[k % DESKS];
-                        sum[0] += side * (re * a - im * b);
-                        sum[1] += side * (re * b + im * a);
-                        mean[partial] += side * side * (a * a + b * b);
-                    }
-                    (re, im) = (re * c - im * s, re * s + im * c);
-                }
+                *left = 1.0 - phase.rem_euclid(1.0);
             }
-            let power = sum.map(|[l, r]| l[0] * l[0] + l[1] * l[1] + r[0] * r[0] + r[1] * r[1]);
-            let off = |power: f32, mean: f32| ((power + 0.01 * mean) / mean).log2().abs();
-            let whole: f32 = mean.iter().sum();
-            let mut miss = off(power.iter().sum(), whole);
-            for (power, mean) in power.iter().zip(mean) {
-                miss += mean / whole * off(*power, mean);
+            let (mut miss, mut loud) = (0.0, 0.0);
+            for ahead in &ahead {
+                let (off, power) = self.together(n, &left, ahead);
+                miss += off;
+                loud += power * (1.0 / HEARD_AT.len() as f32);
             }
             if miss < best.0 {
-                best = (miss, left);
+                best = (miss, left, (1.0 / loud.max(0.1)).sqrt().max(0.7).min(1.4));
             }
         }
-        best.1
+        (best.1, best.2)
+    }
+
+    /// What the partials of `n` players add up to who have `left` cycles to go, less `ahead`:
+    /// how far that is from what strangers are on average, and how much of their power it has.
+    fn together(&self, n: usize, left: &All, ahead: &All) -> (f32, f32) {
+        let mut sum = [[[0.0f32; 2]; 2]; HEARD];
+        let mut mean = [1e-12f32; HEARD];
+        for k in 0..n {
+            let phase = 1.0 - left[k] + ahead[k];
+            let phase = phase - phase.floor();
+            let (s, c) = (sin_cycle(phase), sin_cycle(phase + 0.25));
+            let (mut re, mut im) = (c, s);
+            for (partial, [a, b]) in self.lean.partials.iter().enumerate() {
+                let (a, b) = (a[k % DESKS], b[k % DESKS]);
+                for (sum, side) in sum[partial].iter_mut().zip(&self.lean.sides) {
+                    let side = side[k % DESKS];
+                    sum[0] += side * (re * a - im * b);
+                    sum[1] += side * (re * b + im * a);
+                    mean[partial] += side * side * (a * a + b * b);
+                }
+                (re, im) = (re * c - im * s, re * s + im * c);
+            }
+        }
+        let power = sum.map(|[l, r]| l[0] * l[0] + l[1] * l[1] + r[0] * r[0] + r[1] * r[1]);
+        let off = |power: f32, mean: f32| ((power + 0.01 * mean) / mean).log2().abs();
+        let whole: f32 = mean.iter().sum();
+        let all = power.iter().sum::<f32>();
+        let mut miss = off(all, whole);
+        for (power, mean) in power.iter().zip(mean) {
+            miss += mean / whole * off(*power, mean);
+        }
+        (miss, all / whole)
     }
 
     pub fn release(&mut self, manner: &Manner) {
@@ -443,10 +475,11 @@ impl Players {
         };
         let cycles = now.hz / sample_rate;
         let age = self.age;
-        let begun = exp2(-age / 0.03);
+        let begun = exp2(-age / MISS_SECONDS);
         // The bow digs in, and eases.
         let dig = 1.0 + manner.bite * exp2(-age / 0.35);
-        let level = dig / (self.playing as f32).sqrt();
+        let even = 1.0 + (self.even - 1.0) * exp2(-age / 0.25);
+        let level = dig * even / (self.playing as f32).sqrt();
         for k in 0..n {
             self.stray[k] += self.stray_step[k];
             self.sway[k] += self.sway_step[k];

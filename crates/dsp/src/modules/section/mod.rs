@@ -261,7 +261,7 @@ impl VoiceModule for Section {
                         }
                         let soft = 1.0 - self.velocity * (1.0 - velocity * velocity);
                         lean.sides = self.body.spread(self.width, LEVEL * soft, fresh);
-                        self.players.start(&self.manner, lean);
+                        self.players.start(&self.manner, lean, hz[i]);
                     }
                     Edge::Off => self.players.release(&self.manner),
                 }

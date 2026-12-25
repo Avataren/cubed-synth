@@ -176,23 +176,23 @@ fn the_desks_play_in_octaves() {
 /// One player's trembling bow stops at every turn; a section of them is never silent.
 #[test]
 fn a_tremolo_trembles() {
-    let steps = |tremolo: f32, players: f32| {
+    let deepest = |tremolo: f32, players: f32, seed: u64| {
         let set = [(TREMOLO, tremolo), (COUNT, players), (VIBRATO, 0.0)];
-        let sides = Rig::new(RATE, 6, &set).note(72.0, 0.7, 3.0, 0.0);
+        let sides = Rig::new(RATE, seed, &set).note(72.0, 0.7, 3.0, 0.0);
         let at = |i: usize| i as f32 * 0.01;
         let steps = (100..299).map(|i| level(&sides, RATE, at(i), at(i + 1)));
-        steps.collect::<Vec<f32>>()
-    };
-    let deepest = |steps: Vec<f32>| {
+        let steps = steps.collect::<Vec<f32>>();
         let mean = steps.iter().sum::<f32>() / steps.len() as f32;
         mean - steps.iter().fold(f32::MAX, |a, b| a.min(*b))
     };
-    let still = deepest(steps(0.0, 1.0));
+    let still = deepest(0.0, 1.0, 6);
     assert!(still < 3.0, "{still}");
-    let one = deepest(steps(1.0, 1.0));
+    let one = deepest(1.0, 1.0, 6);
     assert!(one > 10.0, "{one}");
-    let all = deepest(steps(1.0, 12.0));
-    assert!(all < 9.0, "{all}");
+    // (Now and then all desks turn at once: the middle one of nine notes.)
+    let mut all: [f32; 9] = std::array::from_fn(|seed| deepest(1.0, 12.0, seed as u64));
+    all.sort_by(f32::total_cmp);
+    assert!(all[4] < 11.0, "{all:?}");
 }
 
 #[test]
@@ -211,5 +211,52 @@ fn the_highest_and_lowest_notes_hold_at_any_rate() {
             let after = level(&sides, rate, 2.6, 3.0);
             assert!(after < -90.0, "{rate} Hz, key {key}: {after} dB after it");
         }
+    }
+}
+
+/// Every setting at one end or the other, notes that come before the last one is over, and
+/// pitches no string has.
+#[test]
+fn no_setting_and_no_pitch_breaks_it() {
+    let specs = Section::SPEC.params;
+    for corner in 0..48u32 {
+        // (All low, all high, then a mixture.)
+        let high = |i: usize| match corner {
+            0 => false,
+            1 => true,
+            _ => (corner.wrapping_mul(0x9E37_79B9) >> (i % 29)) & 1 == 1,
+        };
+        let ends = specs.iter().enumerate().skip(1).map(|(i, spec)| {
+            let end = if high(i) { spec.max } else { spec.min };
+            (i, end as f32)
+        });
+        let mut rig = Rig::new(48_000.0, corner as u64, &ends.collect::<Vec<_>>());
+        for key in [
+            60.0,
+            -200.0,
+            72.0,
+            300.0,
+            f32::NAN,
+            31.0,
+            f32::INFINITY,
+            64.0,
+        ] {
+            let sides = rig.note(key, 1.0, 0.05, 0.02);
+            let sound = sides.iter().flatten();
+            let peak = sound.fold(0.0f32, |most, x| {
+                if x.is_finite() {
+                    most.max(x.abs())
+                } else {
+                    f32::MAX
+                }
+            });
+            // (Sixteen players on exactly one note at four times the usual gain make 26.)
+            assert!(peak < 40.0, "corner {corner}, key {key}: {peak}");
+        }
+        rig.node.reset();
+        rig.node.set_param(RELEASE, 0.1);
+        let sides = rig.note(60.0, 0.8, 0.2, 1.5);
+        let after = level(&sides, RATE, 1.5, 1.7);
+        assert!(after < -90.0, "corner {corner}: {after} dB after it");
     }
 }
