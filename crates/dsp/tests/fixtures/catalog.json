@@ -7241,7 +7241,7 @@
           "default_modulation": "additive",
           "id": 31,
           "kind": "control",
-          "label": "Breath",
+          "label": "Shine",
           "modulatable": true,
           "port": "ParamMod4",
           "system": false
@@ -7337,8 +7337,7 @@
           "kind": "float",
           "label": "Breath",
           "max": 1,
-          "min": 0,
-          "modulated_by": "ParamMod4"
+          "min": 0
         },
         {
           "automation": "smooth",
@@ -7532,6 +7531,18 @@
           "label": "A soft d before it",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "shine",
+          "kind": "float",
+          "label": "Shine",
+          "max": 18,
+          "min": -12,
+          "modulated_by": "ParamMod4",
+          "unit": "dB"
         }
       ],
       "singleton": false,

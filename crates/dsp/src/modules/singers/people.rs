@@ -2,7 +2,7 @@
 
 use super::super::kit::{exp2, one_pole, sin_cycle, time_coef, Rng};
 use super::kernel::{All, Course};
-use super::throat::{resonance, Line, Voice, Vowel, BEND, FORMANTS, LOW};
+use super::throat::{resonance, Line, Voice, Vowel, BEND, BRIGHT, FORMANTS, LOW};
 use super::{Now, Settings, LEVEL, MAX, TICK};
 
 /// What is drawn by lot, and what wanders while a note lasts. The lots go from -1 to 1
@@ -48,6 +48,13 @@ pub struct People {
 
 /// The gain of what lies above the formants.
 const AIR: f32 = 2.0;
+
+/// How much louder a syllable begins.
+const PUSH: f32 = 1.0;
+
+/// Where the level of one who breathes out is heading: a little below nothing, so that it
+/// gets there.
+const END: f32 = -3e-4;
 
 /// How much of a group's coming and going is taken away, 0 to 1.
 const TOGETHER: f32 = 0.7;
@@ -157,6 +164,11 @@ impl People {
         self.gone = self.gone.max(1e-6);
     }
 
+    /// The key is up and they are not silent yet.
+    pub fn are_leaving(&self) -> bool {
+        self.gone > 0.0
+    }
+
     /// The next tick: writes where the sound is to be at its end; false once all are silent.
     pub fn look(
         &mut self,
@@ -190,7 +202,8 @@ impl People {
         let middle_c = 8.031_36;
         let men = set.voice + set.follow * (pitch - middle_c);
         // A throat that follows the note is a machine's: the same sound on every key.
-        let follows = set.track * (pitch - middle_c);
+        // (From the lowest key of a piano to the highest.)
+        let follows = set.track * (pitch.max(4.78).min(12.1) - middle_c);
         let scale = exp2(follows);
         let settle = exp2(-tick * 14.0);
         let hiss = (1.0 / (48_000.0 * seconds)).sqrt() / 2_147_483_648.0;
@@ -202,9 +215,10 @@ impl People {
             let on = self.gone == 0.0 && self.age >= late;
             let off = self.gone > 0.5 * late;
             if on || off {
-                let (goal, way) = if on { (1.0, rise) } else { (0.0, fall) };
+                let (goal, way) = if on { (1.0, rise) } else { (END, fall) };
                 self.lead[i] += way * (goal - self.lead[i]);
                 self.level[i] += way * (self.lead[i] - self.level[i]);
+                self.level[i] = self.level[i].max(0.0);
             }
             // The tongue leaves the palate: a breath, the second formant on its way down to
             // where the vowel has it, and a little push.
@@ -237,6 +251,8 @@ impl People {
             let octaves = (set.tune + off) * (1.0 / 12.0);
             let hz = now.hz * exp2(octaves);
             to.step[i] = (hz * seconds).max(1e-6).min(0.4);
+            // A note above what the sample rate carries is none.
+            let carried = (20.0 * (0.46 - hz * seconds)).max(0.0).min(1.0);
 
             // The cords.
             let kind = (men + 0.45 * odd * set.variation * self.kind[i])
@@ -252,7 +268,9 @@ impl People {
             let tilt = 450.0 * exp2(6.4 * effort) * vowel.lips * scale;
             to.open[i] = 1.0 / open;
             to.tilt[i] = one_pole(tilt, 1.0 / seconds).max(1e-5);
-            let breath = 1.5 * now.breath * now.breath * (1.5 - effort) + 0.8 * tongue * tongue;
+            // (A voice that shines hisses no more than another.)
+            let breath = (1.5 * now.breath * now.breath * (1.5 - effort) + 0.8 * tongue * tongue)
+                / now.shine.max(1.0);
             to.breath[i] = breath * hiss;
 
             // The throat.
@@ -260,7 +278,9 @@ impl People {
             let pull = vowel.pull * smooth((hz - 400.0) * (1.0 / 300.0));
             let mut formants = [0.0; FORMANTS];
             let mut widths = [0.0; FORMANTS];
-            let mut below = pitch + octaves + 0.02 - 0.35;
+            // As far up as a throat goes along, a little above a piano's highest key.
+            let note = (pitch + octaves).min(12.3);
+            let mut below = note + 0.02 - 0.35;
             for k in 0..FORMANTS {
                 let mut at = vowel.octaves(k, kind) + size;
                 if k < 2 {
@@ -272,7 +292,7 @@ impl People {
                     at += 0.15 * (effort - 0.5);
                 }
                 if k == 1 {
-                    at += pull * (pitch + octaves + 1.0 - at).max(0.0);
+                    at += pull * (note + 1.0 - at).max(0.0);
                 }
                 // The lowest never falls below the note: a singer opens the mouth until it
                 // is on it. Nor do two of them meet.
@@ -282,12 +302,14 @@ impl People {
                 // gets so wide that it is none.
                 let wanted = exp2(at);
                 let hz_k = wanted.min(0.42 / seconds);
-                let own = scale * vowel.width[k] * (1.3 - 0.5 * effort) + 4.0 * (wanted - hz_k);
-                let wide = (own * own + 0.0144 * hz * hz).sqrt().min(0.5 / seconds);
+                let own = scale * vowel.width[k] * (1.3 - 0.5 * effort);
+                let wide = (own * own + 0.0144 * hz.min(5_000.0).powi(2)).sqrt() / set.resonance;
+                let wide = (wide + 4.0 * (wanted - hz_k)).min(0.5 / seconds);
                 formants[k] = hz_k;
-                widths[k] = wide / set.resonance;
+                widths[k] = wide;
                 let from = match k {
-                    0 => 0.5 * hz_k.min(400.0) + 0.5 * hz_k,
+                    // (Nor does this one ever fall below the note.)
+                    0 => (0.5 * hz_k.min(400.0) + 0.5 * hz_k).max(hz_k.min(1.05 * hz)),
                     1 => hz_k.max(1_900.0),
                     _ => hz_k,
                 };
@@ -296,16 +318,24 @@ impl People {
                 to.ring[k][1][i] = ring[1];
             }
 
-            // What a throat passes above the lowest two formants falls with them...
-            let sunk = formants[0] * formants[1] / (750_000.0 * scale * scale);
+            // What a throat passes above the lowest two formants falls with them
+            // (and rises with them, up to a point: high notes are not all breath)...
+            let sunk = (formants[0] * formants[1] / (750_000.0 * scale * scale)).min(4.0);
+            let dark = (1.0 - sunk).max(0.0);
             // ... and who sings an "oo" makes up for some of that, as everybody does who
-            // sings louder: the cords close harder.
-            let closed = 1.0 + 5.0 * (1.0 - sunk).max(0.0);
-            let lift = (1.0 + 3.0 * effort * effort) * closed - 1.0;
+            // sings louder: the cords close harder. On a round vowel that is heard only
+            // well above it.
+            let lift = (1.0 + 3.0 * effort * effort) * (1.0 + dark) - 1.0;
+            let shine = now.shine * exp2(5.0 * dark * (effort - 0.5));
+            let air = AIR * sunk * vowel.lips * shine;
+            let shine = (1.0 + lift) * (shine - 1.0);
+            let bright = BRIGHT * scale;
             let bend = BEND * scale * sunk.min(1.0).sqrt();
             to.lift[i] = lift;
+            to.shine[i] = shine;
+            to.bright[i] = one_pole(bright, 1.0 / seconds);
             to.bend[i] = one_pole(bend, 1.0 / seconds);
-            to.air[i] = AIR * sunk * vowel.lips;
+            to.air[i] = air;
             to.top[i] = one_pole(1.3 * formants[FORMANTS - 1], 1.0 / seconds);
 
             if first || self.turn == i {
@@ -316,17 +346,23 @@ impl People {
                     tilt,
                     lift,
                     bend,
+                    shine,
+                    bright,
                     formants,
                     widths,
                 };
                 // Not all of it: a note whose partial lies on a formant is a little louder.
                 let (power, lines) = voice.weigh();
-                let even = power.max(1e-9).powf(-0.43).min(100.0);
+                // The hiss, roughly: next to nothing beside a voice, unless it is all there is.
+                let power = power + 0.1 * (breath * (1.0 + air)).powi(2);
+                // (A note no throat or sample rate carries stays faint: others need 3 at most.)
+                let even = power.max(1e-9).powf(-0.43).min(8.0);
                 self.even[i] = even;
                 self.lines[i] = lines.map(|Line(a, b)| Line(even * a, even * b));
             }
 
-            let gain = LEVEL * part * loud * level * (1.0 + 0.4 * tongue) * exp2(0.17 * swell);
+            let gain =
+                LEVEL * part * loud * level * carried * (1.0 + PUSH * tongue) * exp2(0.17 * swell);
             let angle = 0.125 * (1.0 + odd * aside * set.width * self.place[i]);
             to.gain[0][i] = gain * sin_cycle(angle + 0.25);
             to.gain[1][i] = gain * sin_cycle(angle);
@@ -348,7 +384,7 @@ impl People {
         if self.gone > 0.0 {
             self.gone += tick;
         }
-        self.gone == 0.0 || loudest > 1e-5
+        self.gone == 0.0 || loudest > 0.0
     }
 
     /// Singers listen to each other. Where the lowest partials of all of them happen to

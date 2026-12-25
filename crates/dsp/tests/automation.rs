@@ -380,6 +380,7 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                     ("lead", 0.7),
                     ("track", 0.7),
                     ("onset", 1.0),
+                    ("shine", 9.0),
                 ],
             ),
         ],

@@ -32,6 +32,10 @@ pub struct Course {
     /// What is above the bend, a one-pole's part, is lifted by this much.
     pub bend: All,
     pub lift: All,
+    /// What is above the lowest two formants is lifted by this much more, and a one-pole's
+    /// part for where that begins.
+    pub shine: All,
+    pub bright: All,
     /// Where the air above the formants begins, a one-pole's part, and how much of it
     /// comes through.
     pub top: All,
@@ -50,6 +54,8 @@ impl Course {
         breath: [0.0; MAX],
         bend: [0.2; MAX],
         lift: [0.0; MAX],
+        shine: [0.0; MAX],
+        bright: [0.3; MAX],
         top: [0.5; MAX],
         air: [0.0; MAX],
         gain: [[0.0; MAX]; 2],
@@ -62,7 +68,7 @@ impl Course {
 pub struct Memory {
     pub phase: All,
     slope: All,
-    lows: [All; 2],
+    lows: [All; 3],
     ring: [[All; 2]; FORMANTS],
     noise: [u32; MAX],
 }
@@ -72,7 +78,7 @@ impl Memory {
         Memory {
             phase: [0.0; MAX],
             slope: [0.0; MAX],
-            lows: [[0.0; MAX]; 2],
+            lows: [[0.0; MAX]; 3],
             ring: [[[0.0; MAX]; 2]; FORMANTS],
             // (Zero would stay zero.)
             noise: std::array::from_fn(|_| seed() | 1),
@@ -81,7 +87,7 @@ impl Memory {
 
     pub fn silence(&mut self) {
         self.slope = [0.0; MAX];
-        self.lows = [[0.0; MAX]; 2];
+        self.lows = [[0.0; MAX]; 3];
         self.ring = [[[0.0; MAX]; 2]; FORMANTS];
     }
 
@@ -137,6 +143,8 @@ pub fn sing(
     let breath = way(&from.breath, &to.breath, next);
     let bend = way(&from.bend, &to.bend, next);
     let lift = way(&from.lift, &to.lift, next);
+    let shine = way(&from.shine, &to.shine, next);
+    let bright = way(&from.bright, &to.bright, next);
     let top = way(&from.top, &to.top, next);
     let air = way(&from.air, &to.air, next);
     let mut gains = [0, 1].map(|side| way(&from.gain[side], &to.gain[side], part));
@@ -154,7 +162,7 @@ pub fn sing(
 
     let mut phase = load(&memory.phase, group);
     let mut slope = load(&memory.slope, group);
-    let mut lows = [0, 1].map(|i| load(&memory.lows[i], group));
+    let mut lows = [0, 1, 2].map(|i| load(&memory.lows[i], group));
     let mut held: [[f32x4; 2]; FORMANTS] =
         std::array::from_fn(|k| std::array::from_fn(|i| load(&memory.ring[k][i], group)));
     let at = group * LANES;
@@ -184,7 +192,8 @@ pub fn sing(
         let sound = slope + hiss * breath * (x + splat(0.3));
         lows[0] += bend * (sound - lows[0]);
         let high = sound - lows[0];
-        let source = sound + high * lift;
+        lows[2] += bright * (high - lows[2]);
+        let source = sound + high * lift + (high - lows[2]) * shine;
         // Each resonance takes what the one before it gave a frame ago: a delay of four
         // frames in all, and none has to wait for another.
         for k in (0..FORMANTS).rev() {

@@ -136,12 +136,17 @@ pub struct Voice {
     /// What is above `bend` Hz is lifted by this much.
     pub lift: f32,
     pub bend: f32,
+    /// And what is above `bright` Hz by this much more.
+    pub shine: f32,
+    pub bright: f32,
     pub formants: Row,
     pub widths: Row,
 }
 
 /// Between the lowest two formants and the upper three of an open vowel, Hz.
 pub const BEND: f32 = 1_800.0;
+/// Where the upper three begin, whatever the vowel, Hz.
+pub const BRIGHT: f32 = 2_400.0;
 /// Partials that are added up.
 const PARTIALS: usize = 24;
 
@@ -175,20 +180,30 @@ impl Voice {
             let scale = 2.0 * self.open * self.open;
             let mut p = scale * (re * re + im * im);
             p /= 1.0 + square / (self.tilt * self.tilt);
-            let bent = square / (self.bend * self.bend);
-            p *= (1.0 + bent * (1.0 + self.lift) * (1.0 + self.lift)) / (1.0 + bent);
+            // What a one-pole at `at` leaves of the partial, of what lies above it.
+            let above = |at: f32| {
+                let x = hz / at;
+                let part = x / (1.0 + x * x);
+                Line(x * part, part)
+            };
+            let bright = above(self.bright);
+            let more = Line(self.lift + self.shine * bright.0, self.shine * bright.1);
+            let Line(lifted, turned) = above(self.bend).times(more);
+            let shelf = Line(1.0 + lifted, turned);
+            p *= shelf.0 * shelf.0 + shelf.1 * shelf.1;
             for [near, damp] in shape {
                 let x = square * near;
                 p /= (1.0 - x) * (1.0 - x) + damp * x;
             }
             // Lows weigh less, and what is above 1.5 kHz somewhat more.
             let low = square / (square + 1_600.0);
-            *power = p * low * low * (1.0 + 1.5 * square / (square + 2_250_000.0));
+            // (What no ear hears is not raised without end.)
+            *power = p * (low * low).max(0.05) * (1.0 + 1.5 * square / (square + 2_250_000.0));
             if let Some(line) = lines.get_mut(h) {
                 // The way it is turned: by the pulse, which ends with the cycle, by the
                 // slope and by every resonance.
                 let mut way = Line(re, im).times(Line(cos, sin));
-                way = way.times(Line(1.0, -hz / self.tilt));
+                way = way.times(Line(1.0, -hz / self.tilt)).times(shelf);
                 for [near, damp] in shape {
                     let x = square * near;
                     way = way.times(Line(1.0 - x, -(damp * x).sqrt()));
@@ -284,6 +299,8 @@ mod tests {
             tilt: 1e6,
             lift: 0.0,
             bend: BEND,
+            shine: 0.0,
+            bright: BRIGHT,
             formants: [1e6; FORMANTS],
             widths: [1e6; FORMANTS],
         };
