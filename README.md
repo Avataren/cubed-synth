@@ -205,6 +205,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
+| `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
 | `drum` | a drum with skins, as physics: two heads with air between them or one over a kettle, struck by a stick, a beater or a brush; snare wires that the head throws off; slap and click |
 | `metal` | hi-hats, rides, crashes, a china, cowbells, triangles, jingles and small bells: hundreds of modes that each ring for themselves, struck from the bell to the edge |
@@ -1217,7 +1218,7 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
 At 96 kHz the shares double: the band takes 19 %, and `--dense` 38 % with a worst block of 1.29 ms out of 1.33, so give a synth fewer voices there.
 
 A voice of the bank that sounds alone in its engine takes 6 to 13 us of a 2667 us block (10 for the middle program, 6 for the middle drum), an engine with nothing to play none. The
-chorus of the mixer (oversampled) takes 150 us a block while a channel sends to it. An engine takes 1 to 4 MB (a piano 3.9, strings 2.7, an
+chorus of the mixer (oversampled) takes 150 us a block while a channel sends to it. An engine takes 1 to 4 MB (strings 2.7, an
 organ 1.9, a trumpet 0.8) and 1 to 4 ms to build at the default polyphony; the 47 drums of General MIDI are 27 MB together, the ten a song strikes some 7.
 The bank itself is read once, at the first song or synth, in about 20 ms (it is part of the wasm module's 5.7 MB, 1.6 MB gzipped).
 

@@ -398,6 +398,11 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ],
             ),
         ],
+        "piano" => vec![
+            set("loose", &[("spread", 12.0), ("release_noise", 0.8)]),
+            set("quill", &[("exciter", 1.0), ("octave", 0.7)]),
+            set("wired", &[("pickup", 1.0), ("growl", 1.0)]),
+        ],
         "modal" => vec![set("damped", &[("damper", 1.0), ("beat", 3.0)])],
         "fm6" => vec![
             set(

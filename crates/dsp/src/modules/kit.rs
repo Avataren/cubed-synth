@@ -426,18 +426,18 @@ impl Gate {
 /// early for a voice that still rings). 1 if nothing is connected, and for a 0: a
 /// host that plays no velocities sends that, and no note is struck with it.
 pub fn velocity(inputs: &Inputs<'_>, frame: usize) -> f32 {
-    let Some(sources @ [_, ..]) = inputs.get(&PortId::GlobalVelocity) else {
-        return 1.0;
-    };
+    told_velocity(inputs, frame).unwrap_or(1.0)
+}
+
+/// The same for a node that has something better to do than strike as hard as it can when
+/// nobody says.
+pub fn told_velocity(inputs: &Inputs<'_>, frame: usize) -> Option<f32> {
+    let sources = inputs.get(&PortId::GlobalVelocity)?;
     let level: f32 = sources
         .iter()
         .map(|s| s.buffer.get(frame).copied().unwrap_or(0.0) * s.amount)
         .sum();
-    if level > 0.0 {
-        level.min(1.0)
-    } else {
-        1.0
-    }
+    (level > 0.0).then(|| level.min(1.0))
 }
 
 // ---------------------------------------------------------------------------

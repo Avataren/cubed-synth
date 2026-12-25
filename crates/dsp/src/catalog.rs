@@ -1386,6 +1386,7 @@ const NOT_AUTOMATED: &[(&str, &[&str])] = &[
     // its tuning with a burst. (The cents are fine.)
     ("string", &["detune_oct", "detune_semi"]),
     ("modal", &["detune_oct", "detune_semi"]),
+    ("piano", &["detune_oct", "detune_semi"]),
     ("blown_bowed", &["detune_oct", "detune_semi", "body"]),
     ("spectral_pad", &["detune_oct", "detune_semi"]),
     ("percussion", &["detune_oct"]),
