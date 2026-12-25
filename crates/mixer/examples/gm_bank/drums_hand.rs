@@ -55,9 +55,9 @@ const STANDARD: &str = "
 58 shaken gain=0.567 pan=-0.2
   Beads model=Comb pitch=1000 spread=2.8 ring=12 density=42 grain=0.6 swell=0 hold=1.3
     rush=-0.4 rest=-26 decay=1.8 brightness=0.53 lows=0.05 vel_tone=0.5 chance=0.45
-60 hand gain=0.258 pan=0.2
+60 hand gain=0.273 pan=0.2
   Skin pitch=420 hardness=0.72 position=0.65 decay=0.45 damping=0.4 slap=0.6 slap_color=2000
-    slap_length=25 air=0 bend=0.4 vel_tone=0.6
+    slap_length=25 air=0 bend=0.4 vel_tone=0.6 variation=0.2
 61 hand gain=0.341 pan=0.2
   Skin pitch=315 hardness=0.66 position=0.6 decay=0.5 damping=0.4 slap=0.55 slap_color=1700
     slap_length=28 air=0 bend=0.4 vel_tone=0.6
@@ -127,7 +127,7 @@ CASTANETS wood
 86 hand gain=0.244
   Skin pitch=84 hardness=0.6 position=0.45 decay=0.9 damping=0.35 press=0.4 slap=0.6
     slap_color=700 slap_length=60 air=0.1 air_pitch=50 bend=1 vel_tone=0.6
-87 hand gain=0.521
+87 hand gain=0.56
   Skin pitch=84 hardness=0.6 position=0.45 decay=1.6 damping=0.35 slap=0.6 slap_color=700
     slap_length=70 air=0.1 air_pitch=50 bend=1 vel_tone=0.6
 ";

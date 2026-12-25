@@ -59,11 +59,12 @@ impl<M: VoiceModule> Rig<M> {
                 inputs.insert(*port, source);
             }
             let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
-            let mut outputs = Outputs::new();
-            outputs.insert(PortId::AudioOutput0, &mut left);
-            outputs.insert(PortId::AudioOutput1, &mut right);
-            self.node.process(&inputs, &mut outputs, BLOCK);
-            drop(outputs);
+            {
+                let mut outputs = Outputs::new();
+                outputs.insert(PortId::AudioOutput0, &mut left);
+                outputs.insert(PortId::AudioOutput1, &mut right);
+                self.node.process(&inputs, &mut outputs, BLOCK);
+            }
             out.extend_from_slice(&left);
         }
         out
