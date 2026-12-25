@@ -231,14 +231,14 @@ fn boxes(bank: &mut Bank, free: &str) {
         (0.877, 0.54),
         json!({"polyphony": 12, "vibrato": {"depth": 0, "wheel": 0.4}}),
         json!({"ranks": 3, "beating": 21, "stops": "Unison", "holes": 4800, "lip": 0.25,
-            "strength": 0.3, "breath": 0.7, "attack": 0.03, "release": 0.07, "width": 0.8}),
+            "strength": 0.3, "breath": 0.7, "attack": 0.01, "release": 0.07, "width": 0.8, "tongue": 0.7}),
     );
     // A harp held to a microphone that a small amplifier cannot keep up with; the wheel is the
     // hand that opens and shuts over both.
     let (mut p, reed) = blown(
         "reed_blues_harp",
         json!({"reed": "Free", "ranks": 1, "holes": 3400, "lip": 0.4, "strength": 0.8,
-            "breath": 0.8, "velocity": 0.6, "attack": 0.025, "tongue": 0.5, "release": 0.06,
+            "breath": 0.8, "velocity": 0.6, "attack": 0.012, "tongue": 0.7, "release": 0.06,
             "scoop": 130, "slur": 0.05, "waver": 0.4, "sink": 0.5, "air": 0.1}),
     );
     let amplifier = p.add(

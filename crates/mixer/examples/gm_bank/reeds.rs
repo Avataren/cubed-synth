@@ -154,26 +154,26 @@ fn squeezed(bank: &mut Bank, patch: &str) {
     };
     program(
         bank,
-        free(21, (0.972, 0.7)),
+        free(21, (0.973, 0.7)),
         json!({"ranks": 3, "beating": 13, "stops": "Unison", "holes": 2900, "lip": 0.25,
-            "strength": 0.3, "breath": 0.65, "velocity": 0.6, "attack": 0.03, "release": 0.07,
-            "width": 0.6}),
+            "strength": 0.3, "breath": 0.65, "velocity": 0.6, "attack": 0.008, "release": 0.07,
+            "width": 0.6, "tongue": 0.8}),
     );
     // The reeds of a bandoneon do not beat: one of each pair is an octave above the other.
     program(
         bank,
-        free(23, (0.879, 0.62)),
-        json!({"ranks": 2, "beating": 1.5, "stops": "Unison and octave", "holes": 2800,
-            "lip": 0.3, "strength": 0.4, "breath": 0.7, "velocity": 0.7, "attack": 0.02,
-            "tongue": 0.6, "release": 0.05, "width": 0.3}),
+        free(23, (0.909, 0.61)),
+        json!({"ranks": 2, "beating": 1.5, "stops": "Unison and octave", "holes": 3200,
+            "lip": 0.3, "strength": 0.4, "breath": 0.75, "velocity": 0.7, "attack": 0.005,
+            "tongue": 1.0, "release": 0.05, "width": 0.3}),
     );
-    let mut harp = free(22, (1.09, 0.97));
+    let mut harp = free(22, (1.09, 0.98));
     harp["vibrato"] = json!({"depth": 6, "delay": 0.5, "rate": 5.2, "wheel": 0.7});
     program(
         bank,
         harp,
         json!({"ranks": 1, "holes": 2300, "lip": 0.4, "strength": 0.8, "breath": 0.7,
-            "velocity": 0.7, "attack": 0.025, "release": 0.06, "air": 0.05, "sink": 0.4}),
+            "velocity": 0.7, "attack": 0.01, "release": 0.06, "air": 0.05, "sink": 0.4, "tongue": 0.7}),
     );
 }
 
