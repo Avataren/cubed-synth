@@ -1,4 +1,5 @@
-//! Electric pianos and chromatic percussion: programs 4 to 15 (see `pianos.rs` for the rest).
+//! Chromatic percussion: programs 8 to 15 (the pianos are in `pianos.rs`, the electric ones in
+//! `electric.rs`).
 
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
@@ -25,28 +26,9 @@ fn swell(p: &mut Patch, string: &Node, attack: f32) {
     p.wire(&swell, string, PortId::GainMod, By::Times, 1.0);
 }
 
-/// Tines or an FM chip: up to six operators by their settings.
-fn electric_piano(name: &str, operators: &Value) -> Patch {
-    let mut p = Patch::new(name);
-    let mut settings = json!({"algorithm": 5, "gain": 0.5});
-    for (operator, values) in operators.as_object().expect("operators") {
-        for (key, value) in values.as_object().expect("an operator") {
-            settings[format!("{operator}_{key}")] = value.clone();
-        }
-    }
-    let fm = p.add("fm6", "Tines", settings);
-    p.knob(knob::BRIGHTNESS, &fm, PortId::ParamMod1, By::Times, 2.0);
-    p.out(&fm, 1.0);
-    // The wheel turns up the stereo tremolo of a suitcase piano.
-    let sway = motor(&mut p, "Tremolo", 0.0, 5.2);
-    let mixer = p.mixer();
-    p.connect((&sway, OUT), (&mixer, PortId::ParamMod1), By::Add, 0.35, 0);
-    p
-}
-
 /// A slow swing that the wheel turns up, from `depth` to all of it, the same for all
 /// notes.
-fn motor(p: &mut Patch, name: &str, depth: f32, rate: f32) -> Node {
+pub(super) fn motor(p: &mut Patch, name: &str, depth: f32, rate: f32) -> Node {
     let settings = json!({
         "depth": depth, "delay": 0.0, "fade": 0.0, "rate": rate, "human": 0.0,
         "drift_amount": 0.0, "retrigger": false,
@@ -54,37 +36,6 @@ fn motor(p: &mut Patch, name: &str, depth: f32, rate: f32) -> Node {
     let motor = p.add("performance", name, settings);
     p.knob(knob::WHEEL, &motor, PortId::ParamMod1, By::Add, 1.0 - depth);
     motor
-}
-
-/// A rubber tip pins the string to an anvil under a pickup; wool stops it at once.
-fn clavinet() -> Patch {
-    let mut p = Patch::new("clavinet");
-    let string = p.add(
-        "string",
-        "String",
-        json!({
-            "exciter": "Strike", "position": 0.07, "hardness": 0.23, "vel_hardness": 0.6,
-            "vel_level": 0.0, "stiffness": 0.31, "coupling": 0.17, "decay": 11.0,
-            "decay_key": 0.5, "damping": 0.43, "release": 0.04, "release_noise": 0.3,
-            "knock": 0.12, "body": 0.0, "pickup": 0.4, "noise": 0.0, "width": 0.0,
-            "gain": 0.5,
-        }),
-    );
-    let velocity = p.velocity();
-    p.wire(&velocity, &string, PortId::ParamMod3, By::Add, 0.45);
-    p.knob(knob::BRIGHTNESS, &string, PortId::ParamMod3, By::Add, 0.5);
-    p.knob_down(knob::BRIGHTNESS, &string, PortId::ParamMod2, By::Times, 2.0);
-    p.out(&string, 1.0);
-    // The coil's own peak, and the treble switch down.
-    p.add(
-        "equalizer",
-        "Pickups",
-        json!({
-            "low_cut": 105.0, "mid1_freq": 530.0, "mid1_gain": -2.0,
-            "mid2_freq": 1500.0, "mid2_gain": 7.0, "mid2_q": 0.9,
-        }),
-    );
-    p
 }
 
 /// What is heard of the frame and the case around whatever is struck: a short noise
@@ -184,7 +135,7 @@ fn dulcimer() -> Patch {
 }
 
 /// Programs in a row, their `set` written by node.
-pub fn programs(bank: &mut Bank, table: Value) {
+pub(super) fn programs(bank: &mut Bank, table: Value) {
     for mut program in table.as_array().expect("a list").iter().cloned() {
         let mut set = Vec::new();
         for (node, values) in program["set"].as_object().into_iter().flatten() {
@@ -198,69 +149,14 @@ pub fn programs(bank: &mut Bank, table: Value) {
 }
 
 pub fn add(bank: &mut Bank) {
-    electric_pianos(bank);
+    super::electric::add(bank);
     bars(bank);
-    let clavinet = bank.patch(clavinet());
     let vibraphone = bank.patch(vibraphone());
     let dulcimer = bank.patch(dulcimer());
     let table = json!([
-        {"program": 7, "patch": clavinet, "polyphony": 12, "gain": 1.1, "reverb": 0.7},
         {"program": 11, "patch": vibraphone, "polyphony": 10, "gain": 1.35,
             "vibrato": {"wheel": 0}},
         {"program": 15, "patch": dulcimer, "polyphony": 12, "gain": 1.7},
-    ]);
-    programs(bank, table);
-}
-
-fn electric_pianos(bank: &mut Bank) {
-    let tines = bank.patch(electric_piano(
-        "tine_piano",
-        &json!({
-            // The tine's own ring, there on a hard strike and soon gone.
-            "op1": {"ratio": 1, "level": 80, "vel": 2, "r1": 96, "r2": 24, "l2": 0, "r4": 57,
-                "key_rate": 7},
-            "op2": {"ratio": 14, "level": 52, "vel": 5, "r1": 97, "r2": 46, "l2": 0, "r4": 70,
-                "key_break": 72, "key_above": -30},
-            // The tone bar, and how near it swings to the pickup: the lower the note,
-            // the wider.
-            "op3": {"ratio": 1, "level": 99, "vel": 0, "r1": 95, "r2": 18, "l2": 0, "r4": 56,
-                "key_rate": 5},
-            "op4": {"ratio": 1, "level": 85, "vel": 3, "r1": 95, "r2": 20, "l2": 0, "r4": 60,
-                "key_rate": 4, "key_break": 60, "key_above": -48, "key_below": 8},
-        }),
-    ));
-    let chip = bank.patch(electric_piano(
-        "fm_piano",
-        &json!({
-            "op1": {"ratio": 1, "level": 63, "vel": 2, "r1": 96, "r2": 29, "l2": 0, "r4": 54,
-                "key_rate": 5},
-            "op2": {"ratio": 14, "level": 78, "vel": 5, "r1": 97, "r2": 36, "l2": 0, "r4": 70,
-                "key_break": 72, "key_above": -20},
-            "op3": {"ratio": 1, "level": 99, "vel": 0, "r1": 95, "r2": 18, "l2": 0, "r4": 46,
-                "detune": -2, "key_rate": 6},
-            "op4": {"ratio": 1, "level": 62, "vel": 3, "r1": 95, "r2": 18, "l2": 0, "r4": 46,
-                "key_break": 60, "key_above": -10},
-            "op5": {"ratio": 1, "level": 90, "vel": 0, "r1": 95, "r2": 19, "l2": 0, "r4": 46,
-                "detune": 7, "key_rate": 4},
-            "op6": {"ratio": 1, "level": 88, "vel": 3, "r1": 95, "r2": 18, "l2": 0, "r4": 46,
-                "key_break": 60, "key_above": -12},
-        }),
-    ));
-    // The wheel is the tremolo, so it is no vibrato.
-    let table = json!([
-        {"program": 4, "patch": tines, "polyphony": 16, "gain": 1.17, "vibrato": {"wheel": 0}},
-        {"program": 5, "patch": chip, "polyphony": 16, "gain": 1.3, "vibrato": {"wheel": 0},
-            "set": {"Tines": {"width": 0.2}}},
-        {"program": 4, "bank": 8, "name": "Detuned Electric Piano 1", "patch": tines,
-            "polyphony": 16, "gain": 1.77, "vibrato": {"wheel": 0}, "set": {
-            "Tines": {"op1_detune": 7, "op1_level": 92, "op3_detune": -5, "width": 1.0},
-        }},
-        // Reeds: a modulator at the octave leaves out the even partials.
-        {"program": 4, "bank": 24, "name": "60s Electric Piano", "patch": tines,
-            "polyphony": 16, "gain": 1.4, "vibrato": {"wheel": 0}, "set": {
-            "Tines": {"op1_level": 0, "op3_r2": 24, "op4_ratio": 2, "op4_level": 82,
-                "op4_vel": 5},
-        }},
     ]);
     programs(bank, table);
 }

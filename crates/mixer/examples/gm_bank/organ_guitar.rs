@@ -47,7 +47,8 @@ fn organs(bank: &mut Bank) {
     let tonewheel = bank.patch(tonewheel());
     // The modulation wheel is the lever of the speaker: over to the other speed.
     let mut organ = |program: i32, [rest, other]: [&str; 2], gain: f64, wheels: Value| {
-        let speaker = set("rotary", json!({"speed": rest}));
+        let drive = if program == 18 { 26 } else { 9 };
+        let speaker = set("rotary", json!({"speed": rest, "drive": drive}));
         let changes = [set("Wheels", wheels), speaker].concat();
         bank.program(json!({
             "program": program, "patch": tonewheel, "gain": gain, "dynamics": 0.8, "polyphony": 10,
@@ -56,31 +57,34 @@ fn organs(bank: &mut Bank) {
         }));
     };
     let (slow, fast) = (["Slow", "Fast"], ["Fast", "Slow"]);
+    // Octaves on a full bottom: clear in the middle of a song.
     let drawbar = json!({
-        "drawbar_16": 8, "drawbar_5_1_3": 4, "drawbar_8": 7, "drawbar_4": 5, "drawbar_2": 3,
+        "drawbar_16": 7, "drawbar_5_1_3": 2, "drawbar_8": 8, "drawbar_4": 8, "drawbar_2_2_3": 2,
+        "drawbar_2": 6, "drawbar_1": 5,
     });
-    organ(16, slow, 0.4, drawbar);
+    organ(16, slow, 0.85, drawbar);
     // A voice cannot know whether it is the first of a phrase, so every note has the
-    // percussion: less of it than the organ's, over full drawbars.
+    // percussion: less of it than the organ's.
     let percussive = json!({
-        "drawbar_16": 7, "drawbar_5_1_3": 5, "drawbar_8": 5, "drawbar_4": 7, "drawbar_2_2_3": 6,
-        "drawbar_2": 1, "drawbar_1_3_5": 1, "drawbar_1_1_3": 2, "percussion": 2,
+        "drawbar_16": 6, "drawbar_5_1_3": 6, "drawbar_8": 6, "drawbar_4": 8, "drawbar_2_2_3": 4,
+        "drawbar_2": 3, "percussion": 2, "click": 0.8,
     });
-    organ(17, slow, 0.62, percussive);
+    organ(17, slow, 1.5, percussive);
+    // The lower four, some sparkle, and an amplifier that has enough of it.
     let rock = json!({
-        "drawbar_16": 6, "drawbar_5_1_3": 7, "drawbar_8": 8, "drawbar_4": 6, "drawbar_2_2_3": 6,
-        "drawbar_2": 7, "drawbar_1_3_5": 5, "drawbar_1_1_3": 7, "drawbar_1": 7,
+        "drawbar_16": 8, "drawbar_5_1_3": 7, "drawbar_8": 8, "drawbar_4": 7, "drawbar_2_2_3": 5,
+        "drawbar_2": 4, "drawbar_1_3_5": 3, "drawbar_1_1_3": 3, "drawbar_1": 4,
     });
-    organ(18, fast, 0.38, rock);
+    organ(18, fast, 0.44, rock);
     let church = bank.patch(church());
     bank.program(json!({
-        "program": 19, "patch": church, "gain": 0.44, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3,
+        "program": 19, "patch": church, "gain": 0.6, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3,
         "vibrato": {"wheel": 0.3},
     }));
     bank.program(json!({
         "program": 19, "bank": 8, "also": [[121, 1]], "name": "Church Organ, 16'", "patch": church,
-        "gain": 0.4, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3, "vibrato": {"wheel": 0.3},
-        "set": [["Foundations", "drawbar_16", 7], ["Mixture", "gain", 0.3]],
+        "gain": 0.62, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3, "vibrato": {"wheel": 0.3},
+        "set": [["Pipes", "drawbar_16", 7]],
     }));
 }
 
@@ -91,64 +95,34 @@ fn tonewheel() -> Patch {
         "harmonic",
         "Wheels",
         json!({
-            "percussion_level": 0.9, "percussion_decay": 0.8, "click": 0.5, "leakage": 0.6,
-            "release": 0.1,
+            "percussion_level": 0.8, "percussion_decay": 0.8, "click": 0.7, "leakage": 0.5,
+            "release": 0.001, "tilted": true, "tilt": 0.0, "gain": 0.5,
         }),
     );
-    let tone = p.add(
-        "zdf_filter",
-        "Tone",
-        json!({"model": "Clean 12 dB", "cutoff": 350, "resonance": 0.05, "key_track": 0.8}),
-    );
-    tone_knobs(&mut p, &tone, 2.0);
-    p.mono(&wheels, &tone, 1.0);
-    p.out_mono(&tone, 1.0);
-    p.add("rotary", "Rotary", json!({"drive": 21}));
+    // From nothing to 2 dB an octave.
+    p.knob_down(knob::BRIGHTNESS, &wheels, PortId::ParamMod1, By::Add, 0.083);
+    p.out_mono(&wheels, 1.0);
+    // The horn a little nearer than the drum.
+    p.add("rotary", "Rotary", json!({"drive": 9, "balance": 0.65}));
     p
 }
 
-/// Flue pipes in two groups: foundations up to the twelfth, slow to speak, and over
-/// them, quicker, the fifteenth with its harmonics for a mixture. The brightness
-/// controller draws the second group and the wind.
+/// Principals from 8' up to a mixture, every pipe with its own chiff, its own place in the
+/// case and its own hair's breadth from the pitch.
 fn church() -> Patch {
     let mut p = Patch::new("organ_church");
-    let low = p.add(
+    let pipes = p.add(
         "harmonic",
-        "Foundations",
+        "Pipes",
         json!({
-            "drawbar_16": 0, "drawbar_5_1_3": 0, "drawbar_8": 7, "drawbar_4": 8, "drawbar_2_2_3": 6,
-            "drawbar_1_1_3": 6, "click": 0, "leakage": 0, "attack": 0.09, "release": 0.9,
-            "width": 0.6,
+            "mode": "Pipes", "drawbar_16": 4, "drawbar_5_1_3": 0, "drawbar_8": 8, "drawbar_4": 7,
+            "drawbar_2_2_3": 5, "drawbar_2": 6, "drawbar_1_1_3": 4, "drawbar_1": 5, "tilt": 3.0,
+            "click": 0.4, "leakage": 0.4, "attack": 0.06, "release": 0.35, "damping": 0.3,
+            "width": 0.8, "gain": 0.5,
         }),
     );
-    let high = p.add(
-        "harmonic",
-        "Mixture",
-        json!({
-            "mode": "Spectrum", "partials": 20, "tilt": 5, "odd_even": -0.8, "comb_depth": 0.9,
-            "comb_spacing": 4, "comb_phase": 0, "detune_cents": 3, "attack": 0.1, "release": 0.9,
-            "bloom": -0.2, "gain": 0.22,
-        }),
-    );
-    tilt_knob(&mut p, &high);
-    p.knob(knob::BRIGHTNESS, &high, PortId::GainMod, By::Swing, 2.0);
-    p.out(&low, 1.0);
-    p.out(&high, 1.0);
-    // The wind, most of it as a pipe begins to speak. Noise never ends by itself, so
-    // this envelope is also what ends the voice: its release is as long as the pipes'.
-    let wind = p.add(
-        "noise",
-        "Wind",
-        json!({"is_enabled": true, "noiseType": "Pink", "gain": 0}),
-    );
-    let speech = p.add(
-        "envelope",
-        "Speech",
-        json!({"attack": 0.02, "decay": 0.3, "sustain": 0.5, "release": 0.9}),
-    );
-    p.wire(&speech, &wind, PortId::GainMod, By::Add, 0.05);
-    p.knob(knob::BRIGHTNESS, &wind, PortId::GainMod, By::Times, 2.0);
-    p.out_mono(&wind, 1.0);
+    tilt_knob(&mut p, &pipes);
+    p.out(&pipes, 1.0);
     p
 }
 
@@ -158,6 +132,10 @@ fn church() -> Patch {
 fn reeds(bank: &mut Bank) {
     let free = bank.patch(free_reeds());
     let harmonica = bank.patch(harmonica());
+    let harmonium = bank.patch(harmonium());
+    bank.program(json!({
+        "program": 20, "patch": harmonium, "gain": 0.87, "vibrato": {"wheel": 0.5},
+    }));
     let mut both = |program: i32, gain: f64, first: Value, second: Value| {
         let changes = [set("Reed", first), set("Second", second)].concat();
         bank.program(json!({
@@ -165,16 +143,6 @@ fn reeds(bank: &mut Bank) {
             "set": changes,
         }));
     };
-    // An 8' and a 4' stop, one pressure, no beating.
-    let eight = json!({
-        "tilt": 7.8, "odd_even": -0.12, "comb_depth": 0.93, "comb_spacing": 20, "comb_phase": 0.59,
-        "detune_cents": -1, "gain": 0.39, "sustain": 1,
-    });
-    let four = json!({
-        "tilt": 10.8, "odd_even": 0.7, "comb_depth": 0.5, "comb_spacing": 18.4, "comb_phase": 0.62,
-        "detune_cents": 1, "detune_oct": 1, "sustain": 1,
-    });
-    both(20, 0.75, eight, four);
     let accordion = json!({
         "tilt": 4, "odd_even": 0.33, "comb_depth": 0.41, "comb_spacing": 10.7, "comb_phase": 0.56,
         "bloom": 0.6, "attack": 0.035, "sustain": 0.75, "decay": 1.8,
@@ -187,6 +155,38 @@ fn reeds(bank: &mut Bank) {
         "program": 22, "patch": harmonica, "gain": 0.54,
         "vibrato": {"depth": 6, "delay": 0.5, "rate": 5.2, "wheel": 0.7},
     }));
+}
+
+/// A harmonium: a row of reeds at 8' and one at 4', in a wooden box that rounds off what is
+/// high, so the top of the keyboard sings where the bottom buzzes.
+fn harmonium() -> Patch {
+    let mut p = Patch::new("harmonium");
+    let (velocity, pitch) = (p.velocity(), p.pitch());
+    let mixer = p.mixer();
+    let rows = [
+        ("Eight", 0, -2, 14, 5.0, 0.5, [0.8, 0.5]),
+        ("Four", 1, 2, 9, 8.0, 0.2, [0.5, 0.8]),
+    ];
+    for (name, octave, cents, partials, tilt, gain, [left, right]) in rows {
+        let reed = p.add(
+            "harmonic",
+            name,
+            json!({
+                "mode": "Spectrum", "partials": partials, "tilt": tilt, "comb_depth": 0.8,
+                "comb_spacing": 12, "comb_phase": 0.5, "attack": 0.05, "release": 0.18,
+                "bloom": 0.2, "shimmer": 0.1, "shimmer_rate": 0.6, "detune_oct": octave,
+                "detune_cents": cents, "gain": gain,
+            }),
+        );
+        p.knob_down(knob::BRIGHTNESS, &reed, PortId::ParamMod1, By::Add, 0.083);
+        // The tilt is 6 dB an octave more at C6 than in the bass.
+        let hz = (&pitch, PortId::GlobalFrequency);
+        p.connect(hz, (&reed, PortId::ParamMod1), By::Add, 0.000_25, 0);
+        p.wire(&velocity, &reed, PortId::ParamMod1, By::Add, -0.05);
+        p.wire(&reed, &mixer, PortId::AudioInput0, By::Add, left);
+        p.wire(&reed, &mixer, PortId::AudioInput1, By::Add, right);
+    }
+    p
 }
 
 /// Two reeds on one bellows, some 18 cents apart: a musette. The bellows push at the

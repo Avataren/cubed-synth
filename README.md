@@ -199,7 +199,8 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 |---|---|
 | `va_oscillator` | an analogue synthesizer's oscillator: saw, pulse, triangle and sub from one phase, hard sync, FM through zero, unison up to 8, drift |
 | `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing |
-| `harmonic` | a tonewheel organ with drawbars, click and percussion, or 64 partials that are shaped as a whole |
+| `tines` | electric pianos: a tine or a reed under a hammer, read by a pickup, so that a hard stroke barks and the bark dies first |
+| `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling; also a comb |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |

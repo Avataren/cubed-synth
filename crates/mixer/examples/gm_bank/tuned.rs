@@ -18,10 +18,6 @@ type Settings = &'static [(&'static str, &'static str, f64)];
 #[rustfmt::skip]
 #[allow(clippy::approx_constant)]
 const PROGRAMS: &[(u64, f64, Settings)] = &[
-    // Electric Piano 1
-    (4, -0.3, &[("Tines", "mod_shift", 0.07682), ("Tines", "mod_depth", 0.4453), ("Tines", "op4_key_above", -55.6), ("Tines", "op4_key_below", 39.71), ("Tines", "op3_key_below", -17.53), ("Tines", "op2_key_below", -6.037), ("Tines", "op3_key_above", 99.0), ("Tines", "op1_key_below", 73.67), ("Tines", "eg_time", 0.8898), ("Tines", "op4_key_rate", 2.904), ("Tines", "op1_key_above", -61.96), ("Tines", "op3_key_rate", 4.101), ("Tines", "op2_key_rate", 0.9842)]),
-    // Clavi
-    (7, -1.9, &[("String", "mute", 0.005542), ("String", "pickup", 0.3886), ("String", "decay", 9.704), ("String", "hardness", 0.1004), ("String", "damping", 0.09776), ("String", "buzz", 0.0), ("String", "position", 0.02), ("String", "release_noise", 0.02679), ("String", "knock", 0.01897), ("String", "stiffness", 0.1816), ("String", "body_size", 0.7655), ("String", "noise", 0.3214), ("String", "decay_key", 0.1461), ("String", "coupling", 0.1377)]),
     // Celesta
     (8, -2.3, &[("Thump", "noise_color", 1935.0), ("Thump", "noise_decay", 0.3912), ("Thump", "gain", 0.1857), ("Thump", "hold", 0.03746), ("Bar", "decay", 0.3485), ("Bar", "release", 1.69), ("Bar", "damping", 0.7439), ("Thump", "noise_res", 0.01622), ("Bar", "brightness", 0.6011), ("Thump", "keytrack", 0.5539), ("Bar", "gain", 0.6089), ("Bar", "beat", 0.0), ("Thump", "noise_tail", 0.01074), ("Bar", "noise", 0.09545)]),
     // Glockenspiel
@@ -34,14 +30,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (13, -3.3, &[("Thump", "gain", 0.7222), ("Thump", "noise_decay", 0.07094), ("Thump", "noise_color", 4887.0), ("Bar", "gain", 0.7451), ("Thump", "hold", 0.007686), ("Bar", "decay", 1.213), ("Bar", "brightness", 0.6967), ("Bar", "strike", 1.0), ("Thump", "density", 0.94), ("Thump", "keytrack", 0.5655), ("Thump", "noise_tail", 0.1508), ("Bar", "damping", 0.6291), ("Bar", "hardness", 0.5826), ("Thump", "width", 0.704)]),
     // Dulcimer
     (15, -1.2, &[("Swell", "delay", 0.0), ("Swell", "attack", 0.0), ("String", "position", 0.1749), ("String", "buzz", 0.0), ("String", "pickup", 0.0013), ("String", "hardness", 0.443), ("String", "mute", 0.0), ("String", "noise", 0.2972), ("Swell", "attackCurve", 3.86), ("String", "knock", 0.1029), ("String", "decay", 14.45), ("String", "release", 4.626), ("String", "body_size", 1.164), ("String", "damping", 0.5889)]),
-    // Drawbar Organ
-    (16, 3.5, &[("Wheels", "drawbar_1", 3.626), ("Tone", "cutoff", 796.6), ("Wheels", "click", 0.8106), ("Wheels", "release", 0.005859), ("Wheels", "drawbar_2", 5.496), ("Wheels", "attack", 0.001), ("Tone", "resonance", 0.1924), ("Tone", "drive", 0.1583), ("Wheels", "gain", 0.7148), ("Tone", "gain", 0.4936), ("Wheels", "drawbar_2_2_3", 0.0), ("Wheels", "drawbar_1_3_5", 0.0), ("Wheels", "drawbar_5_1_3", 0.0), ("Wheels", "drawbar_16", 7.123)]),
-    // Percussive Organ
-    (17, 3.1, &[("Tone", "cutoff", 4958.0), ("Wheels", "click", 1.0), ("Wheels", "release", 0.005369), ("Wheels", "gain", 0.3876), ("Tone", "gain", 0.8208), ("Wheels", "drawbar_2", 5.104), ("Wheels", "attack", 0.001017), ("Wheels", "drawbar_2_2_3", 0.3536), ("Wheels", "drawbar_1_1_3", 0.0), ("Tone", "drive", 0.3073), ("Wheels", "drawbar_4", 7.836), ("Tone", "resonance", 0.1696), ("Wheels", "drawbar_5_1_3", 7.154), ("Wheels", "drawbar_1_3_5", 0.1223)]),
-    // Rock Organ
-    (18, -10.3, &[("Tone", "cutoff", 18690.0), ("Wheels", "gain", 0.9), ("Tone", "gain", 2.0), ("Tone", "drive", 0.6396), ("Tone", "resonance", 0.4224), ("Wheels", "release", 0.004528), ("Wheels", "click", 0.9477), ("Wheels", "drawbar_1", 1.471), ("Wheels", "drawbar_1_1_3", 0.5273), ("Wheels", "attack", 0.001), ("Wheels", "drawbar_5_1_3", 7.05), ("Wheels", "drawbar_2_2_3", 7.414), ("Wheels", "drawbar_2", 7.733), ("Wheels", "damping", 1.023)]),
-    // Reed Organ
-    (20, -0.5, &[("Reed", "tilt", 2.178), ("Reed", "release", 0.2428), ("Reed", "comb_phase", 0.708), ("Second", "tilt", 9.624), ("Reed", "attack", 0.08957), ("Second", "attack", 0.07461), ("Reed", "comb_spacing", 15.89), ("Reed", "bloom", -0.3829), ("Second", "release", 0.03723), ("Reed", "gain", 0.5043), ("Reed", "partials", 14.53), ("Second", "gain", 0.4402), ("Reed", "comb_depth", 0.8561), ("Second", "bloom", -0.3336)]),
     // Accordion
     (21, 0.4, &[("Reed", "partials", 52.58), ("Second", "partials", 31.06), ("Second", "attack", 0.003784), ("Reed", "attack", 0.219), ("Reed", "release", 0.008296), ("Second", "tilt", 6.868), ("Second", "bloom", 0.9539), ("Reed", "bloom", 0.4053), ("Second", "release", 0.01501), ("Reed", "tilt", 5.262), ("Reed", "comb_spacing", 6.671), ("Second", "odd_even", -0.5968), ("Second", "comb_phase", 0.3741), ("Second", "decay", 2.755)]),
     // Harmonica

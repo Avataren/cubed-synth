@@ -34,7 +34,7 @@ use crate::traits::{Inputs, Outputs, PortId};
 const OPS: usize = 6;
 /// Frames between two steps of the envelopes and of everything else that is no
 /// sound. In between amplitudes move in straight lines.
-const SEGMENT: usize = 16;
+pub(super) const SEGMENT: usize = 16;
 /// The most samples an operator makes in a segment.
 const INNER: usize = 2 * SEGMENT;
 
@@ -464,20 +464,20 @@ impl Envelope {
 // From twice the rate to the host's
 
 /// Taps on each side of the half-band filter's centre that are not zero.
-const TAPS: usize = 16;
+pub(super) const TAPS: usize = 16;
 const PAST: usize = 2 * TAPS - 1;
 
 /// Halves the rate: a windowed half-band FIR, flat to 20 kHz at 48 kHz and 80 dB
 /// down where something would fold back below that. It is linear in phase and
 /// falls silent by itself.
 #[derive(Clone)]
-struct Decimator {
+pub(super) struct Decimator {
     even: [f32; PAST + SEGMENT],
     odd: [f32; PAST + SEGMENT],
 }
 
 /// The filter's odd taps, from the centre outwards.
-fn halfband() -> [f32; TAPS] {
+pub(super) fn halfband() -> [f32; TAPS] {
     let bessel = |x: f64| {
         let (mut sum, mut term) = (1.0, 1.0);
         for k in 1..40 {
@@ -498,14 +498,14 @@ fn halfband() -> [f32; TAPS] {
 }
 
 impl Decimator {
-    fn new() -> Decimator {
+    pub(super) fn new() -> Decimator {
         Decimator {
             even: [0.0; PAST + SEGMENT],
             odd: [0.0; PAST + SEGMENT],
         }
     }
 
-    fn run(&mut self, taps: &[f32; TAPS], x: &[f32], out: &mut [f32]) {
+    pub(super) fn run(&mut self, taps: &[f32; TAPS], x: &[f32], out: &mut [f32]) {
         let n = out.len().min(SEGMENT);
         for (i, pair) in x.chunks_exact(2).take(n).enumerate() {
             self.even[PAST + i] = pair[0];

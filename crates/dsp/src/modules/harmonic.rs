@@ -1,5 +1,5 @@
-//! A sum of up to 64 sines, in two forms: the nine drawbars of a tonewheel organ,
-//! and a spectrum that is shaped as a whole.
+//! A sum of up to 64 sines, in three forms: the nine drawbars of a tonewheel organ, a
+//! spectrum that is shaped as a whole, and the ranks of a pipe organ.
 //!
 //! **Drawbars** are a Hammond B3's. Its 91 wheels turn all the time and a key
 //! closes nine contacts, one a drawbar. All there is to its sound follows from
@@ -16,10 +16,15 @@
 //! octaves that are stretched, each partial with a life of its own (shimmer), an
 //! attack and a decay that depend on the partial.
 //!
+//! **Pipes** has a rank of flue pipes on each drawbar ([`super::pipes`] says how they
+//! sound). Tilt and even to odd are those of a pipe at middle C, the attack is how long it
+//! takes to speak, the key click is its chiff and the leakage the wind that is heard.
+//!
 //! No partial is ever made that is too high to be heard, so nothing aliases at any
 //! pitch, bend or modulation.
 
 use super::kit::{self, Edge, Gate, Lane, Pitch, Rng};
+use super::pipes::{overblown, Pipe, RANK, RANKS};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
@@ -243,6 +248,16 @@ struct Controls {
     shimmer: f32,
     width: f32,
     leak: f32,
+    /// The tilt is for the drawbars as well.
+    tilted: bool,
+}
+
+/// What the sines are.
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Drawbars,
+    Spectrum,
+    Pipes,
 }
 
 #[derive(Clone, Copy)]
@@ -268,9 +283,9 @@ struct Bank {
     /// log2 of each partial's number.
     octaves: Lanes,
 
-    spectrum: bool,
+    form: Form,
     /// The form to change to once the sound is down, and how far down it is.
-    next: bool,
+    next: Form,
     duck: f32,
 
     bars: [f32; BARS],
@@ -321,6 +336,9 @@ struct Bank {
     /// The percussion's envelope.
     strike: f32,
 
+    pipes: [Pipe; RANKS],
+    chiff: f32,
+
     comb_at: f32,
     sway: Lanes,
     sway_rate: Lanes,
@@ -340,6 +358,8 @@ const LOUD: f32 = 0.3;
 /// next to the others.
 const AUDIBLE: f32 = 17_000.0;
 const FADE: f32 = 2_500.0;
+/// Where a tilt of the drawbars turns, in Hz.
+const TURN: f32 = 500.0;
 /// 60 dB, in octaves of amplitude.
 const SIXTY: f32 = 9.966;
 /// 100 dB down is the end.
@@ -379,8 +399,8 @@ impl Bank {
             vanish: FADE * room,
             tuning: wheel_tuning(),
             octaves: std::array::from_fn(|k| (k as f32 + 1.0).log2()),
-            spectrum: false,
-            next: false,
+            form: Form::Drawbars,
+            next: Form::Drawbars,
             duck: 1.0,
             bars: [0.0; BARS],
             struck: None,
@@ -420,6 +440,8 @@ impl Bank {
             since: [0.0; BARS],
             chatter: [(0.0, 0.0); BARS],
             strike: 0.0,
+            pipes: [Pipe::default(); RANKS],
+            chiff: 0.0,
             comb_at: 0.0,
             sway,
             sway_rate,
@@ -444,7 +466,7 @@ impl Bank {
 
     /// What need not glide while nothing sounds.
     fn start_over(&mut self) {
-        self.spectrum = self.next;
+        self.form = self.next;
         self.duck = 1.0;
         self.fresh = true;
         self.moved = true;
@@ -475,7 +497,28 @@ impl Bank {
             self.start_over();
             self.loud = loud;
         }
-        if self.spectrum {
+        if self.form == Form::Pipes {
+            if fresh {
+                self.key = note.round() as i32;
+                let hz = 440.0 * kit::semitones(note - 69.0);
+                for r in 0..RANKS {
+                    self.pipes[r] = Pipe::of(r, hz, self.key);
+                }
+                for phase in &mut self.phase {
+                    *phase = self.rng.unit();
+                }
+                // Where ranks meet they begin a quarter of a turn apart, or every key would
+                // have a loudness of its own until they have drifted.
+                for rank in &RANK {
+                    for phase in &mut self.phase[rank.from..][..2] {
+                        *phase = rank.phase;
+                    }
+                }
+            }
+            for pipe in &mut self.pipes {
+                pipe.speak(self.times.attack);
+            }
+        } else if self.form == Form::Spectrum {
             if fresh {
                 // Phases that go with the square of the number keep the peaks of
                 // any spectrum low: in step, 64 equal partials would be a spike.
@@ -544,7 +587,7 @@ impl Bank {
 
     /// Works out where everything goes in the next segment.
     fn begin_segment(&mut self, c: &Controls, sway: f32, drift: f32, note: f32) {
-        if self.next != self.spectrum && self.duck <= 0.0 {
+        if self.next != self.form && self.duck <= 0.0 {
             // The other form starts as a new note does.
             let (held, loud) = (self.held, self.loud_to);
             self.level = [0.0; LANES];
@@ -553,10 +596,10 @@ impl Bank {
                 self.note_on(1.0, loud, note);
             }
         }
-        self.length = match (self.fast, self.spectrum) {
+        self.length = match (self.fast, self.form) {
             (false, _) => SEGMENT,
-            (true, true) => NEAR,
-            (true, false) => CLOSE,
+            (true, Form::Drawbars) => CLOSE,
+            (true, _) => NEAR,
         };
         self.at = 0;
         let per_frame = 1.0 / self.length as f32;
@@ -565,11 +608,7 @@ impl Bank {
         // Settings cover 63 % of a step in 4 ms.
         let glide = if fresh { 1.0 } else { (time * 250.0).min(1.0) };
         self.loud += (self.loud_to - self.loud) * glide;
-        let stay = if self.next == self.spectrum {
-            1.0
-        } else {
-            -1.0
-        };
+        let stay = if self.next == self.form { 1.0 } else { -1.0 };
         self.duck = (self.duck + stay * time * 250.0).max(0.0).min(1.0);
 
         let mut c = *c;
@@ -578,7 +617,8 @@ impl Bank {
             self.comb_at -= self.comb_at.floor();
         }
         c.comb_phase += self.comb_at;
-        if self.spectrum {
+        let pipes = self.form == Form::Pipes;
+        if self.form != Form::Drawbars {
             // The pitch alone matters only where partials get too high.
             let low = c.hz.max(self.last.hz) * self.top < self.audible;
             let last = Controls {
@@ -586,7 +626,11 @@ impl Bank {
                 ..self.last
             };
             if self.moved || c != last {
-                self.shape_spectrum(&c, glide);
+                if pipes {
+                    self.shape_pipes(&c, glide);
+                } else {
+                    self.shape_spectrum(&c, glide);
+                }
             }
             if self.busy {
                 self.advance_partials(time);
@@ -607,7 +651,15 @@ impl Bank {
         for k in 0..LANES {
             left.to[k] = self.gain[k] * self.level[k] * self.fade[k] * master;
         }
-        if !self.spectrum {
+        if pipes {
+            let (chiff, wind) = (self.chiff, 0.05 * c.leak);
+            for (pipe, rank) in self.pipes.iter_mut().zip(&RANK) {
+                pipe.go_on(time, chiff, wind, &mut self.rng);
+                for to in &mut left.to[rank.from..][..rank.count] {
+                    *to *= pipe.breath;
+                }
+            }
+        } else if self.form == Form::Drawbars {
             if let Some(bar) = self.struck {
                 // The wheel its drawbar has: the two add up in step.
                 let full = ORGAN * (2.0f32 / 3.0).sqrt() * 1.41;
@@ -617,14 +669,23 @@ impl Bank {
                 left.to[lane] *= self.swap[lane];
             }
         }
-        let shimmers = self.spectrum && c.shimmer > 0.0;
+        let shimmers = self.form != Form::Drawbars && c.shimmer > 0.0;
         if shimmers {
             for k in 0..LANES {
                 let at = self.sway[k] + self.sway_rate[k] * sway * time;
                 self.sway[k] = at - at as i32 as f32;
             }
         }
-        if c.width > 0.0 {
+        if c.width > 0.0 && pipes {
+            for (pipe, rank) in self.pipes.iter().zip(&RANK) {
+                let place = 0.9 * c.width * pipe.place;
+                let (l, r) = ((1.0 - place).sqrt(), (1.0 + place).sqrt());
+                for k in rank.from..rank.from + rank.count {
+                    right.to[k] = left.to[k] * r;
+                    left.to[k] *= l;
+                }
+            }
+        } else if c.width > 0.0 {
             for k in 0..LANES {
                 let place = 0.8 * c.width * self.place[k];
                 let to = left.to[k];
@@ -713,6 +774,43 @@ impl Bank {
         self.approach(&want, glide);
     }
 
+    fn shape_pipes(&mut self, c: &Controls, glide: f32) {
+        let mut want = [0.0; LANES];
+        let (odd, even) = (
+            (1.0 + c.odd_even).max(0.0).min(1.0),
+            (1.0 - c.odd_even).max(0.0).min(1.0),
+        );
+        let (mut power, mut set) = (0.0, 1e-3f32);
+        self.top = 1.0;
+        for (pipe, rank) in self.pipes.iter().zip(&RANK) {
+            let drawn = drawn(self.bars[rank.bar]);
+            set += drawn * drawn;
+            let loud = drawn * pipe.loud;
+            let tilt = pipe.tilt(c.tilt);
+            for n in 0..rank.count {
+                let k = rank.from + n;
+                let ratio = pipe.ratio * (n + 1) as f32;
+                let heard = ((self.audible + self.vanish - ratio * c.hz) * (1.0 / self.vanish))
+                    .max(0.0)
+                    .min(1.0);
+                let there = (c.partials - n as f32).max(0.0).min(1.0);
+                let kind = if n % 2 == 0 { odd } else { even };
+                let gain = loud * kind * there * heard * kit::exp2(-tilt * self.octaves[n]);
+                self.ratio[k] = ratio;
+                self.top = self.top.max(ratio);
+                want[k] = gain;
+                power += gain * gain;
+            }
+        }
+        // More ranks are louder, by half of what they add.
+        let norm = LOUD * std::f32::consts::SQRT_2 / power.max(1e-6).sqrt()
+            * (set * (1.0 / 3.0)).min(4.0).sqrt().sqrt();
+        for gain in &mut want {
+            *gain *= norm;
+        }
+        self.approach(&want, glide);
+    }
+
     fn shape_drawbars(&mut self, c: &Controls, glide: f32) {
         let mut want = [0.0; LANES];
         for (want, bar) in want.iter_mut().zip(&self.bars) {
@@ -755,6 +853,9 @@ impl Bank {
                 .max(0.0)
                 .min(1.0);
             want[lane] *= heard;
+            if c.tilted {
+                want[lane] *= kit::exp2((-c.tilt * log2(hz * (1.0 / TURN))).min(2.0));
+            }
         }
         self.approach(&want, glide);
     }
@@ -804,8 +905,21 @@ impl Bank {
             return;
         }
         let t = &self.times;
+        if self.form == Form::Pipes {
+            for (pipe, rank) in self.pipes.iter().zip(&RANK) {
+                let slow = pipe.slowness();
+                for n in 0..rank.count {
+                    // The upper harmonics are there first.
+                    let quick = if n == 0 { 1.0 } else { 0.35 };
+                    self.rise[rank.from + n] = 1.0 / (t.attack * slow * quick).max(0.003);
+                    let fall = kit::exp2(t.damping * self.octaves[n]);
+                    self.damped[rank.from + n] = fall / slow.sqrt();
+                }
+            }
+            return;
+        }
         for k in 0..LANES {
-            let octave = if self.spectrum {
+            let octave = if self.form == Form::Spectrum {
                 self.octaves[k]
             } else if k < BARS {
                 STOPS[k] as f32 * (1.0 / 12.0)
@@ -813,7 +927,7 @@ impl Bank {
                 0.0
             };
             let slow = kit::exp2(t.bloom * octave);
-            let attack = if self.spectrum {
+            let attack = if self.form == Form::Spectrum {
                 (t.attack * slow).max(0.002)
             } else {
                 t.contact + ((t.attack - 0.001) * slow).max(0.0)
@@ -847,6 +961,20 @@ impl Bank {
         let (mut busy, mut rises) = (false, false);
         if self.held {
             let fall = SIXTY * time / t.decay;
+            if self.form == Form::Pipes {
+                for (pipe, rank) in self.pipes.iter().zip(&RANK) {
+                    for n in 0..rank.count {
+                        let k = rank.from + n;
+                        self.level[k] = Self::risen(self.level[k], self.rise[k] * time);
+                        self.fade[k] = 1.0 + overblown(n + 1, self.chiff) * pipe.speech;
+                        rises |= self.level[k] < 1.0;
+                        busy |= self.fade[k] != 1.0;
+                    }
+                }
+                self.fast = busy || rises;
+                self.busy = self.fast;
+                return;
+            }
             for k in 0..LANES {
                 self.level[k] = Self::risen(self.level[k], self.rise[k] * time);
                 let left = kit::exp2(-fall * self.damped[k]);
@@ -958,7 +1086,11 @@ impl Bank {
             }
         }
         let steps = &steps[..pieces];
-        let used = if self.spectrum { LANES } else { WHEEL_LANES };
+        let used = if self.form == Form::Drawbars {
+            WHEEL_LANES
+        } else {
+            LANES
+        };
         let mut sums = [[[0.0f32; GROUP]; SEGMENT]; 2];
         let [l, r] = &mut sums;
         let wide = right.is_some();
@@ -1037,6 +1169,7 @@ const OCT: usize = 35;
 const SEMI: usize = 36;
 const CENTS: usize = 37;
 const GAIN: usize = 38;
+const TILTED: usize = 39;
 
 pub struct Harmonic {
     bank: Bank,
@@ -1044,6 +1177,7 @@ pub struct Harmonic {
     detune: [f32; 3],
     gate: Gate,
     gated: bool,
+    tilted: bool,
     touch: f32,
     comb_drift: f32,
     shimmer_rate: f32,
@@ -1083,7 +1217,7 @@ impl VoiceModule for Harmonic {
         ],
         &[
             ParamSpec::boolean("active", "Active", true),
-            ParamSpec::enumeration("mode", "Mode", &["Drawbars", "Spectrum"], 0),
+            ParamSpec::enumeration("mode", "Mode", &["Drawbars", "Spectrum", "Pipes"], 0),
             ParamSpec::float("drawbar_16", "Drawbar 16'", 0.0, 8.0, 8.0).step(1.0),
             ParamSpec::float("drawbar_5_1_3", "Drawbar 5 1/3'", 0.0, 8.0, 8.0).step(1.0),
             ParamSpec::float("drawbar_8", "Drawbar 8'", 0.0, 8.0, 8.0).step(1.0),
@@ -1139,6 +1273,7 @@ impl VoiceModule for Harmonic {
                 .unit("cents")
                 .step(1.0),
             ParamSpec::float("gain", "Gain", 0.0, 1.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::boolean("tilted", "Tilt the drawbars", false),
         ],
     );
 
@@ -1150,6 +1285,7 @@ impl VoiceModule for Harmonic {
             detune: [0.0; 3],
             gate: Gate::default(),
             gated: true,
+            tilted: false,
             touch: 0.0,
             comb_drift: 0.0,
             shimmer_rate: 0.4,
@@ -1174,7 +1310,17 @@ impl VoiceModule for Harmonic {
     fn set_param(&mut self, index: usize, value: f32) {
         let bank = &mut self.bank;
         match index {
-            MODE => bank.next = value > 0.5,
+            MODE => {
+                bank.next = match value as usize {
+                    0 => Form::Drawbars,
+                    1 => Form::Spectrum,
+                    _ => Form::Pipes,
+                }
+            }
+            TILTED => {
+                self.tilted = value > 0.5;
+                bank.moved = true;
+            }
             PERCUSSION => {
                 bank.struck = (value as usize)
                     .checked_sub(1)
@@ -1190,6 +1336,7 @@ impl VoiceModule for Harmonic {
             // 4 ms down to 0.1 ms.
             CLICK => {
                 bank.times.contact = 0.004 * kit::exp2(-5.3 * value);
+                bank.chiff = value;
                 bank.timed = false;
             }
             LEAKAGE => self.leakage.set(value),
@@ -1297,6 +1444,7 @@ impl VoiceModule for Harmonic {
                     shimmer: shimmer[at],
                     width: width[at],
                     leak: leakage[at],
+                    tilted: self.tilted,
                 };
                 if c.width > 0.0 && bank.last.width == 0.0 {
                     bank.sides[1] = bank.sides[0].clone();
@@ -2199,6 +2347,125 @@ mod tests {
             for (a, b) in p.play(0.3).iter().zip(&first) {
                 assert!((a - b).abs() < 1e-5, "{a} {b}");
             }
+        }
+    }
+
+    /// A pipe organ with these ranks.
+    fn pipes(rate: f32, registration: &str) -> Player {
+        let mut p = Player::new(rate);
+        p.set("mode", 2.0);
+        p.pull(registration);
+        p
+    }
+
+    /// The part of `x` within `wide` Hz of `hz`, as a level.
+    fn near(x: &[f32], rate: f32, hz: f32, wide: f32) -> f64 {
+        let (power, bin) = spectrum(x, rate);
+        let at = |hz: f32| (hz.max(0.0) as f64 / bin) as usize;
+        let sum: f64 = power[at(hz - wide)..=at(hz + wide)].iter().sum();
+        10.0 * sum.max(1e-30).log10()
+    }
+
+    #[test]
+    fn a_rank_of_pipes_sounds_where_its_drawbar_is() {
+        for (registration, times) in [
+            ("800000000", 0.5),
+            ("080000000", 1.5),
+            ("008000000", 1.0),
+            ("000800000", 2.0),
+            ("000080000", 3.0),
+            ("000008000", 4.0),
+            ("000000800", 5.0),
+            ("000000080", 6.0),
+            ("000000008", 8.0),
+        ] {
+            let mut p = pipes(48_000.0, registration);
+            p.on(hz(48.0), 1.0).play(0.5);
+            let x = p.play(1.0);
+            let pipe = times * hz(48.0);
+            let here = near(&x, 48_000.0, pipe, 4.0);
+            assert!(here > near(&x, 48_000.0, 0.5 * pipe, 4.0) + 40.0, "{times}");
+            // Loud enough, whatever is drawn.
+            assert!((0.05..0.6).contains(&rms(&x)), "{times}: {}", rms(&x));
+        }
+    }
+
+    #[test]
+    fn pipes_begin_with_their_overtones_and_big_ones_take_longer() {
+        let octave =
+            |x: &[f32], hz: f32| near(x, 48_000.0, 2.0 * hz, 30.0) - near(x, 48_000.0, hz, 30.0);
+        for note in [36.0, 48.0, 60.0] {
+            let mut p = pipes(48_000.0, "008000000");
+            p.set("attack", 0.06);
+            let hz = hz(note);
+            let first = p.on(hz, 1.0).play(0.08);
+            p.play(0.7);
+            let later = p.play(0.08);
+            assert!(octave(&first, hz) > octave(&later, hz) + 4.0, "{note}");
+        }
+        // How long until half the level is there.
+        let speech = |note: f32| {
+            let mut p = pipes(48_000.0, "008000000");
+            p.set("click", 0.0);
+            p.set("partials", 1.0);
+            p.set("attack", 0.06);
+            let x = p.on(hz(note), 1.0).play(1.0);
+            let full = rms(&x[40_000..]);
+            let window = (48_000.0 / hz(note)) as usize;
+            x.chunks(window).position(|x| rms(x) > 0.5 * full).unwrap() * window
+        };
+        assert!(speech(36.0) > 2 * speech(60.0) && speech(60.0) > speech(84.0));
+    }
+
+    #[test]
+    fn high_ranks_break_back_and_nothing_is_shrill() {
+        for note in 24..=108 {
+            let mut p = pipes(48_000.0, "008868088");
+            p.set("tilt", 6.0);
+            p.on(hz(note as f32), 1.0).play(0.4);
+            let x = p.play(0.4);
+            let level = db(rms(&x));
+            assert!((-14.0..-3.0).contains(&level), "{note}: {level} dB");
+            let (power, bin) = spectrum(&x, 48_000.0);
+            let from = (9_000.0 / bin) as usize;
+            let high: f64 = power[from..].iter().sum();
+            let all: f64 = power.iter().sum();
+            assert!(high < 0.01 * all, "{note}: {}", 10.0 * (high / all).log10());
+        }
+    }
+
+    #[test]
+    fn the_wind_is_far_under_the_pipes_and_stops_with_them() {
+        let mut p = pipes(48_000.0, "008800000");
+        p.set("leakage", 1.0);
+        p.on(A3, 1.0).play(0.6);
+        let x = p.play(1.0);
+        let mut lines = 0.0;
+        for n in 1..=20 {
+            lines += 10f64.powf(0.1 * near(&x, 48_000.0, n as f32 * A3, 5.0));
+        }
+        let (power, _) = spectrum(&x, 48_000.0);
+        let all: f64 = power.iter().sum();
+        let wind = 10.0 * ((all - lines) / all).log10();
+        assert!((-60.0..-25.0).contains(&wind), "{wind} dB");
+        p.set("release", 0.3);
+        p.off().play(2.0);
+        assert!(p.play(0.1).iter().all(|x| *x == 0.0));
+    }
+
+    #[test]
+    fn a_tilt_of_the_drawbars_is_one_of_the_pitch() {
+        let level = |tilted: bool, hz: f32, partial: f32| {
+            let mut p = Player::organ(48_000.0, "008808008");
+            p.set("tilted", tilted as u8 as f32);
+            p.set("tilt", 6.0);
+            p.on(hz, 1.0).play(0.2);
+            near(&p.play(1.0), 48_000.0, partial * hz, 12.0)
+        };
+        for (hz, partial) in [(130.8, 1.0), (130.8, 4.0), (261.6, 2.0), (261.6, 8.0)] {
+            let got = level(true, hz, partial) - level(false, hz, partial);
+            let want = -6.0 * (hz * partial / TURN).log2() as f64;
+            assert!((got - want).abs() < 0.3, "{hz} {partial}: {got} for {want}");
         }
     }
 }
