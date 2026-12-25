@@ -33,6 +33,8 @@ pub struct Hand {
     pub was: Option<f32>,
     pub off: f32,
     pub leans: f32,
+    /// How far the ears are pushed aside by it.
+    pub load: [f32; 2],
     /// How much easier it goes than it set out to.
     pub eases: f32,
 }
@@ -51,6 +53,7 @@ impl Hand {
             was: None,
             off: 0.0,
             leans: 0.0,
+            load: [0.0; 2],
             eases: 1.0,
         }
     }

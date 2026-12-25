@@ -63,6 +63,10 @@ pub struct Voice {
     pub both: Both,
     /// What the tuning and the ears were last worked out for.
     tuned: Option<(Knobs, bool, [f32; 2])>,
+    /// What a push that lasts leaves in the ears of a creaking body: a step a frame.
+    lazy: f32,
+    /// The balance and the brightness that the ears are for.
+    heard: [f32; 2],
     gliding: bool,
 
     /// What rang when a blow on another pitch came, fading under it.
@@ -108,6 +112,8 @@ impl Voice {
             pair: Pair::new(),
             both: Both::new(ctx.sample_rate),
             tuned: None,
+            lazy: kit::one_pole(90.0, ctx.sample_rate),
+            heard: [0.0; 2],
             gliding: false,
             ghost: Pair::new(),
             ghost_left: 0,
@@ -206,7 +212,8 @@ impl Voice {
         self.push.settle();
         self.thud.settle();
         let hand = self.hand(knobs);
-        let awake = self.pair.awake();
+        let pushes = fed || hand || self.push.lasts() || self.set.buzz > 0.0;
+        let awake = self.pair.awake(pushes);
         if !awake && !fed && !hand && !self.push.lasts() {
             // At rest: whatever moves meanwhile is looked up at the next blow.
             self.tuned = None;
@@ -243,12 +250,19 @@ impl Voice {
             hardness: 0.0,
             rub: 0.0,
             place: 0.0,
+            // And these only what is heard of them.
+            balance: 0.0,
+            brightness: 0.0,
             ..*knobs
         };
         let key = Some((now, damped, [self.raised + self.hand.lean(), self.hand.on]));
-        if self.tuned != key {
+        let heard = [knobs.balance, knobs.brightness];
+        if self.tuned != key || self.heard != heard {
+            if self.tuned != key {
+                self.tune(knobs, damped);
+            }
             self.tuned = key;
-            self.tune(knobs, damped);
+            self.heard = heard;
             self.balance(knobs);
             for (side, ringing) in [
                 (&self.both.near, &mut self.pair.near),
@@ -339,7 +353,7 @@ impl Voice {
         self.pair.trades = 0.0;
         if set.swing > 0.0 && body.feeds > 0.0 && near_used > 1 {
             let angle = std::f32::consts::TAU * hz / self.rate;
-            let force = 0.11 * set.swing * body.feeds * self.velocity;
+            let force = 0.03 * set.swing * body.feeds * self.velocity;
             self.pair.trades = (force * angle / self.full.max(1e-6)).min(100.0);
         }
     }
@@ -350,20 +364,28 @@ impl Voice {
         let tilt = (knobs.brightness - 0.5) * 3.0;
         let (near, far) = (2.0 - 2.0 * knobs.balance, 2.0 * knobs.balance);
         let (body, joined) = (self.body(), self.joined());
-        let listen = |side: &mut Tuned, body: &Body, gain: f32| {
-            ears(
-                side,
-                body,
-                gain.min(1.0),
-                tilt,
-                knobs.hz,
-                set.width,
-                self.rate,
-            );
-        };
-        listen(&mut self.both.near, body, near);
+        let (rate, width) = (self.rate, set.width);
+        ears(
+            &mut self.both.near,
+            body,
+            near.min(1.0),
+            tilt,
+            0.0,
+            width,
+            rate,
+        );
         if let Some(joined) = joined {
-            listen(&mut self.both.far, joined, far);
+            let above = set.joined_tune / 12.0
+                + (set.joined_follow - 1.0) * (knobs.hz / MIDDLE).max(1e-3).log2();
+            ears(
+                &mut self.both.far,
+                joined,
+                far.min(1.0),
+                tilt,
+                above,
+                width,
+                rate,
+            );
         }
     }
 
@@ -422,7 +444,7 @@ impl Voice {
     /// The mallet comes down, or the finger lets go; or the key is only held.
     pub fn strike(&mut self, knobs: &Knobs, velocity: f32) {
         let set = self.set;
-        let ringing = self.pair.awake();
+        let ringing = self.pair.awake(true);
         let same = (knobs.hz / self.struck_hz.max(1.0) - 1.0).abs() < 0.03;
         self.struck_hz = knobs.hz;
         if ringing && !same {
@@ -490,8 +512,11 @@ impl Voice {
         self.full = (size * self.hold[main] * self.push.reach(self.both.near.half2[main]))
             .abs()
             .max(1e-6);
-        self.tuned = None;
-        self.follow(knobs, if ringing && same { GRID } else { 0 });
+        if set.swing > 0.0 {
+            // How far it stiffens hangs on how far it swings.
+            self.tuned = None;
+            self.follow(knobs, if ringing && same { GRID } else { 0 });
+        }
         self.pair.join(self.both.turn);
 
         let noise = (1.6 * seconds).max(0.002);
@@ -500,7 +525,7 @@ impl Voice {
         self.thud = Push::default();
         self.thud.start(noise, 0.0, self.rate);
         // (The height of its swell is brought to 1.)
-        self.thud_size = set.noise * level * LEVEL * 2.2 * noise * self.rate / (6.0 * 0.224);
+        self.thud_size = set.noise * level * LEVEL * 4.4 * noise * self.rate / (6.0 * 0.224);
     }
 
     /// What is known of the loudness before anything is heard.
@@ -624,6 +649,15 @@ impl Voice {
         }
         if self.ghost_left > 0 {
             self.fade_ghost(n, &mut ears);
+        }
+        if self.set.rub_with == HINGE {
+            // What a load pushes slowly to and fro nobody hears.
+            for (ear, low) in ears.iter_mut().zip(&mut self.hand.load) {
+                for x in &mut ear[..n] {
+                    *low += self.lazy * (*x - *low);
+                    *x -= *low;
+                }
+            }
         }
         // The last resort, for settings that nobody could foresee the loudness of.
         for ear in &mut ears {

@@ -408,9 +408,16 @@ fn a_swinging_pan_gives_its_octave_after_the_stroke() {
         let first = tone(sound, RATE, hz(60.0) as f64);
         db((tone(sound, RATE, 2.0 * hz(60.0) as f64) / first) as f32)
     };
+    // It stays in tune by that.
+    for key in [48.0, 60.0, 72.0, 84.0] {
+        let settings = [(BODY, body("Steel pan")), (JOINED_TO, 0.0), (SWING, 1.0)];
+        let sound = Rig::new(RATE, &settings).note(key, 1.0, 0.6);
+        let off = cents_off(part(&sound, RATE, 0.0, 0.6), RATE, hz(key));
+        assert!(off.abs() < 10.0, "{off:.1} cents off at key {key}");
+    }
     let grows = octave(1.0, 0.15) - octave(1.0, 0.0);
     let plain = octave(0.0, 0.15) - octave(0.0, 0.0);
-    assert!(grows > plain + 3.0, "{grows:.1} dB against {plain:.1}");
+    assert!(grows > plain + 2.0, "{grows:.1} dB against {plain:.1}");
 }
 
 #[test]

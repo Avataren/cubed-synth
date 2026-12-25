@@ -12,6 +12,8 @@ pub struct Tuned {
     pub used: usize,
     pub twins: usize,
     pub hz: Each,
+    /// How many octaves each is above its body's note.
+    pub octaves: Each,
     /// The squared sine of half a frame's angle, and the loss in 1/s.
     pub half2: Each,
     pub fall: Each,
@@ -28,6 +30,7 @@ impl Tuned {
             used: 0,
             twins: 0,
             hz: [440.0; MODES],
+            octaves: [0.0; MODES],
             half2: [0.0; MODES],
             fall: [1.0; MODES],
             joint: [0.0; MODES],
@@ -209,6 +212,7 @@ pub fn pitch(side: &mut Tuned, body: &Body, t: &Tuning, rate: f32) {
     let slower = 1.0 / t.decay;
     for k in 0..count {
         let octaves = body.log_ratio[k] * wider;
+        side.octaves[k] = octaves;
         let hz = t.hz * exp2(octaves);
         // Unequal, as they are in a cast or hammered thing.
         let part = [1.0, 1.31, 0.83, 1.17, 1.4, 0.89, 1.23, 1.07][k % 8];
@@ -252,8 +256,17 @@ pub fn hold(side: &mut Tuned, body: &Body, place: f32, airy: bool) {
     }
 }
 
-/// How well each mode is heard on each side.
-pub fn ears(side: &mut Tuned, body: &Body, gain: f32, tilt: f32, note: f32, width: f32, rate: f32) {
+/// How well each mode is heard on each side, with the body `above` the note by so many
+/// octaves.
+pub fn ears(
+    side: &mut Tuned,
+    body: &Body,
+    gain: f32,
+    tilt: f32,
+    above: f32,
+    width: f32,
+    rate: f32,
+) {
     // Nobody hears the ones on top, and they would fold back.
     let top = (0.45 * rate).min(19_000.0);
     let fade = 1.0 / (0.15 * top);
@@ -270,7 +283,7 @@ pub fn ears(side: &mut Tuned, body: &Body, gain: f32, tilt: f32, note: f32, widt
             continue;
         }
         let seen = ((top - side.hz[at]) * fade).max(0.0).min(1.0);
-        let octaves = (side.hz[at] / note).log2().max(-1.0);
+        let octaves = (above + side.octaves[k]).max(-1.0);
         let level = gain * body.level[k] * seen * exp2((tilt * octaves).min(3.0));
         // The bodies are heard from where they are joined, so that one that answers the other
         // is in step with it.
@@ -290,6 +303,10 @@ pub fn ears(side: &mut Tuned, body: &Body, gain: f32, tilt: f32, note: f32, widt
                 };
         }
         let [l, r] = [side.ears[0][at], side.ears[1][at]];
-        side.heard[at] = (0.5 * (l * l + r * r)).sqrt() * if l + r < 0.0 { -1.0 } else { 1.0 };
+        // The head makes what is above 1.5 kHz some 4 dB louder (as loudness is measured).
+        let high = (side.hz[at] * (1.0 / 1_500.0)).powi(2);
+        let head = (1.0 + 2.5 * high) / (1.0 + high);
+        let sign = if l + r < 0.0 { -1.0 } else { 1.0 };
+        side.heard[at] = (0.5 * (l * l + r * r) * head).sqrt() * sign;
     }
 }

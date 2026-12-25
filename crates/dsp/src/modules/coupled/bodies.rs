@@ -8,12 +8,41 @@
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
-use super::super::modal::{bar_ratio, bessel, free_bar, free_plate, skin_zero, tongue as held_bar};
+use super::super::modal::{bar_ratio, bessel, free_bar, free_plate, tongue as held_bar};
 
 /// The most modes a body has, its twins among them.
 pub const MODES: usize = 32;
 /// Points of the tables of shapes, from the middle to the edge.
-const PLACES: usize = 33;
+const PLACES: usize = 17;
+
+/// A skin's modes from the lowest on: where Bessel's function of the order `m` is nought for
+/// the `n`th time, m, n.
+const SKINS: [(f64, usize, usize); 24] = [
+    (2.404826, 0, 1),
+    (3.831706, 1, 1),
+    (5.135622, 2, 1),
+    (5.520078, 0, 2),
+    (6.380162, 3, 1),
+    (7.015587, 1, 2),
+    (7.588342, 4, 1),
+    (8.417244, 2, 2),
+    (8.653728, 0, 3),
+    (8.771484, 5, 1),
+    (9.761023, 3, 2),
+    (9.936110, 6, 1),
+    (10.173468, 1, 3),
+    (11.064709, 4, 2),
+    (11.086370, 7, 1),
+    (11.619841, 2, 3),
+    (11.791534, 0, 4),
+    (12.225092, 8, 1),
+    (12.338604, 5, 2),
+    (13.015201, 3, 3),
+    (13.323692, 1, 4),
+    (13.589290, 6, 2),
+    (14.372537, 4, 3),
+    (14.795952, 2, 4),
+];
 
 pub const BODIES: &[&str] = &[
     "Marimba bar",
@@ -116,10 +145,13 @@ enum Shape {
 }
 
 impl Shape {
-    /// Where a skin's edge lies on its Bessel function: slow to find, the same at every place.
+    /// Where a skin's edge lies on its Bessel function.
     fn zero(self) -> f64 {
         match self {
-            Shape::Skin(m, n) => skin_zero(m, n),
+            Shape::Skin(m, n) => {
+                let known = SKINS.iter().find(|s| (s.1, s.2) == (m, n));
+                known.map_or(0.0, |s| s.0)
+            }
             _ => 0.0,
         }
     }
@@ -326,7 +358,7 @@ fn build() -> Vec<Body> {
     // Nobody hits a bar on its middle line, so it twists as well, and wood stops that at once:
     // the knock in the stroke.
     let twists = |mut bar: Vec<Mode>, twists: [f32; 2]| {
-        bar.extend(twists.map(|ratio| mode(ratio, 0.5, 3.5, Whole)));
+        bar.extend(twists.map(|ratio| mode(ratio, 0.6, 3.0, Whole)));
         bar
     };
     let marimba = filed(
@@ -345,7 +377,7 @@ fn build() -> Vec<Body> {
         &[1.0, 1.0, 1.0, 0.8, 0.6, 0.5],
         &[1.0, 1.0, 1.0, 1.1, 1.1, 1.1],
     );
-    let xylophone = twists(xylophone, [4.6, 9.2]);
+    let xylophone = twists(xylophone, [8.5, 14.9]);
     let free: Vec<Mode> = (1..=12)
         .map(|n| mode(bar_ratio(n), bar_ratio(n).powf(-0.2), 1.0, Bar(n)))
         .collect();
@@ -370,29 +402,25 @@ fn build() -> Vec<Body> {
             mode(ratio, k.powf(-0.15), 1.0, String(n))
         })
         .collect();
-    // Air in a tube: its end gives the highs away sooner.
-    let tube = |step: usize| -> Vec<Mode> {
-        (0..8)
+    // Air in a tube: its end gives the highs away sooner. One closed at the end has every
+    // other harmonic; those of the tube under a bar are short of breath above the fourth.
+    let tube = |step: usize, count: usize| -> Vec<Mode> {
+        (0..count)
             .map(|k| {
                 let n = (1 + step * k) as f32;
                 mode(n, n.powf(0.3), 1.0, Whole)
             })
             .collect()
     };
-    let mut skins: Vec<(f64, usize, usize)> = (0..9)
-        .flat_map(|m| (1..5).map(move |n| (skin_zero(m, n), m, n)))
-        .collect();
-    skins.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let skin: Vec<Mode> = skins
+    let skin: Vec<Mode> = SKINS
         .iter()
-        .take(24)
         .map(|&(zero, m, n)| {
             let (level, loss) = match m {
                 0 => (1.0, 1.25),
                 1 => (0.6, 1.0),
                 _ => (0.7 / m as f32, 0.9),
             };
-            mode((zero / skins[0].0) as f32, level, loss, Skin(m, n))
+            mode((zero / SKINS[0].0) as f32, level, loss, Skin(m, n))
         })
         .collect();
     let mut plates: Vec<(f64, usize, usize)> = (0..12)
@@ -454,20 +482,20 @@ fn build() -> Vec<Body> {
     let pan = [
         mode(1.0, 1.0, 1.0, Whole),
         mode(1.498, 0.12, 0.8, Whole),
-        mode(3.55, 0.12, 1.8, Skin(3, 1)),
-        mode(4.72, 0.12, 2.0, Skin(4, 1)),
+        mode(3.55, 0.07, 1.8, Skin(3, 1)),
+        mode(4.72, 0.06, 2.0, Skin(4, 1)),
         mode(2.002, 1.0, 0.8, Skin(1, 1)),
-        mode(2.52, 0.08, 1.2, Whole),
-        mode(5.05, 0.16, 1.8, Skin(2, 1)),
-        mode(6.12, 0.14, 2.0, Skin(3, 1)),
-        mode(3.006, 0.9, 1.1, Skin(1, 1)),
-        mode(6.9, 0.14, 2.0, Skin(3, 1)),
-        mode(7.65, 0.12, 2.1, Skin(2, 2)),
-        mode(9.3, 0.1, 2.2, Skin(3, 2)),
-        mode(4.02, 0.6, 1.2, Skin(2, 1)),
-        mode(8.45, 0.12, 2.2, Skin(4, 1)),
-        mode(10.4, 0.1, 2.3, Skin(5, 1)),
-        mode(12.2, 0.08, 2.4, Skin(3, 2)),
+        mode(2.52, 0.06, 1.2, Whole),
+        mode(5.02, 0.16, 1.8, Skin(2, 1)),
+        mode(6.03, 0.15, 2.0, Skin(3, 1)),
+        mode(3.006, 0.22, 1.1, Skin(1, 1)),
+        mode(6.9, 0.06, 2.0, Skin(3, 1)),
+        mode(8.04, 0.14, 2.1, Skin(2, 2)),
+        mode(9.3, 0.05, 2.2, Skin(3, 2)),
+        mode(4.02, 1.0, 1.0, Skin(2, 1)),
+        mode(7.45, 0.05, 2.2, Skin(4, 1)),
+        mode(10.4, 0.05, 2.3, Skin(5, 1)),
+        mode(12.2, 0.05, 2.4, Skin(3, 2)),
     ];
     // A box: the air in it breathes through its hole, then the top and the back, then a crowd.
     let wooden = [
@@ -513,14 +541,14 @@ fn build() -> Vec<Body> {
         Body::new(&xylophone, Loss(0.4, 4.8, 0.9)).touched(0.2, 0.0, 0.16),
         Body::new(&free, Loss(0.2, 0.45, 0.35)).touched(0.12, 0.0, 0.12),
         Body::new(&tongue, Loss(0.8, 1.6, 1.0)).touched(0.9, 0.05, 0.2),
-        Body::new(&tooth, Loss(0.4, 0.35, 0.12)).touched(0.9, 0.05, 0.14),
+        Body::new(&tooth, Loss(0.9, 0.12, 0.02)).touched(0.9, 0.05, 0.14),
         Body::new(&string, Loss(0.5, 0.9, 0.35))
             .touched(0.72, 0.94, 0.24)
             .swings(0.15, 1.0),
-        Body::new(&tube(1), Loss(9.0, 22.0, 9.0))
+        Body::new(&tube(1, 8), Loss(9.0, 22.0, 9.0))
             .touched(0.5, 0.5, 0.32)
             .airy(),
-        Body::new(&tube(2), Loss(9.0, 22.0, 9.0))
+        Body::new(&tube(2, 4), Loss(9.0, 22.0, 9.0))
             .touched(0.5, 0.5, 0.32)
             .airy(),
         Body::new(&skin, Loss(3.0, 9.0, 5.0))
@@ -558,6 +586,9 @@ mod tests {
         assert_eq!(bodies().len(), BODIES.len());
         assert_eq!(JOINED[1..], *BODIES);
         assert_eq!(LOSSES.len() + 1, MATERIALS.len());
+        for (zero, m, n) in SKINS {
+            assert!(bessel(m, zero).abs() < 1e-6, "{m} {n}");
+        }
         for (body, name) in bodies().iter().zip(BODIES) {
             assert!(body.log_ratio[body.main].abs() < 0.01, "{name}");
             let mut shape = [0.0; MODES];

@@ -313,57 +313,6 @@ fn felt(p: &mut Patch, body: &Node, cutoff: f32, key_track: f32) {
     p.out(&felt, 1.0);
 }
 
-/// One partial of a body: its pitch as a part of the key's, its level (0.75 dB a step
-/// under 99), how fast it comes and goes (a DX7's rates: six more are twice as fast),
-/// how much a hard stroke adds to it and how much sooner it is over higher up (0 to 7).
-struct Ring {
-    ratio: f32,
-    level: f32,
-    rise: u8,
-    fall: u8,
-    hard: f32,
-    key: f32,
-}
-
-const fn ring(ratio: f32, level: f32, rise: u8, fall: u8, hard: f32, key: f32) -> Ring {
-    Ring {
-        ratio,
-        level,
-        rise,
-        fall,
-        hard,
-        key,
-    }
-}
-
-/// What the partials over the third lose in high notes, on a DX7's scale.
-const HIGH: f32 = -20.0;
-
-/// A body whose few partials are known, each a sine with a swell and a fade of its own.
-fn rings(name: &str, partials: [Ring; 6]) -> Patch {
-    let mut p = Patch::new(name);
-    let mut set = json!({"algorithm": 32, "gain": 1.0, "width": 0.4});
-    for (i, r) in partials.into_iter().enumerate() {
-        let mut op = |what: &str, value: f32| set[format!("op{}_{what}", i + 1)] = json!(value);
-        op("ratio", r.ratio);
-        op("level", r.level);
-        op("vel", r.hard);
-        op("key_rate", r.key);
-        op("r1", r.rise as f32);
-        op("r2", r.fall as f32);
-        op("l2", 0.0);
-        // High notes keep their body and lose their glare.
-        if r.ratio > 2.5 {
-            op("key_break", 72.0);
-            op("key_above", HIGH);
-        }
-        op("r4", r.fall as f32);
-    }
-    let body = p.add("fm6", "Body", set);
-    felt(&mut p, &body, 3500.0, 0.7);
-    p
-}
-
 /// One stroke on a skin, a block or a shell, with its noise.
 fn stroke(name: &str, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
@@ -400,20 +349,6 @@ fn struck(bank: &mut Bank) {
             "stick_color": 5000.0, "width": 0.2}),
     ));
     strikes(bank, 113, &agogo, 0.75, 6);
-
-    // The octave and its double are fed by the note and swell after it.
-    let pan = bank.patch(rings(
-        "steel_drums",
-        [
-            ring(1.0, 97.0, 99, 40, 1.0, 4.0),
-            ring(2.0, 94.0, 72, 31, 1.5, 6.0),
-            ring(3.04, 85.0, 87, 34, 2.0, 6.0),
-            ring(4.0, 91.0, 58, 33, 2.0, 5.0),
-            ring(6.0, 82.0, 76, 28, 3.0, 6.0),
-            ring(8.0, 77.0, 99, 45, 3.0, 6.0),
-        ],
-    ));
-    strikes(bank, 114, &pan, 1.04, 10);
 
     // The block, the drums and the cymbal have a scale of their own: an octave of keys
     // moves them by a part of one, so that every key gives an instrument that exists.

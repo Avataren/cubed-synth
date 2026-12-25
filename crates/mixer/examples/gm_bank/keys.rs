@@ -46,7 +46,7 @@ fn electric_piano(name: &str, operators: &Value) -> Patch {
 
 /// A slow swing that the wheel turns up, from `depth` to all of it, the same for all
 /// notes.
-fn motor(p: &mut Patch, name: &str, depth: f32, rate: f32) -> Node {
+pub fn motor(p: &mut Patch, name: &str, depth: f32, rate: f32) -> Node {
     let settings = json!({
         "depth": depth, "delay": 0.0, "fade": 0.0, "rate": rate, "human": 0.0,
         "drift_amount": 0.0, "retrigger": false,
@@ -117,41 +117,6 @@ fn mallets(name: &str, longer: f32) -> Patch {
     p
 }
 
-/// The tongues of a comb and the pins that pluck them. Each rings at one, four and eight times
-/// its note: `Bar` has the first two, `Tip` the third.
-fn music_box() -> Patch {
-    let mut p = mallets("music_box", 1.0e-4);
-    let tip = p.add(
-        "modal",
-        "Tip",
-        json!({"vel_level": 0.0, "vel_hardness": 0.8}),
-    );
-    by_hertz(&mut p, &tip, PortId::ParamMod3, By::Add, 8.0e-4);
-    p.knob(knob::BRIGHTNESS, &tip, PortId::GainMod, By::Times, 2.0);
-    p.out(&tip, 1.0);
-    p
-}
-
-/// Metal bars over tubes whose lids turn: the wheel is the motor, which idles.
-fn vibraphone() -> Patch {
-    let mut p = Patch::new("vibraphone");
-    let bar = p.add(
-        "modal",
-        "Bar",
-        json!({
-            "model": "Vibraphone", "vel_level": 0.0, "vel_hardness": 0.8, "hardness": 0.45,
-            "brightness": 0.53, "damping": 0.6, "decay": 0.45, "noise": 0.3,
-            "position": 0.55, "damper": true, "release": 0.6, "gain": 0.5,
-        }),
-    );
-    p.knob(knob::BRIGHTNESS, &bar, PortId::ParamMod4, By::Times, 2.0);
-    let motor = motor(&mut p, "Motor", 0.15, 5.0);
-    p.connect((&motor, OUT), (&bar, PortId::GainMod), By::Swing, 0.5, 0);
-    p.out(&bar, 1.0);
-    thump(&mut p, 0.12, 2900.0, 0.16);
-    p
-}
-
 /// Courses of three strings, two light wooden hammers and no dampers.
 fn dulcimer() -> Patch {
     let mut p = Patch::new("dulcimer");
@@ -201,12 +166,9 @@ pub fn add(bank: &mut Bank) {
     electric_pianos(bank);
     bars(bank);
     let clavinet = bank.patch(clavinet());
-    let vibraphone = bank.patch(vibraphone());
     let dulcimer = bank.patch(dulcimer());
     let table = json!([
         {"program": 7, "patch": clavinet, "polyphony": 12, "gain": 1.1, "reverb": 0.7},
-        {"program": 11, "patch": vibraphone, "polyphony": 10, "gain": 1.35,
-            "vibrato": {"wheel": 0}},
         {"program": 15, "patch": dulcimer, "polyphony": 12, "gain": 1.7},
     ]);
     programs(bank, table);
@@ -268,47 +230,18 @@ fn electric_pianos(bank: &mut Bank) {
 /// What a bar is by the numbers of its model and material in the node's lists.
 fn bars(bank: &mut Bank) {
     const PLAIN: u8 = 0;
-    const MARIMBA: u8 = 1;
-    const TUNED: u8 = 2;
     const XYLOPHONE: u8 = 3;
-    const TONGUE: u8 = 4;
-    const COMB: u8 = 5;
     const TUBE: u8 = 6;
     const BELL: u8 = 7;
-    const METAL: u8 = 2;
     let metal = bank.patch(mallets("metal_bars", 0.0));
     let wood = bank.patch(mallets("wood_bars", 1.6e-4));
-    let comb = bank.patch(music_box());
     let table = json!([
-        // A celesta's plates have a first overtone at five times the note, soon gone.
-        {"program": 8, "patch": metal, "polyphony": 10, "gain": 1.55, "reverb": 1.2, "set": {
-            "Bar": {"model": TONGUE, "material": METAL, "hardness": 0.35, "brightness": 0.6,
-                "damping": 0.35, "decay": 0.3, "noise": 0.1, "damper": true, "release": 2.0},
-            "Thump": {"gain": 0.09, "noise_color": 4000.0, "noise_decay": 0.2},
-        }},
         // Hit in the middle, where the second mode of a bar stands still: the note and
         // the ring at 5.4 times it.
         {"program": 9, "patch": metal, "polyphony": 10, "gain": 1.35, "reverb": 1.2, "set": {
             "Bar": {"model": PLAIN, "hardness": 0.65, "brightness": 0.8, "damping": 0.5,
                 "decay": 0.5, "noise": 0.2, "position": 0.04, "width": 0.1},
             "Thump": {"gain": 0.07, "noise_color": 6000.0, "noise_decay": 0.15},
-        }},
-        // Always plucked at the same place; `Thump` is the pin that lets go.
-        {"program": 10, "patch": comb, "polyphony": 10, "gain": 0.5318, "reverb": 1.2, "set": {
-            "Bar": {"model": TUNED, "material": METAL, "hardness": 0.72, "vel_hardness": 0.35,
-                "brightness": 0.63, "damping": 0.12, "decay": 0.55, "noise": 0.08,
-                "position": 0.45, "variation": 0.1, "width": 0.3, "damper": true,
-                "release": 4.2, "beat": 0.0, "strike": 1.0, "gain": 0.6},
-            "Tip": {"model": COMB, "material": METAL, "detune_oct": 3, "detune_cents": 26.0,
-                "hardness": 0.6, "vel_hardness": 0.35, "vel_level": 0.12, "brightness": 0.1,
-                "damping": 0.0, "decay": 0.25, "noise": 0.0, "position": 0.5,
-                "variation": 0.1, "width": 0.3, "damper": true, "release": 4.2, "gain": 0.19},
-            "Thump": {"noise_filter": 1, "noise_color": 3500.0, "noise_decay": 0.05, "noise_res": 0.0, "gain": 0.25, "width": 0.3, "variation": 0.0, "keytrack": 1.0, "sweep": 0.0, "tone_type": 0, "tone_level": 0.65, "tone_freq": 880.0, "tone_ratio": 2.03, "tone_mix": 0.95, "tone_decay": 0.35},
-        }},
-        {"program": 12, "patch": wood, "polyphony": 10, "gain": 1.6, "set": {
-            "Bar": {"model": MARIMBA, "hardness": 0.45, "brightness": 0.57, "damping": 0.25,
-                "decay": 0.95, "noise": 0.35, "position": 0.4},
-            "Thump": {"gain": 0.063},
         }},
         {"program": 13, "patch": wood, "polyphony": 10, "gain": 1.55, "set": {
             "Bar": {"model": XYLOPHONE, "hardness": 0.55, "brightness": 0.42, "damping": 0.2,

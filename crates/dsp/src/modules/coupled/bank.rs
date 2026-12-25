@@ -38,6 +38,8 @@ fn sum(x: Four) -> f32 {
 pub struct Ringing {
     /// How many fours of modes are in use.
     pub used: usize,
+    /// The fours that still ring.
+    live: usize,
     cos: [Four; FOURS],
     sin: [Four; FOURS],
     x: [Four; FOURS],
@@ -57,6 +59,7 @@ impl Ringing {
         let none = [Four::splat(0.0); FOURS];
         Ringing {
             used: 0,
+            live: 0,
             cos: none,
             sin: none,
             x: none,
@@ -152,20 +155,28 @@ impl Ringing {
         [at(&self.x), at(&self.y)]
     }
 
-    /// Whether anything rings; puts the body to rest if not, or if it is no number.
-    pub fn awake(&mut self) -> bool {
-        let mut most = 0.0f32;
+    /// Whether anything rings; puts the body to rest if not, or if it is no number. The last
+    /// modes are soonest over: unless something still `pushes` them, those that nobody could
+    /// hear beside the others are put to rest for good.
+    pub fn awake(&mut self, pushes: bool) -> bool {
         let mut any = 0.0f32;
-        for g in 0..self.used {
-            let swing = (self.x[g] * self.x[g] + self.y[g] * self.y[g]).to_array();
-            for s in swing {
-                most = most.max(s);
-                any += s;
-            }
+        let mut each = [0.0f32; FOURS];
+        for (g, each) in each.iter_mut().enumerate().take(self.used.min(FOURS)) {
+            *each = sum(self.x[g] * self.x[g] + self.y[g] * self.y[g]);
+            any += *each;
         }
-        let awake = most > SILENT * SILENT && any < 1e12;
+        let awake = any > SILENT * SILENT && any < 1e12;
         if !awake {
             self.silence();
+        }
+        if pushes || !awake {
+            self.live = self.used;
+        } else {
+            while self.live > 1 && each[(self.live - 1).min(FOURS - 1)] < 1e-9 * any {
+                self.live -= 1;
+                self.x[self.live] = Four::splat(0.0);
+                self.y[self.live] = Four::splat(0.0);
+            }
         }
         awake
     }
@@ -181,7 +192,7 @@ impl Ringing {
         let (blow, aside) = (Four::splat(blow), Four::splat(aside));
         let (joint, hand) = (Four::splat(joint), Four::splat(hand));
         let (mut at_joint, mut at_hand) = (Four::splat(0.0), Four::splat(0.0));
-        for g in 0..self.used.min(FOURS) {
+        for g in 0..self.live.min(FOURS) {
             let mut x = self.x[g] + self.hit[g] * blow + self.joint[g] * joint;
             if TOUCH {
                 x += self.touch[g] * hand;
@@ -206,10 +217,62 @@ impl Ringing {
         [sum(at_joint), if TOUCH { sum(at_hand) } else { 0.0 }]
     }
 
+    /// What a frame makes of each mode's speed and place at the joint.
+    fn felt_next(&self) -> Felt {
+        let mut felt = Felt::default();
+        let mut all = [Four::splat(0.0); 3];
+        for g in 0..self.live.min(FOURS) {
+            felt.cos[g] = self.joint[g] * self.cos[g];
+            felt.sin[g] = self.joint[g] * self.sin[g];
+            all[0] += felt.cos[g] * self.hit[g];
+            all[1] += felt.sin[g] * self.hit[g];
+            all[2] += felt.cos[g] * self.joint[g];
+        }
+        felt.pushes = all.map(sum);
+        felt
+    }
+
+    /// One frame for [`Pair::ring_out`]; gives the speed at the joint.
+    #[inline(always)]
+    fn step<const GLIDE: bool, const STRUCK: bool>(
+        &mut self,
+        felt: &Felt,
+        [blow, aside, joint]: [f32; 3],
+        ears: &mut [Four; 2],
+    ) -> f32 {
+        let mut at_joint = Four::splat(0.0);
+        let push = Four::splat(joint);
+        for g in 0..self.live.min(FOURS) {
+            let (mut x, mut y) = (self.x[g], self.y[g]);
+            at_joint += felt.cos[g] * x - felt.sin[g] * y;
+            x += self.joint[g] * push;
+            if STRUCK {
+                x += self.hit[g] * Four::splat(blow);
+                y += self.hit[g] * Four::splat(aside);
+            }
+            let (cos, sin) = (self.cos[g], self.sin[g]);
+            self.x[g] = cos * x - sin * y;
+            let place = sin * x + cos * y;
+            self.y[g] = place;
+            if GLIDE {
+                self.left[g] += self.step[0][g];
+                self.right[g] += self.step[1][g];
+            }
+            ears[0] += self.left[g] * place;
+            ears[1] += self.right[g] * place;
+        }
+        let [by_blow, by_aside, by_joint] = felt.pushes;
+        let mut speed = sum(at_joint) + by_joint * joint;
+        if STRUCK {
+            speed += by_blow * blow - by_aside * aside;
+        }
+        speed
+    }
+
     /// The speeds at the joint and under the hand, as they are now.
     fn speeds(&self) -> [f32; 2] {
         let (mut joint, mut hand) = (Four::splat(0.0), Four::splat(0.0));
-        for g in 0..self.used.min(FOURS) {
+        for g in 0..self.live.min(FOURS) {
             joint += self.joint[g] * self.x[g];
             hand += self.touch[g] * self.x[g];
         }
@@ -222,7 +285,7 @@ impl Ringing {
     fn trade(&mut self, sin: f32, half: usize) {
         let sin = sin.max(-0.25).min(0.25);
         let (cos, sin) = (Four::splat((1.0 - sin * sin).sqrt()), Four::splat(sin));
-        for g in 1..self.used.min(FOURS) {
+        for g in 1..self.live.min(FOURS) {
             if g == half {
                 continue;
             }
@@ -231,6 +294,15 @@ impl Ringing {
             self.x[g] = sin * low + cos * high;
         }
     }
+}
+
+/// What the joint feels of a body's modes a frame on, and of a blow, of one that sets aside
+/// and of the joint's own push.
+#[derive(Default)]
+struct Felt {
+    cos: [Four; FOURS],
+    sin: [Four; FOURS],
+    pushes: [f32; 3],
 }
 
 /// How something rubs on a body: a bow, a wet finger, a stick, a hinge.
@@ -379,9 +451,10 @@ impl Pair {
         self.far.silence();
     }
 
-    pub fn awake(&mut self) -> bool {
-        let near = self.near.awake();
-        self.far.awake() || near
+    pub fn awake(&mut self, pushes: bool) -> bool {
+        let near = self.near.awake(pushes);
+        // What the first body has not woken in the second by now stays asleep.
+        self.far.awake(pushes) || near
     }
 
     /// Sets the joint's turn (in radians a frame).
@@ -456,6 +529,41 @@ impl Pair {
         }
     }
 
+    /// What [`Pair::run`] does with nothing on the bodies but a blow, for less: what the joint
+    /// feels in the next frame is worked out from the modes before its push reaches them, and
+    /// the push added after, so that a frame need not wait for the whole of the last one.
+    fn ring_out<const GLIDE: bool>(
+        &mut self,
+        [blow, aside]: [&[f32]; 2],
+        ears: &mut [[f32; GRID]; 2],
+    ) {
+        let joined = self.far.used > 0 && self.sin != 0.0;
+        let struck = blow.iter().chain(aside).any(|x| *x != 0.0);
+        let ([mut a, _], [mut b, _]) = (self.near.speeds(), self.far.speeds());
+        let (near, far) = (self.near.felt_next(), self.far.felt_next());
+        for (i, (blow, aside)) in blow.iter().zip(aside).enumerate().take(GRID) {
+            let mut sums = [Four::splat(0.0); 2];
+            a += self.across[0] * blow;
+            let to_near = self.versin * a - self.sin * b;
+            let to_far = self.sin * a + self.versin * b;
+            if struck {
+                let blows = [*blow, *aside, to_near];
+                a = self.near.step::<GLIDE, true>(&near, blows, &mut sums);
+            } else {
+                a = self
+                    .near
+                    .step::<GLIDE, false>(&near, [0.0, 0.0, to_near], &mut sums);
+            }
+            if joined {
+                b = self
+                    .far
+                    .step::<GLIDE, false>(&far, [0.0, 0.0, to_far], &mut sums);
+            }
+            ears[0][i] += sum(sums[0]);
+            ears[1][i] += sum(sums[1]);
+        }
+    }
+
     /// Runs the bodies for `rubbed.len()` frames, the first pushed by a blow and set aside by
     /// another, and adds what is heard to `ears`. `rubbed` gets the friction's push.
     pub fn ring(
@@ -472,10 +580,9 @@ impl Pair {
         let rub = rub.unwrap_or(&mut no_rub);
         let loose = loose.unwrap_or(&mut no_loose);
         match (glide, touch, buzz) {
-            (false, false, false) => {
-                self.run::<false, false, false>(blows, rub, loose, rubbed, ears)
-            }
-            (true, false, false) => self.run::<true, false, false>(blows, rub, loose, rubbed, ears),
+            (false, false, false) if self.trades == 0.0 => self.ring_out::<false>(blows, ears),
+            (true, false, false) if self.trades == 0.0 => self.ring_out::<true>(blows, ears),
+            (_, false, false) => self.run::<true, false, false>(blows, rub, loose, rubbed, ears),
             (_, true, false) => self.run::<true, true, false>(blows, rub, loose, rubbed, ears),
             (_, false, true) => self.run::<true, false, true>(blows, rub, loose, rubbed, ears),
             (_, true, true) => self.run::<true, true, true>(blows, rub, loose, rubbed, ears),
@@ -579,5 +686,57 @@ impl Hiss {
         self.low[0] += self.cut * (rng.bipolar() - self.low[0]);
         self.low[1] += self.cut * (self.low[0] - self.low[1]);
         self.low[1] * self.level
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_ways_through_a_frame_give_the_same() {
+        let each = |f: fn(f32) -> f32| -> Each { std::array::from_fn(|k| f(k as f32)) };
+        let mut pair = Pair::new();
+        (pair.near.used, pair.far.used) = (3, 2);
+        for (body, first) in [(&mut pair.near, 1e-4f32), (&mut pair.far, 1.1e-4)] {
+            let half2 = std::array::from_fn(|k| first * (1.0 + k as f32).powi(2));
+            body.turn(&half2, &each(|k| 0.9999 - 0.0002 * k));
+            body.strike(&each(|k| 1.0 / (1.0 + k)));
+            body.join(&each(|k| (1.0 + 2.0 * k).cos()));
+            body.hear(&each(|k| 1.0 - 0.03 * k), &each(|k| 1.0 + 0.01 * k), 0);
+        }
+        pair.join(0.02);
+        pair.awake(true);
+        let mut other = pair.clone();
+        for turn in 0..40 {
+            let blow: [f32; GRID] = std::array::from_fn(|i| if turn == 0 { i as f32 } else { 0.0 });
+            let aside = blow.map(|x| 0.3 * x);
+            let (mut one, mut two) = ([[0.0; GRID]; 2], [[0.0; GRID]; 2]);
+            let mut rub = Rub::default();
+            pair.ring(
+                false,
+                [&blow, &aside],
+                None,
+                None,
+                &mut [0.0; GRID],
+                &mut one,
+            );
+            let rubbed = &mut [0.0; GRID];
+            other.ring(
+                false,
+                [&blow, &aside],
+                Some(&mut rub),
+                None,
+                rubbed,
+                &mut two,
+            );
+            for (x, y) in one.iter().flatten().zip(two.iter().flatten()) {
+                assert!(
+                    (x - y).abs() < 2e-3 * (1.0 + x.abs()),
+                    "{x} {y} in turn {turn}"
+                );
+            }
+        }
+        assert!(pair.awake(false));
     }
 }
