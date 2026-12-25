@@ -25,8 +25,8 @@
 //! tyres and wind that a game drives without a patch. This one is the part of a
 //! patch: per voice, for filters, envelopes and other generators to work on.
 //!
-//! The gate is the ignition: a note starts the engine (on the starter motor first,
-//! with `start` above 0), letting go stops it.
+//! The gate is the ignition: a note starts the engine (on the `starter` motor first, if it
+//! has one and `start` is above 0), letting go stops it.
 
 use super::kit::{self, exp2, DcBlocker, DelayLine, Edge, Gate, Lane, Rng};
 use super::{Context, VoiceModule};
@@ -57,7 +57,8 @@ const LOPE: usize = 21;
 const CRACKLE: usize = 22;
 const WIDTH: usize = 23;
 const GAIN: usize = 24;
-const PARAMS: usize = 25;
+const STARTER: usize = 25;
+const PARAMS: usize = 26;
 
 const MAX_CYLINDERS: usize = 12;
 /// Coefficients are worked out this often, counted from the engine's start.
@@ -149,6 +150,7 @@ impl VoiceModule for Engine {
             ParamSpec::float("crackle", "Crackle", 0.0, 1.0, 0.0).modulated_by(PortId::ParamMod3),
             ParamSpec::float("width", "Width", 0.0, 1.0, 0.4),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::boolean("starter", "Starter motor", true).fresh(0.0),
         ],
     );
 
@@ -581,7 +583,7 @@ impl Core {
         if on && !self.running {
             self.running = true;
             self.tick = 0;
-            self.cranking = 0.55 * self.set[START];
+            self.cranking = 0.55 * self.set[START] * self.set[STARTER];
             self.spin = if self.cranking > 0.0 { 0.1 } else { 1.0 };
             // A different place in the cycle every time.
             self.phase = self.rng.unit();

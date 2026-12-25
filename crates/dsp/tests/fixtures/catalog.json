@@ -3526,6 +3526,13 @@
           "max": 2,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "default": true,
+          "fresh": false,
+          "key": "starter",
+          "kind": "bool",
+          "label": "Starter motor"
         }
       ],
       "singleton": false,

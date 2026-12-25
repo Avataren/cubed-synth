@@ -45,7 +45,7 @@ pub fn take(name: &str) -> Take {
         ("chainsaw", _) => chainsaw(sound),
         ("propeller_plane" | "helicopter" | "jet_turbine" | "rocket", _) => fly(sound),
         ("machine_gun", _) => bursts(sound, &[0.35, 0.25, 1.2, 0.5, 2.0, 1.5, 1.5]),
-        ("plasma_cannon", _) => bursts(sound, &[1.8, 0.4, 0.9, 1.8, 1.8, 1.8]),
+        ("plasma_cannon" | "arcane_charge", _) => bursts(sound, &[1.8, 0.4, 0.9, 1.8, 1.8, 1.8]),
         ("car_horn", _) => bursts(sound, &[0.15, 0.12, 0.8, 1.2, 0.5]),
         ("ship_horn", _) => bursts(sound, &[3.0, 1.0, 3.0]),
         ("siren", _) => siren(sound),
@@ -62,9 +62,21 @@ fn strikes(sound: &GameSound) -> Take {
         "thunder" => 9.0,
         "explosion" => 5.0,
         "sonar" => 4.0,
-        "magic_spell" => 3.0,
+        "slow_time" | "blessing" | "resurrection" => 5.5,
+        "magic_spell" | "fire_burst" | "frost_nova" | "spell_fizzle" | "enchant"
+        | "rune_activate" | "level_up" | "secret_found" => 3.0,
+        "heal" | "holy_smite" | "shield_raise" | "shield_hit" | "shield_break" => 2.5,
+        "lightning_strike" | "wind_blast" | "stone_spikes" => 3.0,
+        "water_surge" => 3.8,
+        "chain_lightning" | "vines" => 2.2,
+        "curse" | "shadow_bolt" => 3.0,
+        "summon_demon" | "ghost_wail" | "raise_dead" => 6.0,
+        "potion" => 2.6,
+        "fireball" | "ice_spear" | "ice_shatter" => 2.2,
+        "teleport" | "dispel" => 2.0,
         "menu_click" | "menu_confirm" => 0.6,
-        "gunshot" | "impact_metal" | "glass_break" | "sword_clash" | "power_up" => 1.8,
+        "gunshot" | "impact_metal" | "glass_break" | "sword_clash" | "power_up"
+        | "magic_pickup" => 1.8,
         _ => 1.0,
     };
     let rest = at_rest(sound.name);

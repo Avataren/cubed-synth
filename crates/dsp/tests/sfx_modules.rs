@@ -203,6 +203,21 @@ fn an_engine_stops_when_it_is_switched_off() {
     assert!(!p.node.keeps_sounding() && off[120_000..].iter().all(|x| *x == 0.0));
 }
 
+#[test]
+fn an_engine_without_a_starter_runs_at_once_and_still_runs_down() {
+    let mut p = Player::new("engine", 3, &[("start", 1.0), ("starter", 0.0)]);
+    let on = p.hold(2.0);
+    // The whine of the starter is at 420 Hz and its octave, for the first half second.
+    let cranked = Player::new("engine", 3, &[("start", 1.0)]).hold(2.0);
+    let whine = |x: &[f32]| level(&x[4_800..24_000], 840.0) - level(&x[4_800..24_000], 800.0);
+    assert!(whine(&cranked) > 20.0, "{}", whine(&cranked));
+    assert!(whine(&on) < 12.0, "{}", whine(&on));
+    assert!(rms(&on[2_400..19_200]) > 0.6 * rms(&on[72_000..]));
+    let off = p.play(3.0, false, |_| 0.0);
+    assert!(rms(&off[..9_600]) > 1e-3, "it runs down");
+    assert!(!p.node.keeps_sounding());
+}
+
 /// The middle of the power's spread over the spectrum, from zero crossings.
 fn brightness(x: &[f32]) -> f32 {
     let crossings = x.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0));

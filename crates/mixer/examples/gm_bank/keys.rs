@@ -209,6 +209,21 @@ fn mallets(name: &str, longer: f32) -> Patch {
     p
 }
 
+/// The tongues of a comb and the pins that pluck them. Each rings at one, four and eight times
+/// its note: `Bar` has the first two, `Tip` the third.
+fn music_box() -> Patch {
+    let mut p = mallets("music_box", 1.0e-4);
+    let tip = p.add(
+        "modal",
+        "Tip",
+        json!({"vel_level": 0.0, "vel_hardness": 0.8}),
+    );
+    by_hertz(&mut p, &tip, PortId::ParamMod3, By::Add, 8.0e-4);
+    p.knob(knob::BRIGHTNESS, &tip, PortId::GainMod, By::Times, 2.0);
+    p.out(&tip, 1.0);
+    p
+}
+
 /// Metal bars over tubes whose lids turn: the wheel is the motor, which idles.
 fn vibraphone() -> Patch {
     let mut p = Patch::new("vibraphone");
@@ -386,11 +401,13 @@ fn bars(bank: &mut Bank) {
     const TUNED: u8 = 2;
     const XYLOPHONE: u8 = 3;
     const TONGUE: u8 = 4;
+    const COMB: u8 = 5;
     const TUBE: u8 = 6;
     const BELL: u8 = 7;
     const METAL: u8 = 2;
     let metal = bank.patch(mallets("metal_bars", 0.0));
     let wood = bank.patch(mallets("wood_bars", 1.6e-4));
+    let comb = bank.patch(music_box());
     let table = json!([
         // A celesta's plates have a first overtone at five times the note, soon gone.
         {"program": 8, "patch": metal, "polyphony": 10, "gain": 1.55, "reverb": 1.2, "set": {
@@ -405,13 +422,17 @@ fn bars(bank: &mut Bank) {
                 "decay": 0.5, "noise": 0.2, "position": 0.04, "width": 0.1},
             "Thump": {"gain": 0.07, "noise_color": 6000.0, "noise_decay": 0.15},
         }},
-        // The comb's tongues ring in double octaves. Plucked near where the note itself
-        // stands still, so always at the same place.
-        {"program": 10, "patch": metal, "polyphony": 10, "gain": 1.42, "reverb": 1.2, "set": {
-            "Bar": {"model": TUNED, "material": METAL, "hardness": 0.4, "brightness": 0.6,
-                "damping": 0.1, "decay": 0.38, "noise": 0.05, "position": 0.68,
-                "variation": 0.1, "damper": true, "release": 0.9},
-            "Thump": {"gain": 0.05, "noise_color": 3500.0, "noise_decay": 0.3},
+        // Always plucked at the same place; `Thump` is the pin that lets go.
+        {"program": 10, "patch": comb, "polyphony": 10, "gain": 0.5318, "reverb": 1.2, "set": {
+            "Bar": {"model": TUNED, "material": METAL, "hardness": 0.72, "vel_hardness": 0.35,
+                "brightness": 0.63, "damping": 0.12, "decay": 0.55, "noise": 0.08,
+                "position": 0.45, "variation": 0.1, "width": 0.3, "damper": true,
+                "release": 4.2, "beat": 0.0, "strike": 1.0, "gain": 0.6},
+            "Tip": {"model": COMB, "material": METAL, "detune_oct": 3, "detune_cents": 26.0,
+                "hardness": 0.6, "vel_hardness": 0.35, "vel_level": 0.12, "brightness": 0.1,
+                "damping": 0.0, "decay": 0.25, "noise": 0.0, "position": 0.5,
+                "variation": 0.1, "width": 0.3, "damper": true, "release": 4.2, "gain": 0.19},
+            "Thump": {"noise_filter": 1, "noise_color": 3500.0, "noise_decay": 0.05, "noise_res": 0.0, "gain": 0.25, "width": 0.3, "variation": 0.0, "keytrack": 1.0, "sweep": 0.0, "tone_type": 0, "tone_level": 0.65, "tone_freq": 880.0, "tone_ratio": 2.03, "tone_mix": 0.95, "tone_decay": 0.35},
         }},
         {"program": 12, "patch": wood, "polyphony": 10, "gain": 1.6, "set": {
             "Bar": {"model": MARIMBA, "hardness": 0.45, "brightness": 0.57, "damping": 0.25,

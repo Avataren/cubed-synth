@@ -62,58 +62,77 @@ fn pipe() -> Patch {
 }
 
 /// Air in a cavity with one small hole, which has one resonance and no others: a mouth
-/// that whistles. The tone is nearly a sine, with a trace of the
-/// twelfth while it is blown on; the breath is heard around the note and, darker than
-/// it is at the lips, beside it.
-fn cavity() -> Patch {
-    let mut p = Patch::new("cavity");
+/// that whistles. The tone is nearly a sine, with a trace of the octave and the twelfth, more
+/// of them when it is blown harder; it slides up into each note. The breath is heard around
+/// the note and, darker than the tone, at the lips.
+fn whistle() -> Patch {
+    let mut p = Patch::new("whistle");
     let player = player(&mut p);
+    p.set(
+        &player,
+        json!({"rate": 5.6, "depth": 0.28, "delay": 0.12, "fade": 0.35, "human": 0.3}),
+    );
     let velocity = p.velocity();
+    let scoop = p.add(
+        "stages",
+        "Scoop",
+        json!({"count": 4, "sustain": 0, "level1": -1.0, "time1": 0.0005, "level2": -1.0,
+            "time2": 0.03, "level3": -0.35, "time3": 0.05, "curve3": 0.0, "level4": 0.0,
+            "time4": 0.07, "curve4": 3.0}),
+    );
+    let pitch = p.pitch();
+    p.wire(&scoop, &pitch, DetuneMod, By::Add, 0.8);
     let swell = p.add(
         "envelope",
         "Swell",
-        json!({"attack": 0.045, "attackCurve": -2.0, "decay": 0.1, "sustain": 1.0, "release": 0.12}),
+        json!({"attack": 0.11, "attackCurve": 1.5, "decay": 0.1, "sustain": 1.0,
+            "release": 0.5636, "releaseCurve": -10.0}),
     );
     let tone = p.add(
         "oscillator",
         "Tone",
-        json!({"waveform": "Sine", "gain": 0.5}),
+        json!({"waveform": "Sine", "gain": 0.5987}),
     );
     p.wire(&swell, &tone, GainMod, By::Times, 1.0);
     p.wire(&player, &tone, GainMod, By::Swing, 0.12);
     p.out(&tone, 1.0);
+    for (name, semitones, cents, gain) in [("Octave", 0, 0.0, 0.0075), ("Twelfth", 7, 2.0, 0.04215)]
+    {
+        let partial = p.add(
+            "oscillator",
+            name,
+            json!({"waveform": "Sine", "gain": gain, "detune_oct": 1, "detune_semi": semitones,
+                "detune_cents": cents}),
+        );
+        p.wire(&swell, &partial, GainMod, By::Times, 1.0);
+        p.wire(&velocity, &partial, GainMod, By::Times, 1.0);
+        p.out(&partial, 1.0);
+    }
     let puff = p.add(
         "envelope",
         "Puff",
-        json!({"attack": 0.008, "decay": 0.11, "sustain": 0.2, "release": 0.08}),
+        json!({"attack": 0.05, "decay": 0.2, "sustain": 0.3, "release": 0.12}),
     );
-    let twelfth = p.add(
-        "oscillator",
-        "Twelfth",
-        json!({"waveform": "Sine", "gain": 0.05, "detune_oct": 1, "detune_semi": 7, "detune_cents": 2.0}),
-    );
-    p.wire(&puff, &twelfth, GainMod, By::Times, 1.0);
-    p.out(&twelfth, 1.0);
     let breath = p.add(
         "noise",
         "Breath",
-        json!({"is_enabled": true, "noiseType": "White", "gain": 0.45}),
+        json!({"is_enabled": true, "noiseType": "White", "gain": 0.2}),
     );
     p.wire(&puff, &breath, GainMod, By::Times, 1.0);
     p.wire(&velocity, &breath, GainMod, By::Times, 1.0);
     let cavity = p.add(
         "zdf_filter",
         "Cavity",
-        json!({"model": "Clean 12 dB", "mode": "Band", "cutoff": 220.0, "resonance": 0.85,
-            "key_track": 1.0, "gain": 0.5}),
+        json!({"model": "Clean 12 dB", "mode": "Band", "cutoff": 220.0, "resonance": 0.6,
+            "key_track": 1.0, "gain": 0.16}),
     );
     p.mono(&breath, &cavity, 1.0);
     p.out_mono(&cavity, 1.0);
     let lips = p.add(
         "zdf_filter",
         "Lips",
-        json!({"model": "Clean 12 dB", "mode": "Low", "cutoff": 1500.0, "resonance": 0.0,
-            "key_track": 0.4, "gain": 0.3}),
+        json!({"model": "Clean 24 dB", "mode": "Low", "cutoff": 700.0, "resonance": 0.0,
+            "key_track": 0.5, "gain": 0.1}),
     );
     p.mono(&breath, &lips, 1.0);
     // An octave either way.
@@ -126,7 +145,7 @@ fn cavity() -> Patch {
 
 fn pipes(bank: &mut Bank) {
     let plain = bank.patch(pipe());
-    let hollow = bank.patch(cavity());
+    let hollow = bank.patch(whistle());
     let mut program = |number: u8, patch: &str, gain: f32, set: Value| {
         // Pressure has part of the velocity's level in the jet already.
         let dynamics = if patch == plain { 0.6 } else { 1.0 };
@@ -251,18 +270,7 @@ fn pipes(bank: &mut Bank) {
             ["Player", "human", 0.6],
         ]),
     );
-    program(
-        78,
-        &hollow,
-        0.364,
-        json!([
-            ["Player", "depth", 0.7],
-            ["Player", "rate", 5.6],
-            ["Twelfth", "gain", 0.004],
-            ["Breath", "gain", 0.05],
-            ["Lips", "gain", 0.1],
-        ]),
-    );
+    program(78, &hollow, 0.3925, json!([]));
     program(
         79,
         &plain,
@@ -404,15 +412,39 @@ fn struck(bank: &mut Bank) {
 
     // The block, the drums and the cymbal have a scale of their own: an octave of keys
     // moves them by a part of one, so that every key gives an instrument that exists.
-    let (mut block, hit) = stroke(
-        "woodblock",
-        json!({"tone_type": "Wood", "tone_freq": 700.0, "tone_mix": 1.0, "tone_decay": 0.17, "sweep": 0.0,
-            "click": 0.15, "click_color": 2000.0, "noise_level": 0.5, "noise_color": 2300.0,
-            "noise_decay": 0.12, "drive": 0.04, "keytrack": 0.2}),
+    let settings = json!({"tone_type": "Wood", "tone_freq": 700.0, "tone_mix": 1.0,
+        "tone_decay": 0.17, "sweep": 0.0, "click": 0.15, "click_color": 2000.0,
+        "noise_level": 0.5, "noise_color": 2300.0, "noise_decay": 0.12, "drive": 0.04,
+        "keytrack": 0.2});
+    // But a block follows the key all the way, down to a log that is hollowed out: low
+    // ones ring longer and louder.
+    let (mut keyed, hit) = stroke("woodblock_keyed", settings.clone());
+    felt(&mut keyed, &hit, 11000.0, 0.1);
+    let key = keyed.add(
+        "performance",
+        "Key",
+        json!({"key_centre": 62, "key_amount": -1.0, "human": 0.0}),
     );
+    keyed.connect((&key, AudioOutput2), (&hit, ParamMod3), By::Add, 0.05, 0);
+    keyed.connect((&key, AudioOutput2), (&hit, GainMod), By::Add, 0.08, 0);
+    let keyed = bank.patch(keyed);
+    bank.program(
+        json!({"program": 115, "patch": keyed, "gain": 0.1640, "polyphony": 6,
+        "one_shot": true, "set": [
+            ["Hit", "tone_type", 0],
+            ["Hit", "tone_ratio", 2.19],
+            ["Hit", "tone_freq", 422.0],
+            ["Hit", "keytrack", 1.0],
+            ["Hit", "tone_mix", 0.75],
+            ["Hit", "noise_level", 0.6],
+            ["Hit", "noise_color", 3400.0],
+            ["Hit", "noise_res", 0.5],
+            ["Felt", "key_track", 1.0],
+        ]}),
+    );
+    let (mut block, hit) = stroke("woodblock", settings);
     felt(&mut block, &hit, 11000.0, 0.1);
     let block = bank.patch(block);
-    strikes(bank, 115, &block, 0.36, 6);
     more(
         bank,
         115,

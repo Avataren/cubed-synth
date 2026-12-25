@@ -205,7 +205,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `modal` | bars, bells, bowls, drums, plates, blocks: 20 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
-| `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load |
+| `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load; the starter motor is a switch, off in a new node |
 | `nature` | a fire, rain, thunder, wind, the sea, a brook: beds whose bands swell each by itself, and snaps, drops, strikes and bubbles out of them |
 | `blast` | gunshots, explosions, near and far |
 | `particles` | many small sounds: gravel, bubbles, debris, sparks |
@@ -251,14 +251,14 @@ beside `default`).
 | `freeverb`, `saturation`, `bitcrusher` | `rate_free`, `oversampling`, `quantizer` | the same decay at every sample rate; harmonics that do not fold back; silence that stays silent |
 ## Game sounds
 
-`cubed_dsp::game_sounds` has 48 finished patches for a game: vehicles, weapons, struck things by material,
-footsteps, weather, signals, interface sounds and magic. `GAME_SOUNDS` lists them and `find(name)` looks one up; a
+`cubed_dsp::game_sounds` has 90 finished patches for a game: vehicles, weapons, struck things by material,
+footsteps, weather, signals, interface sounds and magic (spells of fire, ice, storm, light and dark, shields, items). `GAME_SOUNDS` lists them and `find(name)` looks one up; a
 `GameSound` holds the patch as JSON (no samples), the note to play, what its macros do, and whether it is held or a
 one-shot. It is a table in the program and nothing else: nothing runs until a synth is built from a patch.
 
 The velocity is how hard a thing is struck: a soft hit is quieter and duller. A one-shot ends by itself, however short
 its note, and its voice is free after `seconds` at the latest. A held sound goes on without a loop until its note is
-let go (`machine_gun` fires for as long; `plasma_cannon` charges, and fires when it is let go). The macros go from 0 to
+let go (`machine_gun` fires for as long; `plasma_cannon` and `arcane_charge` charge, and fire when they are let go). The macros go from 0 to
 1 and may be set once a frame: the engine smooths them. No two hits are alike, but for the signals and the interface
 sounds. A held sound takes one voice (the cannon two); most hits take four, so that they may overlap.
 
@@ -330,6 +330,48 @@ gate, pitch and velocity, `set_macro_value`, and `process_with_frame_instrument`
 | `portal` | Opening, Instability | held | **1.5** |
 | `magic_spell` | Power, Dark to light | one-shot | **1.7** |
 | `electric_arc` | Power, Flicker | held | 0.6 |
+| `fireball` | Size, Crackle, ,  | one-shot | **1.3** |
+| `fire_burst` | Size, Embers, ,  | one-shot | **1.4** |
+| `fire_breath` | Power, Dragon, Crackle | held | **1.4** |
+| `ice_spear` | Size, Crackle, ,  | one-shot | **1.5** |
+| `frost_nova` | Size, Crackle, ,  | one-shot | **1.4** |
+| `ice_shatter` | Size, Bits, ,  | one-shot | 0.8 |
+| `lightning_strike` | Power, Sparks, ,  | one-shot | **1.6** |
+| `chain_lightning` | Jumps, Power, ,  | one-shot | **1.2** |
+| `wind_blast` | Force, Leaves, ,  | one-shot | **1.4** |
+| `stone_spikes` | Size, Rubble, ,  | one-shot | **1.4** |
+| `water_surge` | Size, Spray, ,  | one-shot | **1.4** |
+| `poison_cloud` | Bubbling, Acid, Sickness | held | **1.4** |
+| `vines` | Thickness, Leaves, ,  | one-shot | **1.5** |
+| `arcane_missile` | Power, Flight time, Fizz | one-shot | **1.3** |
+| `magic_beam` | Power, Churn, Sparks | held | **1.6** |
+| `arcane_charge` | Power, Tension, Sparkle | held | **1.5** |
+| `teleport` | Size, Sparkle, Length | one-shot | **1.5** |
+| `levitate` | Height, Weight, Wobble | held | **1.5** |
+| `slow_time` | Duration, Depth, Clock | one-shot | **1.3** |
+| `dispel` | Size, Dust, ,  | one-shot | **1.5** |
+| `spell_fizzle` | Pitch, Sputter, Sparks | one-shot | **1.5** |
+| `heal` | Power, Sparkle, ,  | one-shot | **1.5** |
+| `holy_smite` | Power, Radiance, Distance | one-shot | **1.6** |
+| `blessing` | Power, Bells, ,  | one-shot | **1.4** |
+| `resurrection` | Power, Sparkle, Heartbeat | one-shot | **1.5** |
+| `shield_raise` | Power, Size, Ring | one-shot | **1.2** |
+| `shield_hit` | Wear, Size, ,  | one-shot | **1.2** |
+| `shield_break` | Shards, Size, ,  | one-shot | **1.5** |
+| `curse` | Depth, Whispers, ,  | one-shot | **1.8** |
+| `shadow_bolt` | Power, Gather, ,  | one-shot | **1.5** |
+| `life_drain` | Heartbeat, Thirst, Moan | held | **1.8** |
+| `summon_demon` | Size, Rage, Rift | one-shot | **1.5** |
+| `ghost_wail` | Pitch, Torment, ,  | one-shot | **1.5** |
+| `raise_dead` | Bones, Size, Breath | one-shot | **1.5** |
+| `dark_ritual` | Voices, Whispers, Scrapes | held | **1.7** |
+| `enchant` | Power, Burn, Weight | one-shot | **1.4** |
+| `rune_activate` | Power, Size, Glow | one-shot | **1.4** |
+| `magic_pickup` | Rarity, Pitch, ,  | one-shot | **1.3** |
+| `potion` | Strength, Foul to good, Bottle size | one-shot | **1.4** |
+| `level_up` | Grandeur, Light, ,  | one-shot | **1.4** |
+| `secret_found` | Wonder, Pitch, ,  | one-shot | **1.4** |
+| `wand_flick` | Power, Embers to glass, ,  | one-shot | **1.1** |
 
 The last column is one voice at 48 kHz while it sounds, its macros at 0.7, on a busy desktop machine; bold is over 1 %.
 At full strength a sound peaks under 0.95, but for a rare pile-up of chance in one hit out of some hundreds: leave

@@ -40,26 +40,53 @@ const FAMILIES: &[(&str, fn(&mut Bank))] = &[
 /// Measured, not played by ear: every program is as loud as the same notes are on a Roland
 /// SC-55, the module most General MIDI files were written on, and then corrected by what
 /// 73 whole songs still said. Three things were changed after listening: the tubular bells
-/// are 3 dB under it, and what plays the tune over a full song (flute, piccolo, English
+/// are 10 dB under it, and what plays the tune over a full song (flute, piccolo, English
 /// horn) is 1.5 to 2.5 dB over it.
 #[rustfmt::skip]
 const BALANCE: [f64; 128] = [
-    -5.9, -7.9, -3.3, -6.7, -1.8, -8.4, -8.0, -4.1, // 0
-    -2.1, -5.6, -10.0, 0.3, -5.8, -10.0, -1.9, -4.4, // 8
-    0.1, -3.0, -2.4, -1.5, 2.0, -0.7, 4.0, -1.8, // 16
-    1.0, -4.6, 0.6, -10.4, 1.9, -11.0, -13.0, -4.5, // 24
+    -5.1, -6.7, -2.0, -4.8, -0.7, -7.4, -7.4, -3.7, // 0
+    -0.3, -4.4, -8.4, 1.6, -4.4, -8.6, -8.9, -3.0, // 8
+    0.8, -1.8, -1.3, 1.4, 2.9, 1.0, 5.0, -0.4, // 16
+    2.4, -3.3, 2.0, -9.0, 2.9, -10.1, -11.8, -3.7, // 24
     -3.6, 4.0, 2.0, -5.3, -9.2, -1.3, -5.5, -2.0, // 32
-    3.6, 5.8, 6.8, 3.2, 7.6, -6.7, -4.2, 3.2, // 40
-    5.2, 1.5, 7.0, 1.5, 3.6, 6.1, 9.0, -8.3, // 48
-    -1.9, 0.3, -0.8, -2.2, 1.0, 4.4, 12.0, 7.0, // 56
-    2.8, 3.8, -1.0, -0.1, 4.1, 5.1, 2.2, 6.1, // 64
-    5.6, 5.4, 3.1, 4.8, 3.0, 3.5, 5.5, 7.9, // 72
-    6.6, 5.3, 7.8, 0.3, 3.3, 5.7, 6.3, 7.6, // 80
-    6.0, 6.0, 7.0, 4.1, -1.4, 2.0, 5.9, -0.4, // 88
-    4.5, 5.5, -1.3, -3.4, 4.1, 6.4, -1.2, 1.9, // 96
-    0.1, -2.9, -5.0, -3.6, 2.1, -5.5, 5.5, 2.8, // 104
-    10.4, -3.1, 0.2, 2.1, 6.4, 9.8, 4.5, 0.5, // 112
-    -5.6, -11.0, -1.8, -1.1, -5.9, -14.6, -21.0, 1.2, // 120
+    4.8, 6.9, 8.1, 3.7, 7.6, -5.0, -3.4, 4.4, // 40
+    5.2, 1.5, 8.3, 1.5, 6.1, 6.1, 9.0, -8.3, // 48
+    -0.3, 1.3, -0.7, -1.2, 2.4, 4.4, 13.0, 7.5, // 56
+    4.2, 5.1, 0.5, 1.0, 5.1, 6.1, 4.1, 7.0, // 64
+    6.9, 6.7, 5.6, 6.2, 4.4, 5.1, 6.0, 9.3, // 72
+    7.4, 6.0, 8.8, 0.3, 4.4, 7.2, 6.9, 7.6, // 80
+    7.8, 7.3, 8.5, 5.7, -1.4, 3.8, 7.2, -0.4, // 88
+    5.8, 6.5, 0.0, -1.9, 5.5, 7.9, -0.4, 3.3, // 96
+    1.4, -1.8, -4.0, -2.1, 3.1, -4.4, 6.8, 4.3, // 104
+    11.2, -2.0, 1.0, 3.1, 6.4, 10.8, 5.2, 1.1, // 112
+    -4.8, -10.1, -1.3, -0.2, -4.8, -14.6, -19.6, 2.0, // 120
+];
+
+/// What is left of each program's `reverb` (its variations' too).
+///
+/// Files ask for a lot of it: half the notes of the songs measured send 120 or more of 127.
+/// At that, ours was as loud as the instruments themselves, and the same notes on the Roland
+/// 5 to 13 dB drier where one player plays; sections and choirs are as wet there as here.
+/// These go half of the way, in dB, which is what sounded best; `BALANCE` has made up for
+/// what they take of the level.
+#[rustfmt::skip]
+const ROOM: [f64; 128] = [
+    0.7, 0.5, 0.6, 0.45, 0.6, 0.65, 0.8, 0.71, // 0
+    0.46, 0.62, 0.67, 0.5, 0.5, 0.5, 0.83, 0.5, // 8
+    0.7, 0.65, 0.65, 0.47, 0.7, 0.45, 0.7, 0.45, // 16
+    0.5, 0.5, 0.45, 0.5, 0.65, 0.75, 0.55, 0.75, // 24
+    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, // 32
+    0.6, 0.6, 0.55, 0.55, 1.0, 0.58, 0.58, 0.6, // 40
+    1.0, 1.0, 0.71, 1.0, 0.46, 1.0, 1.0, 1.0, // 48
+    0.5, 0.7, 0.71, 0.7, 0.62, 1.0, 0.7, 0.85, // 56
+    0.5, 0.55, 0.5, 0.65, 0.7, 0.7, 0.45, 0.7, // 64
+    0.62, 0.67, 0.42, 0.62, 0.62, 0.58, 0.62, 0.58, // 72
+    0.67, 0.72, 0.65, 0.72, 0.56, 0.64, 0.78, 1.0, // 80
+    0.58, 0.71, 0.62, 0.5, 1.0, 0.58, 0.71, 1.0, // 88
+    0.62, 0.75, 0.62, 0.62, 0.62, 0.46, 0.7, 0.62, // 96
+    0.55, 0.65, 0.7, 0.5, 0.65, 0.65, 0.5, 0.5, // 104
+    0.6, 0.65, 0.75, 0.65, 1.0, 0.65, 0.8, 0.7, // 112
+    0.75, 0.7, 0.81, 0.73, 0.6, 1.0, 0.62, 0.7, // 120
 ];
 
 /// The bank while it is written.
@@ -87,6 +114,8 @@ impl Bank {
         let gain = entry["gain"].as_f64().unwrap_or(1.0);
         let gain = gain * 10f64.powf(BALANCE[number as usize] / 20.0);
         entry["gain"] = json!((gain * 1e4).round() / 1e4);
+        let reverb = entry["reverb"].as_f64().unwrap_or(1.0) * ROOM[number as usize];
+        entry["reverb"] = json!((reverb * 1e2).round() / 1e2);
         if entry.get("bank").is_none() {
             tuned::program(number, &mut entry);
         }

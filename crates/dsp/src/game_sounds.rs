@@ -18,7 +18,7 @@
 //! the level. Two hits are not alike where they are not in nature. A one-shot plays to
 //! its end however short its note is; a held sound goes on until the note is let go,
 //! never twice the same, and takes its time to stop where the real thing does.
-//! The plasma cannon charges while it is held and fires when it is let go.
+//! The plasma cannon and `arcane_charge` charge while they are held and fire when they are let go.
 //!
 //! The patches are written by `examples/game_sounds`; change them there.
 
@@ -126,6 +126,48 @@ pub const GAME_SOUNDS: &[GameSound] = sounds! {
         "portal", "Portal", 36, HELD, 1.5, ["Opening", "Instability", "", ""];
         "magic_spell", "Magic spell", 72, ONE_SHOT, 6.5, ["Power", "Dark to light", "", ""];
         "electric_arc", "Electric arc", 60, HELD, 1.0, ["Power", "Flicker", "", ""];
+        "fireball", "Fireball", 60, ONE_SHOT, 4.0, ["Size", "Crackle", "", ""];
+        "fire_burst", "Fire burst", 60, ONE_SHOT, 10.0, ["Size", "Embers", "", ""];
+        "fire_breath", "Fire breath", 60, HELD, 1.5, ["Power", "Dragon", "Crackle", ""];
+        "ice_spear", "Ice spear", 60, ONE_SHOT, 7.5, ["Size", "Crackle", "", ""];
+        "frost_nova", "Frost nova", 60, ONE_SHOT, 8.0, ["Size", "Crackle", "", ""];
+        "ice_shatter", "Ice shatters", 60, ONE_SHOT, 4.0, ["Size", "Bits", "", ""];
+        "lightning_strike", "Lightning strike", 60, ONE_SHOT, 6.0, ["Power", "Sparks", "", ""];
+        "chain_lightning", "Chain lightning", 60, ONE_SHOT, 4.0, ["Jumps", "Power", "", ""];
+        "wind_blast", "Wind blast", 60, ONE_SHOT, 6.0, ["Force", "Leaves", "", ""];
+        "stone_spikes", "Stone spikes", 60, ONE_SHOT, 6.0, ["Size", "Rubble", "", ""];
+        "water_surge", "Water surge", 60, ONE_SHOT, 6.0, ["Size", "Spray", "", ""];
+        "poison_cloud", "Poison cloud", 60, HELD, 2.0, ["Bubbling", "Acid", "Sickness", ""];
+        "vines", "Grasping vines", 60, ONE_SHOT, 5.0, ["Thickness", "Leaves", "", ""];
+        "arcane_missile", "Arcane missile", 74, ONE_SHOT, 2.0, ["Power", "Flight time", "Fizz", ""];
+        "magic_beam", "Magic beam", 40, HELD, 2.0, ["Power", "Churn", "Sparks", ""];
+        "arcane_charge", "Charge and release", 48, HELD, 4.0, ["Power", "Tension", "Sparkle", ""];
+        "teleport", "Teleport", 57, ONE_SHOT, 3.0, ["Size", "Sparkle", "Length", ""];
+        "levitate", "Levitation", 48, HELD, 6.0, ["Height", "Weight", "Wobble", ""];
+        "slow_time", "Time slows", 60, ONE_SHOT, 11.0, ["Duration", "Depth", "Clock", ""];
+        "dispel", "Dispel", 64, ONE_SHOT, 3.0, ["Size", "Dust", "", ""];
+        "spell_fizzle", "Spell fizzles", 67, ONE_SHOT, 4.0, ["Pitch", "Sputter", "Sparks", ""];
+        "heal", "Healing", 62, ONE_SHOT, 5.0, ["Power", "Sparkle", "", ""];
+        "holy_smite", "Holy smite", 50, ONE_SHOT, 5.0, ["Power", "Radiance", "Distance", ""];
+        "blessing", "Blessing", 62, ONE_SHOT, 7.0, ["Power", "Bells", "", ""];
+        "resurrection", "Resurrection", 50, ONE_SHOT, 7.0, ["Power", "Sparkle", "Heartbeat", ""];
+        "shield_raise", "Shield raised", 57, ONE_SHOT, 7.0, ["Power", "Size", "Ring", ""];
+        "shield_hit", "Shield struck", 57, ONE_SHOT, 5.0, ["Wear", "Size", "", ""];
+        "shield_break", "Shield breaks", 57, ONE_SHOT, 5.0, ["Shards", "Size", "", ""];
+        "curse", "Curse", 45, ONE_SHOT, 6.0, ["Depth", "Whispers", "", ""];
+        "shadow_bolt", "Shadow bolt", 45, ONE_SHOT, 6.0, ["Power", "Gather", "", ""];
+        "life_drain", "Life drain", 45, HELD, 2.8, ["Heartbeat", "Thirst", "Moan", ""];
+        "summon_demon", "Demon summoned", 33, ONE_SHOT, 10.0, ["Size", "Rage", "Rift", ""];
+        "ghost_wail", "Ghost", 57, ONE_SHOT, 9.0, ["Pitch", "Torment", "", ""];
+        "raise_dead", "Raising the dead", 60, ONE_SHOT, 10.0, ["Bones", "Size", "Breath", ""];
+        "dark_ritual", "Dark ritual", 36, HELD, 1.5, ["Voices", "Whispers", "Scrapes", ""];
+        "enchant", "Enchanting", 69, ONE_SHOT, 6.0, ["Power", "Burn", "Weight", ""];
+        "rune_activate", "Rune activated", 38, ONE_SHOT, 6.0, ["Power", "Size", "Glow", ""];
+        "magic_pickup", "Magic item", 81, ONE_SHOT, 5.0, ["Rarity", "Pitch", "", ""];
+        "potion", "Potion", 53, ONE_SHOT, 4.0, ["Strength", "Foul to good", "Bottle size", ""];
+        "level_up", "Level up", 62, ONE_SHOT, 7.0, ["Grandeur", "Light", "", ""];
+        "secret_found", "Secret revealed", 69, ONE_SHOT, 7.0, ["Wonder", "Pitch", "", ""];
+        "wand_flick", "Wand flick", 90, ONE_SHOT, 2.0, ["Power", "Embers to glass", "", ""];
     }
 };
 

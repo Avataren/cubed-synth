@@ -5,6 +5,12 @@ mod footsteps;
 mod impacts;
 mod interface;
 mod magic;
+mod magic_arcane;
+mod magic_dark;
+mod magic_fire_ice;
+mod magic_holy;
+mod magic_items;
+mod magic_storm;
 mod nature;
 mod signals;
 mod vehicles;
@@ -48,6 +54,12 @@ const MAKERS: &[&[Maker]] = &[
     signals::SOUNDS,
     interface::SOUNDS,
     magic::SOUNDS,
+    magic_fire_ice::SOUNDS,
+    magic_storm::SOUNDS,
+    magic_holy::SOUNDS,
+    magic_dark::SOUNDS,
+    magic_arcane::SOUNDS,
+    magic_items::SOUNDS,
 ];
 
 /// A machine has no velocity of its own: a softer note is a quieter one.

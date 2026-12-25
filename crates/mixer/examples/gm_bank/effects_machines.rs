@@ -393,7 +393,7 @@ fn engines(bank: &mut Bank) {
         json!({
             "gain": 1.72, "polyphony": 2, "chorus": 0.5,
             "set": {
-                "Engine": {"start": 0.55},
+                "Engine": {"start": 0.55, "starter": true},
                 "Revs": with(revs, json!({"loop": true, "loop_start": 6, "loop_end": 7})),
                 "Throttle": with(foot, json!({"loop": true, "loop_start": 6, "loop_end": 7})),
             },

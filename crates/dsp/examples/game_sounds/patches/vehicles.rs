@@ -24,10 +24,11 @@ fn machine(p: &mut Patch) {
     velocity_is_level(p);
 }
 
-/// An engine on the first two macros, its revs and its load.
+/// An engine on the first two macros, its revs and its load. It runs from the note's start:
+/// "starter" would have it cranked first.
 fn engine(p: &mut Patch, settings: Value) -> Node {
     machine(p);
-    let engine = p.add("engine", "Engine", json!({"load": 0.1}));
+    let engine = p.add("engine", "Engine", json!({"load": 0.1, "starter": false}));
     p.set(&engine, settings);
     p.turn(0, &engine, port::M1, By::Add, 1.0);
     p.turn(1, &engine, port::M2, By::Add, 0.9);

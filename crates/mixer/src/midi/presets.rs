@@ -470,7 +470,7 @@ mod tests {
         let of = |s| all.iter().filter(|p| p.source == s).count();
         assert_eq!(of(PresetSource::GeneralMidi), 202);
         assert_eq!(of(PresetSource::Kits), 9 + 164);
-        assert_eq!(of(PresetSource::Game), 48);
+        assert_eq!(of(PresetSource::Game), 90);
         let mut ids: Vec<&str> = all.iter().map(|p| p.id.as_str()).collect();
         ids.sort();
         ids.dedup();
@@ -577,7 +577,7 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(
                 std::hint::black_box(presets(None)).len(),
-                202 + 9 + 164 + 48
+                202 + 9 + 164 + 90
             );
         }
         let took = start.elapsed() / 100;
