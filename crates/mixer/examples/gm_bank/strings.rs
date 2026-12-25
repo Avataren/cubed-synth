@@ -29,6 +29,8 @@ struct Solo {
     size: f32,
     position: f32,
     brightness: f32,
+    /// How the bow presses, and how much more for a hard note.
+    pressure: [f32; 2],
     /// Seconds until the bow has the string.
     attack: f32,
     /// How long the string rings when the bow has left it.
@@ -49,8 +51,7 @@ fn solo(bank: &mut Bank) {
     let bow = p.add(
         "blown_bowed",
         "Bow",
-        json!({"model": "Violin", "body": 1.0, "pressure": 0.6, "vel_pressure": 0.7,
-            "bite": 0.5, "noise": 0.06}),
+        json!({"model": "Violin", "body": 1.0, "bite": 0.5, "noise": 0.06}),
     );
     // The left hand: a vibrato that waits until the note is there. The wheel makes it
     // twice as wide.
@@ -73,15 +74,16 @@ fn solo(bank: &mut Bank) {
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.86, size: 1.0, position: 0.75, brightness: 0.25, attack: 0.055, release: 0.25, rate: 5.8, depth: 0.5, stroke: 3.0, dynamics: 0.7 },
-        Solo { program: 41, gain: 0.58, size: 1.3, position: 0.7, brightness: 0.17, attack: 0.055, release: 0.28, rate: 5.5, depth: 0.45, stroke: 3.0, dynamics: 0.6 },
-        Solo { program: 42, gain: 0.44, size: 2.4, position: 0.65, brightness: 0.04, attack: 0.06, release: 0.35, rate: 5.3, depth: 0.45, stroke: 3.2, dynamics: 0.5 },
-        Solo { program: 43, gain: 0.58, size: 3.6, position: 0.55, brightness: 0.0, attack: 0.065, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, dynamics: 0.45 },
+        Solo { program: 40, gain: 0.83, size: 1.0, position: 0.75, brightness: 0.25, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.8, depth: 0.5, stroke: 3.0, dynamics: 0.7 },
+        Solo { program: 41, gain: 0.55, size: 1.3, position: 0.7, brightness: 0.17, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, dynamics: 0.6 },
+        Solo { program: 42, gain: 0.455, size: 2.4, position: 0.65, brightness: 0.04, pressure: [0.57, 0.6], attack: 0.06, release: 0.4, rate: 5.3, depth: 0.45, stroke: 3.2, dynamics: 0.5 },
+        Solo { program: 43, gain: 0.7, size: 3.6, position: 0.55, brightness: 0.0, pressure: [0.48, 0.5], attack: 0.065, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, dynamics: 0.45 },
     ];
     for s in &solos {
         bank.program(solo_program(s, &patch));
     }
     let slow = Solo {
+        gain: 0.8,
         attack: 0.35,
         stroke: 4.5,
         ..solos[0]
@@ -93,7 +95,8 @@ fn solo_program(s: &Solo, patch: &str) -> Value {
     json!({"program": s.program, "patch": patch, "gain": s.gain, "dynamics": s.dynamics, "polyphony": 6,
         "vibrato": {"wheel": 0}, "chorus": 0.3, "set": [
         ["Bow", "size", s.size], ["Bow", "position", s.position], ["Bow", "brightness", s.brightness],
-        ["Bow", "attack", s.attack], ["Bow", "release", s.release], ["Bow", "stroke", s.stroke],
+        ["Bow", "pressure", s.pressure[0]],
+        ["Bow", "vel_pressure", s.pressure[1]], ["Bow", "attack", s.attack], ["Bow", "release", s.release], ["Bow", "stroke", s.stroke],
         ["Hand", "rate", s.rate], ["Hand", "depth", s.depth]]})
 }
 
