@@ -6,9 +6,8 @@ use serde_json::{json, Value};
 use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 
-/// Outputs of the `performance` node.
+/// The `performance` node's vibrato.
 const VIBRATO: PortId = PortId::AudioOutput0;
-const DRIFT: PortId = PortId::AudioOutput3;
 
 pub fn add(bank: &mut Bank) {
     solo(bank);
@@ -23,87 +22,79 @@ pub fn add(bank: &mut Bank) {
 }
 
 /// A solo string: the size of its body (1 is a violin), the bow's place (1 is at the
-/// bridge) and the rest of what the `Bow` node is set to.
+/// bridge) and what else sets it apart.
 struct Solo {
     program: u8,
     gain: f32,
     size: f32,
     position: f32,
     brightness: f32,
-    body: f32,
-    pressure: f32,
+    /// Seconds until the bow has the string.
     attack: f32,
+    /// How long the string rings when the bow has left it.
     release: f32,
-    /// The left hand's vibrato in Hz.
+    /// The left hand's vibrato: Hz, and how wide (0.5 is 17 cents to each side).
     rate: f32,
+    depth: f32,
+    /// How long a bow lasts, in seconds.
+    stroke: f32,
+    /// How much of the velocity goes into the level; the bow's pressure follows it too.
+    dynamics: f32,
 }
 
-/// Violin, viola, cello and contrabass: a string under a bow, in a body.
+/// Violin, viola, cello and contrabass: a string under a bow, in a body of wood whose
+/// resonances stay where they are while the note and its vibrato move over them.
 fn solo(bank: &mut Bank) {
     let mut p = Patch::new("strings_solo");
     let bow = p.add(
         "blown_bowed",
         "Bow",
-        json!({"model": "Bow", "vel_pressure": 0.6, "bite": 0.4, "noise": 0.2}),
+        json!({"model": "Violin", "body": 1.0, "pressure": 0.6, "vel_pressure": 0.7,
+            "bite": 0.5, "noise": 0.06}),
     );
-    // The left hand. The wheel makes its vibrato twice as wide.
+    // The left hand: a vibrato that waits until the note is there. The wheel makes it
+    // twice as wide.
     let hand = p.add(
         "performance",
         "Hand",
-        json!({"depth": 0.5, "delay": 0.25, "fade": 0.5, "human": 0.4, "drift_rate": 0.8}),
+        json!({"delay": 0.16, "fade": 0.35, "human": 0.7, "drift_rate": 0.8}),
     );
     let pitch = p.pitch();
-    p.connect(
-        (&hand, VIBRATO),
-        (&pitch, PortId::DetuneMod),
-        By::Add,
-        0.35,
-        0,
-    );
+    let sway = (&hand, VIBRATO);
+    p.connect(sway, (&pitch, PortId::DetuneMod), By::Add, 0.35, 0);
     p.knob(knob::WHEEL, &hand, PortId::ParamMod1, By::Add, 0.5);
-    // The right arm leans in after the start, sways with the vibrato and is never quite
-    // steady: a body answers a vibrato in loudness as well.
-    let arm = PortId::ParamMod1;
-    let lean = p.add(
-        "envelope",
-        "Lean",
-        json!({"attack": 0.5, "decay": 0.1, "sustain": 1.0, "release": 0.3}),
-    );
-    p.wire(&lean, &bow, arm, By::Add, 0.12);
-    p.connect((&hand, VIBRATO), (&bow, arm), By::Add, 0.09, 0);
-    let place = PortId::ParamMod4;
-    p.connect((&hand, VIBRATO), (&bow, place), By::Add, 0.1, 0);
-    p.connect((&hand, DRIFT), (&bow, arm), By::Add, 0.06, 0);
+    // The hand shakes the string under the bow as well.
+    p.connect(sway, (&bow, PortId::ParamMod1), By::Add, 0.09, 0);
     let velocity = p.velocity();
-    p.wire(&velocity, &bow, PortId::ParamMod2, By::Add, 0.3);
+    p.wire(&velocity, &bow, PortId::ParamMod2, By::Add, 0.45);
     p.knob(knob::BRIGHTNESS, &bow, PortId::ParamMod2, By::Add, 0.6);
     p.out(&bow, 1.0);
     let patch = bank.patch(p);
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.95, size: 1.0, position: 0.6, brightness: 0.25, body: 0.5, pressure: 0.4, attack: 0.08, release: 0.3, rate: 5.7 },
-        Solo { program: 41, gain: 0.92, size: 1.15, position: 0.67, brightness: 0.32, body: 0.5, pressure: 0.38, attack: 0.08, release: 0.35, rate: 5.5 },
-        Solo { program: 42, gain: 0.86, size: 2.0, position: 0.9, brightness: 0.25, body: 0.6, pressure: 0.38, attack: 0.09, release: 0.4, rate: 5.3 },
-        Solo { program: 43, gain: 1.1, size: 2.6, position: 0.2, brightness: 0.2, body: 0.5, pressure: 0.43, attack: 0.07, release: 0.3, rate: 4.8 },
+        Solo { program: 40, gain: 0.86, size: 1.0, position: 0.75, brightness: 0.25, attack: 0.055, release: 0.25, rate: 5.8, depth: 0.5, stroke: 3.0, dynamics: 0.7 },
+        Solo { program: 41, gain: 0.58, size: 1.3, position: 0.7, brightness: 0.2, attack: 0.055, release: 0.28, rate: 5.5, depth: 0.45, stroke: 3.0, dynamics: 0.6 },
+        Solo { program: 42, gain: 0.44, size: 2.4, position: 0.65, brightness: 0.15, attack: 0.06, release: 0.35, rate: 5.3, depth: 0.45, stroke: 3.2, dynamics: 0.5 },
+        Solo { program: 43, gain: 0.58, size: 3.6, position: 0.55, brightness: 0.05, attack: 0.065, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, dynamics: 0.45 },
     ];
     for s in &solos {
         bank.program(solo_program(s, &patch));
     }
     let slow = Solo {
-        attack: 0.28,
+        attack: 0.35,
+        stroke: 4.5,
         ..solos[0]
     };
     bank.program(variation(solo_program(&slow, &patch), "Slow Violin", 8, 1));
 }
 
 fn solo_program(s: &Solo, patch: &str) -> Value {
-    // The bow's pressure follows the velocity too, so only part of it is left to the level.
-    json!({"program": s.program, "patch": patch, "gain": s.gain, "dynamics": 0.7, "polyphony": 6,
+    json!({"program": s.program, "patch": patch, "gain": s.gain, "dynamics": s.dynamics, "polyphony": 6,
         "vibrato": {"wheel": 0}, "chorus": 0.3, "set": [
         ["Bow", "size", s.size], ["Bow", "position", s.position], ["Bow", "brightness", s.brightness],
-        ["Bow", "body", s.body], ["Bow", "pressure", s.pressure], ["Bow", "attack", s.attack],
-        ["Bow", "release", s.release], ["Hand", "rate", s.rate]]})
+        ["Bow", "attack", s.attack], ["Bow", "release", s.release], ["Bow", "stroke", s.stroke],
+        ["Hand", "rate", s.rate], ["Hand", "depth", s.depth]]})
 }
 
 /// The same program under another name, in the banks of the GS and the GM2 variations.
@@ -114,26 +105,27 @@ fn variation(mut program: Value, name: &str, gs: u8, gm2: u8) -> Value {
     program
 }
 
-/// Pizzicato, three players a note and stopped by the finger, and the harp, which is
+/// Pizzicato: four players a note who pluck almost together, each a little out of tune
+/// with the others and in another place, on bodies as large as the note asks for (violins
+/// above, double basses at the bottom). And the harp, which is
 /// plucked a third of the way along, firmly, and left to ring: a sampled one that is
 /// nearly a sine is no example for it, a tune on that sounds muffled.
 fn plucked(bank: &mut Bank) {
-    let pizzicato = json!({"position": 0.45, "hardness": 0.7, "vel_hardness": 0.8, "vel_level": 0.0,
-        "damping": 0.42, "decay": 3.0, "decay_key": 0.49, "strings": 3, "spread": 9.0,
-        "stiffness": 0.05, "body": 0.7, "body_size": 1.1, "knock": 0.12, "release": 0.4, "width": 0.7});
-    // The lower a note, the darker: the thick strings of the basses hardly speak above
-    // their first dozen partials.
+    // A finger lets go with a snap, the short string dies away by itself (a pizzicato is
+    // over before its key is up), and the wood knocks along.
+    let pizzicato = json!({"position": 0.3, "hardness": 0.62, "vel_hardness": 0.8, "vel_level": 0.0,
+        "damping": 0.52, "decay": 1.15, "decay_key": 0.14, "strings": 4, "spread": 7.0, "scatter": 18.0,
+        "stiffness": 0.05, "body": 1.0, "body_type": "Violin", "body_key": 1.0, "knock": 0.2,
+        "noise": 0.8, "release": 3.0, "width": 0.9});
     let (mut p, plucked) = strung("strings_pizzicato", pizzicato);
-    let bodies = p.add(
-        "zdf_filter",
-        "Bodies",
-        json!({"model": "Clean 12 dB", "cutoff": 5200.0, "key_track": 0.95}),
-    );
-    p.pair(&plucked, &bodies, 1.0);
-    p.out(&bodies, 1.0);
+    // The thick strings of the basses lose their highs first.
+    let pitch = (&p.pitch(), PortId::GlobalFrequency);
+    let damping = PortId::ParamMod2;
+    p.connect(pitch, (&plucked, damping), By::Add, -0.0003, 0);
+    p.out(&plucked, 1.0);
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 45, "patch": patch, "gain": 1.85, "polyphony": 10, "reverb": 1.2,
+        json!({"program": 45, "patch": patch, "gain": 2.35, "polyphony": 10, "reverb": 1.2,
         "chorus": 0.5}),
     );
     let harp = json!({"position": 0.31, "hardness": 0.67, "vel_hardness": 0.8, "vel_level": 0.0,

@@ -11,6 +11,11 @@
 //! lane for its sideways motion, which the bridge hardly takes: a guitar's
 //! second, slower decay.
 //!
+//! Several strings can have a player each, who do not quite pluck together
+//! ("Not together"): the pizzicato of a string section. Under them is a guitar's body
+//! or one of wood that is a violin's ([`super::wood`]) and grows as the notes get lower
+//! ("Body by key").
+//!
 //! What excites the string is worked out when the note starts, together with the
 //! level it will have, so that a note is as loud at C1 as at C7 and with a soft
 //! finger as with a pick.
@@ -23,6 +28,7 @@ use cubed_simd::num::SimdFloat;
 use super::kit::{
     self, connected, exp2, sin_cycle, time_coef, DcBlocker, DelayLine, Edge, Gate, Lane, Pitch, Rng,
 };
+use super::wood::{ear, Wood};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_in, audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
@@ -57,6 +63,9 @@ const GAIN: usize = 27;
 const OCTAVE: usize = 28;
 const SEMITONES: usize = 29;
 const CENTS: usize = 30;
+const SCATTER: usize = 31;
+const BODY_TYPE: usize = 32;
+const BODY_KEY: usize = 33;
 
 /// One number per string.
 type V = [f32; 4];
@@ -134,6 +143,9 @@ struct Settings {
     body: f32,
     body_size: f32,
     width: f32,
+    scatter: f32,
+    body_type: usize,
+    body_key: f32,
 }
 
 /// What the moving controls say at one frame.
@@ -210,6 +222,9 @@ impl VoiceModule for Strings {
             ParamSpec::int("detune_oct", "Octave", -5.0, 5.0, 0.0).unit("oct"),
             ParamSpec::int("detune_semi", "Semitone", -12.0, 12.0, 0.0).unit("st"),
             ParamSpec::float("detune_cents", "Fine", -100.0, 100.0, 0.0).unit("cents"),
+            ParamSpec::float("scatter", "Not together", 0.0, 60.0, 0.0).unit("ms"),
+            ParamSpec::enumeration("body_type", "Body type", &["Guitar", "Violin"], 0),
+            ParamSpec::float("body_key", "Body by key", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -262,9 +277,12 @@ impl VoiceModule for Strings {
             OCTAVE => self.tuning[0] = value * 12.0,
             SEMITONES => self.tuning[1] = value,
             CENTS => self.tuning[2] = value * 0.01,
+            SCATTER => set.scatter = value * 0.001,
+            BODY_TYPE => set.body_type = value as usize,
+            BODY_KEY => set.body_key = value,
             _ => {}
         }
-        if index >= OCTAVE {
+        if (OCTAVE..=CENTS).contains(&index) {
             self.pitch.tune(self.tuning.iter().sum());
         }
         self.core.changed = true;
@@ -440,10 +458,14 @@ struct Core {
     energy: f32,
     tension: f32,
     exciter: Exciter,
+    /// The players of the other strings, if each string has its own.
+    others: [Exciter; 3],
+    scattered: bool,
     touch: Touch,
     contact: Contact,
     pickup: Pickup,
     body: Body,
+    wood: Wooden,
     dc: DcBlocker,
     /// The end of the last note, faded out while this one starts.
     tail: Vec<[f32; 2]>,
@@ -519,10 +541,13 @@ impl Core {
             energy: 0.0,
             tension: 0.0,
             exciter: Exciter::new(rate),
+            others: std::array::from_fn(|_| Exciter::new(rate)),
+            scattered: false,
             touch: Touch::default(),
             contact: Contact::default(),
             pickup: Pickup::new(rate),
             body: Body::new(rate, ctx.seed ^ KNOCK_SEED),
+            wood: Wooden::new(rate),
             dc: DcBlocker::new(8.0, rate),
             tail: vec![[0.0; 2]; (rate * TAIL_SECONDS) as usize],
             tail_at: 0,
@@ -536,8 +561,10 @@ impl Core {
     fn reset(&mut self) {
         self.still_string();
         self.body.reset();
+        self.wood.reset();
         self.pickup.reset();
         self.exciter.stop();
+        self.others.iter_mut().for_each(Exciter::stop);
         self.dc.reset();
         (self.tail_at, self.tail_end) = (0, 0);
         (self.damper, self.damper_goal) = (1.0, 1.0);
@@ -588,23 +615,76 @@ impl Core {
         self.tick(now, set);
 
         let losses = Losses::at(now, hz, set, 0.0);
-        let coupled = self.couple * hz;
-        self.exciter.start(
-            now,
-            set,
-            Note {
-                hz,
-                velocity,
-                rate: self.rate,
-                losses,
-                coupled,
-                together: self.together(hz),
-            },
-            &mut self.rng,
-        );
+        let note = Note {
+            hz,
+            velocity,
+            rate: self.rate,
+            losses,
+            coupled: self.couple * hz,
+            together: self.together(hz),
+        };
+        let heard = self.wood.fit(set, hz);
+        self.others.iter_mut().for_each(Exciter::stop);
+        self.scattered = set.scatter > 0.0 && self.strings > 1 && set.exciter <= STRIKE;
+        if self.scattered {
+            self.players(now, set, note, &heard);
+        } else {
+            self.exciter.start(now, set, note, &heard, &mut self.rng);
+        }
+        self.wood.level_out(self.exciter.heard);
         self.energy = self.exciter.expected.powi(2);
         self.touch.start(set.harmonic, self.period, self.rate);
         self.body.knock(set.knock * velocity, now.hardness);
+    }
+
+    /// Each string has a player of its own: none plucks quite when, where and how the
+    /// others do.
+    fn players(&mut self, now: &Now, set: &Settings, note: Note, heard: &[f32; PARTIALS]) {
+        let wait: V = std::array::from_fn(|_| self.rng.unit());
+        let first = wait[..self.strings].iter().fold(1.0f32, |a, b| a.min(*b));
+        let all = std::iter::once(&mut self.exciter).chain(&mut self.others);
+        for (player, wait) in all.zip(wait).take(self.strings) {
+            let own = Now {
+                position: (now.position * (1.0 + 0.15 * self.rng.bipolar())).min(0.5),
+                hardness: (now.hardness + 0.05 * self.rng.bipolar()).max(0.0).min(1.0),
+                ..*now
+            };
+            player.start(&own, set, note, heard, &mut self.rng);
+            // Whole periods later, or nearly: fundamentals that met as they happen to
+            // would make one note half as loud as the next.
+            let late = (wait - first) * set.scatter * self.rate / self.period;
+            let off = 0.05 * self.rng.bipolar();
+            player.wait(((late + 0.5).floor() + off).max(0.0) * self.period);
+        }
+    }
+
+    /// The next `n` frames of what sets the strings off: what is heard of it at once,
+    /// and what each string gets.
+    fn pluck(&mut self, n: usize, force: &mut [f32; TICK], pull: &mut [f32x4; TICK]) {
+        if !self.scattered {
+            if self.exciter.running() {
+                self.exciter.fill(&mut force[..n], &mut self.rng);
+            }
+            let share = f32x4::from_array(self.share);
+            for (pull, force) in pull.iter_mut().zip(force) {
+                *pull = share * f32x4::splat(*force);
+            }
+            return;
+        }
+        let all = std::iter::once(&mut self.exciter).chain(&mut self.others);
+        for (k, player) in all.enumerate().filter(|(_, p)| p.running()) {
+            let mut own = [0.0f32; TICK];
+            player.fill(&mut own[..n], &mut self.rng);
+            let (share, bridge) = (self.share[k], self.bridge[k]);
+            for i in 0..n {
+                pull[i][k] = share * own[i];
+                force[i] += share * bridge * own[i];
+            }
+        }
+    }
+
+    fn plucking(&self) -> bool {
+        self.exciter.running() || self.others.iter().any(Exciter::running)
     }
 
     fn note_off(&mut self, set: &Settings) {
@@ -639,10 +719,9 @@ impl Core {
                 let n = TICK.min(len - done);
                 let (mut mid, mut side) = ([0.0; TICK], [0.0; TICK]);
                 let mut force = [0.0; TICK];
-                if self.exciter.running() {
-                    self.exciter.fill(&mut force[..n], &mut self.rng);
-                }
-                self.string(n, &force, &mut mid, &mut side);
+                let mut pull = [f32x4::splat(0.0); TICK];
+                self.pluck(n, &mut force, &mut pull);
+                self.string(n, &force, &pull, &mut mid, &mut side);
                 side = side.map(|s| s * self.width);
                 for i in 0..n {
                     let part = (done + i) as f32 / len as f32;
@@ -1019,7 +1098,8 @@ impl Core {
         let (mut mid, mut side) = ([0.0f32; TICK], [0.0f32; TICK]);
         if self.asleep {
             let awake = input.is_some_and(|x| x.iter().any(|x| x.abs() > SILENT));
-            if !awake && !self.body.sounds() && self.tail_at >= self.tail_end {
+            let body = self.body.sounds() || self.wood.sounds();
+            if !awake && !body && self.tail_at >= self.tail_end {
                 self.dc.reset();
                 left.fill(0.0);
                 right.fill(0.0);
@@ -1035,24 +1115,30 @@ impl Core {
             }
         } else {
             let mut force = [0.0f32; TICK];
-            if self.exciter.running() {
-                self.exciter.fill(&mut force[..n], &mut self.rng);
-            }
+            let mut pull = [f32x4::splat(0.0); TICK];
+            self.pluck(n, &mut force, &mut pull);
             if let Some(input) = input {
                 // A sound at the string's own pitch would pile up without end in
                 // one that rings for long: the louder it is, the less is let in.
                 let full = self.energy * (0.33 / (LEVEL * LEVEL));
                 let full = full * full;
                 let step = (1.0 / (1.0 + full * full) - self.let_in) / n as f32;
-                for (f, x) in force.iter_mut().zip(input) {
+                let share = f32x4::from_array(self.share);
+                for ((f, pull), x) in force.iter_mut().zip(&mut pull).zip(input) {
                     // The loop loses next to nothing at 0 Hz, where a string has
                     // no mode: a constant would pile up too.
                     self.slow += self.slow_coef * (x - self.slow);
                     self.let_in += step;
-                    *f += (x - self.slow) * self.drive * self.let_in;
+                    let push = (x - self.slow) * self.drive * self.let_in;
+                    *f += push;
+                    *pull = if self.scattered {
+                        *pull + share * f32x4::splat(push)
+                    } else {
+                        share * f32x4::splat(*f)
+                    };
                 }
             }
-            self.string(n, &force, &mut mid, &mut side);
+            self.string(n, &force, &pull, &mut mid, &mut side);
 
             let (mut peak, mut power) = (0.0f32, 0.0f32);
             // (Strings that beat may cancel in the middle and still sound.)
@@ -1067,7 +1153,7 @@ impl Core {
             let power = power / n as f32;
             let slow = n as f32 / (0.03 * self.rate);
             self.energy += slow * (power - self.energy);
-            self.quiet = if peak > SILENT || self.exciter.running() {
+            self.quiet = if peak > SILENT || self.plucking() {
                 0
             } else {
                 self.quiet + n
@@ -1087,7 +1173,12 @@ impl Core {
         for x in &mut mid[..n] {
             *x = self.dc.next(*x);
         }
-        self.body.run(&mid[..n], &side[..n], left, right);
+        if self.wood.on {
+            self.wood
+                .run(&mut self.body, &mid[..n], &side[..n], left, right);
+        } else {
+            self.body.run(&mid[..n], &side[..n], left, right);
+        }
     }
 
     /// `n` frames of the string and the pickup over it: what the bridge hears of
@@ -1096,17 +1187,18 @@ impl Core {
         &mut self,
         n: usize,
         force: &[f32; TICK],
+        pull: &[f32x4; TICK],
         mid: &mut [f32; TICK],
         side: &mut [f32; TICK],
     ) {
         let touched = self.touch.amount > 0.0 || self.contact.on;
         match (self.motion, touched) {
-            (STILL, false) => self.travel::<STILL, false>(n, force, mid, side),
-            (GLIDE, false) => self.travel::<GLIDE, false>(n, force, mid, side),
-            (_, false) => self.travel::<SLIDE, false>(n, force, mid, side),
-            (STILL, true) => self.travel::<STILL, true>(n, force, mid, side),
-            (GLIDE, true) => self.travel::<GLIDE, true>(n, force, mid, side),
-            (_, true) => self.travel::<SLIDE, true>(n, force, mid, side),
+            (STILL, false) => self.travel::<STILL, false>(n, force, pull, mid, side),
+            (GLIDE, false) => self.travel::<GLIDE, false>(n, force, pull, mid, side),
+            (_, false) => self.travel::<SLIDE, false>(n, force, pull, mid, side),
+            (STILL, true) => self.travel::<STILL, true>(n, force, pull, mid, side),
+            (GLIDE, true) => self.travel::<GLIDE, true>(n, force, pull, mid, side),
+            (_, true) => self.travel::<SLIDE, true>(n, force, pull, mid, side),
         }
         self.pickup.run(&mut mid[..n], &mut side[..n]);
     }
@@ -1118,6 +1210,7 @@ impl Core {
         &mut self,
         n: usize,
         force: &[f32; TICK],
+        pull: &[f32x4; TICK],
         mid: &mut [f32; TICK],
         side: &mut [f32; TICK],
     ) {
@@ -1138,7 +1231,7 @@ impl Core {
         let (mut bend, bend_step) = (f32x4::splat(self.bend), f32x4::splat(self.bend_step));
         let (mut fine_x, mut fine_y) = (self.fine_x, self.fine_y);
         let mut low = last[0];
-        let (bridge, share, sides) = (load(self.bridge), load(self.share), load(self.side));
+        let (bridge, sides) = (load(self.bridge), load(self.side));
         let whole = self.whole;
         let mut at = self.at;
         for i in 0..n.min(TICK) {
@@ -1184,7 +1277,7 @@ impl Core {
             (new, last, before) = (before, new, last);
 
             let heard = total(bridge * here);
-            let mut go = here - bridge * (couple * heard) + share * force[i];
+            let mut go = here - bridge * (couple * heard) + pull[i];
             if TOUCHED {
                 go = self.contact.press(go, wave, at, mask);
                 go = self.touch.press(go, wave, at, mask);
@@ -1344,6 +1437,7 @@ impl Losses {
 // What sets the string off
 
 /// A note as the exciter needs it.
+#[derive(Clone, Copy)]
 struct Note {
     hz: f32,
     velocity: f32,
@@ -1366,8 +1460,10 @@ struct Exciter {
     clock: f32,
     end: f32,
     level: f32,
-    /// The level the string is about to have (RMS).
+    /// The level the string is about to have (RMS), and what the body makes of its
+    /// power.
     expected: f32,
+    heard: f32,
     /// In frames: the period, the way to the near end of the string and back,
     /// and how long the finger or the pick takes to let go.
     period: f32,
@@ -1405,6 +1501,7 @@ impl Exciter {
             end: 0.0,
             level: 0.0,
             expected: 0.0,
+            heard: 1.0,
             period: 100.0,
             near: 10.0,
             width: 10.0,
@@ -1426,7 +1523,21 @@ impl Exciter {
         self.noise.length = 0.0;
     }
 
-    fn start(&mut self, now: &Now, set: &Settings, note: Note, rng: &mut Rng) {
+    /// Not yet: `frames` later.
+    fn wait(&mut self, frames: f32) {
+        self.clock -= frames;
+        self.noise.clock -= frames;
+    }
+
+    /// `heard`: what the ear gets of each partial's power through the body.
+    fn start(
+        &mut self,
+        now: &Now,
+        set: &Settings,
+        note: Note,
+        heard: &[f32; PARTIALS],
+        rng: &mut Rng,
+    ) {
         self.stop();
         self.expected = 0.0;
         self.kind = set.exciter;
@@ -1495,7 +1606,7 @@ impl Exciter {
         self.end = longest + round * self.period + 1.0;
 
         // How loud the string will be, from its partials and how fast they fade.
-        let mut power = 0.0;
+        let (mut power, mut through) = (0.0, 0.0);
         for (i, a) in spectrum.iter().enumerate() {
             let n = i + 1;
             let f = n as f32 * note.hz;
@@ -1518,8 +1629,11 @@ impl Exciter {
             }
             // The mean over a tenth of a second.
             let fades = 0.2 * (note.losses.rate_at(f, note.hz) + note.coupled + stopped);
-            power += 0.5 * a * a * note.together * (1.0 - (-fades).exp()) / fades;
+            let part = 0.5 * a * a * note.together * (1.0 - (-fades).exp()) / fades;
+            power += part;
+            through += part * heard[i];
         }
+        self.heard = through / power.max(1e-9);
         let level = LEVEL / power.sqrt().max(1e-3);
         // A stroke that is over at once cannot be as loud as one that rings
         // without a peak to match.
@@ -1618,7 +1732,7 @@ impl Noise {
             return;
         }
         for out in out.iter_mut() {
-            let t = (self.clock / self.length).min(1.0);
+            let t = (self.clock / self.length).max(0.0).min(1.0);
             // Up fast, down slowly.
             let shape = 6.75 * t * (1.0 - t) * (1.0 - t);
             self.y[0] += self.coef * (rng.bipolar() - self.y[0]);
@@ -2022,6 +2136,89 @@ struct Body {
     knock: Knock,
 }
 
+/// The body of a violin or one of its larger kin in place of the guitar's.
+struct Wooden {
+    on: bool,
+    wood: Wood,
+    /// What makes up for what it does to the level of a note.
+    makeup: f32,
+    /// The difference between the sides, which goes past it, without its highs.
+    side: f32,
+    top: f32,
+}
+
+impl Wooden {
+    fn new(rate: f32) -> Wooden {
+        Wooden {
+            on: false,
+            wood: Wood::new(rate),
+            makeup: 1.0,
+            side: 0.0,
+            top: kit::one_pole(3_000.0, rate),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.wood.clear();
+        self.side = 0.0;
+    }
+
+    /// Takes the size for a note. Gives what the ear gets of its partials' power.
+    fn fit(&mut self, set: &Settings, hz: f32) -> [f32; PARTIALS] {
+        self.on = set.body_type > 0;
+        if !self.on {
+            return [1.0; PARTIALS];
+        }
+        // Low notes are for the larger ones: a cello's body is two and a half times a
+        // violin's, a double bass's four times.
+        let larger = (440.0 / hz).max(0.85).powf(0.7 * set.body_key);
+        self.wood.settle(set.body_size * larger);
+        std::array::from_fn(|i| {
+            let hz = hz * (i + 1) as f32;
+            let through = if i < 8 {
+                self.wood.power(hz)
+            } else {
+                self.wood.power_about(hz)
+            };
+            through * ear(hz)
+        })
+    }
+
+    fn level_out(&mut self, heard: f32) {
+        self.makeup = (1.0 / heard.max(1e-4)).sqrt().max(0.2).min(5.0);
+    }
+
+    fn sounds(&mut self) -> bool {
+        self.on && self.wood.sounds()
+    }
+
+    fn run(&mut self, body: &mut Body, mid: &[f32], side: &[f32], l: &mut [f32], r: &mut [f32]) {
+        let n = mid
+            .len()
+            .min(side.len())
+            .min(l.len())
+            .min(r.len())
+            .min(TICK);
+        let mut push = [0.0f32; TICK];
+        body.knock.fill(&mut push[..n]);
+        for i in 0..n {
+            body.level += body.level_step;
+            let level = body.level;
+            let bare = (1.0 - level) * (1.0 - level);
+            let x = level * self.makeup;
+            self.side += self.top * (x * side[i] - self.side);
+            let apart = bare * side[i] + 0.7 * self.side;
+            l[i] = bare * mid[i] + apart;
+            r[i] = bare * mid[i] - apart;
+            push[i] = x * (mid[i] + KNOCK_IN * push[i]);
+        }
+        self.wood.run(&push[..n], &mut l[..n], &mut r[..n]);
+    }
+}
+
+/// How much of a knock goes into the wood.
+const KNOCK_IN: f32 = 6.0;
+
 /// The knock's noise is not the pluck's.
 const KNOCK_SEED: u64 = 0x6b_6e6f_636b;
 
@@ -2228,6 +2425,18 @@ mod tests {
         ("body_size", 1.7),
         ("tension", 0.0),
         ("noise", 0.0),
+    ];
+
+    /// Four players plucking the strings of violins, or of double basses.
+    const PLAYERS: &[(&str, f32)] = &[
+        ("position", 0.3),
+        ("decay", 1.15),
+        ("strings", 4.0),
+        ("spread", 7.0),
+        ("scatter", 18.0),
+        ("body", 1.0),
+        ("body_type", 1.0),
+        ("body_key", 1.0),
     ];
 
     fn hz(midi: f32) -> f32 {
@@ -2924,7 +3133,8 @@ mod tests {
 
     #[test]
     fn it_ends_in_silence() {
-        for settings in [&[][..], GRAND, &[("buzz", 0.5), ("pickup", 0.2)]] {
+        let buzzing = &[("buzz", 0.5), ("pickup", 0.2)];
+        for settings in [&[][..], GRAND, buzzing, PLAYERS] {
             let mut rig = Rig::new(&[settings]);
             for midi in [33.0, 57.0, 81.0] {
                 rig.strike(midi, 1.0, 0.3);
@@ -3089,5 +3299,68 @@ mod tests {
             drop(outputs);
             assert!(peak(&out) < 8.0, "{}", peak(&out));
         }
+    }
+
+    #[test]
+    fn players_pluck_one_after_the_other() {
+        // How many times the sound starts anew: a string that another player plucks.
+        let starts = |scatter: f32| {
+            let mut rig = Rig::new(&[PLAYERS, &[("scatter", scatter), ("body", 0.0)]]);
+            let x = rig.strike(60.0, 1.0, 0.1);
+            let level: Vec<f64> = x.chunks(48).map(rms).collect();
+            let most = level.iter().fold(0.0f64, |a, b| a.max(*b));
+            level.iter().position(|y| *y > 0.7 * most).unwrap()
+        };
+        assert!(starts(0.0) <= 4, "{} ms", starts(0.0));
+        let apart = starts(40.0);
+        assert!((5..45).contains(&apart), "{apart} ms");
+        // It is as loud either way, and every time.
+        let level = |rig: &mut Rig| db(loudness(&rig.strike(57.0, 1.0, 0.8), RATE));
+        let mut scattered = Rig::new(&[PLAYERS]);
+        let together = level(&mut Rig::new(&[PLAYERS, &[("scatter", 0.0)]]));
+        let mut last = Vec::new();
+        for _ in 0..12 {
+            let own = level(&mut scattered);
+            assert!((own - together).abs() < 3.0, "{own} against {together} dB");
+            assert!(!last.contains(&own), "two notes are the same");
+            last.push(own);
+        }
+        // One string has one player.
+        let one = |scatter: f32| {
+            let one = [("strings", 1.0), ("scatter", scatter)];
+            Rig::new(&[&one]).strike(57.0, 1.0, 0.3)
+        };
+        assert!(one(0.0) == one(30.0));
+    }
+
+    #[test]
+    fn the_wood_is_steady_at_every_rate_and_key() {
+        for rate in [8_000.0, 44_100.0, 48_000.0, 192_000.0] {
+            for midi in [12.0, 24.0, 40.0, 57.0, 72.0, 96.0, 120.0] {
+                for body in [0.5, 1.0] {
+                    let mut rig = Rig::at(rate, &[PLAYERS, &[("body", body), ("knock", 1.0)]]);
+                    let x = rig.strike(midi, 1.0, 0.5);
+                    let what = format!("{midi} at {rate}, body {body}: {}", peak(&x));
+                    assert!(peak(&x) < 3.0 && peak(&x) > 0.05, "{what}");
+                    let end = rig.release(2.0);
+                    assert!(peak(at(&end, rate, 1.8, 0.1)) < 0.03, "{what}");
+                }
+            }
+        }
+    }
+
+    /// Low notes sound on a large body: what is there of a double bass is not there
+    /// of a violin.
+    #[test]
+    fn the_body_grows_with_the_note() {
+        let low = |key: f32| {
+            let set = [("body_key", key), ("scatter", 0.0), ("noise", 0.0)];
+            let x = Rig::new(&[PLAYERS, &set]).strike(31.0, 1.0, 0.5);
+            let of = |n: f64| partial(at(&x, RATE, 0.05, 0.4), RATE, n * hz(31.0) as f64).1;
+            let many = (6..12).map(|n| of(n as f64).powi(2)).sum::<f64>().sqrt();
+            db((of(1.0).powi(2) + of(2.0).powi(2)).sqrt() / many)
+        };
+        let (bass, violin) = (low(1.0), low(0.0));
+        assert!(bass > violin + 8.0, "{bass} and {violin} dB");
     }
 }

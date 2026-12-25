@@ -498,22 +498,34 @@ fn blown(bank: &mut Bank) {
         "program": 109, "patch": bagpipe, "gain": 0.6, "dynamics": 0, "polyphony": 8,
     }));
 
+    // A violin that digs in: more hair, more bite, less of the left hand.
     let mut p = Patch::new("fiddle");
     let bow = player(
         &mut p,
-        0.93,
-        0.4,
+        0.8,
+        0.45,
         json!({
-            "model": "Bow", "size": 1.35, "position": 0.68, "bite": 0.5, "pressure": 0.53,
-            "body": 0.5, "attack": 0.03, "noise": 0.28, "release": 0.1, "gain": 1.0,
+            "model": "Violin", "size": 1.0, "position": 0.8, "bite": 0.75, "pressure": 0.62,
+            "vel_pressure": 0.6, "body": 1.0, "attack": 0.035, "noise": 0.08, "release": 0.16,
+            "stroke": 1.6,
         }),
     );
-    slide(&mut p, -0.35, 0.09);
+    let hand = p.add(
+        "performance",
+        "Vibrato",
+        json!({"rate": 6.0, "depth": 0.3, "delay": 0.25, "fade": 0.3, "human": 0.7, "drift_rate": 0.9}),
+    );
+    let pitch = p.pitch();
+    let sway = (&hand, PortId::AudioOutput0);
+    p.connect(sway, (&pitch, PortId::DetuneMod), By::Add, 0.35, 0);
+    p.connect(sway, (&bow, ParamMod1), By::Add, 0.09, 0);
+    p.knob(knob::WHEEL, &hand, ParamMod1, By::Add, 0.5);
+    slide(&mut p, -0.35, 0.05);
     p.out(&bow, 1.0);
     let fiddle = bank.patch(p);
     bank.program(json!({
-        "program": 110, "patch": fiddle, "gain": 0.38, "dynamics": 0.6, "polyphony": 8,
-        "vibrato": {"rate": 5.8, "depth": 12, "delay": 0.35},
+        "program": 110, "patch": fiddle, "gain": 0.59, "dynamics": 0.6, "polyphony": 8,
+        "vibrato": {"wheel": 0},
     }));
 
     let mut p = Patch::new("shanai");

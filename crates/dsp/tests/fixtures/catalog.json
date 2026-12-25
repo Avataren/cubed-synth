@@ -6543,6 +6543,37 @@
           "max": 100,
           "min": -100,
           "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "scatter",
+          "kind": "float",
+          "label": "Not together",
+          "max": 60,
+          "min": 0,
+          "unit": "ms"
+        },
+        {
+          "default": 0,
+          "key": "body_type",
+          "kind": "enum",
+          "label": "Body type",
+          "options": [
+            "Guitar",
+            "Violin"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "body_key",
+          "kind": "float",
+          "label": "Body by key",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -7296,7 +7327,8 @@
             "Cone",
             "Flute",
             "Brass",
-            "Bow"
+            "Bow",
+            "Violin"
           ]
         },
         {
@@ -7447,6 +7479,17 @@
           "max": 1,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "stroke",
+          "kind": "float",
+          "label": "Bow stroke",
+          "max": 10,
+          "min": 0,
+          "unit": "s"
         }
       ],
       "singleton": false,
