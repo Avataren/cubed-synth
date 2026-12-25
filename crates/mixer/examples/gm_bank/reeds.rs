@@ -197,7 +197,7 @@ fn pipers(bank: &mut Bank, double: &str) {
     );
     p.out(&drone, 0.45);
     let bagpipe = bank.patch(p);
-    let mut entry = entry_of(109, &bagpipe, (0.52, 0.0));
+    let entry = entry_of(109, &bagpipe, (0.52, 0.0));
     program(bank, entry, json!({}));
     let mut shanai = entry_of(111, double, (0.583, 0.6));
     shanai["vibrato"] = json!({"rate": 5.2, "depth": 18, "delay": 0.4});
