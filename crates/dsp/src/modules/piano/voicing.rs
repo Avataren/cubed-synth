@@ -127,6 +127,18 @@ fn ear(hz: f32) -> f32 {
     (1.0 + 1.5 * high / (1.0 + high)) / (low * low)
 }
 
+/// How far apart the ears hear a frequency at full width, for a mode of its own luck: the
+/// long waves of the bass hardly, and the top of the keyboard has its place already.
+fn apart(hz: f32, luck: f32) -> f32 {
+    (0.75 + 0.2 * luck.abs()).copysign(luck) * hz / (hz + 200.0) / (1.0 + hz / 4_000.0)
+}
+
+/// What that adds to its loudness, at a middling width.
+fn wider(hz: f32) -> f32 {
+    let apart = 0.6 * apart(hz, 0.6);
+    1.0 + apart * apart
+}
+
 /// What two sizes that die at a rate bring to the loudness of the first moment.
 fn heard(a: f32, b: f32, loss: f32) -> f32 {
     let x = (loss * 0.6).max(1e-3);
@@ -192,9 +204,9 @@ impl Note<'_> {
                 (64.0, 10_500.0),
                 (84.0, 8000.0),
             ];
-            let slope = [(24.0, 0.8), (44.0, 2.0), (62.0, 3.0), (80.0, 5.5)];
+            let slope = [(24.0, 0.8), (44.0, 2.3), (62.0, 3.0), (80.0, 5.5)];
             let tilt = s.pickup * along(&[(30.0, 0.2), (60.0, 1.0), (84.0, 2.0)], key);
-            let softer = (1.0 - force).max(-0.5) - (s.hardness - 0.5) - tilt;
+            let softer = (1.0 - force).max(-0.35) - (s.hardness - 0.5) - tilt;
             (along(&reach, key), along(&slope, key) + softer)
         };
         let stiff =
@@ -230,11 +242,11 @@ impl Note<'_> {
             quick: (1.0 - 0.35 * s.pickup)
                 * along(
                     &[
-                        (24.0, 3.0),
-                        (40.0, 8.0),
-                        (64.0, 26.0),
-                        (84.0, 48.0),
-                        (104.0, 75.0),
+                        (24.0, 4.0),
+                        (40.0, 12.0),
+                        (64.0, 35.0),
+                        (84.0, 56.0),
+                        (104.0, 78.0),
                     ],
                     key,
                 ),
@@ -255,11 +267,11 @@ impl Note<'_> {
                 + 4.0 * s.pickup
                 + along(
                     &[
-                        (28.0, -1.0),
-                        (50.0, -8.0),
-                        (62.0, -12.5),
-                        (76.0, -15.5),
-                        (96.0, -16.0),
+                        (28.0, -2.0),
+                        (50.0, -11.0),
+                        (62.0, -15.5),
+                        (76.0, -17.5),
+                        (96.0, -18.0),
                     ],
                     key,
                 ),
@@ -269,7 +281,7 @@ impl Note<'_> {
             felt: if s.free {
                 0.0
             } else {
-                let weight = [(24.0, 0.45), (48.0, 0.8), (64.0, 1.0), (84.0, 1.7)];
+                let weight = [(24.0, 0.65), (48.0, 0.9), (64.0, 1.0), (84.0, 1.7)];
                 60.0 * DB / s.release * along(&weight, key)
             },
         }
@@ -488,7 +500,7 @@ pub fn strike(chunks: &mut [Chunk; CHUNKS], s: &Strike, rng: &mut Rng, sample_ra
         } else {
             note.coupled(n, hz, size)
         };
-        let ear = ear(hz);
+        let ear = ear(hz) * wider(hz);
         power += ear * heard(a, a, loss[0]);
         let lift = note.lift(hz) * (1.0 + 0.5 * fate(number, n as u32, 9));
         if single && (n - PAIRED).is_multiple_of(2) {
@@ -532,13 +544,13 @@ pub fn strike(chunks: &mut [Chunk; CHUNKS], s: &Strike, rng: &mut Rng, sample_ra
             // It sounds with every second partial of the long strings.
             let there = sizes.get(2 * n - 1).copied().unwrap_or(0.0);
             let with = 2.0 * heard(size, there, loss) * together((OCTAVE - 2.0) * 0.5 * TAU * hz);
-            power += ear(hz) * (heard(size, size, loss) + with);
+            power += ear(hz) * wider(hz) * (heard(size, size, loss) + with);
             (hz, size, loss)
         } else {
             let hz = note.hz(n);
             let (size, loss, off) = note.third(n, hz, sizes[i]);
             let with = 2.0 * heard(size, sizes[i], loss) * together(off);
-            power += ear(hz) * (heard(size, size, loss) + with);
+            power += ear(hz) * wider(hz) * (heard(size, size, loss) + with);
             (hz + off / TAU, size, loss)
         };
         if hz < limit && size != 0.0 {
@@ -554,7 +566,8 @@ pub fn strike(chunks: &mut [Chunk; CHUNKS], s: &Strike, rng: &mut Rng, sample_ra
         (48.0, 0.0),
         (72.0, 0.5),
         (88.0, 1.5),
-        (104.0, 0.5),
+        (98.0, 1.0),
+        (108.0, -3.0),
     ];
     let even = LEVEL * db_gain(along(&balance, key)) / power.sqrt();
     for i in slots..slots.next_multiple_of(HALF) {
@@ -570,6 +583,15 @@ pub fn strike(chunks: &mut [Chunk; CHUNKS], s: &Strike, rng: &mut Rng, sample_ra
         chunk.bus = if i == 0 || i >= THIRD { LOW } else { HIGH };
         if used {
             scale(chunk, even, blow.push_hz, sample_rate);
+            for m in 0..HALF {
+                // (The two modes of a partial to the same side, or some keys would be narrow.)
+                let id = (i * WIDE + m) as u32;
+                let luck = fate(number, id, 61);
+                for (lane, salt) in [(FIRST[m], 62), (SECOND[m], 63)] {
+                    let wide = apart(chunk.hz[lane], fate(number, id, salt).copysign(luck));
+                    chunk.widen(lane, wide, 1.0 / sample_rate);
+                }
+            }
             chunk.live = true;
         } else {
             chunk.silence();

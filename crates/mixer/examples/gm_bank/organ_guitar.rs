@@ -47,9 +47,14 @@ fn organs(bank: &mut Bank) {
     let tonewheel = bank.patch(tonewheel());
     // The modulation wheel is the lever of the speaker: over to the other speed.
     let mut organ = |program: i32, [rest, other]: [&str; 2], gain: f64, wheels: Value| {
-        let drive = if program == 18 { 26 } else { 9 };
+        // A program's gain goes into the amplifier, so the volume behind it is its own.
+        let (drive, volume) = if program == 18 { (30, -5.5) } else { (9, 0.0) };
         let speaker = set("rotary", json!({"speed": rest, "drive": drive}));
-        let changes = [set("Wheels", wheels), speaker].concat();
+        let volume = set(
+            "equalizer",
+            json!({"active": program == 18, "level": volume}),
+        );
+        let changes = [set("Wheels", wheels), speaker, volume].concat();
         bank.program(json!({
             "program": program, "patch": tonewheel, "gain": gain, "dynamics": 0.8, "polyphony": 10,
             "vibrato": {"wheel": 0}, "wheel": [["rotary", "speed", rest, other]],
@@ -70,20 +75,21 @@ fn organs(bank: &mut Bank) {
         "drawbar_2": 3, "percussion": 2, "click": 0.8,
     });
     organ(17, slow, 1.5, percussive);
-    // The lower four, some sparkle, and an amplifier that has enough of it.
+    // The lower four, some sparkle, and an amplifier that has enough of it: driven hard,
+    // for the overtones that carry a low chord through a song.
     let rock = json!({
-        "drawbar_16": 8, "drawbar_5_1_3": 7, "drawbar_8": 8, "drawbar_4": 7, "drawbar_2_2_3": 5,
-        "drawbar_2": 4, "drawbar_1_3_5": 3, "drawbar_1_1_3": 3, "drawbar_1": 4,
+        "drawbar_16": 7, "drawbar_5_1_3": 7, "drawbar_8": 8, "drawbar_4": 7, "drawbar_2_2_3": 5,
+        "drawbar_2": 4, "drawbar_1_3_5": 3, "drawbar_1_1_3": 4, "drawbar_1": 5, "gain": 1,
     });
     organ(18, fast, 0.44, rock);
     let church = bank.patch(church());
     bank.program(json!({
-        "program": 19, "patch": church, "gain": 0.6, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3,
+        "program": 19, "patch": church, "gain": 0.56, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3,
         "vibrato": {"wheel": 0.3},
     }));
     bank.program(json!({
         "program": 19, "bank": 8, "also": [[121, 1]], "name": "Church Organ, 16'", "patch": church,
-        "gain": 0.62, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3, "vibrato": {"wheel": 0.3},
+        "gain": 0.58, "dynamics": 0.8, "reverb": 1.6, "chorus": 0.3, "vibrato": {"wheel": 0.3},
         "set": [["Pipes", "drawbar_16", 7]],
     }));
 }
@@ -96,7 +102,7 @@ fn tonewheel() -> Patch {
         "Wheels",
         json!({
             "percussion_level": 0.8, "percussion_decay": 0.8, "click": 0.7, "leakage": 0.5,
-            "release": 0.001, "tilted": true, "tilt": 0.0, "gain": 0.5,
+            "release": 0.015, "tilted": true, "tilt": 0.0, "gain": 0.5,
         }),
     );
     // From nothing to 2 dB an octave.
@@ -104,6 +110,7 @@ fn tonewheel() -> Patch {
     p.out_mono(&wheels, 1.0);
     // The horn a little nearer than the drum.
     p.add("rotary", "Rotary", json!({"drive": 9, "balance": 0.65}));
+    p.add("equalizer", "Volume", json!({"active": false}));
     p
 }
 
@@ -116,7 +123,7 @@ fn church() -> Patch {
         "Pipes",
         json!({
             "mode": "Pipes", "drawbar_16": 4, "drawbar_5_1_3": 0, "drawbar_8": 8, "drawbar_4": 7,
-            "drawbar_2_2_3": 5, "drawbar_2": 6, "drawbar_1_1_3": 4, "drawbar_1": 5, "tilt": 3.0,
+            "drawbar_2_2_3": 5, "drawbar_2": 6, "drawbar_1_1_3": 5, "drawbar_1": 6, "tilt": 2.0,
             "click": 0.4, "leakage": 0.4, "attack": 0.06, "release": 0.35, "damping": 0.3,
             "width": 0.8, "gain": 0.5,
         }),
@@ -164,8 +171,9 @@ fn harmonium() -> Patch {
     let (velocity, pitch) = (p.velocity(), p.pitch());
     let mixer = p.mixer();
     let rows = [
-        ("Eight", 0, -2, 14, 5.0, 0.5, [0.8, 0.5]),
-        ("Four", 1, 2, 9, 8.0, 0.2, [0.5, 0.8]),
+        // Partials enough that a note of the bass still speaks at 2 kHz.
+        ("Eight", 0, -2, 28, 5.0, 0.5, [0.8, 0.5]),
+        ("Four", 1, 2, 14, 8.0, 0.2, [0.5, 0.8]),
     ];
     for (name, octave, cents, partials, tilt, gain, [left, right]) in rows {
         let reed = p.add(

@@ -40,6 +40,8 @@ pub struct Chunk {
     pull: [f32; WIDE],
     /// How far a push of 1 moves the speed.
     push: [f32; WIDE],
+    /// How much of the speed, which is a quarter of a swing ahead, goes to the sides.
+    aside: [f32; WIDE],
     /// The modes as they were struck: Hz, loss of amplitude in 1/s, what the damper takes.
     pub hz: [f32; WIDE],
     pub loss: [f32; WIDE],
@@ -55,6 +57,7 @@ impl Chunk {
         keep: [0.0; WIDE],
         pull: [0.0; WIDE],
         push: [0.0; WIDE],
+        aside: [0.0; WIDE],
         hz: [100.0; WIDE],
         loss: [10.0; WIDE],
         felt: [0.0; WIDE],
@@ -77,6 +80,12 @@ impl Chunk {
     /// Changes how far a push moves a mode.
     pub fn scale(&mut self, i: usize, by: f32) {
         self.push[i] *= by;
+    }
+
+    /// Sets how wide a mode is: with 1 it is a quarter of a swing apart in the two ears.
+    pub fn widen(&mut self, i: usize, by: f32, per_frame: f32) {
+        let half = sin_cycle(0.5 * (self.hz[i] * per_frame).min(0.48));
+        self.aside[i] = by / (2.0 * half).max(1e-4);
     }
 
     pub fn no_mode(&mut self, i: usize) {
@@ -115,14 +124,22 @@ impl Chunk {
         }
     }
 
-    /// Runs the modes for `sums.len()` frames and adds them up, lane by lane.
+    /// Runs the modes for `sums.len()` frames and adds them up, lane by lane: where they are,
+    /// and what the one ear gets of them and the other lacks.
     #[inline(always)]
-    fn ring<const DRIVEN: bool>(&mut self, drive: &[f32], sums: &mut [Lanes]) {
+    fn ring<const DRIVEN: bool, const WIDENED: bool>(
+        &mut self,
+        drive: &[f32],
+        sums: &mut [Lanes],
+        apart: &mut [Lanes],
+    ) {
         let load = |of: &[f32; WIDE]| -> [Lanes; FOURS] {
             std::array::from_fn(|g| Lanes::from_slice(&of[g * LANES..]))
         };
         let (keep, pull, push) = (load(&self.keep), load(&self.pull), load(&self.push));
+        let aside = load(&self.aside);
         let (mut place, mut speed) = (load(&self.place), load(&self.speed));
+        let apart = &mut apart[..sums.len()];
         for (i, sum) in sums.iter_mut().enumerate() {
             let p = Lanes::splat(if DRIVEN { drive[i] } else { 0.0 });
             for g in 0..FOURS {
@@ -132,6 +149,9 @@ impl Chunk {
                 }
                 place[g] += speed[g];
                 *sum += place[g];
+                if WIDENED {
+                    apart[i] += aside[g] * speed[g];
+                }
             }
         }
         for g in 0..FOURS {
@@ -140,10 +160,12 @@ impl Chunk {
         }
     }
 
-    pub fn run(&mut self, drive: Option<&[f32]>, sums: &mut [Lanes]) {
-        match drive {
-            Some(drive) => self.ring::<true>(&drive[..sums.len()], sums),
-            None => self.ring::<false>(&[], sums),
+    pub fn run(&mut self, drive: Option<&[f32]>, sums: &mut [Lanes], apart: &mut [Lanes]) {
+        match (drive, self.bus == BOARD) {
+            (Some(drive), false) => self.ring::<true, true>(&drive[..sums.len()], sums, apart),
+            (Some(drive), true) => self.ring::<true, false>(&drive[..sums.len()], sums, apart),
+            (None, false) => self.ring::<false, true>(&[], sums, apart),
+            (None, true) => self.ring::<false, false>(&[], sums, apart),
         }
     }
 }

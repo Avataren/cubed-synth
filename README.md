@@ -1190,7 +1190,8 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
 * Notes start and end on their sample. A note whose on and off fall together still opens its gate for a millisecond.
 * A note past the program's `polyphony`, or past `SynthOptions::max_voices` (64; 48 in a browser) for the whole synth, takes the voice that is missed least:
   one that was let go, then one only the pedal holds, then the quietest; the lowest key and notes under 30 ms old come last. The taken
-  voice fades out over 2 ms on its own while the new note starts on a spare one. Of one key two notes sound at most: the one struck and the one before it, dying away.
+  voice fades out over 2 ms on its own while the new note starts on a spare one. Of one key two notes sound at most: the one struck and the one before it, dying away. A
+  patch with a `piano` or a `tines` node has one string to a key: the last note gives way at once in the treble, over a quarter of a second in the bass.
 * Volume and expression follow the MMA's curve (`40 log10(value / 127)` dB), pan its equal-power law; all of them, the sends and the macros glide in 4 ms, the pitch wheel in 2 ms.
 * The channels are added up and pass one gentle stage: above half of full scale the level gives way by 4 to 1 (2 ms, back in
   250 ms), and what still peaks is rounded off under 1. A song that stays under that is not touched.

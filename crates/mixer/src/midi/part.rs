@@ -9,6 +9,7 @@
 
 use cubed_dsp::audio_engine::native::AudioEngine;
 use cubed_dsp::live::ParamEdit;
+use cubed_dsp::patch_edit::{NodeInfo, PatchDoc};
 use cubed_dsp::seed::with_deterministic;
 use cubed_dsp::AutomationFrame;
 
@@ -27,6 +28,10 @@ pub(crate) const CHOKE_SECONDS: f32 = 0.006;
 /// How long the oldest of several notes on one key takes, once there are more
 /// than it may have.
 const RESTRIKE_SECONDS: f32 = 0.03;
+/// Nodes whose every key is a string or a tine of its own: struck again it goes on from
+/// there. A second one beside it, at the same pitch, would come in or out of step with the
+/// first, and equal strokes be 6 dB apart.
+const ONE_TO_A_KEY: [&str; 2] = ["piano", "tines"];
 /// A block louder than this is a patch that blew up, not music.
 const LOUDEST: f32 = 1e6;
 /// A voice this far under its level is not heard (-90 dB).
@@ -41,6 +46,12 @@ const HELD_OVER_SECONDS: f32 = 3.0;
 const EFFECT_TAIL_SECONDS: f32 = 2.5;
 /// A note this young is not taken for another.
 const NEW_NOTE_SECONDS: f32 = 0.03;
+
+/// How long the last swing of a key takes to give way to the next stroke: a hammer stops a
+/// short string at once, and a long one hardly.
+fn give_way(key: u8) -> f32 {
+    (RESTRIKE_SECONDS * ((60.0 - key as f32) / 12.0).exp2()).clamp(0.012, 0.25)
+}
 
 /// How little a voice would be missed: the smaller, the less. The first number
 /// is the kind of voice, the second how loud it is.
@@ -80,6 +91,8 @@ pub(crate) struct Part {
     pub chorus: f32,
     has_effects: bool,
     patch_gain: bool,
+    /// The patch has a node of [`ONE_TO_A_KEY`].
+    one_to_a_key: bool,
     /// The engine runs: a voice sounds, or the patch's effects ring on.
     awake: bool,
     quiet: u32,
@@ -123,6 +136,10 @@ impl Part {
             chorus: build.playing.chorus,
             has_effects,
             patch_gain: build.patch_gain,
+            one_to_a_key: PatchDoc::from_json(build.patch).is_ok_and(|doc| {
+                let one = |node: &NodeInfo| ONE_TO_A_KEY.contains(&node.type_name.as_str());
+                doc.nodes().iter().any(one)
+            }),
             awake: false,
             quiet: 0,
             left: [0.0; BLOCK],
@@ -193,10 +210,15 @@ impl Part {
         pace: &Pace,
     ) {
         let same_key = |v: &Voice| v.is_sounding() && v.start.key == note.key;
-        if self.voices.iter().filter(|v| same_key(v)).count() >= note.per_key {
+        let (most, seconds) = if self.one_to_a_key {
+            (1, give_way(note.key))
+        } else {
+            (note.per_key, RESTRIKE_SECONDS)
+        };
+        if self.voices.iter().filter(|v| same_key(v)).count() >= most {
             let oldest = self.voices.iter().filter(|v| same_key(v)).map(|v| v.order);
             if let Some(oldest) = oldest.min() {
-                self.fade(frame, RESTRIKE_SECONDS, strip, pace, |v| v.order == oldest);
+                self.fade(frame, seconds, strip, pace, |v| v.order == oldest);
             }
         }
         if self.sounding() >= self.polyphony {
@@ -680,11 +702,9 @@ mod tests {
         assert_eq!(fixed, 8);
     }
 
-    /// A note of a patch as a key or a clip plays it, through a strip at rest.
-    fn key(patch: &str, key: u8, velocity: u8, blocks: usize, seed: u64) -> f32 {
+    fn part(patch: &str, seed: u64, pace: &Pace) -> (Part, Manner) {
         let info = PatchInfo::parse(patch).unwrap();
         let manner = Manner::of_patch(&info, patch);
-        let pace = Pace::new(48_000.0);
         let build = PartBuild {
             channel: 0,
             patch,
@@ -697,11 +717,19 @@ mod tests {
             patch_gain: false,
             seed,
         };
-        let mut part = Part::build(&build, &pace).unwrap();
+        (Part::build(&build, pace).unwrap(), manner)
+    }
+
+    /// A strip at rest.
+    fn strip() -> Strip {
         let mut strip = Strip::new(48_000.0);
         strip.set(&StripValues::default());
         strip.idle = false;
-        let start = NoteStart {
+        strip
+    }
+
+    fn note(manner: &Manner, key: u8, velocity: u8, per_key: usize) -> NoteStart {
+        NoteStart {
             key,
             note: key as f32 + manner.transpose,
             velocity: velocity as f32 / 127.0,
@@ -710,21 +738,32 @@ mod tests {
             glide_frames: 1.0,
             one_shot: manner.playing.one_shot,
             group: 0,
-            per_key: 1,
+            per_key,
             gate: HELD,
             preview: false,
             live: false,
-        };
-        part.start(0, start, 1, &strip, &pace);
+        }
+    }
+
+    /// The power of the next blocks.
+    fn run(part: &mut Part, strip: &mut Strip, pace: &Pace, blocks: usize) -> f32 {
         let mut sum = 0.0;
         for _ in 0..blocks {
             strip.fill(BLOCK);
-            part.render(&strip, &pace);
+            part.render(strip, pace);
             strip.place(&mut part.left, &mut part.right);
             sum += power(&part.left, &part.right);
             strip.next_block(false);
         }
         sum
+    }
+
+    /// A note of a patch as a key or a clip plays it.
+    fn key(patch: &str, key: u8, velocity: u8, blocks: usize, seed: u64) -> f32 {
+        let (pace, mut strip) = (Pace::new(48_000.0), strip());
+        let (mut part, manner) = part(patch, seed, &pace);
+        part.start(0, note(&manner, key, velocity, 1), 1, &strip, &pace);
+        run(&mut part, &mut strip, &pace, blocks)
     }
 
     /// The same note from a cell of a song.
@@ -763,6 +802,39 @@ mod tests {
 
     fn power(left: &[f32; BLOCK], right: &[f32; BLOCK]) -> f32 {
         left.iter().chain(right).map(|x| x * x).sum()
+    }
+
+    /// Under the pedal most sounds may ring twice on a key. A string or a tine is one: equal
+    /// strokes on it stay equally loud, however fast.
+    #[test]
+    fn a_string_struck_again_does_not_ring_beside_itself() {
+        let bank = MidiBank::general_midi();
+        let pace = Pace::new(48_000.0);
+        let mut heard = Vec::new();
+        for (program, most) in [(0, 1), (4, 1), (11, 2)] {
+            let program = bank.programs().iter().find(|p| p.program == program);
+            let patch = bank.song_patch(program.unwrap());
+            for key in [40, 76] {
+                let mut strip = strip();
+                let (mut part, manner) = part(&patch, 1, &pace);
+                let mut levels = Vec::new();
+                for order in 1..=16 {
+                    part.start(0, note(&manner, key, 90, 2), order, &strip, &pace);
+                    assert_eq!(part.sounding(), most.min(order as usize), "{key}");
+                    // 0.11 s.
+                    levels.push(10.0 * run(&mut part, &mut strip, &pace, 41).log10());
+                }
+                let (low, high) = (levels[4..].iter())
+                    .fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
+                heard.push((most, key, high - low));
+            }
+        }
+        for (most, key, apart) in heard {
+            assert!(most == 2 || apart < 3.0, "{key}: {apart:.1} dB apart");
+        }
+        // A short string is stopped at once, a long one hardly.
+        assert!(give_way(108) >= 0.01 && give_way(76) < 0.02 && give_way(28) > 0.15);
+        assert!(give_way(0) <= 0.25 && give_way(255) >= 0.01);
     }
 
     /// One reader of `playing` and one law of levels: the loudest programs of the bank are

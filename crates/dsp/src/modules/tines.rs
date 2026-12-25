@@ -58,8 +58,8 @@ struct Kind {
     /// How long the hammer touches it at middle C, in seconds.
     contact: f32,
     /// How wide it swings at middle C under a full stroke, in widths of the pickup, and by
-    /// how many octaves less an octave above.
-    swing: [f32; 2],
+    /// how many octaves less an octave above. From A4 up it is stiff, and how many more.
+    swing: [f32; 3],
 }
 
 const KINDS: [Kind; 2] = [
@@ -71,7 +71,7 @@ const KINDS: [Kind; 2] = [
         loud: [1.0, 0.12, 0.16, 0.07, 0.06, 0.035, 0.07, 0.03],
         rings: [1.0, 1.0, 0.25, 0.12, 1.6, 1.1, 0.3, 0.08],
         contact: 0.00042,
-        swing: [1.0, 0.85],
+        swing: [1.0, 0.85, 1.1],
     },
     Kind {
         ratios: [
@@ -81,7 +81,7 @@ const KINDS: [Kind; 2] = [
         loud: [1.0, 0.05, 0.2, 0.1, 0.035, 0.02, 0.03, 0.012],
         rings: [1.0, 1.0, 0.12, 0.06, 0.4, 0.3, 0.1, 0.04],
         contact: 0.0007,
-        swing: [1.8, 0.45],
+        swing: [1.8, 0.45, 0.7],
     },
 ];
 /// Which setting a mode hangs on.
@@ -349,7 +349,8 @@ impl Voice {
             (true, true) => 1.0,
             (true, false) => 4.0,
         };
-        let amp = kit::exp2(1.6 * log2(velocity) - kind.swing[1] * octaves);
+        let stiff = kind.swing[1] * octaves + kind.swing[2] * (octaves - 0.75).max(0.0);
+        let amp = kit::exp2(1.6 * log2(velocity) - stiff);
         // A ring that is wider than this stroke will be comes down with the swing, as the
         // loudness goes up, or a soft stroke after a hard one would make it louder.
         if ringing && self.amp > amp {
@@ -914,6 +915,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The short tines of the treble hardly swing: struck hard they are bells, not reeds.
+    #[test]
+    fn a_high_tine_stays_pure() {
+        let mut rig = Rig::new(RATE, &[(VARIATION, 0.0)]);
+        let bark = |rig: &mut Rig, hz| bark(&rig.note(hz, 0.9, 0.4)[4_800..], hz);
+        let [low, middle, high] = [110.0, 440.0, 1_396.9].map(|hz| bark(&mut rig, hz));
+        assert!(low > middle && middle > high + 6.0, "{low} {middle} {high}");
+        assert!(high < -20.0, "{high}");
     }
 
     #[test]
