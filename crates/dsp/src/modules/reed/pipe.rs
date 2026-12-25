@@ -547,6 +547,17 @@ impl Pipe {
         while self.at < 1.0 {
             self.at += self.cycle;
         }
+        // Breath that changes, or growls, leaves the cycle with ends that do not meet. The older
+        // one is bent to the later one, but nothing of what is still to be heard first.
+        let end = self.cycle + 1.0;
+        let k = end as usize;
+        let gap = self.past[k] + (end - k as f32) * (self.past[k + 1] - self.past[k]);
+        let gap = gap - self.past[1];
+        let first = self.at;
+        for (i, x) in self.past[..n].iter_mut().enumerate() {
+            let left = (first - i as f32) / (first - 1.0).max(4.0);
+            *x += gap * left.max(0.0).min(1.0);
+        }
         let by = self.cycle * self.hz / self.rate;
         let new = ((way + 3.0).max(1.0 / by) as usize).min(self.line.max_delay() as usize);
         for i in (0..new).rev() {

@@ -88,7 +88,7 @@ fn patches(bank: &mut Bank) {
         "brass_section",
         0.5,
         json!({"tube": 1.48, "bore": 1.0, "bell": 0.74, "cup": 0.2, "lips": 0.24, "brightness": 0.5,
-            "vel_pressure": 0.55, "breath": 0.12, "attack": 0.03, "tongue": 0.4, "search": 0.4,
+            "vel_pressure": 0.55, "breath": 0.12, "attack": 0.022, "tongue": 0.65, "search": 0.4,
             "release": 0.1, "players": 4, "spread": 0.75, "parts": "Two sizes", "width": 0.8}),
     );
 }
@@ -126,7 +126,7 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 0.338, "dynamics": 0.15}),
+        json!({"program": 61, "patch": "brass_section", "gain": 0.35, "dynamics": 0.15}),
         json!({}),
     );
 }
@@ -255,13 +255,14 @@ fn slides_and_mutes(bank: &mut Bank) {
     plunger["vibrato"] = json!({"depth": 12, "delay": 0.4, "rate": 5.4, "wheel": 0.0});
     program(bank, plunger, json!({}));
 
-    // The hand right in: a buzz from far away. The wheel takes it out.
+    // The hand right in: a buzz from far away. The wheel takes it out, but not all the way: the
+    // bell stands open to be three times as loud.
     let (mut p, blow) = horn(
         "brass_stopped",
         0.3,
         json!({"tube": 3.9, "bore": 0.8, "bell": 1.5, "cup": 0.35, "lips": 0.5, "brightness": 0.65,
             "breath": 0.12, "attack": 0.03, "tongue": 0.75, "search": 0.4, "release": 0.1,
-            "mute": "Hand", "closed": 0.0, "gain": 1.0}),
+            "mute": "Hand", "closed": 0.35, "gain": 1.0}),
     );
     p.knob_down(knob::WHEEL, &blow, PortId::ParamMod4, By::Add, 0.65);
     bank.patch(p);

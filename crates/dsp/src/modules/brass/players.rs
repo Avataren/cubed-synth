@@ -30,6 +30,10 @@ const SEATS: [Each; PLAYERS] = [
     [-0.3, 0.85, -0.85, 0.3],
 ];
 
+/// Where in a cycle each of them begins: so that no partial of theirs adds up to much more or
+/// much less than four people should.
+const TOGETHER: Each = [0.0, 0.92, 0.4, 0.23];
+
 /// Those who play beside the others: what their instrument is by the first one's size, and
 /// what they play by the note.
 #[derive(Clone, Copy)]
@@ -378,7 +382,9 @@ impl Players {
             self.tubes.silence((longest * 1.8) as usize + 8);
             for k in 0..self.playing {
                 // They part as the breath comes.
-                self.tubes.begin(k, 0.75 - 0.1 * self.rng.unit());
+                let near = if self.playing > 1 { 0.03 } else { 0.1 };
+                let at = 0.75 + TOGETHER[k] - near * self.rng.unit();
+                self.tubes.begin(k, at - at.floor());
             }
         }
         self.tubes.aim(to, 1.0 / self.tick as f32, fresh);
