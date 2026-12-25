@@ -175,7 +175,7 @@ fn timpani(bank: &mut Bank) {
         play=Damped damp_time=1.6 vel_tone=1",
     );
     let (mut p, drum) = skins("timpani");
-    // The small ones are heard better: an eighth of the level an octave.
+    // The small ones are heard better: half a decibel an octave.
     let key = p.add(
         "performance",
         "Key",
@@ -185,7 +185,7 @@ fn timpani(bank: &mut Bank) {
         (&key, PortId::AudioOutput2),
         (&drum, PortId::GainMod),
         By::Add,
-        -0.16,
+        -0.06,
         0,
     );
     let patch = bank.patch(p);

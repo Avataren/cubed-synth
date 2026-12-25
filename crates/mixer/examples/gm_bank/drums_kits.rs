@@ -587,11 +587,12 @@ const BRUSH: &str = "
     decay=0.4 damping=0.7 punch=0.8 bend=0.7 bend_time=0.019 hardness=0.67 slap=0.75
     slap_color=2600 slap_decay=0.045 click=0.8 click_color=4500 click_decay=0.02 wires=0.5
     wires_color=4000 wires_decay=0.2 loose=0.3 drive=0.05 vel_tone=0.8
-39 skins gain=0.174 name=Brush_Slap
-  Skins brush=0.15 pitch=178 other_head=1.45 air=0.5 uneven=0.7 overtones=0.7 position=0.3
+39 skins gain=0.238 name=Brush_Slap
+  Skins brush=0.05 pitch=178 other_head=1.45 air=0.5 uneven=0.7 overtones=0.7 position=0.3
     decay=0.5 damping=0.5 punch=0.8 bend=1 bend_time=0.015 hardness=0.8 slap=0.55
     slap_color=2300 slap_decay=0.05 click=0.75 click_color=5000 click_decay=0.03 wires=0.5
     wires_color=4500 wires_decay=0.28 loose=0.3 drive=0.1 vel_tone=0.8
+    variation=0.15
 # Wires drawn over the skin: it comes up slowly and has no blow in it.
 40 one gain=0.0869 name=Brush_Swirl
   Drum tone_level=0 click=0 noise_level=1 noise_color=3300 noise_res=0 noise_decay=0.75

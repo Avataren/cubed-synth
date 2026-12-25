@@ -212,13 +212,7 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
 }
 
 pub fn add(bank: &mut Bank) {
-    for patch in [
-        one(),
-        pair(),
-        two(),
-        skins("drum_skins").0,
-        slide(),
-    ] {
+    for patch in [one(), pair(), two(), skins("drum_skins").0, slide()] {
         bank.patch(patch);
     }
     let mut drums: Vec<Drum> = Vec::new();
