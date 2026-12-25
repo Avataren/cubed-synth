@@ -295,6 +295,7 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "nature",
         "engine",
         "rotor",
+        "tines",
     ] {
         let mut rig = Rig::new(modules::spec_of(name).unwrap(), RATE);
         let first = rig.seconds(0.2);

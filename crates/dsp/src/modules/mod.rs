@@ -48,6 +48,7 @@ mod nature;
 mod particles;
 mod percussion;
 mod performance;
+mod pipes;
 mod ring_mod;
 mod rotary;
 mod rotor;
@@ -58,6 +59,7 @@ mod stages;
 mod stereo_width;
 mod string;
 mod tape_delay;
+mod tines;
 mod va_oscillator;
 mod zdf_filter;
 
@@ -92,6 +94,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<harmonic::Harmonic>(),
     Module::voice::<percussion::Percussion>(),
     Module::voice::<stages::Stages>(),
+    Module::voice::<tines::Tines>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

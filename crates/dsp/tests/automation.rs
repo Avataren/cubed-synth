@@ -398,7 +398,13 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ],
             ),
         ],
+        "tines" => vec![set(
+            "reed",
+            &[("model", 1.0), ("swing", 0.6), ("bell", 0.8)],
+        )],
         "harmonic" => vec![
+            set("pipes", &[("mode", 2.0), ("drawbar_4", 6.0), ("tilt", 4.0)]),
+            set("tilted", &[("tilted", 1.0), ("drawbar_4", 6.0)]),
             set(
                 "combed",
                 &[("mode", 1.0), ("comb_depth", 0.8), ("comb_drift", 1.0)],
@@ -818,6 +824,8 @@ fn tolerance(type_name: &str, key: &str) -> f32 {
         // Bodies that ring on with what they were given before.
         ("string", "buzz" | "decay") | ("modal", "brightness") => 3.0,
         ("percussion", "attack") => 2.2,
+        // A tine that swings as wide as a low one does and is tuned up: it barks higher.
+        ("tines", "detune_semi") => 3.0,
         _ => 2.0,
     }
 }
