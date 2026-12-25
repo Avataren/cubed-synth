@@ -1,3 +1,4 @@
+use super::bank::{Each, Pair, Rub, GRID};
 use super::*;
 
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
@@ -467,4 +468,75 @@ fn it_sounds_the_same_at_every_rate() {
         let off = level(rate) - level(RATE);
         assert!(off.abs() < 1.0, "{off:.1} dB at {rate} Hz");
     }
+}
+
+#[test]
+fn a_loose_part_buzzes_as_long_as_the_body_swings_widely() {
+    let highs = |buzz: f32, from: f32| {
+        let settings = [
+            (BODY, body("Marimba bar")),
+            (JOINED_TO, 0.0),
+            (NOISE, 0.0),
+            (BUZZ, buzz),
+        ];
+        let sound = Rig::new(RATE, &settings).note(48.0, 1.0, 1.0);
+        // Where the bar itself has nothing.
+        let at = [2_100.0, 2_300.0, 2_500.0, 2_700.0];
+        let sound = part(&sound, RATE, from, from + 0.1);
+        db(at
+            .iter()
+            .map(|hz| tone(sound, RATE, *hz))
+            .fold(0.0, f64::max) as f32)
+    };
+    assert!(highs(0.6, 0.1) > highs(0.0, 0.1) + 12.0);
+    assert!(highs(1.0, 0.1) > highs(0.3, 0.1) + 3.0);
+    // It lies still before the bar does.
+    assert!(highs(0.6, 0.9) < highs(0.6, 0.1) - 20.0);
+}
+
+#[test]
+fn both_ways_through_a_frame_give_the_same() {
+    let each = |f: fn(f32) -> f32| -> Each { std::array::from_fn(|k| f(k as f32)) };
+    let mut pair = Pair::new();
+    (pair.near.used, pair.far.used) = (3, 2);
+    for (body, first) in [(&mut pair.near, 1e-4f32), (&mut pair.far, 1.1e-4)] {
+        let half2 = std::array::from_fn(|k| first * (1.0 + k as f32).powi(2));
+        body.turn(&half2, &each(|k| 0.9999 - 0.0002 * k));
+        body.strike(&each(|k| 1.0 / (1.0 + k)));
+        body.join(&each(|k| (1.0 + 2.0 * k).cos()));
+        body.hear(&each(|k| 1.0 - 0.03 * k), &each(|k| 1.0 + 0.01 * k), 0);
+    }
+    pair.join(0.02);
+    pair.awake(true);
+    let mut other = pair.clone();
+    for turn in 0..40 {
+        let blow: [f32; GRID] = std::array::from_fn(|i| if turn == 0 { i as f32 } else { 0.0 });
+        let aside = blow.map(|x| 0.3 * x);
+        let (mut one, mut two) = ([[0.0; GRID]; 2], [[0.0; GRID]; 2]);
+        let mut rub = Rub::default();
+        pair.ring(
+            false,
+            [&blow, &aside],
+            None,
+            None,
+            &mut [0.0; GRID],
+            &mut one,
+        );
+        let rubbed = &mut [0.0; GRID];
+        other.ring(
+            false,
+            [&blow, &aside],
+            Some(&mut rub),
+            None,
+            rubbed,
+            &mut two,
+        );
+        for (x, y) in one.iter().flatten().zip(two.iter().flatten()) {
+            assert!(
+                (x - y).abs() < 2e-3 * (1.0 + x.abs()),
+                "{x} {y} in turn {turn}"
+            );
+        }
+    }
+    assert!(pair.awake(false));
 }

@@ -12,6 +12,7 @@ use cubed_simd::f32x4;
 
 use super::super::kit::{self, sin_cycle, Rng};
 use super::bodies::MODES;
+use super::loose::Loose;
 
 pub type Four = f32x4;
 pub const FOURS: usize = MODES / 4;
@@ -366,57 +367,6 @@ impl Rub {
     }
 }
 
-/// Something light that lies loose on a body: a cap on a tongue's board, the paper over a
-/// gourd's hole. A swing that falls away faster than it can throws it off, and it lands again.
-#[derive(Clone, Copy, Default)]
-pub struct Loose {
-    /// What pulls it down, in speed a frame; how light it is against the body.
-    pub falls: f32,
-    pub light: f32,
-    gap: f32,
-    speed: f32,
-    /// Its own voice: a resonance that each landing rings.
-    pub cos: f32,
-    pub sin: f32,
-    pub loud: f32,
-    /// The hardest landing that is heard as what it is.
-    pub most: f32,
-    re: f32,
-    im: f32,
-}
-
-impl Loose {
-    pub fn rest(&mut self) {
-        (self.gap, self.speed, self.re, self.im) = (0.0, 0.0, 0.0, 0.0);
-    }
-
-    /// What it does to the body, which moves at `speed` there, and what is heard of it.
-    #[inline(always)]
-    fn frame(&mut self, speed: f32) -> [f32; 2] {
-        self.speed -= self.falls;
-        self.gap += self.speed - speed;
-        let mut push = 0.0;
-        if self.gap <= 0.0 {
-            self.gap = 0.0;
-            // How fast they meet; it bounces a little, and both share the blow.
-            let meet = speed - self.speed;
-            if meet > 0.0 {
-                let bounce = if meet > 4.0 * self.falls { 1.35 } else { 1.0 };
-                push = -bounce * meet / (1.0 + self.light);
-                self.speed -= self.light * push;
-            }
-        }
-        let tick = -push - self.falls;
-        let tick = tick.max(0.0).min(self.most);
-        // (Its weight at rest is part of the body.)
-        push += self.falls / (1.0 + self.light);
-        let re = self.cos * self.re - self.sin * self.im + tick;
-        self.im = self.sin * self.re + self.cos * self.im;
-        self.re = re;
-        [push, self.loud * self.im]
-    }
-}
-
 /// Two bodies and their joint.
 #[derive(Clone)]
 pub struct Pair {
@@ -686,57 +636,5 @@ impl Hiss {
         self.low[0] += self.cut * (rng.bipolar() - self.low[0]);
         self.low[1] += self.cut * (self.low[0] - self.low[1]);
         self.low[1] * self.level
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn both_ways_through_a_frame_give_the_same() {
-        let each = |f: fn(f32) -> f32| -> Each { std::array::from_fn(|k| f(k as f32)) };
-        let mut pair = Pair::new();
-        (pair.near.used, pair.far.used) = (3, 2);
-        for (body, first) in [(&mut pair.near, 1e-4f32), (&mut pair.far, 1.1e-4)] {
-            let half2 = std::array::from_fn(|k| first * (1.0 + k as f32).powi(2));
-            body.turn(&half2, &each(|k| 0.9999 - 0.0002 * k));
-            body.strike(&each(|k| 1.0 / (1.0 + k)));
-            body.join(&each(|k| (1.0 + 2.0 * k).cos()));
-            body.hear(&each(|k| 1.0 - 0.03 * k), &each(|k| 1.0 + 0.01 * k), 0);
-        }
-        pair.join(0.02);
-        pair.awake(true);
-        let mut other = pair.clone();
-        for turn in 0..40 {
-            let blow: [f32; GRID] = std::array::from_fn(|i| if turn == 0 { i as f32 } else { 0.0 });
-            let aside = blow.map(|x| 0.3 * x);
-            let (mut one, mut two) = ([[0.0; GRID]; 2], [[0.0; GRID]; 2]);
-            let mut rub = Rub::default();
-            pair.ring(
-                false,
-                [&blow, &aside],
-                None,
-                None,
-                &mut [0.0; GRID],
-                &mut one,
-            );
-            let rubbed = &mut [0.0; GRID];
-            other.ring(
-                false,
-                [&blow, &aside],
-                Some(&mut rub),
-                None,
-                rubbed,
-                &mut two,
-            );
-            for (x, y) in one.iter().flatten().zip(two.iter().flatten()) {
-                assert!(
-                    (x - y).abs() < 2e-3 * (1.0 + x.abs()),
-                    "{x} {y} in turn {turn}"
-                );
-            }
-        }
-        assert!(pair.awake(false));
     }
 }

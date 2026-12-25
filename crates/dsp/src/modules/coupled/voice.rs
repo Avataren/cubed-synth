@@ -1,11 +1,12 @@
 //! What a player does to the two bodies, and what is heard of them: their pitches, the joint,
 //! the blow, the rubbing hand, the balance.
 
-use super::super::kit::{self, exp2, sin_cycle, Rng};
+use super::super::kit::{self, exp2, Rng};
 use super::super::Context;
-use super::bank::{Each, Hiss, Loose, Pair, Push, Ringing, GRID};
+use super::bank::{Each, Hiss, Pair, Push, Ringing, GRID};
 use super::bodies::{self, Body, MODES};
 use super::hand::{Hand, BREATH, HINGE};
+use super::loose::Loose;
 use super::tune::{ears, hold, material, pitch, Both, Tuned, Tuning};
 use super::{Controls, Knobs};
 
@@ -63,8 +64,8 @@ pub struct Voice {
     pub both: Both,
     /// What the tuning and the ears were last worked out for.
     tuned: Option<(Knobs, bool, [f32; 2])>,
-    /// What a push that lasts leaves in the ears of a creaking body: a step a frame.
-    lazy: f32,
+    /// How fast the ears get used to a push that lasts: a hand's, a door's.
+    lazy: [f32; 2],
     /// The balance and the brightness that the ears are for.
     heard: [f32; 2],
     gliding: bool,
@@ -85,13 +86,13 @@ pub struct Voice {
     thud: Push,
     thud_size: f32,
     /// A full swing of the note's mode, and how hard the last blow was.
-    full: f32,
+    pub full: f32,
     pub velocity: f32,
     /// How far the swing has raised the pitch, in parts of it.
     pub raised: f32,
 
     pub hand: Hand,
-    loose: Loose,
+    pub loose: Loose,
 
     /// How much of what comes in is let in.
     let_in: f32,
@@ -112,7 +113,7 @@ impl Voice {
             pair: Pair::new(),
             both: Both::new(ctx.sample_rate),
             tuned: None,
-            lazy: kit::one_pole(90.0, ctx.sample_rate),
+            lazy: [12.0, 90.0].map(|hz| kit::one_pole(hz, ctx.sample_rate)),
             heard: [0.0; 2],
             gliding: false,
             ghost: Pair::new(),
@@ -182,7 +183,7 @@ impl Voice {
         &self.kinds[self.set.body]
     }
 
-    fn joined(&self) -> Option<&'static Body> {
+    pub fn joined(&self) -> Option<&'static Body> {
         self.set.joined.map(|j| &self.kinds[j])
     }
 
@@ -533,35 +534,6 @@ impl Voice {
         self.hand.speed = loudness_of(velocity, self.set.vel_level);
     }
 
-    /// What lies loose on the second body (or the first, if it is alone).
-    fn loosen(&mut self) {
-        if self.set.buzz <= 0.0 {
-            return;
-        }
-        let main = self.body().main;
-        // How fast a full stroke moves it there.
-        let mut speed = self.full * self.both.near.joint[main].abs().max(0.2);
-        if let Some(joined) = self.joined() {
-            let j = joined.main;
-            let wide = self
-                .both
-                .trade(main, j)
-                .map_or(0.05, |[wide, ..]| wide.max(0.05));
-            speed = self.full * wide * self.both.far.joint[j].abs().max(0.2);
-        }
-        let angle = std::f32::consts::TAU * self.both.near.hz[main] / self.rate;
-        self.loose.falls = speed * angle * exp2(-0.5 - 6.5 * self.set.buzz);
-        self.loose.light = 25.0;
-        let turn = (2_300.0 / self.rate).min(0.3);
-        let keep = 1.0 - kit::time_coef(0.000_35, self.rate);
-        self.loose.cos = keep * sin_cycle(turn + 0.25);
-        self.loose.sin = keep * sin_cycle(turn);
-        self.loose.most = 4.0 * speed;
-        // (A note that nothing can carry has no buzz either.)
-        let some = (speed > 1e-5) as u8 as f32;
-        self.loose.loud = some * 0.55 * LEVEL * self.set.buzz.sqrt() / speed.max(1e-9);
-    }
-
     /// The mean square of what is heard just now.
     pub fn power(&self) -> f32 {
         let of = |side: &Tuned, ringing: &Ringing| -> f32 {
@@ -650,12 +622,18 @@ impl Voice {
         if self.ghost_left > 0 {
             self.fade_ghost(n, &mut ears);
         }
-        if self.set.rub_with == HINGE {
-            // What a load pushes slowly to and fro nobody hears.
-            for (ear, low) in ears.iter_mut().zip(&mut self.hand.load) {
+        let load = &mut self.hand.load;
+        if rubbing || load.iter().any(|x| *x != 0.0) {
+            // A hand that drags pushes the body aside as well, and nobody hears that; nor what
+            // a door does between two jumps.
+            let lazy = self.lazy[(self.set.rub_with == HINGE) as usize];
+            for (ear, low) in ears.iter_mut().zip(load) {
                 for x in &mut ear[..n] {
-                    *low += self.lazy * (*x - *low);
+                    *low += lazy * (*x - *low);
                     *x -= *low;
+                }
+                if low.abs() < 1e-7 && !rubbing {
+                    *low = 0.0;
                 }
             }
         }

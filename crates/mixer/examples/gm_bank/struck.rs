@@ -56,7 +56,7 @@ pub fn add(bank: &mut Bank) {
     bank.program(on(
         &struck,
         8,
-        1.44,
+        1.38,
         json!({
             "body": "Tongue", "material": "Steel", "stretch": 0.73,
             "joined": "Air in a vessel", "joint": 0.3, "joined_decay": 0.5, "balance": 0.42,
@@ -69,7 +69,7 @@ pub fn add(bank: &mut Bank) {
     bank.program(on(
         &plucked,
         10,
-        0.77,
+        0.72,
         json!({
             "body": "Tooth of a comb", "strike": "Finger that plucks",
             "joined": "Wooden box", "joint": 0.2, "joined_follow": 0.0, "joined_decay": 0.4,
@@ -82,11 +82,11 @@ pub fn add(bank: &mut Bank) {
     bank.program(on(
         &vibraphone,
         11,
-        0.95,
+        1.04,
         json!({
             "body": "Vibraphone bar", "joined": "Closed tube", "joint": 0.13,
-            "joined_decay": 1.2, "balance": 0.74, "place": 0.5, "hardness": 0.74,
-            "noise": 0.2, "brightness": 0.4, "decay": 1.25, "damping": 0.36, "release": 0.7,
+            "joined_decay": 1.2, "balance": 0.74, "place": 0.5, "hardness": 0.78,
+            "noise": 0.2, "brightness": 0.62, "decay": 1.25, "damping": 0.36, "release": 0.7,
         }),
         json!({"vibrato": {"wheel": 0}}),
     ));
@@ -94,7 +94,7 @@ pub fn add(bank: &mut Bank) {
     bank.program(on(
         &wood,
         12,
-        1.77,
+        1.65,
         json!({
             "body": "Marimba bar", "joined": "Closed tube", "joint": 0.36, "joined_decay": 1.3,
             "balance": 0.58, "place": 0.12, "hardness": 0.95, "vel_hardness": 0.6,
@@ -119,11 +119,11 @@ pub fn add(bank: &mut Bank) {
     bank.program(on(
         &steel,
         114,
-        0.95,
+        1.1,
         json!({
             "body": "Steel pan", "joined": "Row of notes", "joint": 0.06, "joined_decay": 0.52,
-            "balance": 0.3, "swing": 0.6, "place": 0.61, "hardness": 0.95, "noise": 0.04,
-            "brightness": 0.5, "decay": 0.8, "damping": 0.0,
+            "balance": 0.3, "swing": 0.8, "place": 0.61, "hardness": 1.0, "noise": 0.02,
+            "brightness": 0.75, "decay": 0.7, "damping": 0.0,
         }),
         json!({"one_shot": true}),
     ));
@@ -146,6 +146,9 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
     let swings = json!({"shape": "Random curve", "rate": 1.1, "delay": 0.0, "fade": 0.0});
     let weight = p.add("performance", "Weight", swings);
     p.connect((&weight, OUT), (&both, PortId::ParamMod2), By::Add, 0.3, 0);
+    // Half as large a door for two octaves up: they are all doors.
+    let key = (&weight, PortId::AudioOutput2);
+    p.connect(key, (&both, PortId::DetuneMod), By::Add, -6.0, 0);
     let hinge = bank.patch(p);
     let hinge = hinge.as_str();
     // The water in the bowl runs to and fro and bends the tones of its rods.
@@ -202,7 +205,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         json!({
             "body": "Vibraphone bar", "joined": "Closed tube", "joint": 0.13, "joined_decay": 1.2,
             "balance": 0.6, "strike": "Nothing", "rub_with": "Bow", "rub": 0.5, "place": 1.0,
-            "brightness": 0.6, "decay": 0.8, "damping": 0.4, "release": 4.0,
+            "noise": 0.1, "brightness": 0.6, "decay": 0.8, "damping": 0.4, "release": 4.0,
         }),
         json!({"polyphony": 6}),
     );
@@ -214,7 +217,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         1.3,
         json!({
             "body": "Free bar", "material": "Wood", "joined": "Air in a vessel", "joint": 0.36,
-            "joined_decay": 0.8, "balance": 0.6, "buzz": 0.45, "place": 0.2, "hardness": 0.8,
+            "joined_decay": 0.8, "balance": 0.6, "buzz": 0.8, "place": 0.2, "hardness": 0.8,
             "noise": 0.4, "brightness": 0.6, "decay": 0.7, "damping": 0.6,
         }),
         json!({}),
@@ -266,7 +269,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         0.75,
         json!({
             "body": "Free bar", "material": "Steel", "joined": "Nothing", "strike": "Nothing",
-            "rub_with": "Bow", "rub": 0.4, "place": 1.0, "brightness": 0.35, "decay": 0.5,
+            "rub_with": "Bow", "rub": 0.4, "place": 1.0, "noise": 0.1, "brightness": 0.35, "decay": 0.5,
             "damping": 0.6, "release": 1.2,
         }),
         json!({"mono": true, "legato": true, "glide": 0.09, "vibrato": {"rate": 5.6, "depth": 28.0, "delay": 0.15}}),
@@ -279,13 +282,13 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         1.0,
         json!({
             "body": "Glass", "joined": "Nothing", "strike": "Nothing", "rub_with": "Wet finger",
-            "rub": 0.45, "brightness": 0.6, "decay": 0.5, "damping": 0.4, "release": 1.5,
+            "rub": 0.45, "noise": 0.1, "brightness": 0.6, "decay": 0.5, "damping": 0.4, "release": 1.5,
             "width": 0.5,
         }),
         json!({"polyphony": 8}),
     );
     more(
-        rubbed,
+        struck,
         98,
         64,
         "Bell of Ice",

@@ -24,6 +24,7 @@
 mod bank;
 mod bodies;
 mod hand;
+mod loose;
 #[cfg(test)]
 mod tests;
 mod tune;
