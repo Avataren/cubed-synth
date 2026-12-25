@@ -2,7 +2,7 @@
 
 use super::super::kit::{exp2, one_pole, sin_cycle, time_coef, Rng};
 use super::kernel::{All, Course};
-use super::throat::{resonance, Voice, Vowel, BEND, FORMANTS};
+use super::throat::{resonance, Line, Voice, Vowel, BEND, FORMANTS, LOW};
 use super::{Now, Settings, LEVEL, MAX, TICK};
 
 /// What is drawn by lot, and what wanders while a note lasts. The lots go from -1 to 1
@@ -37,6 +37,8 @@ pub struct People {
     lead: All,
     /// What makes a throat as loud as any other.
     even: All,
+    /// The lowest partials of each as loud as that makes them, see [`Voice::weigh`].
+    lines: [[Line; LOW]; MAX],
     /// Whose turn it is to have that worked out.
     turn: usize,
     /// Seconds since the note began, and since it was let go (0: it was not).
@@ -46,6 +48,9 @@ pub struct People {
 
 /// The gain of what lies above the formants.
 const AIR: f32 = 2.0;
+
+/// How much of a group's coming and going is taken away, 0 to 1.
+const TOGETHER: f32 = 0.7;
 
 /// `count` places evenly from -1 to 1 in no order.
 fn spread(count: usize, rng: &mut Rng) -> All {
@@ -94,6 +99,7 @@ impl People {
             level: [0.0; MAX],
             lead: [0.0; MAX],
             even: [1.0; MAX],
+            lines: [[Line::default(); LOW]; MAX],
             turn: 0,
             age: 0.0,
             gone: 0.0,
@@ -159,6 +165,7 @@ impl People {
         seconds: f32,
         first: bool,
         rng: &mut Rng,
+        phase: &All,
         to: &mut Course,
     ) -> bool {
         let tick = TICK as f32 * seconds;
@@ -182,6 +189,9 @@ impl People {
         let pitch = now.hz.max(20.0).log2();
         let middle_c = 8.031_36;
         let men = set.voice + set.follow * (pitch - middle_c);
+        // A throat that follows the note is a machine's: the same sound on every key.
+        let follows = set.track * (pitch - middle_c);
+        let scale = exp2(follows);
         let settle = exp2(-tick * 14.0);
         let hiss = (1.0 / (48_000.0 * seconds)).sqrt() / 2_147_483_648.0;
         let mut loudest = 0.0f32;
@@ -231,18 +241,18 @@ impl People {
                 .min(1.0);
             // Some have more metal in the voice than others: they are the ones a listener can
             // tell from the crowd.
-            let metal = 0.5 * odd * set.variation * self.metal[i];
-            let effort = (now.effort + metal - 0.35 * (1.0 - level))
+            let metal = 1.0 + 0.8 * odd * set.variation * self.metal[i];
+            let effort = (now.effort * metal - 0.35 * (1.0 - level))
                 .max(0.0)
                 .min(1.0);
             let open = 0.80 - 0.34 * effort + 0.05 * kind;
-            let tilt = 700.0 * exp2(5.8 * effort) * vowel.lips;
+            let tilt = 450.0 * exp2(6.4 * effort) * vowel.lips * scale;
             to.open[i] = 1.0 / open;
             to.tilt[i] = one_pole(tilt, 1.0 / seconds).max(1e-5);
             to.breath[i] = 1.5 * now.breath * now.breath * (1.5 - effort) * hiss;
 
             // The throat.
-            let size = set.shift / 12.0 + 0.07 * set.variation * self.size[i];
+            let size = follows + set.shift / 12.0 + 0.07 * set.variation * self.size[i];
             let pull = vowel.pull * smooth((hz - 400.0) * (1.0 / 300.0));
             let mut formants = [0.0; FORMANTS];
             let mut widths = [0.0; FORMANTS];
@@ -264,9 +274,12 @@ impl People {
                 // is on it. Nor do two of them meet.
                 at = above(at, below + 0.35);
                 below = at;
-                let hz_k = exp2(at).min(0.45 / seconds);
-                let own = vowel.width[k] * (1.3 - 0.5 * effort);
-                let wide = (own * own + 0.0144 * hz * hz).sqrt();
+                // One that would lie above what the sample rate can carry stays below that and
+                // gets so wide that it is none.
+                let wanted = exp2(at);
+                let hz_k = wanted.min(0.42 / seconds);
+                let own = scale * vowel.width[k] * (1.3 - 0.5 * effort) + 4.0 * (wanted - hz_k);
+                let wide = (own * own + 0.0144 * hz * hz).sqrt().min(0.5 / seconds);
                 formants[k] = hz_k;
                 widths[k] = wide / set.resonance;
                 let ring = resonance(hz_k, widths[k], seconds);
@@ -275,12 +288,12 @@ impl People {
             }
 
             // What a throat passes above the lowest two formants falls with them...
-            let sunk = formants[0] * formants[1] / 750_000.0;
+            let sunk = formants[0] * formants[1] / (750_000.0 * scale * scale);
             // ... and who sings an "oo" makes up for some of that, as everybody does who
             // sings louder: the cords close harder.
-            let closed = 1.0 + 3.0 * (1.0 - sunk).max(0.0);
-            let lift = (1.0 + 2.4 * effort * effort) * closed - 1.0;
-            let bend = BEND * sunk.min(1.0).sqrt();
+            let closed = 1.0 + 5.0 * (1.0 - sunk).max(0.0);
+            let lift = (1.0 + 3.0 * effort * effort) * closed - 1.0;
+            let bend = BEND * scale * sunk.min(1.0).sqrt();
             to.lift[i] = lift;
             to.bend[i] = one_pole(bend, 1.0 / seconds);
             to.air[i] = AIR * sunk * vowel.lips;
@@ -288,6 +301,7 @@ impl People {
 
             if first || self.turn == i {
                 let voice = Voice {
+                    end: 0.5 / seconds,
                     hz: now.hz * exp2(set.tune / 12.0 + own / 12.0),
                     open,
                     tilt,
@@ -297,16 +311,26 @@ impl People {
                     widths,
                 };
                 // Not all of it: a note whose partial lies on a formant is a little louder.
-                let even = voice.power().max(1e-9).powf(-0.43);
-                self.even[i] = even.min(100.0);
+                let (power, lines) = voice.weigh();
+                let even = power.max(1e-9).powf(-0.43).min(100.0);
+                self.even[i] = even;
+                self.lines[i] = lines.map(|Line(a, b)| Line(even * a, even * b));
             }
 
-            let gain = LEVEL * part * loud * level * self.even[i] * exp2(0.17 * swell);
+            let gain = LEVEL * part * loud * level * exp2(0.17 * swell);
             let angle = 0.125 * (1.0 + odd * aside * set.width * self.place[i]);
             to.gain[0][i] = gain * sin_cycle(angle + 0.25);
             to.gain[1][i] = gain * sin_cycle(angle);
         }
+        let together = if count == 1 {
+            1.0
+        } else {
+            self.together(count, phase, to)
+        };
         for gain in &mut to.gain {
+            for (gain, even) in gain[..count].iter_mut().zip(&self.even) {
+                *gain *= even * together;
+            }
             gain[count..].fill(0.0);
         }
 
@@ -316,5 +340,33 @@ impl People {
             self.gone += tick;
         }
         self.gone == 0.0 || loudest > 1e-5
+    }
+
+    /// Singers listen to each other. Where the lowest partials of all of them happen to
+    /// meet or to cancel, a few voices on a round vowel would swell and vanish, which no
+    /// group does that hears itself: the gain that takes most of that away.
+    fn together(&self, count: usize, phase: &All, to: &Course) -> f32 {
+        let (mut alone, mut sum) = (0.0f32, [[Line::default(); LOW]; 2]);
+        for i in 0..count {
+            let at = phase[i] + TICK as f32 * to.step[i];
+            let at = at - at.floor();
+            let turn = Line(sin_cycle(at + 0.25), sin_cycle(at));
+            let mut way = turn;
+            for n in 0..LOW {
+                let line = self.lines[i][n].times(way);
+                for side in 0..2 {
+                    let gain = to.gain[side][i];
+                    sum[side][n].0 += gain * line.0;
+                    sum[side][n].1 += gain * line.1;
+                    alone += gain * gain * (line.0 * line.0 + line.1 * line.1);
+                }
+                way = way.times(turn);
+            }
+        }
+        let all: f32 = sum.iter().flatten().map(|x| x.0 * x.0 + x.1 * x.1).sum();
+        if alone < 1e-20 {
+            return 1.0;
+        }
+        (all / alone).max(0.1).min(10.0).powf(-0.5 * TOGETHER)
     }
 }

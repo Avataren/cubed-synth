@@ -47,6 +47,7 @@ const WIDTH: usize = 19;
 const GAIN: usize = 20;
 const TUNE: usize = 21;
 const LEAD: usize = 22;
+const TRACK: usize = 23;
 
 /// The most singers.
 const MAX: usize = 12;
@@ -77,6 +78,7 @@ struct Settings {
     width: f32,
     tune: f32,
     lead: f32,
+    track: f32,
 }
 
 /// The controls that move, at a tick.
@@ -167,6 +169,7 @@ impl VoiceModule for Singers {
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 1.0).modulated_by(PortId::GainMod),
             ParamSpec::float("tune", "Tune", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("lead", "One in front", 0.0, 1.0, 0.0),
+            ParamSpec::float("track", "Throat follows the note", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -223,6 +226,7 @@ impl VoiceModule for Singers {
             GAIN => self.gain.set(value),
             TUNE => settings.tune = value,
             LEAD => settings.lead = value,
+            TRACK => settings.track = value,
             _ => {}
         }
     }
@@ -338,9 +342,15 @@ impl Singers {
         };
         self.from = self.to;
         let (settings, rng) = (&self.settings, &mut self.rng);
-        self.singing = self
-            .people
-            .look(settings, &now, self.seconds, self.jump, rng, &mut self.to);
+        self.singing = self.people.look(
+            settings,
+            &now,
+            self.seconds,
+            self.jump,
+            rng,
+            &self.memory.phase,
+            &mut self.to,
+        );
         if self.jump {
             self.jump = false;
             self.from = self.to;
@@ -518,6 +528,23 @@ mod tests {
     }
 
     #[test]
+    fn a_throat_that_follows_gives_every_key_the_same_sound() {
+        let partials = |hz: f32, track: f32| {
+            let set = [(VOWEL, 3.0), (FOLLOW, 0.0), (TRACK, track)];
+            let x = still(48_000.0, hz, &set);
+            let level = |n: usize| db(level_at(&x, (n as f32 * hz / 48_000.0) as f64));
+            std::array::from_fn::<f32, 6, _>(|n| level(n + 1))
+        };
+        let far = |track: f32| {
+            let (low, high) = (partials(130.8, track), partials(523.3, track));
+            let off = low.iter().zip(&high).map(|(a, b)| (a - b).abs());
+            off.fold(0.0f32, f32::max)
+        };
+        assert!(far(1.0) < 3.5, "{} dB", far(1.0));
+        assert!(far(0.0) > 10.0, "{} dB", far(0.0));
+    }
+
+    #[test]
     fn a_high_note_has_no_aliases_to_speak_of() {
         // A whole number of cycles in the stretch, and what is not a partial is alias.
         let (frames, cycles) = (24_000, 523);
@@ -564,6 +591,22 @@ mod tests {
         assert!((-0.2..0.85).contains(&choir), "{choir}");
         let led = alike(&[(SINGERS, 8.0), (WIDTH, 1.0), (LEAD, 0.8)]);
         assert!(led > choir, "{led} against {choir}");
+    }
+
+    /// The fundamental of an "oo" is nearly all of it, and six of them do not cancel.
+    #[test]
+    fn a_small_group_hears_itself() {
+        let set = [(SINGERS, 6.0), (VOWEL, 4.0), (HUMAN, 1.0), (WIDTH, 0.3)];
+        let [left, right] = sing(48_000.0, 440.0, &set, 12.0, 0.0);
+        let both = left[24_000..]
+            .chunks_exact(2_400)
+            .zip(right[24_000..].chunks_exact(2_400));
+        let levels: Vec<f32> = both.map(|(l, r)| db(rms(l).hypot(rms(r)))).collect();
+        let mean = levels.iter().sum::<f32>() / levels.len() as f32;
+        let off = levels.iter().map(|x| (x - mean).powi(2)).sum::<f32>();
+        let off = (off / levels.len() as f32).sqrt();
+        // (3.3 dB if they did not.)
+        assert!(off < 1.8, "{off} dB to and fro");
     }
 
     /// Alone, the one in front does not come and go as a crowd's partials do.

@@ -127,6 +127,8 @@ impl Vowel {
 pub struct Voice {
     /// The note, Hz.
     pub hz: f32,
+    /// What lies above this many Hz is not there: half the sample rate.
+    pub end: f32,
     /// The part of the cycle in which the cords are open.
     pub open: f32,
     /// Where the slope of the cords' sound begins, Hz.
@@ -144,9 +146,11 @@ pub const BEND: f32 = 1_800.0;
 const PARTIALS: usize = 24;
 
 impl Voice {
-    /// The power of the note as an ear weighs it, from its partials.
-    pub fn power(&self) -> f32 {
+    /// The power of the note as an ear weighs it, from its partials; and the lowest of
+    /// them, weighed too, as they are where the cycle begins.
+    pub fn weigh(&self) -> (f32, [Line; LOW]) {
         let mut powers = [0.0f32; PARTIALS];
+        let mut lines = [Line::default(); LOW];
         let shape: [[f32; 2]; FORMANTS] = std::array::from_fn(|k| {
             let hz = self.formants[k];
             let damp = self.widths[k] / hz;
@@ -155,6 +159,9 @@ impl Voice {
         for (h, power) in powers.iter_mut().enumerate() {
             let n = (h + 1) as f32;
             let hz = n * self.hz;
+            if hz > self.end {
+                break;
+            }
             let square = hz * hz;
             // The pulse x (2 - 3 x) over the open part, as a Fourier integral.
             let turn = std::f32::consts::TAU * n * self.open;
@@ -165,7 +172,8 @@ impl Voice {
                 - 3.0 * (r * sin + 2.0 * r2 * cos - 2.0 * r3 * sin);
             let im = 2.0 * (r * cos - r2 * sin)
                 - 3.0 * (r * cos - 2.0 * r2 * sin - 2.0 * r3 * cos + 2.0 * r3);
-            let mut p = 2.0 * self.open * self.open * (re * re + im * im);
+            let scale = 2.0 * self.open * self.open;
+            let mut p = scale * (re * re + im * im);
             p /= 1.0 + square / (self.tilt * self.tilt);
             let bent = square / (self.bend * self.bend);
             p *= (1.0 + bent * (1.0 + self.lift) * (1.0 + self.lift)) / (1.0 + bent);
@@ -176,8 +184,36 @@ impl Voice {
             // Lows weigh less, and what is above 1.5 kHz somewhat more.
             let low = square / (square + 3_600.0);
             *power = p * low * low * (1.0 + 1.5 * square / (square + 2_250_000.0));
+            if let Some(line) = lines.get_mut(h) {
+                // The way it is turned: by the pulse, which ends with the cycle, by the
+                // slope and by every resonance.
+                let mut way = Line(re, im).times(Line(cos, sin));
+                way = way.times(Line(1.0, -hz / self.tilt));
+                for [near, damp] in shape {
+                    let x = square * near;
+                    way = way.times(Line(1.0 - x, -(damp * x).sqrt()));
+                }
+                let long = (way.0 * way.0 + way.1 * way.1).max(1e-30);
+                let size = (*power / long).sqrt();
+                *line = Line(way.0 * size, way.1 * size);
+            }
         }
-        powers.iter().sum()
+        (powers.iter().sum(), lines)
+    }
+}
+
+/// The lowest partials, those whose coming and going is heard as such.
+pub const LOW: usize = 4;
+
+/// A partial: its cosine's part and its sine's, a complex number.
+#[derive(Clone, Copy, Default)]
+pub struct Line(pub f32, pub f32);
+
+impl Line {
+    #[inline(always)]
+    pub fn times(self, other: Line) -> Line {
+        let (Line(a, b), Line(c, d)) = (self, other);
+        Line(a * c - b * d, a * d + b * c)
     }
 }
 
@@ -243,6 +279,7 @@ mod tests {
     fn the_power_is_that_of_the_wave() {
         let voice = Voice {
             hz: 200.0,
+            end: 1e6,
             open: 0.6,
             tilt: 1e6,
             lift: 0.0,
@@ -274,7 +311,7 @@ mod tests {
             let through = 1.0 / (1.0 + hz_part) / ((1.0 - hz_part).powi(2) + hz_part).powi(5);
             power += 2.0 * (re * re + im * im) / (n * n) as f64 * weight * through;
         }
-        let ratio = voice.power() as f64 / power;
+        let ratio = voice.weigh().0 as f64 / power;
         assert!((ratio - 1.0).abs() < 0.01, "{ratio}");
     }
 }

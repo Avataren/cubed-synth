@@ -7512,6 +7512,16 @@
           "label": "One in front",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "track",
+          "kind": "float",
+          "label": "Throat follows the note",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
