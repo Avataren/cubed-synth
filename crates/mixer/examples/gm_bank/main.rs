@@ -16,6 +16,7 @@ mod organ_guitar;
 mod patch;
 mod pianos;
 mod pipe_perc;
+mod plucked;
 mod strings;
 mod synth;
 mod tuned;
@@ -30,6 +31,7 @@ const FAMILIES: &[(&str, fn(&mut Bank))] = &[
     ("keys", keys::add),
     ("organ_guitar", organ_guitar::add),
     ("bass_world", bass_world::add),
+    ("plucked", plucked::add),
     ("strings", strings::add),
     ("brass_reed", brass_reed::add),
     ("pipe_perc", pipe_perc::add),
