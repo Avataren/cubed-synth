@@ -149,9 +149,7 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     // Kalimba
     (108, -2.1, &[("Box", "decay", 2.081), ("Tongue", "decay", 1.034), ("Tongue", "beat", 0.0), ("Box", "damping", 0.04126), ("Key", "key_amount", -0.1166), ("Tongue", "brightness", 0.3476), ("Tongue", "hardness", 0.5826), ("Box", "hardness", 0.3604), ("Box", "gain", 0.4365), ("Tongue", "damping", 0.4555), ("Tongue", "variation", 0.0), ("Tongue", "strike", 1.0), ("Tongue", "gain", 1.0), ("Box", "brightness", 0.8666)]),
     // Bag pipe
-    (109, -0.8, &[("Player", "attack", 0.004125), ("Bag", "delay", 0.03232), ("Bag", "release", 2.719), ("Player", "size", 0.7583), ("Player", "release", 0.09233), ("Bag", "attack", 2.411), ("Player", "brightness", 0.9906), ("Player", "position", 0.1781), ("Bore", "gain", 0.5599), ("Drone", "gain", 0.2607), ("Bag", "attackCurve", 9.839), ("Player", "pressure", 0.7033), ("Drone", "pulse_width", 0.07079), ("Player", "gain", 0.6454)]),
     // Shanai
-    (111, -1.8, &[("Player", "size", 0.6193), ("Player", "brightness", 0.7516), ("Slide", "delay", 1.501), ("Slide", "hold", 1.033), ("Player", "attack", 0.03404), ("Player", "pressure", 0.896), ("Slide", "attack", 0.7926), ("Slide", "decayCurve", -2.516), ("Slide", "decay", 2.764), ("Player", "noise", 0.08222), ("Player", "release", 0.02047), ("Player", "position", 0.6895), ("Slide", "sustain", 0.2658), ("Player", "body", 0.2917)]),
     // Steel Drums
     (114, -5.5, &[("Body", "eg_time", 1.039), ("Felt", "cutoff", 5469.0), ("Felt", "drive", 0.539), ("Body", "op2_key_rate", 4.391), ("Body", "op1_key_rate", 1.65), ("Body", "op4_key_rate", 2.834), ("Body", "op6_key_rate", 4.685), ("Felt", "key_track", 0.6755), ("Body", "op2_key_above", 99.0), ("Body", "op6_key_above", -99.0), ("Felt", "resonance", 0.2376), ("Body", "op4_key_above", 14.38), ("Body", "op6_key_below", 25.75), ("Body", "op1_key_above", 80.02)]),
 ];

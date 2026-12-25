@@ -17,6 +17,7 @@ mod patch;
 mod pianos;
 mod pipe_perc;
 mod reeds;
+mod reeds_own;
 mod strings;
 mod synth;
 mod tuned;

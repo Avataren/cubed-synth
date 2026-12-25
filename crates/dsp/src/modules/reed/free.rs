@@ -21,6 +21,7 @@ use cubed_simd::f32x4;
 use super::super::kit::{exp2, sin_cycle, Rng};
 use super::bore::{tangent, Ramp};
 use super::level::{estimate, Term};
+use super::pipe::smooth;
 
 pub const RANKS: usize = 4;
 
@@ -74,18 +75,18 @@ type Known = [f32; 7];
 
 /// Fitted to 4000 settings: how loud one tongue will be, in dB.
 const LOUD: [Term; 12] = [
-    (0, 0, -22.8),
-    (2, 2, -0.496),
-    (1, 1, -0.349),
-    (2, 4, 0.517),
-    (1, 2, 0.184),
-    (1, 3, -0.524),
-    (0, 1, 0.406),
-    (3, 3, -3.49),
-    (0, 6, 2.83),
-    (2, 6, -0.541),
-    (0, 2, -0.807),
-    (2, 5, 0.162),
+    (0, 0, -24.2),
+    (2, 2, -0.702),
+    (1, 2, -0.969),
+    (1, 1, -0.49),
+    (0, 2, -2.69),
+    (5, 6, 0.837),
+    (2, 4, 3.73),
+    (2, 3, -2.5),
+    (0, 1, -1.02),
+    (4, 6, 1.91),
+    (2, 5, 1.02),
+    (1, 5, 1.31),
 ];
 
 type Four = [f32; RANKS];
@@ -200,7 +201,7 @@ impl Free {
         let breath = now.breath.max(0.0);
         let mut to = [0.0; RANKS];
         let (mut cos, mut sin) = ([0.0; RANKS], [0.0; RANKS]);
-        let (mut g, mut soft) = ([0.1; RANKS], [1.0; RANKS]);
+        let (mut g, mut soft, mut rest) = ([0.1; RANKS], [1.0; RANKS], [0.0; RANKS]);
         for k in 0..ranks {
             let low = exp2(stops[k]) * now.hz;
             // Pressed hard it sinks, a big one more.
@@ -225,12 +226,19 @@ impl Free {
                 grown * exp2(-LOG2_E * dt * (6.0 + 0.02 * hz))
             };
             to[k] = self.swing[k];
-            // No edge may be steeper than the samples can follow.
+            // A small tongue is thick for its size: it hardly gets through its frame, stays on
+            // one side, and the air follows it more evenly.
+            let small = smooth(0.6 * (hz * (1.0 / 280.0)).log2()) * (1.0 - block.strength);
             // (Nor does one that hardly swings snap through its frame.)
             let round = 0.05 + 0.12 * (1.0 - block.strength) + 0.9 * (1.0 - to[k]).max(0.0);
-            soft[k] = round.max(4.5 * to[k] * turn);
-            // The box is tuned near its reeds: what gets out of it falls below that.
-            let holes = now.holes * exp2(1.8 * (breath - 0.6));
+            let round = round + 0.8 * small;
+            // No edge may be steeper than the samples can follow.
+            soft[k] = round.max(7.0 * to[k] * turn);
+            rest[k] = -0.12 + 0.2 * self.set[k] - 0.75 * small;
+            // The box is tuned above its reeds, a large one sits in a larger chamber: what gets
+            // out falls on both sides of that.
+            let chamber = exp2(0.4 * (hz * (1.0 / 440.0)).log2() + 1.8 * (breath - 0.6));
+            let holes = now.holes * chamber;
             let cutoff = (holes * holes + 0.6 * hz * hz).sqrt();
             g[k] = tangent((cutoff / rate).min(0.42));
         }
@@ -240,7 +248,7 @@ impl Free {
         self.wide = [was, (to - was) * f32x4::splat(each)];
         self.step = [f32x4::from_array(cos), f32x4::from_array(sin)];
         self.soft = four(|k| 1.0 / soft[k]);
-        self.rest = four(|k| -0.12 + 0.2 * self.set[k]);
+        self.rest = f32x4::from_array(rest);
         self.slot = four(|k| 0.62 + 0.35 * self.deep[k]);
         let k = 1.25 + 0.5 * (0.5 - now.lip);
         self.k = f32x4::splat(k);
@@ -291,8 +299,8 @@ impl Free {
             (c, s) = (c * cos - s * sin, c * sin + s * cos);
             wide += more;
             let x = self.rest + wide * c;
-            let above = rest(x - self.slot) * self.soft;
-            let below = rest(-x) * self.soft;
+            let above = positive(x - self.slot) * self.soft;
+            let below = positive(-x) * self.soft;
             let (above, below) = (above * above, below * below);
             let open = above / (one + above) + below / (one + below) * splat(0.85);
             let open = open + splat(self.leak.next());
@@ -321,7 +329,7 @@ impl Free {
 }
 
 #[inline(always)]
-fn rest(x: f32x4) -> f32x4 {
+fn positive(x: f32x4) -> f32x4 {
     f32x4::from_array(x.to_array().map(|x| if x > 0.0 { x } else { 0.0 }))
 }
 

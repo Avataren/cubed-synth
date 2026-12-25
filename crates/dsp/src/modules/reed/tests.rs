@@ -258,12 +258,14 @@ fn harder_is_louder_and_brighter() {
 
 #[test]
 fn keys_and_settings_are_equally_loud() {
-    let settings: [&[(usize, f32)]; 7] = [
+    let settings: [&[(usize, f32)]; 9] = [
         &[],
         &[(LIP, 0.0)],
         &[(LIP, 1.0)],
         &[(BELL, 1.0)],
         &[(HOLES, 3000.0)],
+        &[(CHAMBER, 0.0)],
+        &[(FACING, 1.0)],
         &[(BORE, 0.2)],
         &[(STRENGTH, 1.0)],
     ];

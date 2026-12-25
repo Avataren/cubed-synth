@@ -33,8 +33,12 @@ pub struct Tube {
     /// From a cylinder (0) to a cone (1), and the tip that is cut off, in seconds of sound.
     pub bore: f32,
     pub tip: f32,
+    /// How large the mouthpiece is inside: a small one is bright.
+    pub chamber: f32,
     pub strength: f32,
     pub bell: f32,
+    /// From beside the player (0) to right in front of the bell (1).
+    pub facing: f32,
     /// The lowest note, and the first with the register hole open.
     pub lowest: f32,
     pub register: f32,
@@ -60,58 +64,68 @@ pub struct Blow {
 /// What is known of a setting before it sounds: 1, then the pitch in octaves from A4, the
 /// cutoff in octaves above it, the breath, the slit in octaves, the missing tip in half-waves
 /// (as octaves), the bell (the same), the strength of the reed, the bore, the root of the
-/// breath, and whether the reed is double.
-type Known = [f32; 11];
+/// breath, whether the reed is double, how far the bell is turned to you, and the chamber.
+type Known = [f32; 13];
 
 /// Fitted to 9000 settings: how loud the tube will be, in dB, and what it must be longer by
 /// than theory says to be in tune, in cycles.
-const LOUD: [Term; 22] = [
-    (0, 0, -62.1),
-    (2, 2, -0.632),
-    (5, 9, 7.12),
-    (2, 6, 1.3),
-    (7, 10, 0.987),
-    (0, 9, 32.2),
-    (0, 5, -33.3),
-    (5, 5, -2.81),
-    (1, 2, -0.505),
-    (4, 8, 0.909),
-    (5, 7, -1.05),
-    (0, 2, -1.35),
-    (3, 7, -7.56),
-    (0, 7, 5.78),
-    (5, 8, 13.6),
-    (4, 6, -1.04),
-    (6, 6, 0.843),
-    (0, 6, 2.64),
-    (8, 8, 11.3),
-    (1, 10, -0.533),
-    (1, 6, 0.446),
-    (1, 9, 1.01),
+const LOUD: [Term; 30] = [
+    (0, 0, -47.4),
+    (0, 2, -1.86),
+    (5, 9, 2.45),
+    (3, 11, 4.25),
+    (4, 6, -0.779),
+    (5, 7, -0.609),
+    (0, 9, 27.2),
+    (0, 5, -19.0),
+    (2, 6, 1.27),
+    (5, 5, -4.02),
+    (4, 8, 1.54),
+    (1, 5, 2.13),
+    (1, 11, 2.99),
+    (2, 8, -1.54),
+    (11, 11, 7.77),
+    (1, 3, 2.23),
+    (1, 10, -0.706),
+    (3, 7, -7.79),
+    (0, 7, 8.01),
+    (2, 2, -0.298),
+    (6, 6, 0.835),
+    (0, 6, 3.59),
+    (0, 11, -6.77),
+    (1, 8, 1.39),
+    (2, 11, 1.28),
+    (1, 6, 0.41),
+    (4, 7, 1.46),
+    (8, 9, -6.29),
+    (8, 8, 5.8),
+    (6, 9, -1.13),
 ];
-const LONGER: [Term; 22] = [
-    (0, 0, -0.263),
-    (0, 1, -0.0296),
-    (0, 7, 0.0488),
-    (4, 8, 0.0249),
-    (3, 3, 0.00782),
-    (4, 4, -0.00939),
-    (2, 8, 0.0041),
-    (2, 5, -0.00116),
-    (1, 3, 0.00796),
-    (1, 4, -0.00924),
-    (1, 5, -0.00449),
-    (4, 5, 0.00246),
-    (8, 9, 0.0217),
-    (0, 4, -0.0584),
-    (8, 8, 0.0837),
-    (4, 7, 0.0134),
-    (7, 9, -0.0196),
-    (5, 8, 0.159),
-    (0, 5, -0.147),
-    (0, 8, 0.108),
-    (2, 2, -0.0015),
-    (0, 2, 0.00694),
+const LONGER: [Term; 24] = [
+    (0, 0, -0.247),
+    (0, 1, -0.0358),
+    (0, 7, 0.0591),
+    (4, 5, 0.0059),
+    (3, 8, 0.0157),
+    (5, 12, 0.00141),
+    (1, 4, -0.0109),
+    (1, 5, -0.00681),
+    (2, 8, 0.00698),
+    (1, 3, 0.00707),
+    (4, 4, -0.014),
+    (8, 8, 0.0991),
+    (0, 4, -0.0747),
+    (4, 8, 0.0388),
+    (4, 7, 0.0211),
+    (5, 8, 0.168),
+    (1, 1, 0.00198),
+    (1, 2, 0.00217),
+    (5, 5, 0.0104),
+    (0, 8, 0.148),
+    (0, 5, -0.112),
+    (1, 7, -0.00598),
+    (5, 7, 0.0112),
+    (8, 12, -0.0193),
 ];
 
 pub struct Pipe {
@@ -148,9 +162,13 @@ pub struct Pipe {
     held: [f32; 2],
     drop: f32,
     bent: f32,
+    thin: f32,
     top: f32,
     top_c: f32,
+    edge: f32,
     hiss: [f32; 2],
+    /// Between which pitches air hisses, as the poles of its two filters.
+    windy: [f32; 2],
     rng: Rng,
     /// The part of the pressure that moves at the note's pitch, turning with it.
     turn: [f32; 2],
@@ -162,7 +180,6 @@ pub struct Pipe {
     holding: f32,
     /// The tuner: where the wave went up last, and what the tube must be longer by, in cycles.
     since: f32,
-    last: f32,
     good: u32,
     pub off: f32,
     pub guess: f32,
@@ -187,8 +204,8 @@ const TIP: f32 = 0.27;
 const LAY: f32 = 0.03;
 /// What the tube must give at the pitch for the reed to hold on to it by itself.
 const HOLD: f32 = 34.0;
-/// Above this the walls and the pads take most of a soft note, and of the loudest four times that.
-const TOP: f32 = 3500.0;
+/// Above this (three times higher when it is loud) the bell sends the sound where it points.
+const TOP: f32 = 1000.0;
 /// How much of its wave a new note has, about.
 const SPARK: f32 = 0.5;
 /// The softest is this much more than nothing, the loudest leaves the reed this far from shut.
@@ -238,9 +255,12 @@ impl Pipe {
             held: [0.0; 2],
             drop: 0.0,
             bent: 0.0,
+            thin: 0.5,
             top: 0.0,
             top_c: 0.5,
+            edge: 1.0,
             hiss: [0.0; 2],
+            windy: [4500.0, 400.0].map(|hz| 1.0 - exp2(-TAU * std::f32::consts::LOG2_E * hz / rate)),
             rng: Rng::new(seed),
             turn: [0.0; 2],
             clean: [0.0; 2],
@@ -249,7 +269,6 @@ impl Pipe {
             mouth: 0.0,
             holding: 0.0,
             since: 0.0,
-            last: 0.0,
             good: 0,
             off: 0.0,
             guess: 0.0,
@@ -257,7 +276,7 @@ impl Pipe {
             knock: 0.0,
             fall: exp2(-std::f32::consts::LOG2_E / (0.004 * rate)),
             push: 0.0,
-            known: [0.0; 11],
+            known: [0.0; 13],
             gives: 0.0,
             gave: 0.0,
         }
@@ -273,7 +292,7 @@ impl Pipe {
         self.passing = false;
         self.off = 0.0;
         (self.turn, self.clean) = ([0.0; 2], [0.0; 2]);
-        (self.since, self.last, self.good) = (0.0, 0.0, 0);
+        (self.since, self.good) = (0.0, 0);
     }
 
     pub fn flush(&mut self) {
@@ -283,7 +302,7 @@ impl Pipe {
         kit::flush(&mut self.turn);
         kit::flush(&mut self.clean);
         kit::flush(&mut self.hiss);
-        for x in [&mut self.drop, &mut self.bent, &mut self.top] {
+        for x in [&mut self.drop, &mut self.bent, &mut self.top, &mut self.knock] {
             kit::flush(std::slice::from_mut(x));
         }
     }
@@ -342,7 +361,8 @@ impl Pipe {
         let hold = hold + (1.0 - hold) * 0.1 * above;
         let warped = tangent((hz / rate).min(0.45));
         let mass = hold / (tip * 2.0 * rate);
-        let cup = 2.0 * rate * (hold * hold * tip * 0.36 + (1.0 - hold) * 4e-6);
+        let room = 0.12 * exp2(2.6 * tube.chamber);
+        let cup = 2.0 * rate * room * (hold * hold * tip + (1.0 - hold) * 1.2e-5);
         self.mass.aim(mass, each, jump);
         let meet = 1.0 / (1.0 + mass + cup);
         self.meet.aim(meet, each, jump);
@@ -367,6 +387,8 @@ impl Pipe {
             tube.bore,
             breath.max(0.0).sqrt(),
             if tube.double { 1.0 } else { 0.0 },
+            tube.facing,
+            tube.chamber,
         ];
         let gives = estimate(&LOUD, &self.known);
         self.guess = if now.driven {
@@ -395,7 +417,7 @@ impl Pipe {
             self.pass.aim(0.0, each, true);
             self.passing = true;
             self.clean = self.turn;
-            (self.since, self.last, self.good) = (0.0, 0.0, 0);
+            (self.since, self.good) = (0.0, 0);
         } else {
             self.way.aim(way, each, jump);
         }
@@ -459,7 +481,9 @@ impl Pipe {
         self.pressure.aim(pressure, each, jump);
         self.slit.aim(slit * now.open, each, jump);
         self.air.aim(now.air, each, jump);
-        let top = (TOP * exp2(2.0 * breath) / rate).min(0.45);
+        // A loud wave is steeper by the time it leaves.
+        self.edge = 0.3 * exp2(4.0 * tube.facing + 2.4 * (breath - 0.7));
+        let top = (TOP * exp2(1.5 * breath) / rate).min(0.45);
         self.top_c = 1.0 - exp2(-TAU * std::f32::consts::LOG2_E * top);
 
         // The part that moves at the pitch is found with one pole that turns.
@@ -530,12 +554,23 @@ impl Pipe {
     fn run<const DRIVEN: bool, const PASSING: bool>(&mut self, out: &mut [f32], flow: &[f32]) {
         let (keep, lay, duct) = (self.keep, self.lay * self.lay, self.duct);
         let each = self.hz / self.rate;
-        let fall = self.fall;
+        let (fall, top_c, edge) = (self.fall, self.top_c, self.edge);
         let last = (self.cycle + 1.0).min((self.past.len() - 2) as f32);
+        // What the next frame needs of this one goes from hand to hand, not through memory.
+        let (mut holes, mut reed, mut top) = (self.holes, self.reed, self.top);
+        let ([mut mass_holds, mut cup_holds], mut drop) = (self.held, self.drop);
+        let ([mut re, mut im], [mut re2, mut im2]) = (self.turn, self.clean);
+        let ([cos, sin], pull, holding) = (self.round, self.pull, self.holding);
+        let (ahead, [quick, slow]) = (self.ahead, self.windy);
+        let mut low = reed.before();
+        let mut ready = 1.0 - low - ahead * (low - self.bent);
+        let at_once = (1.0 + ahead) * reed.now();
+        let mut thin = self.thin;
+        let mut broad = 0.5 / thin;
         for (i, out) in out.iter_mut().enumerate() {
             let way = self.way.next();
             let far = self.line.linear(way);
-            let (back, mut heard) = self.holes.run(far);
+            let (back, mut heard) = holes.run(far);
             if PASSING {
                 let k = self.at as usize;
                 let old = self.past[k] + (self.at - k as f32) * (self.past[k + 1] - self.past[k]);
@@ -548,55 +583,60 @@ impl Pipe {
                 heard = new * (1.5 - 0.5 * new) * heard + (1.0 - new) * (1.0 + 0.5 * new) * old;
             }
             let back = -keep * back;
-            self.top += self.top_c * (heard - self.top);
-            *out += self.top;
+            top += top_c * (heard - top);
+            *out += top + edge * (heard - top);
 
             // The mouthpiece: three ways in, one pressure.
             let (mass, cup) = (self.mass.next(), self.cup.next());
             let res = self.meet.next();
-            let from = res * (2.0 * back - self.held[0]) + cup * self.held[1];
+            let from = res * (2.0 * back - mass_holds) + cup * cup_holds;
             let slit = self.slit.next();
             let pressure = self.pressure.next();
             let hiss = self.rng.bipolar();
-            self.hiss[0] += 0.5 * (hiss - self.hiss[0]);
-            self.hiss[1] += 0.06 * (self.hiss[0] - self.hiss[1]);
+            self.hiss[0] += quick * (hiss - self.hiss[0]);
+            self.hiss[1] += slow * (self.hiss[0] - self.hiss[1]);
             let hiss = self.hiss[0] - self.hiss[1];
             let clap = self.knock * hiss;
             self.knock *= fall;
             let hiss = 1.0 + self.air.next() * hiss;
             let u = if DRIVEN {
-                flow[i]
+                // The slot of a free reed stands open, and lets some of the wave back out.
+                (flow[i] - 0.6 * from) / (1.0 + 0.6 * res)
             } else {
-                let (low, _, _) = self.reed.run(self.drop);
-                let open = 1.0 - low - self.ahead * (low - self.bent);
-                self.bent = low;
+                let open = ready - at_once * drop;
                 let open = 0.5 * (open + (open * open + lay).sqrt());
-                let over = pressure - from - self.holding * self.turn[0];
+                let over = pressure - from - holding * re;
+                // Half of one over what the duct makes of it changes little from frame to frame.
                 let zy = slit * open;
                 let (wide, g) = (1.0 + duct * zy * zy, res * zy);
-                let s = ((g * g + 4.0 * wide * over.abs()).sqrt() - g) / (2.0 * wide);
-                self.drop = (s * s).copysign(over);
+                let s = ((g * g + 4.0 * broad * over.abs()).sqrt() - g) * thin;
+                (broad, thin) = (wide, 0.5 / wide);
+                // The reed follows what was over it.
+                let bent = low + reed.now() * drop;
+                reed.take(drop, bent);
+                drop = (s * s).copysign(over);
+                low = reed.before();
+                ready = 1.0 - low - ahead * (low - bent);
+                self.bent = bent;
                 (zy * s).copysign(over) * hiss
             };
             let p = from + res * (u + clap);
-            self.held[0] += 2.0 * mass * p;
-            self.held[1] = 2.0 * p - self.held[1];
+            mass_holds += 2.0 * mass * p;
+            cup_holds = 2.0 * p - cup_holds;
             self.line.write(p - back);
 
             // What moves at the pitch, and when it goes up through nothing.
-            let [re, im] = self.turn;
-            let [cos, sin] = self.round;
-            self.turn = [cos * re - sin * im + self.pull * p, sin * re + cos * im];
-            let [re, im] = self.clean;
-            let to = self.turn[0];
-            self.clean = [cos * re - sin * im + self.pull * to, sin * re + cos * im];
-            let re = self.clean[0];
+            (re, im) = (cos * re - sin * im + pull * p, sin * re + cos * im);
+            let was = re2;
+            (re2, im2) = (cos * re2 - sin * im2 + pull * re, sin * re2 + cos * im2);
             self.since += each;
-            if self.last < 0.0 && re >= 0.0 {
-                self.listen(re / (re - self.last) * each);
+            if was < 0.0 && re2 >= 0.0 {
+                self.listen(re2 / (re2 - was) * each);
             }
-            self.last = re;
         }
+        (self.holes, self.reed, self.top, self.thin) = (holes, reed, top, thin);
+        (self.held, self.drop) = ([mass_holds, cup_holds], drop);
+        (self.turn, self.clean) = ([re, im], [re2, im2]);
     }
 
     /// A cycle has ended, `part` of a cycle ago: was it as long as it should be?

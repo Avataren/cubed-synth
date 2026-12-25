@@ -39,29 +39,30 @@ const LIP: usize = 4;
 const STRENGTH: usize = 5;
 const BORE: usize = 6;
 const THROAT: usize = 7;
-const HOLES: usize = 8;
-const BELL: usize = 9;
-const LOWEST: usize = 10;
-const REGISTER: usize = 11;
-const AIR: usize = 12;
-const GROWL: usize = 13;
-const GROWL_HZ: usize = 14;
-const WAVER: usize = 15;
-const JAW: usize = 16;
-const TONGUE: usize = 17;
-const ATTACK: usize = 18;
-const RELEASE: usize = 19;
-const SCOOP: usize = 20;
-const SLUR: usize = 21;
-const KEYS: usize = 22;
-const COUNT: usize = 23;
-const STOPS: usize = 24;
-const BEATING: usize = 25;
-const SINK: usize = 26;
-const TUBE: usize = 27;
-const WIDTH: usize = 28;
-const TUNE: usize = 29;
-const GAIN: usize = 30;
+const CHAMBER: usize = 8;
+const HOLES: usize = 9;
+const BELL: usize = 10;
+const FACING: usize = 11;
+const LOWEST: usize = 12;
+const REGISTER: usize = 13;
+const AIR: usize = 14;
+const GROWL: usize = 15;
+const GROWL_HZ: usize = 16;
+const WAVER: usize = 17;
+const TONGUE: usize = 18;
+const ATTACK: usize = 19;
+const RELEASE: usize = 20;
+const SCOOP: usize = 21;
+const SLUR: usize = 22;
+const KEYS: usize = 23;
+const COUNT: usize = 24;
+const STOPS: usize = 25;
+const BEATING: usize = 26;
+const SINK: usize = 27;
+const TUBE: usize = 28;
+const WIDTH: usize = 29;
+const TUNE: usize = 30;
+const GAIN: usize = 31;
 
 const DOUBLE: usize = 1;
 const FREE: usize = 2;
@@ -147,11 +148,13 @@ impl VoiceModule for Reed {
             ParamSpec::float("strength", "Reed strength", 0.0, 1.0, 0.3),
             ParamSpec::float("bore", "Cylinder to cone", 0.0, 1.0, 1.0),
             ParamSpec::float("throat", "Throat", 0.0, 1.0, 0.15),
+            ParamSpec::float("chamber", "Mouthpiece chamber", 0.0, 1.0, 0.5),
             ParamSpec::float("holes", "Tone holes", 200.0, 8000.0, 1350.0)
                 .unit("Hz")
                 .log()
                 .modulated_by(PortId::CutoffMod),
             ParamSpec::float("bell", "Bell", 0.0, 1.0, 0.7),
+            ParamSpec::float("facing", "Turned to you", 0.0, 1.0, 0.3),
             ParamSpec::int("lowest", "Lowest key", 12.0, 96.0, 58.0),
             ParamSpec::int("register", "Register key", 24.0, 108.0, 74.0),
             ParamSpec::float("air", "Air", 0.0, 1.0, 0.08).modulated_by(PortId::ParamMod3),
@@ -160,7 +163,6 @@ impl VoiceModule for Reed {
                 .unit("Hz")
                 .log(),
             ParamSpec::float("waver", "Unsteady", 0.0, 1.0, 0.25),
-            ParamSpec::float("jaw", "Vibrato by lip", 0.0, 1.0, 0.5),
             ParamSpec::float("tongue", "Tongue", 0.0, 1.0, 0.5),
             ParamSpec::float("attack", "Attack", 0.002, 3.0, 0.04)
                 .unit("s")
@@ -213,8 +215,10 @@ impl VoiceModule for Reed {
                 double: true,
                 bore: default(BORE),
                 tip: tip_of(default(THROAT)),
+                chamber: default(CHAMBER),
                 strength: default(STRENGTH),
                 bell: default(BELL),
+                facing: default(FACING),
                 lowest: hz_of(default(LOWEST)),
                 register: hz_of(default(REGISTER)),
             },
@@ -233,7 +237,6 @@ impl VoiceModule for Reed {
                 tongue: default(TONGUE),
                 scoop: default(SCOOP),
                 waver: default(WAVER),
-                jaw: default(JAW),
                 hum: default(GROWL_HZ),
             },
             slur: default(SLUR),
@@ -281,15 +284,16 @@ impl VoiceModule for Reed {
             STRENGTH => (self.tube.strength, self.block.strength) = (value, value),
             BORE => self.tube.bore = value,
             THROAT => self.tube.tip = tip_of(value),
+            CHAMBER => self.tube.chamber = value,
             HOLES => self.holes.set(value),
             BELL => self.tube.bell = value,
+            FACING => self.tube.facing = value,
             LOWEST => self.tube.lowest = hz_of(value),
             REGISTER => self.tube.register = hz_of(value),
             AIR => self.air.set(value),
             GROWL => self.growl.set(value),
             GROWL_HZ => self.manner.hum = value,
             WAVER => self.manner.waver = value,
-            JAW => self.manner.jaw = value,
             TONGUE => self.manner.tongue = value,
             ATTACK => self.attack.set(value),
             RELEASE => self.manner.release = value,

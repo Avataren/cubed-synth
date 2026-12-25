@@ -60,6 +60,23 @@ impl Poles {
         (low, band, x - band - low)
     }
 
+    /// The same in two halves, for a loop that has to go fast: what is below the poles is this
+    /// and `now() * x`, and `take` the state after it.
+    #[inline(always)]
+    pub fn before(&self) -> f32 {
+        self.s[1] + self.a[1] * self.s[0] - self.a[2] * self.s[1]
+    }
+
+    pub fn now(&self) -> f32 {
+        self.a[2]
+    }
+
+    #[inline(always)]
+    pub fn take(&mut self, x: f32, low: f32) {
+        let band = self.a[0] * self.s[0] + self.a[1] * (x - self.s[1]);
+        self.s = [2.0 * band - self.s[0], 2.0 * low - self.s[1]];
+    }
+
     pub fn clear(&mut self) {
         self.s = [0.0; 2];
     }

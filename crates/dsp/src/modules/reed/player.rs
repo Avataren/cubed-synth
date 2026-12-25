@@ -15,7 +15,6 @@ pub struct Manner {
     pub tongue: f32,
     pub scoop: f32,
     pub waver: f32,
-    pub jaw: f32,
     pub hum: f32,
 }
 
@@ -159,7 +158,7 @@ impl Player {
         self.mean += (at - self.mean) * part(dt, 0.25);
         let lean = ((at - self.mean) * 24.0).max(-1.0).min(1.0);
         self.lean += (lean - self.lean) * part(dt, 0.01);
-        let lean = m.jaw * self.lean;
+        let lean = 0.7 * self.lean;
 
         let soft = 1.0 - m.velocity * (1.0 - self.velocity);
         let steady = (a.breath * soft).max(0.0).min(1.0);
