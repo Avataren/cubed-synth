@@ -210,7 +210,7 @@ fn players(name: &str, settings: Value) -> (Patch, Node) {
 fn section(bank: &mut Bank) {
     let (p, _) = players(
         "strings_section",
-        json!({"players": 12, "attack": 0.055, "release": 0.5, "bite": 0.3}),
+        json!({"players": 12, "attack": 0.055, "release": 0.5, "bite": 0.3, "rosin": 0.15}),
     );
     let patch = bank.patch(p);
     let program = |number: u8, gain: f32, set: Value| {
@@ -222,6 +222,8 @@ fn section(bank: &mut Bank) {
         ["Players", "attack", 0.5],
         ["Players", "release", 0.8],
         ["Players", "bite", 0.05],
+        ["Players", "brightness", 0.4],
+        ["Players", "rosin", 0.1],
         ["Players", "stagger", 0.06]
     ]);
     bank.program(program(49, 0.73, slow));
@@ -233,7 +235,7 @@ fn section(bank: &mut Bank) {
         ["Players", "vibrato_rate", 6.1],
         ["Players", "spread", 9.0],
         ["Players", "size", 0.85],
-        ["Players", "rosin", 0.35],
+        ["Players", "rosin", 0.1],
         ["Players", "brightness", 0.2]
     ]);
     bank.program(variation(program(48, 0.51, sixties), "60s Strings", 8, 2));
@@ -243,12 +245,12 @@ fn section(bank: &mut Bank) {
 fn tremolo(bank: &mut Bank) {
     let (p, _) = players(
         "strings_tremolo",
-        json!({"players": 12, "attack": 0.03, "release": 0.45, "bite": 0.3, "tremolo": 1.0,
+        json!({"players": 12, "attack": 0.03, "release": 0.45, "bite": 0.3, "tremolo": 0.8,
             "strokes": 11.0, "vibrato": 6.0}),
     );
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 44, "patch": patch, "gain": 0.6, "polyphony": 12, "reverb": 1.2,
+        json!({"program": 44, "patch": patch, "gain": 0.69, "polyphony": 12, "reverb": 1.2,
         "chorus": 0.7, "vibrato": {"wheel": 0}}),
     );
 }
@@ -294,7 +296,7 @@ fn synth_strings(bank: &mut Bank) {
     // Thinner and closer: mostly pulse, a steeper filter with an edge to it.
     bank.program(json!({"program": 51, "patch": patch, "gain": 0.66, "polyphony": 10, "reverb": 1.2, "set": [
         ["Osc", "saw", 0.45], ["Osc", "pulse", 0.8], ["Width", "frequency", 0.8],
-        ["Filter", "model", "Clean 24 dB"], ["Filter", "cutoff", 420.0], ["Filter", "resonance", 0.08],
+        ["Filter", "model", "Clean 24 dB"], ["Filter", "cutoff", 510.0], ["Filter", "resonance", 0.08],
         ["Filter", "key_track", 0.2], ["Amp", "attack", 0.12], ["Amp", "release", 0.8]]}));
     let third = json!({"program": 50, "patch": patch, "gain": 0.58, "polyphony": 10, "reverb": 1.2,
         "set": [["Osc", "pulse", 0.0], ["Osc", "detune", 20.0], ["Filter", "cutoff", 600.0],

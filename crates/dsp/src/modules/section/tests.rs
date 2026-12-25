@@ -173,20 +173,26 @@ fn the_desks_play_in_octaves() {
     assert!(share(2.0) > 0.1, "{}", share(2.0));
 }
 
-/// A trembling bow is heard on each side in its strokes, and not as holes.
+/// One player's trembling bow stops at every turn; a section of them is never silent.
 #[test]
 fn a_tremolo_trembles() {
-    let uneven = |tremolo: f32| {
-        let set = [(TREMOLO, tremolo), (COUNT, 4.0), (VIBRATO, 0.0)];
-        let sides = Rig::new(RATE, 6, &set).note(60.0, 0.7, 3.0, 0.0);
-        let steps: Vec<f32> = (50..150)
-            .map(|i| level(&sides, RATE, i as f32 * 0.02, (i + 1) as f32 * 0.02))
-            .collect();
-        let mean = steps.iter().sum::<f32>() / steps.len() as f32;
-        (steps.iter().map(|x| (x - mean) * (x - mean)).sum::<f32>() / steps.len() as f32).sqrt()
+    let steps = |tremolo: f32, players: f32| {
+        let set = [(TREMOLO, tremolo), (COUNT, players), (VIBRATO, 0.0)];
+        let sides = Rig::new(RATE, 6, &set).note(72.0, 0.7, 3.0, 0.0);
+        let at = |i: usize| i as f32 * 0.01;
+        let steps = (100..299).map(|i| level(&sides, RATE, at(i), at(i + 1)));
+        steps.collect::<Vec<f32>>()
     };
-    let (still, trembling) = (uneven(0.0), uneven(1.0));
-    assert!(trembling > still + 0.7, "{still} {trembling}");
+    let deepest = |steps: Vec<f32>| {
+        let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+        mean - steps.iter().fold(f32::MAX, |a, b| a.min(*b))
+    };
+    let still = deepest(steps(0.0, 1.0));
+    assert!(still < 3.0, "{still}");
+    let one = deepest(steps(1.0, 1.0));
+    assert!(one > 10.0, "{one}");
+    let all = deepest(steps(1.0, 12.0));
+    assert!(all < 9.0, "{all}");
 }
 
 #[test]

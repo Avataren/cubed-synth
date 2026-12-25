@@ -155,6 +155,7 @@ pub struct Players {
     stroke: [f32; DESKS],
     stroke_rate: [f32; DESKS],
     behind: All,
+    bow: All,
     strength: All,
     /// What wanders slowly, and its step in each tick.
     stray: All,
@@ -199,6 +200,7 @@ impl Players {
             stroke: [0.0; DESKS],
             stroke_rate: [1.0; DESKS],
             behind: [0.0; PLAYERS],
+            bow: [0.0; PLAYERS],
             strength: [1.0; PLAYERS],
             stray: [0.0; PLAYERS],
             stray_step: [0.0; PLAYERS],
@@ -349,8 +351,6 @@ impl Players {
         self.stray_step[k] = (stray - self.stray[k]) * part;
         let sway = self.sway[k] * keep + push * self.wander();
         self.sway_step[k] = (sway - self.sway[k]) * part;
-        self.stroke_rate[k % DESKS] = 1.0 + 0.15 * self.rng.bipolar();
-        self.strength[k] = 1.0 + 0.3 * self.rng.bipolar();
     }
 
     /// Players listen to each other. Left alone, a dozen strings on one note cancel their
@@ -462,15 +462,25 @@ impl Players {
             let cycles = cycles * self.parts[k % DESKS];
             self.step[k] = (cycles * exp2(cents * (1.0 / 1200.0))).min(0.48);
         }
-        for (stroke, rate) in self.stroke.iter_mut().zip(&self.stroke_rate) {
-            *stroke += manner.stroke_rate * rate * dt;
-            *stroke -= (*stroke >= 1.0) as u32 as f32;
+        for desk in 0..DESKS {
+            self.stroke[desk] += manner.stroke_rate * self.stroke_rate[desk] * dt;
+            if self.stroke[desk] >= 1.0 {
+                // (No more than one stroke in a tick, also at 8 kHz.)
+                self.stroke[desk] -= self.stroke[desk].floor();
+                self.stroke_rate[desk] = 1.0 + 0.25 * self.rng.bipolar();
+            }
         }
         for k in 0..n {
-            // A desk bows together, more or less, and the bow stops between two strokes.
+            // A desk bows together, more or less, and the bow stops between two strokes. No
+            // two strokes are as strong.
             let at = self.stroke[k % DESKS] + self.behind[k];
             let at = at - (at >= 1.0) as u32 as f32;
-            let speed = 1.0 - (2.0 * at - 1.0).powi(4);
+            if at < self.bow[k] {
+                self.strength[k] = 1.0 + 0.3 * self.rng.bipolar();
+            }
+            self.bow[k] = at;
+            let still = sin_cycle(0.5 * at + 0.25).powi(4);
+            let speed = 1.0 - still;
             let stroke = 1.0 - now.tremolo * (1.0 - speed * self.strength[k]);
             self.from[k] = self.to[k];
             let arm = self.arm[1][k] * (1.0 + 0.13 * self.sway[k]).max(0.3);
