@@ -102,81 +102,45 @@ SNARE_2 two
   Air cutoff=7560
 40 SNARE_2 gain=0.264
 # 42, 44 and 46 cut each other off: that is the group GM gives these keys.
-HAT one
-  Drum tone_level=0.275 tone_type=Bell tone_freq=331 tone_mix=0.61 tone_decay=0.4 sweep=0
-    click=0.454 click_color=2450 metal_level=1 metal_freq=699 metal_color=11600
-    metal_decay=0.328 metal_damp=0.223 metal_sizzle=0.855 hold=0.0378 metal_bloom=0.528
-    noise_level=0.732 noise_color=3540 noise_decay=0.0795 vel_tone=0.55 width=0.6
-42 HAT gain=0.0908 pan=0.3 reverb=0.5
-HAT_FOOT one
-  Drum tone_level=0.432 tone_type=Bell tone_freq=320 tone_mix=0.471 tone_decay=0.253 sweep=0
-    click=0.459 metal_level=1 metal_freq=1040 metal_color=14000 metal_decay=0.3
-    metal_damp=0.207 metal_sizzle=0.376 attack=0.008 hold=0.0201 metal_bloom=0.651
-    noise_level=0.366 noise_color=1500 noise_decay=0.181 click_color=4340 vel_tone=0.582
-    width=0.6
-44 HAT_FOOT gain=0.129 pan=0.3 reverb=0.5
-HAT_OPEN one
-  Drum tone_level=0.422 tone_type=Bell tone_freq=315 tone_mix=0.683 tone_decay=1.05 sweep=0
-    click=0.561 click_color=6110 metal_level=1 metal_freq=421 metal_color=8480
-    metal_decay=4.24 metal_damp=0.446 metal_bloom=0.455 metal_sizzle=0.918 hold=0.00632
-    play=Damped damp_time=0.12 noise_level=0.506 noise_color=5720 noise_decay=0.283
-    vel_tone=0.55 noise_tail=0.213 width=0.6
-46 HAT_OPEN gain=0.0856 pan=0.3 reverb=0.5
-49 one gain=0.237 pan=0.25 reverb=0.8
-  Drum tone_level=0 metal_level=1 metal_freq=430 metal_color=5130 metal_decay=5
-    metal_damp=0.0662 metal_bloom=0.374 metal_sizzle=0.794 hold=0.05 click=0.545
-    click_color=2780 width=0.6 noise_level=0.723 noise_color=1570 noise_decay=0.8
-    vel_tone=0.55 noise_tail=1
-RIDE one
-  Drum tone_level=0 metal_level=0.25 metal_freq=757 metal_color=3170 metal_decay=3.3
-    metal_damp=0.213 noise_level=0.45 noise_filter=High_pass noise_color=4350
-    noise_decay=0.329 click=0.573 click_color=5500 width=0.4 metal_bloom=0.143
-    metal_sizzle=0.415 hold=0.0168 vel_tone=0.55
-51 RIDE gain=0.304 pan=-0.25 reverb=0.8
-52 one gain=0.184 pan=-0.35 reverb=0.8
-  Drum tone_level=0 metal_level=1 metal_freq=392 metal_color=4920 metal_decay=3.37
-    metal_damp=0.436 metal_bloom=1 metal_sizzle=0.874 hold=0.034 click=0.351
-    click_color=4820 width=0.6 noise_level=0.943 noise_color=3400 noise_decay=0.277
-    vel_tone=0.55 noise_tail=0.342
-53 one gain=0.337 pan=-0.25 reverb=0.8
-  Drum tone_level=0.286 tone_type=Bell tone_freq=2900 tone_mix=0.0858 tone_decay=1.06
-    sweep=0 metal_level=0.35 metal_freq=791 metal_color=3610 metal_decay=4.13
-    metal_damp=0.468 noise_level=0.281 noise_filter=High_pass noise_color=2660
-    noise_decay=0.293 click=0.53 click_color=10700 width=0.4 metal_bloom=0.16
-    metal_sizzle=0.459 hold=0.0147 vel_tone=0.55
-54 one gain=0.269 pan=0.1
-  Drum tone_level=0 click=0.118 click_color=7460 metal_level=1 metal_type=Jingles
-    metal_freq=5000 metal_decay=0.555 metal_spread=0.809 metal_damp=0.335 noise_level=0.932
-    noise_color=12400 noise_res=0.2 noise_decay=0.382 density=0.936 grain=0.349
-    vel_tone=0.55
-55 one gain=0.15 pan=0.1 reverb=0.8
-  Drum tone_level=0 metal_level=1 metal_freq=673 metal_color=6410 metal_decay=1.26
-    metal_damp=0.034 metal_bloom=1 metal_sizzle=0.622 click=0.544 click_color=8140 width=0.6
-    hold=0.0441 noise_level=0.705 noise_color=2510 noise_decay=0.4 vel_tone=0.55
-    noise_tail=0.661
-56 two gain=0.267 pan=0.2
-  Drum tone_type=Two_modes sweep=0 click=0 tone_freq=471 tone_ratio=5.3 tone_mix=0.917
-    tone_decay=0.445 noise_level=0.573 noise_color=2930 noise_decay=0.188 vel_tone=0.55
-    drive=0.174
-  Top tone_type=Two_modes sweep=0 click=0 tone_level=0.128 tone_freq=579 tone_ratio=3.55
-    tone_mix=0.793 tone_decay=0.272 vel_tone=0.55 noise_level=0.499 noise_color=5740
-    noise_decay=0.112
-  Air cutoff=9550
-57 one gain=0.206 pan=-0.3 reverb=0.8
-  Drum tone_level=0 metal_level=1 metal_freq=450 metal_color=5350 metal_decay=3.96
-    metal_damp=0.0294 metal_bloom=0.99 metal_sizzle=1 hold=0.0449 click=0.215
-    click_color=12000 width=0.6 noise_level=0.768 noise_color=1500 noise_decay=0.8
-    vel_tone=0.55 noise_tail=1
+HAT metal
+  Plate kind=Hi-hat strike=0.8 decay=0.2 damping=0.5 bloom=0.3 sizzle=0.8 hold=0.08 grain=0.2
+    stick=0.5 stick_color=9000 vel_tone=0.55 width=0.4
+42 HAT gain=0.254 pan=0.3 reverb=0.5
+HAT_FOOT HAT
+  Plate decay=0.2 stick=0 swell=0.03 hold=0.05 sizzle=0.6 strike=0.4
+44 HAT_FOOT gain=0.519 pan=0.3 reverb=0.5
+HAT_OPEN HAT
+  Plate decay=1.1 sizzle=0.6 hold=0.4 brightness=0.42 damping=0.55
+46 HAT_OPEN gain=0.321 pan=0.3 reverb=0.5
+CRASH metal
+  Plate kind=Crash strike=1 decay=3 damping=0.5 ping=0.2 bloom=0.9 stick=0.15 stick_color=5000
+    vel_tone=0.55 width=0.6
+49 CRASH gain=0.783 pan=0.25 reverb=0.8
+RIDE metal
+  Plate kind=Ride strike=0.6 decay=3.4 ping=0.8 bloom=0.1 stick=0.7 stick_color=9000
+    vel_tone=0.55 width=0.4
+51 RIDE gain=0.251 pan=-0.25 reverb=0.8
+52 metal gain=0.295 pan=-0.35 reverb=0.8
+  Plate kind=China decay=2 ping=0.3 bloom=0.8 stick=0.15 vel_tone=0.55 width=0.6
+53 RIDE gain=0.407 pan=-0.25 reverb=0.8
+  Plate strike=0 decay=2.4 ping=0.5 stick=0.5 stick_color=8000
+54 metal gain=0.124 pan=0.1
+  Plate kind=Jingles decay=0.32 sizzle=1 hold=0.05 grain=0.5 stick=0.1 stick_color=6000
+    vel_tone=0.55 width=0.4
+55 metal gain=0.356 pan=0.1 reverb=0.8
+  Plate kind=Splash decay=1.2 stick=0.2 vel_tone=0.55 width=0.6
+56 metal gain=0.229 pan=0.2
+  Plate kind=Cowbell decay=0.4 size=1.1 strike=0.4 stick=0.5 stick_color=2500 vel_tone=0.55
+    width=0.2
+57 CRASH gain=0.66 pan=-0.3 reverb=0.8
+  Plate size=0.86 decay=2.7
 58 one gain=0.302 pan=-0.2
   Drum tone_level=0.202 tone_type=Wood tone_freq=1010 tone_mix=0.108 tone_decay=0.463
     sweep=0 click=0 noise_level=1 noise_color=4920 noise_res=0.224 noise_decay=0.337
     noise_tail=0.807 strikes=28 strike_gap=31.3 strike_swell=-0.281 strike_rush=-0.405
     noise_sweep=1.28 vel_tone=0.55 drive=0.0265
-59 one gain=0.173 pan=0.3 reverb=0.8
-  Drum tone_level=0 metal_level=0.25 metal_freq=679 metal_color=2320 metal_decay=3.01
-    metal_damp=0.119 noise_level=0.85 noise_filter=High_pass noise_color=5160
-    noise_decay=0.4 click=0.452 click_color=8790 width=0.4 metal_bloom=0.162
-    metal_sizzle=0.925 hold=0.0357 vel_tone=0.55
+59 RIDE gain=0.246 pan=0.3 reverb=0.8
+  Plate size=0.88 decay=3.1 stick_color=10000
 BONGO pair
   Drum tone_freq=701 tone_mix=0.443 tone_decay=0.396 sweep=0.273 sweep_time=0.0127
     noise_level=0.542 noise_color=736 noise_res=0.05 noise_decay=0.184 click=0 drive=0.0344
@@ -207,15 +171,11 @@ TIMBALE pair
     click_color=8270 width=0.25 vel_tone=0.55 keytrack=1
 65 TIMBALE gain=0.417 note=59.47 pan=-0.2
 66 TIMBALE gain=0.492 note=54.47 pan=-0.2
-AGOGO pair
-  Drum tone_type=Two_modes sweep=0 tone_freq=1250 tone_ratio=5.13 tone_mix=0.826
-    tone_decay=0.839 noise_level=0.598 noise_color=9210 click=0.534 click_color=2970
-    vel_tone=0.55 keytrack=1
-  Top tone_type=Two_modes sweep=0 click=0 tone_level=0.585 tone_freq=4660 tone_ratio=1.74
-    tone_mix=0.46 tone_decay=0.263 vel_tone=0.55 noise_level=0.24 noise_color=3660
-    noise_decay=0.264 keytrack=1
-67 AGOGO gain=0.17 note=60.16 pan=0.2
-68 AGOGO gain=0.179 note=53.14 pan=0.2
+AGOGO metal
+  Plate kind=Agogo decay=0.6 stick=0.3 stick_color=5000 vel_tone=0.55 width=0.2
+67 AGOGO gain=0.26 pan=0.2
+  Plate size=0.75 decay=0.55
+68 AGOGO gain=0.321 pan=0.2
 69 one gain=0.27 pan=0.2
   Drum tone_level=0 click=0 noise_level=1 noise_filter=High_pass noise_color=5990
     noise_res=0.0116 noise_decay=0.0532 attack=0.0161 hold=0.0288 density=0.961 grain=0.561
@@ -264,29 +224,17 @@ BLOCK pair
   Drum tone_type=Two_modes tone_ratio=1.95 tone_mix=0.348 sweep=-1.81 sweep_time=0.00823
     click=0 drive=0.376 vel_tone=0.444 tone_freq=288 attack=0.0128 hold=0.161
     tone_decay=0.731
-80 two gain=0.47 pan=-0.2
-  Drum tone_type=Two_modes sweep=0 tone_freq=2160 tone_ratio=5.18 tone_mix=0.978
-    tone_decay=0.477 tone_level=0.21 click=0.538 click_color=9000 metal_level=0.05
-    metal_type=Triangle metal_freq=1310 metal_decay=0.171 metal_damp=0.246 noise_level=0.474
-    noise_filter=High_pass noise_color=7980 vel_tone=0.55
-  Top tone_type=Two_modes sweep=0 click=0 tone_level=0.136 tone_freq=5960 tone_ratio=1.77
-    tone_mix=0.883 tone_decay=0.727 vel_tone=0.55
-81 two gain=0.521 pan=-0.2
-  Drum tone_type=Two_modes sweep=0 tone_freq=2160 tone_ratio=5.18 tone_mix=0.808
-    tone_decay=1.72 tone_level=0.21 click=0.49 click_color=9000 metal_level=0.0999
-    metal_type=Triangle metal_freq=1790 metal_decay=2.49 metal_damp=0.147 noise_level=0.445
-    noise_filter=High_pass noise_color=8440 vel_tone=0.55
-  Top tone_type=Two_modes sweep=0 click=0 tone_level=0.418 tone_freq=5960 tone_ratio=1.77
-    tone_mix=0.908 tone_decay=0.834 vel_tone=0.55
+80 metal gain=0.13 pan=-0.2
+  Plate kind=Triangle decay=0.35 stick=0.2 stick_color=9000 vel_tone=0.55 width=0.4
+81 80 gain=0.153 pan=-0.2
+  Plate decay=2.2 ping=0.3
 82 one gain=0.24 pan=0.2
   Drum tone_level=0 click=0 noise_level=1 noise_filter=High_pass noise_color=8470
     noise_res=0.319 noise_decay=0.136 attack=0.0326 hold=0.00802 grain=0.504 vel_tone=0.55
     noise_tail=0.263
-83 one gain=0.181 pan=0.1
-  Drum tone_level=0 click=0.103 metal_level=1 metal_type=Bells metal_freq=2340
-    metal_spread=0.574 metal_decay=1.49 metal_damp=0 noise_level=0.587 noise_decay=0.158
-    attack=0.00346 hold=0.175 density=0.584 width=0.6 noise_color=8020 vel_tone=0.55
-    grain=0.621
+83 metal gain=0.0893 pan=0.1
+  Plate kind=Sleigh_bells decay=0.8 sizzle=1 hold=0.15 grain=0.5 swell=0.04 stick=0 vel_tone=0.55
+    width=0.6
 84 one gain=0.41
   Drum tone_level=0 click=0 metal_level=1 metal_type=Bells metal_freq=3040 metal_spread=0.83
     metal_decay=6 metal_damp=0.00143 strikes=28 strike_gap=20.2 strike_swell=1
@@ -460,9 +408,12 @@ ELECTRIC_TOM two
 50 ELECTRIC_TOM gain=0.278 note=66.7 pan=0.25
   Drum tone_decay=2.54
 # It grows for a second and ends at once.
-52 one gain=0.0748 name=Reverse_Cymbal
-  Drum tone_level=0 click=0 metal_level=1 metal_freq=420 metal_color=6000 metal_decay=0.22
-    metal_damp=0.05 metal_bloom=0.4 attack=1.3 width=0.6 vel_tone=0.45
+42 HAT gain=0.278 pan=0.3 reverb=0.5
+  Plate decay=0.13 hold=0.05 brightness=0.6
+44 HAT_FOOT gain=0.573 pan=0.3 reverb=0.5
+  Plate decay=0.15 hold=0.03 brightness=0.6
+52 metal gain=0.0126 name=Reverse_Cymbal
+  Plate kind=Crash strike=1 decay=0.3 bloom=0 swell=1.3 stick=0 vel_tone=0.45 width=0.6
 ";
 
 /// The TR-808: sines, six squares for metal, and hardly an answer to the velocity.
@@ -580,16 +531,13 @@ DANCE_SNARE two
 40 DANCE_SNARE gain=0.324
   Drum tone_freq=215 tone_decay=0.15 noise_level=0.7 noise_color=6200 noise_decay=0.24
   Top noise_decay=0.09
-DANCE_HAT one
-  Drum tone_level=0 metal_level=1 metal_freq=820 metal_color=11500 metal_damp=0.1
-    metal_bloom=0.3 metal_sizzle=0.6 click_color=6000 noise_level=0.35
-    noise_filter=High_pass noise_color=9000 vel_tone=0.3 variation=0.15 metal_decay=0.19
-    noise_decay=0.06 hold=0.006
-42 DANCE_HAT gain=0.114 pan=0.2 reverb=0.5
-44 DANCE_HAT gain=0.145 pan=0.2 reverb=0.5
-  Drum metal_decay=0.15 noise_decay=0.05 hold=0.002 attack=0.004
-46 DANCE_HAT gain=0.1 pan=0.2 reverb=0.5
-  Drum metal_decay=1.6 noise_decay=0.6 hold=0.02
+DANCE_HAT HAT
+  Plate decay=0.15 hold=0.06 brightness=0.62 vel_tone=0.3 stick_color=11000 variation=0.15
+42 DANCE_HAT gain=0.261 pan=0.2 reverb=0.5
+44 DANCE_HAT gain=0.579 pan=0.2 reverb=0.5
+  Plate decay=0.13 hold=0.03 stick=0 swell=0.015
+46 DANCE_HAT gain=0.314 pan=0.2 reverb=0.5
+  Plate decay=0.9 hold=0.4 sizzle=0.6 brightness=0.55
 DANCE_TOM one
   Drum tone_type=Two_modes tone_freq=169 tone_mix=0.016 tone_ratio=1.6 tone_decay=0.673
     sweep=9 sweep_time=0.035 click=0.6 click_color=2500 noise_level=0.16 noise_color=1800
@@ -658,10 +606,10 @@ const BRUSH: &str = "
 /// timpani, so the two groups of hi-hats are named here and the timpani's keys leave
 /// theirs.
 const ORCHESTRA: &str = "
-27 HAT gain=0.0908 pan=0.3 reverb=0.5 group=1 name=Closed_Hi-Hat
-28 HAT_FOOT gain=0.129 pan=0.3 reverb=0.5 group=1 name=Pedal_Hi-Hat
-29 HAT_OPEN gain=0.0856 pan=0.3 reverb=0.5 group=1 name=Open_Hi-Hat
-30 RIDE gain=0.304 pan=-0.25 reverb=0.8 group=0 name=Ride_Cymbal
+27 HAT gain=0.236 pan=0.3 reverb=0.5 group=1 name=Closed_Hi-Hat
+28 HAT_FOOT gain=0.504 pan=0.3 reverb=0.5 group=1 name=Pedal_Hi-Hat
+29 HAT_OPEN gain=0.315 pan=0.3 reverb=0.5 group=1 name=Open_Hi-Hat
+30 RIDE gain=0.2 pan=-0.25 reverb=0.8 group=0 name=Ride_Cymbal
 CONCERT_DRUM two
   Drum tone_type=Two_modes tone_freq=34.5 tone_ratio=1.85 tone_mix=0.00969 tone_decay=0.69
     sweep=12.6 sweep_time=0.0589 noise_level=0.5 noise_color=80 noise_res=0 noise_decay=0.4
@@ -702,16 +650,10 @@ TIMPANI kettle
 51 TIMPANI gain=0.243 note=51 group=0 name=Timpani_D_sharp
 52 TIMPANI gain=0.243 note=52 group=0 name=Timpani_E
 53 TIMPANI gain=0.239 note=53 group=0 name=Timpani_F
-57 one gain=0.342 reverb=1.2 name=Concert_Cymbal_2
-  Drum tone_level=0 metal_level=1 metal_freq=482 metal_color=7350 metal_decay=4.15
-    metal_damp=0.375 metal_bloom=0.795 metal_sizzle=0.926 hold=0.08 click=0.328
-    click_color=3260 width=0.8 noise_level=0.236 noise_color=1570 noise_decay=0.0336
-    vel_tone=0.55 attack=0.000246
-59 one gain=0.522 reverb=1.2 name=Concert_Cymbal_1
-  Drum tone_level=0 metal_level=1 metal_freq=530 metal_color=12600 metal_decay=1.7
-    metal_damp=0.483 metal_bloom=0.286 metal_sizzle=0.523 hold=0.0753 click=0.106
-    click_color=4460 width=0.8 noise_level=0.375 noise_color=1500 noise_decay=0.715
-    vel_tone=0.607 attack=0.0191
+57 CRASH gain=0.267 pan=0 reverb=1.2 name=Concert_Cymbal_2
+  Plate size=1.2 decay=3.2 sizzle=0.6 hold=0.35 grain=0.4 stick=0 width=0.8 ping=0
+59 CRASH gain=0.297 pan=0 reverb=1.2 name=Concert_Cymbal_1
+  Plate decay=2 sizzle=0.7 hold=0.2 grain=0.4 stick=0 width=0.8 ping=0
 # Many grains, for as long as the key is held.
 88 one gain=0.456 one_shot=false name=Applause
   Drum tone_level=0 click=0 noise_level=1 noise_color=1300 noise_res=0.399 noise_decay=1.64

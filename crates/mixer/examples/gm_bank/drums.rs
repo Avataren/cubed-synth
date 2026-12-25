@@ -24,6 +24,8 @@ const OPEN: f32 = 0.2;
 /// The filter again, by how hard the drum is struck: open at the hardest, an octave
 /// down for a soft stroke.
 const HARD: f32 = 0.16;
+/// And a plate's brightness: half as much again as its own setting goes either way.
+const SHINE: f32 = 0.5;
 /// And how far it tilts a struck body.
 const TILT: f32 = 0.4;
 /// How far a hand can move the pitch of a slide, in semitones.
@@ -93,6 +95,15 @@ fn slide() -> Patch {
     p.out(&drum, 1.0);
     let bend = p.add("stages", "Bend", json!({"sustain": 0}));
     p.wire(&bend, &drum, PortId::DetuneMod, By::Add, BEND);
+    p
+}
+
+/// A cymbal, by itself: the plates have a node of their own.
+fn metal() -> Patch {
+    let mut p = Patch::new("drum_metal");
+    let plate = p.add("metal", "Plate", json!({"velocity": 0.0, "gain": 1.0}));
+    p.knob(knob::BRIGHTNESS, &plate, PortId::ParamMod2, By::Add, SHINE);
+    p.out(&plate, 1.0);
     p
 }
 
@@ -175,6 +186,7 @@ impl Drum {
 fn setting(node: &str, key: &str, text: &str) -> Value {
     let kind = match node {
         "Drum" | "Top" | "Stick" => "percussion",
+        "Plate" => "metal",
         "Air" => "zdf_filter",
         "Bend" => "stages",
         "Bell" => "modal",
@@ -193,6 +205,7 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
     let octaves = (param.max / param.min).log2();
     let half = |amount: f32| (0.5 * amount as f64 * octaves).exp2();
     let rest = match key {
+        "brightness" if node == "Plate" => value - 0.5 * SHINE as f64,
         "noise_color" | "metal_color" => value / half(BRIGHT),
         "cutoff" => value / half(OPEN + 2.0 * HARD),
         "brightness" => value - 0.5 * TILT as f64,
@@ -206,7 +219,7 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
 }
 
 pub fn add(bank: &mut Bank) {
-    for patch in [one(), pair(), two(), slide(), kettle()] {
+    for patch in [one(), pair(), two(), slide(), kettle(), metal()] {
         bank.patch(patch);
     }
     let mut drums: Vec<Drum> = Vec::new();
