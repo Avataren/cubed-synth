@@ -58,7 +58,7 @@ pub fn add(bank: &mut Bank, double: &str, growling: &str, free: &str) {
         (70, 66),
         "Foghorn",
         &long,
-        (0.548, 0.4),
+        (0.53, 0.4),
         slow,
         json!({}),
     );
@@ -76,7 +76,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         json!({"bore": 0.0, "throat": 0.4, "holes": 2300, "bell": 0.8, "facing": 0.45,
             "strength": 0.3, "lip": 0.45, "breath": 0.85, "velocity": 0.7, "lowest": 50,
             "register": 70, "scoop": 110, "slur": 0.045, "attack": 0.03, "release": 0.09,
-            "waver": 0.4, "air": 0.08}),
+            "waver": 0.4, "air": 0.04}),
     );
     own(
         bank,
@@ -87,7 +87,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         json!({"vibrato": {"depth": 5, "delay": 0.4}}),
         json!({"throat": 0.6, "holes": 380, "bell": 0.25, "facing": 0.5, "strength": 0.2,
             "lip": 0.4, "breath": 0.75, "velocity": 0.6, "lowest": 22, "register": 41,
-            "attack": 0.04, "release": 0.16, "air": 0.1, "keys": 0.4}),
+            "attack": 0.04, "release": 0.16, "air": 0.04, "keys": 0.4}),
     );
     own(
         bank,
@@ -98,7 +98,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         json!({"vibrato": {"depth": 14, "delay": 0.2, "rate": 6.0}}),
         json!({"throat": 0.35, "holes": 2600, "bell": 1.0, "facing": 0.8, "strength": 0.6,
             "lip": 0.15, "breath": 0.9, "velocity": 0.35, "lowest": 55, "register": 72,
-            "attack": 0.015, "tongue": 0.8, "release": 0.07, "waver": 0.5, "air": 0.06}),
+            "attack": 0.015, "tongue": 0.8, "release": 0.07, "waver": 0.5, "air": 0.03}),
     );
     let slow = json!({"depth": 30, "rate": 4.7, "delay": 0.3, "wheel": 0.6});
     own(
@@ -110,8 +110,8 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         alone(slow),
         json!({"bore": 0.06, "holes": 1100, "bell": 0.35, "facing": 0.1, "strength": 0.15,
             "lip": 0.6, "breath": 0.6, "velocity": 0.7, "lowest": 50, "register": 90,
-            "scoop": 60, "slur": 0.07, "attack": 0.09, "tongue": 0.1, "release": 0.2,
-            "waver": 0.5, "air": 0.2}),
+            "scoop": 60, "slur": 0.07, "attack": 0.06, "tongue": 0.1, "release": 0.2,
+            "waver": 0.5, "air": 0.07}),
     );
     own(
         bank,
@@ -122,7 +122,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         json!({"vibrato": {"depth": 0}}),
         json!({"bore": 0.0, "holes": 3200, "bell": 0.6, "facing": 0.55, "strength": 0.5,
             "lip": 0.45, "breath": 0.8, "velocity": 0.1, "lowest": 41, "register": 100,
-            "attack": 0.012, "tongue": 0.9, "release": 0.05, "waver": 0.15, "air": 0.05}),
+            "attack": 0.012, "tongue": 0.9, "release": 0.05, "waver": 0.15, "air": 0.02}),
     );
     // The chanter of a pipe with a bellows, and its drones: they go on under a tune whose notes
     // hang together.
@@ -131,13 +131,13 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         json!({"reed": "Double", "throat": 0.1, "holes": 2200, "bell": 0.7, "facing": 0.5,
             "strength": 0.45, "lip": 0.3, "breath": 0.75, "velocity": 0.1, "lowest": 62,
             "register": 74, "attack": 0.012, "tongue": 0.6, "slur": 0.012, "release": 0.08,
-            "waver": 0.3, "air": 0.05}),
+            "waver": 0.3, "air": 0.02}),
     );
     // A tenor and a bass drone. Their tongues of cane mind their tubes as little as a tongue of
     // brass does its frame.
     let two = json!({"reed": "Free", "ranks": 2, "stops": "Unison and octave below",
         "beating": 1.5, "holes": 1600, "lip": 0.3, "strength": 0.6, "breath": 0.7,
-        "velocity": 0.0, "tune": -12, "attack": 0.15, "tongue": 0.1, "release": 0.15,
+        "velocity": 0.0, "tune": -12, "attack": 0.03, "tongue": 0.3, "release": 0.6,
         "waver": 0.3, "width": 0.3});
     drones(&mut p, 62, &[("Drones", 0.35, two)]);
     let uilleann = bank.patch(p);
@@ -147,7 +147,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         (109, 64),
         "Uilleann Pipes",
         &uilleann,
-        (0.6, 0.3),
+        (0.83, 0.3),
         turns,
         json!({}),
     );
@@ -165,7 +165,7 @@ fn saxophones(bank: &mut Bank, growling: &str) {
         json!({"throat": 0.55, "chamber": 0.5, "holes": 1300, "bell": 0.6, "facing": 0.4, "strength": 0.15,
             "lip": 0.25, "breath": 0.45, "velocity": 0.75, "lowest": 44, "register": 63,
             "scoop": 45, "slur": 0.035, "attack": 0.07, "tongue": 0.15, "release": 0.22,
-            "waver": 0.5, "air": 0.45, "keys": 0.4}),
+            "waver": 0.5, "air": 0.22, "keys": 0.4}),
     );
     let wide = json!({"depth": 30, "rate": 5.6, "delay": 0.15, "wheel": 0.5});
     own(
@@ -178,7 +178,7 @@ fn saxophones(bank: &mut Bank, growling: &str) {
         json!({"throat": 0.75, "chamber": 0.1, "holes": 2600, "bell": 0.85, "facing": 0.85, "strength": 0.3,
             "lip": 0.2, "breath": 0.98, "velocity": 0.4, "lowest": 49, "register": 68,
             "growl": 0.22, "growl_hz": 95, "scoop": 90, "slur": 0.03, "attack": 0.02,
-            "tongue": 0.7, "release": 0.1, "waver": 0.4, "air": 0.1}),
+            "tongue": 0.7, "release": 0.1, "waver": 0.4, "air": 0.05}),
     );
     // An alto and a tenor on every note, never quite together.
     let mut p = Patch::new("reed_sax_section");
@@ -193,7 +193,7 @@ fn saxophones(bank: &mut Bank, growling: &str) {
             json!({"reed": "Single", "throat": throat, "chamber": 0.22, "holes": holes,
                 "bell": 0.8, "facing": 0.65, "strength": 0.15, "lip": 0.3, "breath": 0.88, "velocity": 0.7,
                 "lowest": lowest, "register": register, "attack": attack, "scoop": scoop,
-                "tongue": 0.6, "release": 0.09, "waver": 0.8, "air": 0.1}),
+                "tongue": 0.6, "release": 0.09, "waver": 0.8, "air": 0.04}),
         );
         knobs(&mut p, &sax);
         let mixer = p.mixer();
@@ -228,7 +228,7 @@ fn boxes(bank: &mut Bank, free: &str) {
         (21, 64),
         "Musette",
         free,
-        (0.86, 0.55),
+        (0.877, 0.54),
         json!({"polyphony": 12, "vibrato": {"depth": 0, "wheel": 0.4}}),
         json!({"ranks": 3, "beating": 21, "stops": "Unison", "holes": 4800, "lip": 0.25,
             "strength": 0.3, "breath": 0.7, "attack": 0.03, "release": 0.07, "width": 0.8}),
@@ -239,7 +239,7 @@ fn boxes(bank: &mut Bank, free: &str) {
         "reed_blues_harp",
         json!({"reed": "Free", "ranks": 1, "holes": 3400, "lip": 0.4, "strength": 0.8,
             "breath": 0.8, "velocity": 0.6, "attack": 0.025, "tongue": 0.5, "release": 0.06,
-            "scoop": 130, "slur": 0.05, "waver": 0.4, "sink": 0.5, "air": 0.2}),
+            "scoop": 130, "slur": 0.05, "waver": 0.4, "sink": 0.5, "air": 0.1}),
     );
     let amplifier = p.add(
         "shaper",
@@ -262,7 +262,7 @@ fn boxes(bank: &mut Bank, free: &str) {
         (22, 8),
         "Blues Harp",
         &harp,
-        (0.724, 1.05),
+        (0.755, 1.03),
         wah,
         json!({}),
     );
@@ -271,12 +271,12 @@ fn boxes(bank: &mut Bank, free: &str) {
         (22, 64),
         "Sho",
         free,
-        (1.8, 0.4),
+        (0.947, 0.4),
         json!({"polyphony": 11, "vibrato": {"depth": 0, "wheel": 0.2}}),
         json!({"ranks": 1, "holes": 4200, "lip": 0.4, "strength": 0.9, "breath": 0.55,
             "velocity": 0.35, "tube": 0.75, "bore": 0.0, "bell": 0.8, "facing": 0.4,
-            "attack": 0.5, "tongue": 0.0, "release": 0.5, "waver": 0.6, "sink": 0.1,
-            "air": 0.1, "keys": 0.0}),
+            "attack": 0.12, "tongue": 0.1, "release": 0.3, "waver": 0.6, "sink": 0.1,
+            "air": 0.05, "keys": 0.0}),
     );
     // One hand on the bellows, a drone on C and G, and a tune over it.
     let (mut p, _) = blown(
@@ -287,8 +287,8 @@ fn boxes(bank: &mut Bank, free: &str) {
     );
     let drone = |tune: i32| {
         json!({"reed": "Free", "ranks": 1, "holes": 1500, "lip": 0.5, "strength": 0.3,
-            "breath": 0.6, "velocity": 0.0, "tune": tune, "attack": 0.4, "tongue": 0.0,
-            "release": 0.4, "waver": 0.6})
+            "breath": 0.6, "velocity": 0.0, "tune": tune, "attack": 0.03, "tongue": 0.3,
+            "release": 0.6, "waver": 0.6})
     };
     drones(
         &mut p,
@@ -302,7 +302,7 @@ fn boxes(bank: &mut Bank, free: &str) {
         (21, 65),
         "Harmonium with Drone",
         &harmonium,
-        (0.634, 0.4),
+        (0.684, 0.4),
         sung,
         json!({}),
     );
@@ -314,7 +314,7 @@ fn long_pipe() -> (Patch, Node) {
         "reed_long_pipe",
         json!({"reed": "Single", "bore": 0.8, "throat": 1.0, "holes": 420, "bell": 1.0,
             "facing": 0.75, "strength": 0.1, "lip": 0.3, "breath": 0.95, "velocity": 0.3,
-            "lowest": 12, "register": 108, "tune": -12, "attack": 0.25, "tongue": 0.4,
-            "release": 0.5, "scoop": 120, "waver": 0.6, "air": 0.15, "keys": 0.0}),
+            "lowest": 12, "register": 108, "tune": -12, "attack": 0.12, "tongue": 0.4,
+            "release": 0.5, "scoop": 60, "waver": 0.6, "air": 0.06, "keys": 0.0}),
     )
 }

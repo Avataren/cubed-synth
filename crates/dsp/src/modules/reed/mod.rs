@@ -473,7 +473,13 @@ impl Reed {
                 gives = self.pipe.gives;
             }
         }
-        let trust = if now.gate && now.env > 0.85 { 1.0 } else { 0.0 };
+        // A tongue that is still getting going says nothing of how loud it will be.
+        let grown = !is_free || self.free.grown > 0.95;
+        let trust = if now.gate && now.env > 0.85 && grown {
+            1.0
+        } else {
+            0.0
+        };
         let n = left.len();
         let gives = if now.gate { Some(gives) } else { None };
         self.level.look(now.breath, gives, now.hz, trust, dt, n);

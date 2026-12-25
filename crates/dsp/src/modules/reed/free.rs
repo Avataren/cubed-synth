@@ -120,6 +120,8 @@ pub struct Free {
     hiss: f32,
     /// How loud this setting is expected to be, in dB.
     pub gives: f32,
+    /// How wide the laziest tongue swings already, of what it is going to.
+    pub grown: f32,
     pub known: Known,
 }
 
@@ -155,6 +157,7 @@ impl Free {
             drive: Ramp::default(),
             hiss: 0.0,
             gives: 0.0,
+            grown: 0.0,
             known: [0.0; 7],
         }
     }
@@ -202,6 +205,7 @@ impl Free {
         let mut to = [0.0; RANKS];
         let (mut cos, mut sin) = ([0.0; RANKS], [0.0; RANKS]);
         let (mut g, mut soft, mut rest) = ([0.1; RANKS], [1.0; RANKS], [0.0; RANKS]);
+        self.grown = 1.0;
         for k in 0..ranks {
             let low = exp2(stops[k]) * now.hz;
             // Pressed hard it sinks, a big one more.
@@ -214,7 +218,7 @@ impl Free {
 
             // It grows by a part of itself every cycle, until the air cannot push it on.
             let wide = 0.25 + 0.95 * breath.sqrt();
-            let cycles = (6.0 + 4.0 * block.strength) * (1.35 - 0.6 * breath - 0.35 * now.accent);
+            let cycles = (4.0 + 2.5 * block.strength) * (1.35 - 0.6 * breath - 0.35 * now.accent);
             let speed = (hz + 60.0) / cycles.max(2.0);
             let grown = self.swing[k];
             self.swing[k] = if now.on {
@@ -226,6 +230,7 @@ impl Free {
                 grown * exp2(-LOG2_E * dt * (6.0 + 0.02 * hz))
             };
             to[k] = self.swing[k];
+            self.grown = self.grown.min(to[k] / wide);
             // A small tongue is thick for its size: it hardly gets through its frame, stays on
             // one side, and the air follows it more evenly.
             let small = smooth(0.6 * log2(hz * (1.0 / 280.0))) * (1.0 - block.strength);
@@ -234,7 +239,7 @@ impl Free {
             let round = round + 0.8 * small;
             // No edge may be steeper than the samples can follow.
             soft[k] = round.max(7.0 * to[k] * turn);
-            rest[k] = -0.12 + 0.2 * self.set[k] - 0.75 * small;
+            rest[k] = -0.12 + 0.13 * self.set[k] - 0.75 * small;
             // The box is tuned above its reeds, a large one sits in a larger chamber: what gets
             // out falls on both sides of that.
             let chamber = exp2(0.4 * log2(hz * (1.0 / 440.0)) + 1.8 * (breath - 0.6));
