@@ -40,6 +40,8 @@ struct Solo {
     depth: f32,
     /// How long a bow lasts, in seconds.
     stroke: f32,
+    /// How it bites into the string. (On a thick one, a short stroke is little but the bite.)
+    bite: f32,
     /// How much of the velocity goes into the level; the bow's pressure follows it too.
     dynamics: f32,
 }
@@ -51,10 +53,10 @@ fn solo(bank: &mut Bank) {
     let bow = p.add(
         "blown_bowed",
         "Bow",
-        json!({"model": "Violin", "body": 1.0, "bite": 0.5, "noise": 0.06}),
+        json!({"model": "Violin", "body": 1.0, "noise": 0.06}),
     );
     // The left hand: a vibrato that waits until the note is there. The wheel makes it
-    // twice as wide.
+    // more than twice as wide.
     let hand = p.add(
         "performance",
         "Hand",
@@ -63,7 +65,7 @@ fn solo(bank: &mut Bank) {
     let pitch = p.pitch();
     let sway = (&hand, VIBRATO);
     p.connect(sway, (&pitch, PortId::DetuneMod), By::Add, 0.35, 0);
-    p.knob(knob::WHEEL, &hand, PortId::ParamMod1, By::Add, 0.5);
+    p.knob(knob::WHEEL, &hand, PortId::ParamMod1, By::Add, 0.65);
     // The hand shakes the string under the bow as well.
     p.connect(sway, (&bow, PortId::ParamMod1), By::Add, 0.09, 0);
     let velocity = p.velocity();
@@ -74,10 +76,10 @@ fn solo(bank: &mut Bank) {
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.83, size: 1.0, position: 0.75, brightness: 0.25, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.8, depth: 0.5, stroke: 3.0, dynamics: 0.7 },
-        Solo { program: 41, gain: 0.55, size: 1.3, position: 0.7, brightness: 0.17, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, dynamics: 0.6 },
-        Solo { program: 42, gain: 0.455, size: 2.4, position: 0.65, brightness: 0.04, pressure: [0.57, 0.6], attack: 0.06, release: 0.4, rate: 5.3, depth: 0.45, stroke: 3.2, dynamics: 0.5 },
-        Solo { program: 43, gain: 0.7, size: 3.6, position: 0.55, brightness: 0.0, pressure: [0.48, 0.5], attack: 0.065, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, dynamics: 0.45 },
+        Solo { program: 40, gain: 0.83, size: 1.0, position: 0.75, brightness: 0.25, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.8, depth: 0.5, stroke: 3.0, bite: 0.5, dynamics: 0.7 },
+        Solo { program: 41, gain: 0.55, size: 1.3, position: 0.7, brightness: 0.13, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, bite: 0.5, dynamics: 0.6 },
+        Solo { program: 42, gain: 0.475, size: 2.4, position: 0.65, brightness: 0.09, pressure: [0.57, 0.6], attack: 0.06, release: 0.4, rate: 5.3, depth: 0.45, stroke: 3.2, bite: 0.5, dynamics: 0.5 },
+        Solo { program: 43, gain: 0.79, size: 3.6, position: 0.45, brightness: 0.02, pressure: [0.48, 0.5], attack: 0.045, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, bite: 0.2, dynamics: 0.45 },
     ];
     for s in &solos {
         bank.program(solo_program(s, &patch));
@@ -96,7 +98,7 @@ fn solo_program(s: &Solo, patch: &str) -> Value {
         "vibrato": {"wheel": 0}, "chorus": 0.3, "set": [
         ["Bow", "size", s.size], ["Bow", "position", s.position], ["Bow", "brightness", s.brightness],
         ["Bow", "pressure", s.pressure[0]],
-        ["Bow", "vel_pressure", s.pressure[1]], ["Bow", "attack", s.attack], ["Bow", "release", s.release], ["Bow", "stroke", s.stroke],
+        ["Bow", "vel_pressure", s.pressure[1]], ["Bow", "attack", s.attack], ["Bow", "release", s.release], ["Bow", "stroke", s.stroke], ["Bow", "bite", s.bite],
         ["Hand", "rate", s.rate], ["Hand", "depth", s.depth]]})
 }
 
@@ -116,7 +118,7 @@ fn variation(mut program: Value, name: &str, gs: u8, gm2: u8) -> Value {
 fn plucked(bank: &mut Bank) {
     // A finger lets go with a snap, the short string dies away by itself (a pizzicato is
     // over before its key is up), and the wood knocks along.
-    let pizzicato = json!({"position": 0.28, "hardness": 0.8, "vel_hardness": 0.8, "vel_level": 0.0,
+    let pizzicato = json!({"position": 0.22, "hardness": 0.8, "vel_hardness": 0.8, "vel_level": 0.0,
         "damping": 0.55, "decay": 1.2, "decay_key": 0.0, "strings": 4, "spread": 5.0, "scatter": 13.0,
         "stiffness": 0.05, "body": 1.0, "body_type": "Violin", "body_key": 1.0, "knock": 0.4,
         "noise": 1.0, "release": 3.0, "width": 0.9});
@@ -124,11 +126,13 @@ fn plucked(bank: &mut Bank) {
     // The thick strings of the basses lose their highs first.
     let pitch = (&p.pitch(), PortId::GlobalFrequency);
     let damping = PortId::ParamMod2;
-    p.connect(pitch, (&plucked, damping), By::Add, -0.0003, 0);
+    p.connect(pitch, (&plucked, damping), By::Add, -0.0004, 0);
+    // And they are plucked with no more force than the thin ones.
+    p.connect(pitch, (&plucked, PortId::GainMod), By::Add, 0.00015, 0);
     p.out(&plucked, 1.0);
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 45, "patch": patch, "gain": 2.35, "polyphony": 10, "reverb": 1.2,
+        json!({"program": 45, "patch": patch, "gain": 2.2, "polyphony": 10, "reverb": 1.2,
         "chorus": 0.5}),
     );
     let harp = json!({"position": 0.31, "hardness": 0.67, "vel_hardness": 0.8, "vel_level": 0.0,
@@ -194,7 +198,10 @@ fn timpani(bank: &mut Bank) {
 fn players(name: &str, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
     let players = p.add("section", "Players", settings);
-    p.set(&players, json!({"velocity": 0.0, "brightness": 0.3}));
+    p.set(
+        &players,
+        json!({"velocity": 0.0, "brightness": 0.36, "vel_brightness": 1.0}),
+    );
     p.knob(knob::WHEEL, &players, PortId::ParamMod2, By::Add, 0.16);
     p.knob(knob::BRIGHTNESS, &players, PortId::ParamMod1, By::Add, 0.4);
     p.out(&players, 1.0);
@@ -217,7 +224,7 @@ fn section(bank: &mut Bank) {
         ["Players", "attack", 0.43],
         ["Players", "release", 0.8],
         ["Players", "bite", 0.05],
-        ["Players", "brightness", 0.4],
+        ["Players", "brightness", 0.44],
         ["Players", "rosin", 0.1],
         ["Players", "stagger", 0.06]
     ]);
@@ -231,7 +238,7 @@ fn section(bank: &mut Bank) {
         ["Players", "spread", 9.0],
         ["Players", "size", 0.85],
         ["Players", "rosin", 0.1],
-        ["Players", "brightness", 0.2]
+        ["Players", "brightness", 0.25]
     ]);
     bank.program(variation(program(48, 0.51, sixties), "60s Strings", 8, 2));
 }
@@ -259,7 +266,7 @@ fn synth_strings(bank: &mut Bank) {
         "va_oscillator",
         "Osc",
         json!({"saw": 0.9, "pulse": 0.3, "unison": 3, "detune": 15.0, "blend": 0.6, "width": 0.0,
-            "drift": 0.35, "velocity": 0.0}),
+            "drift": 0.35, "velocity": 0.0, "phase_reset": true}),
     );
     let lfo = p.add(
         "lfo",
@@ -286,13 +293,15 @@ fn synth_strings(bank: &mut Bank) {
     p.add("motion", "", json!({"mode": "Ensemble", "mix": 0.5}));
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 50, "patch": patch, "gain": 0.65, "polyphony": 10, "reverb": 1.2}),
+        json!({"program": 50, "patch": patch, "gain": 0.62, "polyphony": 10, "reverb": 1.2}),
     );
-    // Thinner and closer: mostly pulse, a steeper filter with an edge to it.
-    bank.program(json!({"program": 51, "patch": patch, "gain": 0.66, "polyphony": 10, "reverb": 1.2, "set": [
+    // Thinner and closer: mostly pulse, a filter that follows the note less.
+    bank.program(
+        json!({"program": 51, "patch": patch, "gain": 0.62, "polyphony": 10, "reverb": 1.2, "set": [
         ["Osc", "saw", 0.45], ["Osc", "pulse", 0.8], ["Width", "frequency", 0.8],
-        ["Filter", "model", "Clean 24 dB"], ["Filter", "cutoff", 510.0], ["Filter", "resonance", 0.08],
-        ["Filter", "key_track", 0.2], ["Amp", "attack", 0.12], ["Amp", "release", 0.8]]}));
+        ["Filter", "cutoff", 390.0], ["Filter", "resonance", 0.08], ["Filter", "key_track", 0.2],
+        ["Amp", "attack", 0.085], ["Amp", "release", 0.8]]}),
+    );
     let third = json!({"program": 50, "patch": patch, "gain": 0.58, "polyphony": 10, "reverb": 1.2,
         "set": [["Osc", "pulse", 0.0], ["Osc", "detune", 20.0], ["Filter", "cutoff", 600.0],
             ["Amp", "attack", 0.07]]});

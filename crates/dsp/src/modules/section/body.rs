@@ -243,9 +243,11 @@ impl Body {
                 }
             }
             // The lowest strings are the weakest: 3 dB down an octave under the cellos'
-            // lowest. (And a note below all resonances stays quiet: 12 dB is the most.)
+            // lowest. High on the violins a line soars: 2 dB up an octave over the staff.
+            // (And a note below all resonances stays quiet: 12 dB is the most.)
             let deep = (hz[desk] * (1.0 / 70.0)).min(1.0).sqrt();
-            self.level[desk] = deep * (1.0 / power.sqrt()).min(4.0);
+            let soar = (hz[desk] * (1.0 / 600.0)).max(1.0).min(5.0).powf(0.3);
+            self.level[desk] = deep * soar * (1.0 / power.sqrt()).min(4.0);
             for part in lean.partials.iter_mut().flatten() {
                 part[desk] *= self.level[desk];
             }

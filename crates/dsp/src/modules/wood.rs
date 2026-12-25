@@ -232,11 +232,17 @@ impl Wood {
             let lean = if k % 2 == 0 { 0.2 } else { -0.2 };
             (m.left[k], m.right[k]) = (gain * (1.0 + lean), gain * (1.0 - lean));
         }
-        // A larger one has a flatter hill, and less above it.
+        // A larger one has a flatter hill, and less above it, though it is not as much
+        // larger there as its air and its plates are.
         self.shape[0].high_pass(CROSS / size, rate);
-        self.shape[1].hill(HILL.0 * size.powf(-0.75), HILL.1, HILL.2 / size, rate);
-        self.shape[2].low_pass(TOP * size.powf(-0.9), rate);
-        self.loud = PLATES * size.powf(0.35);
+        self.shape[1].hill(
+            HILL.0 * size.powf(-0.6),
+            HILL.1,
+            HILL.2 * size.powf(-0.4),
+            rate,
+        );
+        self.shape[2].low_pass(TOP * size.powf(-0.5), rate);
+        self.loud = PLATES * size.powf(0.7);
         if self.peak == 0.0 {
             self.lengthen();
         }

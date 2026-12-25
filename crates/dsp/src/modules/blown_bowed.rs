@@ -1013,7 +1013,9 @@ impl Core {
             let gone = |t60: f32| kit::exp2(-PER_E * self.age / (t60 * slow));
             swell += 0.5 * hard * gone(0.12);
             let loud = self.env * self.env.sqrt();
-            scratch = 0.7 * hard * gone(0.022) / loud.max(0.1);
+            // (Against the deep notes of the larger ones it would be all there is of a
+            // short one above 1 kHz.)
+            scratch = 0.7 / s.size.max(0.5) * hard * gone(0.022) / loud.max(0.1);
         }
         self.direct.aim((air + scratch) * self.around, each, fresh);
         let loud = if p < 0.6 {
@@ -1049,7 +1051,9 @@ impl Core {
         let bright = kit::exp2((c.brightness - 0.5) * 3.0 + near) / s.size.sqrt();
         let least = if bowed(self.model) { 3.0 } else { 2.0 };
         let loss_hz = v.loss_hz * bright * (0.3 + 1.1 * p) + least * hz;
-        let tone_hz = (v.open.0 + v.open.1 * p * p) * bright + 1.5 * hz;
+        // High on a string a violin's corner is as round as the string is short.
+        let own = if self.model == VIOLIN { 3.0 } else { 1.5 };
+        let tone_hz = (v.open.0 + v.open.1 * p * p) * bright + own * hz;
         let (drive, shape, offset, scale) = match self.model {
             REED => {
                 let drive = 0.5 + 0.02 * p + 0.38 * p * p;

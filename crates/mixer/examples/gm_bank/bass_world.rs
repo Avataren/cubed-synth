@@ -519,7 +519,7 @@ fn blown(bank: &mut Bank) {
     let sway = (&hand, PortId::AudioOutput0);
     p.connect(sway, (&pitch, PortId::DetuneMod), By::Add, 0.35, 0);
     p.connect(sway, (&bow, ParamMod1), By::Add, 0.09, 0);
-    p.knob(knob::WHEEL, &hand, ParamMod1, By::Add, 0.5);
+    p.knob(knob::WHEEL, &hand, ParamMod1, By::Add, 0.8);
     slide(&mut p, -0.35, 0.05);
     p.out(&bow, 1.0);
     let fiddle = bank.patch(p);
