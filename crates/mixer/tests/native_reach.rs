@@ -52,7 +52,8 @@ fn start() -> NativeSong {
         &mut song,
         1,
         2,
-        &[(0, "C-3", 4, "", ""), (4, "D-3", 0, "", "")],
+        // (One drum: each sound of a kit is an engine of its own.)
+        &[(0, "C-3", 4, "", ""), (4, "C-3", 0, "", "")],
     );
     put(&mut song, 0, 3, clip(3, &[(0, 480, 60, 100)]));
     song
