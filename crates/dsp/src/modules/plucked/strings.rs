@@ -358,7 +358,7 @@ impl Strings {
             let k = (n + 1) as f32;
             let shape = sin_cycle(0.5 * k * stroke.position);
             let soft = 1.0 / (1.0 + (k * blunt * 2.2).powi(2));
-            let through = if k as usize % make.harmonic == 0 {
+            let through = if (n + 1) % make.harmonic == 0 {
                 1.0
             } else {
                 0.25

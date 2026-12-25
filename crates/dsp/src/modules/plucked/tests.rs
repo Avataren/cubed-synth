@@ -1,4 +1,6 @@
+use super::bank::{Chunk, Drives, Edge, Lanes, GRID, TOUCHED, WIDE};
 use super::*;
+use crate::modules::kit::{exp2, Rng};
 
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
 use crate::modules::{ModuleNode, VoiceNode};

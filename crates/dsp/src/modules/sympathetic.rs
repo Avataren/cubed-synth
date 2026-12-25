@@ -229,7 +229,7 @@ impl Sympathetic {
                     0.0
                 };
                 // By turns to either side, the lowest near the middle.
-                let side = if j % 2 == 0 { 1.0 } else { -1.0 };
+                let side = if j % 2 == 1 { -1.0 } else { 1.0 };
                 stands[lane] = side * (0.25 + 0.75 * ((j / 2 * 5) % 8) as f32 / 7.0);
             }
             four.part = Lanes::from_array(part);

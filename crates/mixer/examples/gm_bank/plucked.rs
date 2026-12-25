@@ -73,15 +73,15 @@ fn guitars(bank: &mut Bank) {
     let nylon = strung(
         "plucked_nylon",
         json!({"body_type": "Guitar", "hardness": 0.52, "position": 0.24, "damping": 0.27,
-            "decay": 9.0, "decay_key": 0.9, "load": 0.15, "knock": 0.8, "body": 0.38,
+            "decay": 10.0, "decay_key": 0.75, "load": 0.15, "knock": 0.8, "body": 0.38,
             "noise": 0.45, "angle": 0.6, "stiffness": 0.4, "release": 0.12, "tension": 0.1}),
     );
     let nylon = bank.patch(nylon.0);
     // A plectrum on steel: brighter, longer, with a click.
     let steel = strung(
         "plucked_steel",
-        json!({"body_type": "Flat-top", "hardness": 0.95, "position": 0.22, "damping": 0.18,
-            "decay": 6.5, "decay_key": 0.45, "load": 0.5, "knock": 0.45, "body": 0.7,
+        json!({"body_type": "Flat-top", "hardness": 0.95, "position": 0.22, "damping": 0.12,
+            "decay": 10.0, "decay_key": 0.45, "load": 0.4, "knock": 0.45, "body": 0.7,
             "body_size": 0.85, "noise": 0.6, "angle": 0.35, "stiffness": 0.26, "release": 0.1,
             "tension": 0.15}),
     );
@@ -91,7 +91,7 @@ fn guitars(bank: &mut Bank) {
             "vibrato": {"wheel": 0.6}})
     };
     bank.program(guitar(24, &nylon, 1.0));
-    bank.program(guitar(25, &steel, 1.63));
+    bank.program(guitar(25, &steel, 1.6));
     let other = |program: Value, gs: u8, gm2: u8, name: &str, set: Value| {
         with(
             program,
@@ -166,14 +166,14 @@ fn world(bank: &mut Bank) {
     };
     // The string lies on a bridge as wide as a finger and all but flat, and lifts off it the
     // more the harder it is struck.
-    let settings = json!({"body_type": "Gourd", "vel_level": 0.9, "hardness": 0.8,
+    let settings = json!({"body_type": "Gourd", "vel_level": 0.9, "hardness": 0.95,
         "position": 0.16, "damping": 0.05, "decay": 24.0, "decay_key": 0.5, "load": 0.18,
         "buzz": 0.45, "gap": -0.02, "buzz_at": 0.014, "knock": 0.2, "body": 0.6, "noise": 0.16,
         "angle": 0.2, "stiffness": 0.4, "release": 2.5, "release_noise": 0.0,
         "tension": 0.15});
     let (p, _) = strung("plucked_sitar", settings);
     let sitar = bank.patch(p);
-    bank.program(on(104, &sitar, json!({"dynamics": 0, "gain": 1.6})));
+    bank.program(on(104, &sitar, json!({"dynamics": 0, "gain": 1.45})));
 
     // A skin instead of wood: loud, bright and soon over.
     let settings = json!({"body_type": "Banjo", "hardness": 0.72, "position": 0.15,
@@ -340,8 +340,8 @@ fn boards(bank: &mut Bank) {
     more(bank, 15, 1, "Santoor", p, hand);
 
     // Gut over a hollow box: the fingertip lets go, and the strings beside it answer.
-    let settings = json!({"body_type": "Harp", "hardness": 0.36, "position": 0.33,
-        "damping": 0.12, "decay": 14.0, "decay_key": 0.85, "load": 0.12, "knock": 0.35,
+    let settings = json!({"body_type": "Harp", "hardness": 0.44, "position": 0.28,
+        "damping": 0.25, "decay": 12.0, "decay_key": 0.85, "load": 0.22, "knock": 0.7,
         "body": 0.55, "noise": 0.1, "angle": 0.8, "stiffness": 0.25, "release": 2.5,
         "release_noise": 0.0, "tension": 0.05, "width": 0.7});
     let (mut p, _) = strung("plucked_harp", settings);

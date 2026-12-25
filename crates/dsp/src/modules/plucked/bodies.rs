@@ -77,8 +77,8 @@ const FLAT_TOP: Kind = Kind {
     q: 30.0,
     loud: 0.78,
     moves: 0.3,
-    hill: (3000.0, 1.3, 5.0),
-    top: (5200.0, 5.0),
+    hill: (3300.0, 1.4, 6.0),
+    top: (6000.0, 4.5),
 };
 
 /// A round back of thin ribs, a flat top without much air under it: lute, oud, mandolin.
