@@ -57,6 +57,7 @@ mod ring_mod;
 mod rotary;
 mod rotor;
 mod shaker;
+mod section;
 mod shaper;
 mod space;
 mod spectral_pad;
@@ -65,6 +66,7 @@ mod stereo_width;
 mod string;
 mod tape_delay;
 mod va_oscillator;
+mod wood;
 mod zdf_filter;
 
 use std::any::Any;
@@ -102,6 +104,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<metal::Metal>(),
     Module::voice::<hand_drum::HandDrum>(),
     Module::voice::<shaker::Shaker>(),
+    Module::voice::<section::Section>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
