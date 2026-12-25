@@ -55,6 +55,7 @@ mod particles;
 mod percussion;
 mod performance;
 mod piano;
+mod plucked;
 mod ring_mod;
 mod rotary;
 mod rotor;
@@ -67,6 +68,7 @@ mod spectral_pad;
 mod stages;
 mod stereo_width;
 mod string;
+mod sympathetic;
 mod tape_delay;
 mod va_oscillator;
 mod wood;
@@ -111,6 +113,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<section::Section>(),
     Module::voice::<piano::Piano>(),
     Module::voice::<fretted::Fretted>(),
+    Module::voice::<plucked::Plucked>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
@@ -123,6 +126,7 @@ pub const EFFECT_MODULES: &[Module] = &[
     Module::effect::<space::Space>(),
     Module::effect::<motion::Motion>(),
     Module::effect::<tape_delay::TapeDelay>(),
+    Module::effect::<sympathetic::Sympathetic>(),
 ];
 
 /// The key of the modules' states in `synthState`.

@@ -34,38 +34,6 @@ fn tone(p: &mut Patch, cutoff: f32, octaves: f32, settings: Value) -> Node {
     tone
 }
 
-/// A plucked string that is all of its sound. `damping` and `hardness` are the
-/// hardest stroke's: a softer one is made by the flesh of the finger and leaves the
-/// highs out sooner. Controller 74 makes it duller or keener.
-fn plucked_string(p: &mut Patch, damping: f32, hardness: f32, settings: Value) -> Node {
-    let base = json!({
-        "vel_level": 0.0, "vel_hardness": 0.9, "damping": damping + 0.2,
-        "hardness": hardness - 0.15,
-    });
-    let string = p.add("string", "String", with(base, settings));
-    let velocity = p.velocity();
-    p.wire(&velocity, &string, ParamMod2, By::Add, -0.2);
-    p.knob_down(knob::BRIGHTNESS, &string, ParamMod2, By::Add, 0.3);
-    p.knob(knob::BRIGHTNESS, &string, ParamMod3, By::Add, 0.3);
-    string
-}
-
-/// The treble of a string once more beside it. Controller 74 takes it away or doubles
-/// it: a string that is plucked as hard as it can be has nothing left to open. A soft
-/// stroke has little of it.
-fn treble(p: &mut Patch, string: &Node, corner: f32, amount: f32) {
-    let high = p.add(
-        "zdf_filter",
-        "Treble",
-        json!({"model": "Clean 12 dB", "mode": "High", "cutoff": corner}),
-    );
-    let velocity = p.velocity();
-    p.wire(&velocity, &high, GainMod, By::Times, 1.2);
-    p.knob(knob::BRIGHTNESS, &high, GainMod, By::Times, 2.0);
-    p.mono(string, &high, 1.0);
-    p.out_mono(&high, amount);
-}
-
 /// No finger lands on quite the same place twice.
 fn human(p: &mut Patch, string: &Node) {
     let hand = p.add("performance", "Hand", json!({}));
@@ -246,93 +214,6 @@ fn plucked(bank: &mut Bank) {
             more,
         )
     };
-
-    let mut p = Patch::new("sitar");
-    // The string all but lies on its flat bridge: a soft stroke only touches it, a
-    // hard one opens the whole buzz. So the level is made in there too.
-    let string = plucked_string(
-        &mut p,
-        0.05,
-        0.6,
-        json!({
-            "position": 0.085, "decay": 16.0, "coupling": 0.05, "buzz": 0.35, "clearance": 0.02,
-            "stiffness": 0.18, "body": 0.3, "body_size": 0.9, "tension": 0.0, "release": 2.5,
-            "vel_level": 1.0,
-        }),
-    );
-    // The strings under the frets, which nobody plucks: they take up what the
-    // melody string gives the bridge and ring on.
-    let under = p.add(
-        "string",
-        "Sympathetic",
-        json!({
-            "exciter": "Input", "strings": 4, "spread": 9.0, "decay": 4.0, "damping": 0.6,
-            "release": 4.0, "body": 0.0, "width": 1.0, "detune_oct": 1, "tension": 0.0,
-            "stiffness": 0.0,
-        }),
-    );
-    p.mono(&string, &under, 0.1);
-    treble(&mut p, &string, 4000.0, 0.7);
-    p.out(&string, 1.0);
-    p.out(&under, 0.5);
-    let sitar = bank.patch(p);
-    bank.program(on(104, &sitar, json!({"gain": 1.22, "dynamics": 0})));
-
-    let mut p = Patch::new("banjo");
-    let string = plucked_string(
-        &mut p,
-        0.05,
-        0.98,
-        json!({
-            "position": 0.14, "decay": 9.0, "coupling": 0.8, "body": 0.35, "body_size": 0.43,
-            "knock": 0.17, "noise": 0.13, "stiffness": 0.13, "release": 0.8,
-        }),
-    );
-    human(&mut p, &string);
-    treble(&mut p, &string, 3800.0, 0.9);
-    p.out(&string, 1.0);
-    let banjo = bank.patch(p);
-
-    let mut p = Patch::new("koto");
-    let string = plucked_string(
-        &mut p,
-        0.1,
-        0.8,
-        json!({
-            "position": 0.09, "decay": 10.0, "coupling": 0.85, "body": 0.55, "body_size": 1.15,
-            "knock": 0.1, "noise": 0.18, "stiffness": 0.26, "tension": 0.2, "release": 1.0,
-        }),
-    );
-    human(&mut p, &string);
-    p.out(&string, 1.0);
-    let koto = bank.patch(p);
-
-    let mut p = Patch::new("shamisen");
-    let string = plucked_string(
-        &mut p,
-        0.4,
-        0.97,
-        json!({
-            "position": 0.045, "decay": 8.0, "coupling": 0.22, "buzz": 0.05, "body": 0.12,
-            "body_size": 0.38, "knock": 0.42, "noise": 0.4, "stiffness": 0.28, "tension": 0.0,
-            "release": 0.4, "width": 0.0,
-        }),
-    );
-    human(&mut p, &string);
-    // The skin is small: it speaks from its own pitch up and hardly below it.
-    let skin = p.add(
-        "zdf_filter",
-        "Skin",
-        json!({"model": "Clean 12 dB", "mode": "High", "cutoff": 560.0, "resonance": 0.45}),
-    );
-    treble(&mut p, &string, 2200.0, 1.1);
-    p.mono(&string, &skin, 1.0);
-    p.out_mono(&skin, 1.0);
-    let shamisen = bank.patch(p);
-
-    bank.program(on(105, &banjo, json!({"gain": 1.35})));
-    bank.program(on(106, &shamisen, json!({"gain": 1.45})));
-    bank.program(on(107, &koto, json!({"gain": 1.4})));
 
     let mut p = Patch::new("kalimba");
     let tongue = p.add(

@@ -15,16 +15,6 @@ fn by_hertz(p: &mut Patch, to: &Node, port: PortId, by: By, amount: f32) {
     p.connect((&pitch, PortId::GlobalFrequency), (to, port), by, amount, 0);
 }
 
-/// A string sounds from its first sample; what it drives, a board or a box, takes
-/// `attack` seconds to answer.
-fn swell(p: &mut Patch, string: &Node, attack: f32) {
-    let settings = json!({
-        "attack": attack, "decay": 0.0, "sustain": 1.0, "release": 10.0,
-    });
-    let swell = p.add("envelope", "Swell", settings);
-    p.wire(&swell, string, PortId::GainMod, By::Times, 1.0);
-}
-
 /// Tines or an FM chip: up to six operators by their settings.
 fn electric_piano(name: &str, operators: &Value) -> Patch {
     let mut p = Patch::new(name);
@@ -152,37 +142,6 @@ fn vibraphone() -> Patch {
     p
 }
 
-/// Courses of three strings, two light wooden hammers and no dampers.
-fn dulcimer() -> Patch {
-    let mut p = Patch::new("dulcimer");
-    let string = p.add(
-        "string",
-        "String",
-        json!({
-            "exciter": "Strike", "position": 0.09, "hardness": 0.35, "vel_hardness": 0.6,
-            "vel_level": 0.0, "stiffness": 0.3, "strings": 3, "spread": 2.0,
-            "coupling": 0.25, "decay": 5.5, "decay_key": 0.25, "damping": 0.22,
-            "release": 1.3, "knock": 0.15, "body": 0.1, "body_size": 0.62, "noise": 0.0,
-            "width": 0.8, "gain": 0.5,
-        }),
-    );
-    let velocity = p.velocity();
-    p.wire(&velocity, &string, PortId::ParamMod3, By::Add, 0.35);
-    p.knob(knob::BRIGHTNESS, &string, PortId::ParamMod3, By::Add, 0.5);
-    p.knob_down(knob::BRIGHTNESS, &string, PortId::ParamMod2, By::Times, 2.0);
-    by_hertz(&mut p, &string, PortId::GainMod, By::Swing, -1.6e-4);
-    swell(&mut p, &string, 0.004);
-    p.out(&string, 1.0);
-    p.add(
-        "equalizer",
-        "Box",
-        json!({
-            "mid2_freq": 3800.0, "mid2_gain": 7.0, "high_freq": 5500.0, "high_gain": 3.0,
-        }),
-    );
-    p
-}
-
 /// Programs in a row, their `set` written by node.
 pub fn programs(bank: &mut Bank, table: Value) {
     for mut program in table.as_array().expect("a list").iter().cloned() {
@@ -202,12 +161,10 @@ pub fn add(bank: &mut Bank) {
     bars(bank);
     let clavinet = bank.patch(clavinet());
     let vibraphone = bank.patch(vibraphone());
-    let dulcimer = bank.patch(dulcimer());
     let table = json!([
         {"program": 7, "patch": clavinet, "polyphony": 12, "gain": 1.1, "reverb": 0.7},
         {"program": 11, "patch": vibraphone, "polyphony": 10, "gain": 1.35,
             "vibrato": {"wheel": 0}},
-        {"program": 15, "patch": dulcimer, "polyphony": 12, "gain": 1.7},
     ]);
     programs(bank, table);
 }

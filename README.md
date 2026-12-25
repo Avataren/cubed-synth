@@ -202,6 +202,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
+| `plucked` | plucked and hammered strings by their partials: finger, pick, hammer or the wind; one to four strings on a bridge that gives way; guitar, lute, banjo, shamisen, gourd, plank, cone or harp as the body; a curved bridge that the string grazes, as a sitar's and a tanpura's |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
@@ -232,6 +233,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `motion` | chorus, string ensemble, dimension, flanger, phaser; the dry sound is not touched |
 | `tape_delay` | an echo on tape, with its wow, its saturation and its pitch as the time changes, or a digital one |
 | `rotary` | a rotary speaker: horn and drum at their own speeds, amplifier, microphones |
+| `sympathetic` | up to sixteen free strings that ring with what is played, tuned to a chord, a scale, a guitar's open strings or a sitar's taraf, with a buzz if one likes |
 | `amp` | a guitar or bass amplifier and its cabinet, for a whole instrument |
 | `equalizer` | four bands and two cuts with the curves of analogue circuits at every sample rate |
 | `stereo_width` | width by mid and side, the bass in the middle |
@@ -1230,7 +1232,7 @@ one MIDI port has sixteen channels here: what plays on a second port moves to ch
 
 ### The bank of the crate
 
-`MidiBank::general_midi()` has all 128 programs, 74 of the variations of GS and GM2 and 164 drums in nine kits (Standard, Room, Power, Electronic,
+`MidiBank::general_midi()` has all 128 programs, 88 variations (those of GS and GM2, and lutes, harps and zithers that these do not know) and 166 drums in nine kits (Standard, Room, Power, Electronic,
 Analog, Dance, Jazz, Brush, Orchestra), all synthesised: there is not a sample in it.
 It is written by a program, one module for each group of instruments (`crates/mixer/examples/gm_bank/`), and a test holds the file to it: change
 the source and run

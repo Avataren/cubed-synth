@@ -468,8 +468,8 @@ mod tests {
     fn every_preset_is_a_patch_that_says_the_same_as_the_list() {
         let all = presets(None);
         let of = |s| all.iter().filter(|p| p.source == s).count();
-        assert_eq!(of(PresetSource::GeneralMidi), 202);
-        assert_eq!(of(PresetSource::Kits), 9 + 164);
+        assert_eq!(of(PresetSource::GeneralMidi), 230);
+        assert_eq!(of(PresetSource::Kits), 9 + 166);
         assert_eq!(of(PresetSource::Game), 90);
         let mut ids: Vec<&str> = all.iter().map(|p| p.id.as_str()).collect();
         ids.sort();
@@ -577,7 +577,7 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(
                 std::hint::black_box(presets(None)).len(),
-                202 + 9 + 164 + 90
+                230 + 9 + 166 + 90
             );
         }
         let took = start.elapsed() / 100;
