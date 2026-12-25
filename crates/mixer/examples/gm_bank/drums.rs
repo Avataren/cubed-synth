@@ -13,6 +13,8 @@ use serde_json::{json, Map, Value};
 use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 
+#[path = "drums_hand.rs"]
+mod drums_hand;
 #[path = "drums_kits.rs"]
 mod drums_kits;
 
@@ -111,6 +113,37 @@ fn kettle() -> Patch {
     p
 }
 
+/// A skin under a hand (or a light stick).
+fn hand() -> Patch {
+    let mut p = Patch::new("drum_hand");
+    let skin = p.add("hand_drum", "Skin", json!({"velocity": 0.0, "gain": 1.0}));
+    p.knob(knob::BRIGHTNESS, &skin, PortId::ParamMod2, By::Add, TILT);
+    p.out(&skin, 1.0);
+    p
+}
+
+/// A piece of wood: claves, blocks, the stick across the rim. It rings at its `note`.
+fn wood() -> Patch {
+    let mut p = Patch::new("drum_wood");
+    let wood = p.add(
+        "modal",
+        "Wood",
+        json!({"model": "Wood block", "vel_level": 0.0}),
+    );
+    p.knob(knob::BRIGHTNESS, &wood, PortId::ParamMod4, By::Add, TILT);
+    p.out(&wood, 1.0);
+    p
+}
+
+/// Beads in a gourd, a stick on a comb, hands that clap.
+fn shaken() -> Patch {
+    let mut p = Patch::new("drum_shaken");
+    let beads = p.add("shaker", "Beads", json!({"velocity": 0.0, "gain": 1.0}));
+    p.knob(knob::BRIGHTNESS, &beads, PortId::ParamMod2, By::Add, TILT);
+    p.out(&beads, 1.0);
+    p
+}
+
 /// A drum as the text of its kit has it.
 #[derive(Clone)]
 struct Drum {
@@ -177,7 +210,9 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
         "Drum" | "Top" | "Stick" => "percussion",
         "Air" => "zdf_filter",
         "Bend" => "stages",
-        "Bell" => "modal",
+        "Bell" | "Wood" => "modal",
+        "Skin" => "hand_drum",
+        "Beads" => "shaker",
         _ => panic!("no drum has a node {node}"),
     };
     let spec = catalog::node_spec(kind).expect("a type of the catalogue");
@@ -193,6 +228,7 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
     let octaves = (param.max / param.min).log2();
     let half = |amount: f32| (0.5 * amount as f64 * octaves).exp2();
     let rest = match key {
+        "hardness" if node == "Skin" => value - 0.5 * TILT as f64,
         "noise_color" | "metal_color" => value / half(BRIGHT),
         "cutoff" => value / half(OPEN + 2.0 * HARD),
         "brightness" => value - 0.5 * TILT as f64,
@@ -206,14 +242,25 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
 }
 
 pub fn add(bank: &mut Bank) {
-    for patch in [one(), pair(), two(), slide(), kettle()] {
+    for patch in [
+        one(),
+        pair(),
+        two(),
+        slide(),
+        kettle(),
+        hand(),
+        wood(),
+        shaken(),
+    ] {
         bank.patch(patch);
     }
     let mut drums: Vec<Drum> = Vec::new();
     for (program, name, text) in drums_kits::KITS {
         let first = drums.len();
         let mut node = "";
-        for line in text.lines() {
+        let hand = drums_hand::KITS.iter().find(|(kit, _)| kit == program);
+        let hand = hand.map_or("", |(_, text)| text);
+        for line in text.lines().chain(hand.lines()) {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }

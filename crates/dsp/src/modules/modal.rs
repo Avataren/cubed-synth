@@ -93,6 +93,8 @@ const MODELS: &[&str] = &[
     "Plate",
     "Gong",
     "String",
+    "Claves",
+    "Cross stick",
 ];
 
 const MATERIALS: &[&str] = &[
@@ -386,6 +388,17 @@ fn bessel_zero(m: usize, n: usize) -> f64 {
     0.5 * (low + high)
 }
 
+/// The pitch of a skin's mode with `m` lines and `n` circles that stand still, in units of
+/// its own.
+pub(super) fn skin_zero(m: usize, n: usize) -> f64 {
+    bessel_zero(m, n)
+}
+
+/// How that mode moves at `place` (0 the middle, 1 the edge).
+pub(super) fn skin_shape(m: usize, n: usize, place: f64) -> f64 {
+    Shape::Skin(m, n).at(place, bessel_zero(m, n))
+}
+
 /// The `n`th mode of a free bar of even thickness, of its first: Euler's bar,
 /// near `(2n + 1)^2 / 9`.
 fn bar_ratio(n: usize) -> f32 {
@@ -590,6 +603,37 @@ fn build_models() -> Vec<Model> {
         mode(9.723, 0.25, 1.0, Bar(5)),
         mode(12.0, 0.2, 1.0, Bar(6)),
     ];
+    // Two bars, free at both ends, and never cut to the same length: the hand that is hollow
+    // under one of them holds up its lowest mode, the other is damped by the fist.
+    let claves = [
+        mode(1.0, 1.0, 1.0, Whole),
+        mode(0.922, 0.65, 2.2, Whole),
+        mode(1.17, 0.12, 1.3, Whole),
+        mode(2.54, 0.3, 1.6, Whole),
+        mode(2.756, 0.45, 1.3, Whole),
+        mode(4.98, 0.12, 1.5, Whole),
+        mode(5.404, 0.16, 1.3, Whole),
+    ];
+    // A stick laid on a drum and struck down on its rim: the skin gives one low thump (the
+    // note), the stick and the shell a crowd of short modes above it, none of them a pitch.
+    let cross_stick = [
+        mode(1.0, 1.0, 1.0, Whole),
+        mode(1.57, 0.4, 1.3, Whole),
+        mode(2.4, 0.3, 1.3, Whole),
+        mode(4.35, 0.4, 1.2, Whole),
+        mode(5.15, 0.65, 0.9, Whole),
+        mode(5.9, 0.45, 1.1, Whole),
+        mode(6.95, 0.5, 0.9, Whole),
+        mode(8.3, 0.45, 1.0, Whole),
+        mode(10.1, 0.45, 1.0, Whole),
+        mode(12.4, 0.42, 1.0, Whole),
+        mode(15.3, 0.42, 1.0, Whole),
+        mode(18.7, 0.4, 1.0, Whole),
+        mode(23.6, 0.36, 1.0, Whole),
+        mode(29.8, 0.3, 1.0, Whole),
+        mode(38.5, 0.24, 1.0, Whole),
+        mode(49.0, 0.16, 1.0, Whole),
+    ];
     // Two walls that swing together and against each other, a fifth apart.
     let cowbell = [
         mode(1.0, 1.0, 1.0, Rim(0)),
@@ -667,6 +711,8 @@ fn build_models() -> Vec<Model> {
         Model::new(&plate, loss(2.0, 1.5, 0.3), 0.3, 0.55, 0.9),
         Model::new(&gong, loss(0.65, 0.6, 0.15), 2.2, 0.8, 0.5),
         Model::new(&string, loss(0.9, 1.3, 0.25), 0.5, 0.75, 0.9),
+        Model::new(&claves, loss(4.0, 5.0, 1.5), 0.16, 0.5, 0.5),
+        Model::new(&cross_stick, loss(55.0, 12.0, 1.0), 0.16, 0.5, 0.8),
     ]
 }
 

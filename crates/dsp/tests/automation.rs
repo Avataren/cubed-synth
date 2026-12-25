@@ -355,6 +355,17 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 set(name, &[("model", model as f64)])
             })
             .collect(),
+        "hand_drum" => vec![set(
+            "slapped",
+            &[("press", 0.7), ("slap", 0.9), ("bend", 4.0), ("air", 0.8)],
+        )],
+        "shaker" => (1..3)
+            .map(|model| {
+                let name = ["", "comb", "hands"][model];
+                let set_to = [("model", model as f64), ("density", 90.0), ("hold", 0.3)];
+                set(name, &set_to)
+            })
+            .collect(),
         "rotor" => vec![set(
             "geared",
             &[("gear", 0.7), ("start", 0.3), ("stop", 0.3)],

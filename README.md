@@ -202,9 +202,11 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling; also a comb |
-| `modal` | bars, bells, bowls, drums, plates, blocks: 20 bodies in 7 materials, hit by a mallet or by whatever comes in |
+| `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
+| `hand_drum` | a skin under a hand: conga, bongo, surdo, timbale, with the place, the hardness, the slap and the palm that stays on it |
+| `shaker` | many small blows on one hollow thing: beads in a gourd, a stick over a comb, hands that clap |
 | `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load; the starter motor is a switch, off in a new node |
 | `nature` | a fire, rain, thunder, wind, the sea, a brook: beds whose bands swell each by itself, and snaps, drops, strikes and bubbles out of them |
 | `blast` | gunshots, explosions, near and far |
