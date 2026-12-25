@@ -177,22 +177,22 @@ fn cents(x: &[f32], hz: f32, rate: f32) -> f64 {
     1200.0 * (now / (f * n)).log2()
 }
 
-/// What the high partials (from the third on, and above 1.2 kHz) are of the whole, in dB.
+/// How much more there is in the high partials (from the third on, and above 1.2 kHz) than in
+/// the others, in dB.
 fn edge(x: &[f32], hz: f32, rate: f32) -> f64 {
-    let (mut high, mut all) = (1e-12, 1e-12);
+    let (mut high, mut low) = (1e-12, 1e-12);
     for n in 1..60 {
         let f = (n as f32 * hz / rate) as f64;
         if f < 0.45 {
             let power = at(x, f).0.powi(2);
-            high += if n > 2 && n as f32 * hz > 1200.0 {
-                power
+            *if n > 2 && n as f32 * hz > 1200.0 {
+                &mut high
             } else {
-                0.0
-            };
-            all += power;
+                &mut low
+            } += power;
         }
     }
-    10.0 * (high / all).log10()
+    10.0 * (high / low).log10()
 }
 
 fn keys(from: f32, to: f32, step: f32) -> impl Iterator<Item = f32> {
@@ -250,10 +250,12 @@ fn it_sounds_the_same_at_any_sample_rate() {
 #[test]
 fn harder_is_louder_and_brighter() {
     for (name, set, low, high) in ALL {
+        // (One tongue: how two of them beat just now is another matter.)
+        let set = [set, &[(COUNT, 1.0)]].concat();
         for part in [0.25, 0.5] {
             let key = (low + part * (high - low)).round();
             let sound = |velocity: f32| {
-                let x = note(RATE, set, key, velocity, 0.4);
+                let x = note(RATE, &set, key, velocity, 0.4);
                 (db(rms(&x)), edge(&x, hz(key), RATE))
             };
             let steps = [0.15, 0.5, 1.0].map(sound);

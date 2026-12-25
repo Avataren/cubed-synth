@@ -55,7 +55,7 @@ pub fn add(bank: &mut Bank, double: &str, growling: &str, free: &str) {
     // A reed on a pipe that nobody could build: 30 feet of it and more for the lowest keys.
     own(
         bank,
-        (70, 66),
+        (70, 65),
         "Foghorn",
         &long,
         (0.53, 0.4),
@@ -262,7 +262,7 @@ fn boxes(bank: &mut Bank, free: &str) {
         (22, 8),
         "Blues Harp",
         &harp,
-        (0.755, 1.03),
+        (0.795, 1.06),
         wah,
         json!({}),
     );

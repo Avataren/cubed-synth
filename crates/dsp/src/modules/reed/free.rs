@@ -239,7 +239,7 @@ impl Free {
             let round = round + 0.8 * small;
             // No edge may be steeper than the samples can follow.
             soft[k] = round.max(7.0 * to[k] * turn);
-            rest[k] = -0.12 + 0.13 * self.set[k] - 0.75 * small;
+            rest[k] = -0.12 + 0.09 * self.set[k] - 0.75 * small;
             // The box is tuned above its reeds, a large one sits in a larger chamber: what gets
             // out falls on both sides of that.
             let chamber = exp2(0.4 * log2(hz * (1.0 / 440.0)) + 1.8 * (breath - 0.6));
@@ -254,7 +254,7 @@ impl Free {
         self.step = [f32x4::from_array(cos), f32x4::from_array(sin)];
         self.soft = four(|k| 1.0 / soft[k]);
         self.rest = f32x4::from_array(rest);
-        self.slot = four(|k| 0.62 + 0.35 * self.deep[k]);
+        self.slot = four(|k| 0.62 + 0.16 * self.deep[k]);
         let k = 1.25 + 0.5 * (0.5 - now.lip);
         self.k = f32x4::splat(k);
         self.g = f32x4::from_array(g);

@@ -73,10 +73,10 @@ fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
     };
     program(
         bank,
-        sings(entry_of(68, double, (1.16, 0.85)), 10.0),
-        json!({"throat": 0.17, "holes": 1330, "bell": 0.8, "facing": 0.8, "strength": 0.75,
-            "lip": 0.25, "breath": 0.7, "velocity": 0.95, "lowest": 58, "register": 74,
-            "attack": 0.025, "release": 0.12, "air": 0.018, "chamber": 0.8}),
+        sings(entry_of(68, double, (1.06, 0.96)), 10.0),
+        json!({"throat": 0.17, "holes": 1450, "bell": 0.8, "facing": 0.95, "strength": 0.75,
+            "lip": 0.25, "breath": 0.73, "velocity": 0.8, "lowest": 58, "register": 74,
+            "attack": 0.025, "release": 0.12, "air": 0.018, "chamber": 0.65}),
     );
     program(
         bank,
@@ -87,15 +87,15 @@ fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
     );
     program(
         bank,
-        sings(entry_of(70, double, (0.695, 0.59)), 6.0),
+        sings(entry_of(70, double, (0.705, 0.75)), 6.0),
         json!({"throat": 0.25, "holes": 680, "bell": 0.26, "facing": 0.9, "strength": 0.12,
-            "lip": 0.3, "breath": 0.8, "velocity": 0.85, "lowest": 34, "register": 53,
+            "lip": 0.3, "breath": 0.8, "velocity": 0.7, "lowest": 34, "register": 53,
             "attack": 0.025, "release": 0.12, "air": 0.02, "chamber": 0.7}),
     );
-    let clarinet = json!({"bore": 0.0, "holes": 2350, "bell": 0.76, "facing": 0.42, "strength": 0.33,
-        "lip": 0.8, "breath": 0.88, "velocity": 0.85, "lowest": 50, "register": 70,
+    let clarinet = json!({"bore": 0.0, "holes": 2350, "bell": 0.76, "facing": 0.5, "strength": 0.33,
+        "lip": 0.8, "breath": 0.88, "velocity": 0.6, "lowest": 50, "register": 70,
         "attack": 0.025, "release": 0.1, "air": 0.014, "throat": 0.26, "chamber": 0.6});
-    program(bank, entry_of(71, single, (0.536, 0.45)), clarinet);
+    program(bank, entry_of(71, single, (0.547, 0.7)), clarinet);
     let mut bass = entry_of(71, single, (0.669, 0.92));
     bass["bank"] = json!(8);
     bass["also"] = json!([[121, 1]]);
@@ -117,10 +117,10 @@ fn saxophones(bank: &mut Bank, patch: &str) {
     };
     program(
         bank,
-        sax(64, (0.645, 0.37), 12.0),
-        json!({"throat": 0.85, "holes": 1300, "bell": 0.95, "facing": 0.95, "strength": 0.36,
-            "lip": 0.7, "breath": 0.82, "velocity": 0.85, "lowest": 56, "register": 75,
-            "attack": 0.025, "release": 0.1, "air": 0.02, "chamber": 0.28}),
+        sax(64, (0.587, 0.37), 12.0),
+        json!({"throat": 0.85, "holes": 1900, "bell": 0.95, "facing": 0.8, "strength": 0.36,
+            "lip": 0.7, "breath": 0.88, "velocity": 0.85, "lowest": 56, "register": 75,
+            "attack": 0.025, "release": 0.1, "air": 0.02, "chamber": 0.14}),
     );
     program(
         bank,
@@ -154,7 +154,7 @@ fn squeezed(bank: &mut Bank, patch: &str) {
     };
     program(
         bank,
-        free(21, (0.973, 0.7)),
+        free(21, (0.969, 0.7)),
         json!({"ranks": 3, "beating": 13, "stops": "Unison", "holes": 2900, "lip": 0.25,
             "strength": 0.3, "breath": 0.65, "velocity": 0.6, "attack": 0.008, "release": 0.07,
             "width": 0.6, "tongue": 0.8}),
@@ -162,17 +162,17 @@ fn squeezed(bank: &mut Bank, patch: &str) {
     // The reeds of a bandoneon do not beat: one of each pair is an octave above the other.
     program(
         bank,
-        free(23, (0.909, 0.61)),
+        free(23, (0.92, 0.62)),
         json!({"ranks": 2, "beating": 1.5, "stops": "Unison and octave", "holes": 3200,
             "lip": 0.3, "strength": 0.4, "breath": 0.75, "velocity": 0.7, "attack": 0.005,
             "tongue": 1.0, "release": 0.05, "width": 0.3}),
     );
-    let mut harp = free(22, (1.09, 0.98));
+    let mut harp = free(22, (1.271, 0.98));
     harp["vibrato"] = json!({"depth": 6, "delay": 0.5, "rate": 5.2, "wheel": 0.7});
     program(
         bank,
         harp,
-        json!({"ranks": 1, "holes": 2300, "lip": 0.4, "strength": 0.8, "breath": 0.7,
+        json!({"ranks": 1, "holes": 2300, "lip": 0.12, "strength": 1.0, "breath": 0.62,
             "velocity": 0.7, "attack": 0.01, "release": 0.06, "air": 0.05, "sink": 0.4, "tongue": 0.7}),
     );
 }
