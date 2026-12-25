@@ -56,46 +56,69 @@ fn pipe() -> Patch {
     p.knob(knob::BRIGHTNESS, &jet, ParamMod2, By::Times, 2.0);
     p.knob(knob::BREATH, &jet, ParamMod1, By::Add, 0.25);
     p.out_mono(&jet, 1.0);
+    // The hiss at the lips is not what is heard some steps away.
+    p.add("equalizer", "", json!({"high_cut": 7500.0}));
     p
 }
 
-/// Air in a cavity with one small hole, which has one resonance and no others: a
-/// bottle, or a mouth that whistles. The hiss of the breath pushes a filter that is on
-/// the brink of singing, so the tone flickers as the breath does.
+/// Air in a cavity with one small hole, which has one resonance and no others: a mouth
+/// that whistles. The tone is nearly a sine, with a trace of the
+/// twelfth while it is blown on; the breath is heard around the note and, darker than
+/// it is at the lips, beside it.
 fn cavity() -> Patch {
     let mut p = Patch::new("cavity");
     let player = player(&mut p);
+    let velocity = p.velocity();
+    let swell = p.add(
+        "envelope",
+        "Swell",
+        json!({"attack": 0.045, "attackCurve": -2.0, "decay": 0.1, "sustain": 1.0, "release": 0.12}),
+    );
+    let tone = p.add(
+        "oscillator",
+        "Tone",
+        json!({"waveform": "Sine", "gain": 0.5}),
+    );
+    p.wire(&swell, &tone, GainMod, By::Times, 1.0);
+    p.wire(&player, &tone, GainMod, By::Swing, 0.12);
+    p.out(&tone, 1.0);
     let puff = p.add(
         "envelope",
         "Puff",
-        json!({"attack": 0.01, "decay": 0.12, "sustain": 0.3, "release": 0.08}),
+        json!({"attack": 0.008, "decay": 0.11, "sustain": 0.2, "release": 0.08}),
     );
-    let hiss = p.add(
+    let twelfth = p.add(
+        "oscillator",
+        "Twelfth",
+        json!({"waveform": "Sine", "gain": 0.05, "detune_oct": 1, "detune_semi": 7, "detune_cents": 2.0}),
+    );
+    p.wire(&puff, &twelfth, GainMod, By::Times, 1.0);
+    p.out(&twelfth, 1.0);
+    let breath = p.add(
         "noise",
-        "Hiss",
-        json!({"is_enabled": true, "noiseType": "White", "gain": 0.3, "cutoff": 0.65}),
+        "Breath",
+        json!({"is_enabled": true, "noiseType": "White", "gain": 0.45}),
     );
-    p.wire(&puff, &hiss, GainMod, By::Times, 1.0);
-    let velocity = p.velocity();
-    p.wire(&velocity, &hiss, GainMod, By::Times, 1.0);
-    // An octave either way.
-    p.knob(knob::BRIGHTNESS, &hiss, CutoffMod, By::Add, 0.2);
-    p.out(&hiss, 1.2);
+    p.wire(&puff, &breath, GainMod, By::Times, 1.0);
+    p.wire(&velocity, &breath, GainMod, By::Times, 1.0);
     let cavity = p.add(
         "zdf_filter",
         "Cavity",
-        json!({"model": "Clean 12 dB", "mode": "Band", "cutoff": 220.0, "resonance": 1.0,
-            "key_track": 1.0}),
+        json!({"model": "Clean 12 dB", "mode": "Band", "cutoff": 220.0, "resonance": 0.85,
+            "key_track": 1.0, "gain": 0.5}),
     );
-    p.mono(&hiss, &cavity, 0.6);
-    let tone = p.add(
-        "envelope",
-        "Tone",
-        json!({"attack": 0.06, "attackCurve": -3.0, "decay": 0.1, "sustain": 1.0, "release": 0.12}),
+    p.mono(&breath, &cavity, 1.0);
+    p.out_mono(&cavity, 1.0);
+    let lips = p.add(
+        "zdf_filter",
+        "Lips",
+        json!({"model": "Clean 12 dB", "mode": "Low", "cutoff": 1500.0, "resonance": 0.0,
+            "key_track": 0.4, "gain": 0.3}),
     );
-    p.wire(&tone, &cavity, GainMod, By::Times, 1.0);
-    p.wire(&player, &cavity, GainMod, By::Swing, 0.3);
-    p.out_mono(&cavity, 0.5);
+    p.mono(&breath, &lips, 1.0);
+    // An octave either way.
+    p.knob(knob::BRIGHTNESS, &lips, CutoffMod, By::Add, 0.2);
+    p.out_mono(&lips, 1.0);
     let mixer = p.mixer();
     p.knob(knob::BREATH, &mixer, GainMod, By::Swing, 0.4);
     p
@@ -186,16 +209,23 @@ fn pipes(bank: &mut Bank) {
             ["Player", "depth", 0.15],
         ]),
     );
+    // A bottle is closed at the end as well, and is blown softer.
     program(
         76,
-        &hollow,
-        0.64,
+        &plain,
+        0.36,
         json!([
-            ["Player", "depth", 0.0],
-            ["Puff", "sustain", 0.35],
-            ["Hiss", "gain", 0.55],
-            ["Hiss", "cutoff", 0.5],
-            ["Tone", "attack", 0.1],
+            ["Jet", "size", 1.0],
+            ["Jet", "pressure", 0.58],
+            ["Jet", "position", 0.0],
+            ["Jet", "brightness", 0.6],
+            ["Jet", "noise", 0.08],
+            ["Jet", "bite", 0.35],
+            ["Jet", "attack", 0.08],
+            ["Jet", "release", 0.12],
+            ["Puff", "gain", 0.25],
+            ["Puff", "time2", 0.09],
+            ["Player", "depth", 0.15],
         ]),
     );
     // Blown hard and unevenly, with a slow, wide vibrato from the shaken head.
@@ -224,12 +254,13 @@ fn pipes(bank: &mut Bank) {
     program(
         78,
         &hollow,
-        0.64,
+        0.364,
         json!([
             ["Player", "depth", 0.7],
             ["Player", "rate", 5.6],
-            ["Hiss", "gain", 0.08],
-            ["Hiss", "cutoff", 0.6],
+            ["Twelfth", "gain", 0.004],
+            ["Breath", "gain", 0.05],
+            ["Lips", "gain", 0.1],
         ]),
     );
     program(

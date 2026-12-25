@@ -115,38 +115,55 @@ fn variation(mut program: Value, name: &str, gs: u8, gm2: u8) -> Value {
 }
 
 /// Pizzicato, three players a note and stopped by the finger, and the harp, which is
-/// plucked near the middle with the flesh of the finger and left to ring.
+/// plucked a third of the way along, firmly, and left to ring: a sampled one that is
+/// nearly a sine is no example for it, a tune on that sounds muffled.
 fn plucked(bank: &mut Bank) {
     let pizzicato = json!({"position": 0.45, "hardness": 0.7, "vel_hardness": 0.8, "vel_level": 0.0,
         "damping": 0.42, "decay": 3.0, "decay_key": 0.49, "strings": 3, "spread": 9.0,
         "stiffness": 0.05, "body": 0.7, "body_size": 1.1, "knock": 0.12, "release": 0.4, "width": 0.7});
-    let patch = bank.patch(string("strings_pizzicato", pizzicato));
+    // The lower a note, the darker: the thick strings of the basses hardly speak above
+    // their first dozen partials.
+    let (mut p, plucked) = strung("strings_pizzicato", pizzicato);
+    let bodies = p.add(
+        "zdf_filter",
+        "Bodies",
+        json!({"model": "Clean 12 dB", "cutoff": 5200.0, "key_track": 0.95}),
+    );
+    p.pair(&plucked, &bodies, 1.0);
+    p.out(&bodies, 1.0);
+    let patch = bank.patch(p);
     bank.program(
         json!({"program": 45, "patch": patch, "gain": 1.85, "polyphony": 10, "reverb": 1.2,
         "chorus": 0.5}),
     );
-    let harp = json!({"position": 0.42, "hardness": 0.36, "vel_hardness": 0.8, "vel_level": 0.0,
-        "damping": 0.83, "decay": 6.5, "decay_key": 0.45, "strings": 1, "stiffness": 0.1,
-        "body": 0.3, "body_size": 1.2, "knock": 0.08, "release": 8.0, "width": 1.0});
+    let harp = json!({"position": 0.31, "hardness": 0.67, "vel_hardness": 0.8, "vel_level": 0.0,
+        "damping": 0.45, "decay": 8.75, "decay_key": 0.4, "strings": 1, "stiffness": 0.08,
+        "noise": 0.3, "body": 0.5, "body_size": 1.02, "knock": 0.17, "release": 8.0, "width": 1.0});
     let mut p = string("strings_harp", harp);
     // Its narrow board gives the low strings little of their fundamental.
     p.add("equalizer", "", json!({"low_cut": 125.0}));
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 46, "patch": patch, "gain": 1.4, "polyphony": 16, "reverb": 1.2,
+        json!({"program": 46, "patch": patch, "gain": 1.32, "polyphony": 16, "reverb": 1.2,
         "chorus": 0.5}),
     );
 }
 
 /// A string under a finger, which plucks nearer to its tip the harder it plays.
 fn string(name: &str, settings: Value) -> Patch {
+    let (mut p, string) = strung(name, settings);
+    p.out(&string, 1.0);
+    p
+}
+
+/// [`string`] before it goes to the voice's output.
+fn strung(name: &str, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
     let string = p.add("string", "String", settings);
     let velocity = p.velocity();
     p.wire(&velocity, &string, PortId::ParamMod2, By::Add, -0.25);
     p.knob_down(knob::BRIGHTNESS, &string, PortId::ParamMod2, By::Add, 0.3);
-    p.out(&string, 1.0);
-    p
+    (p, string)
 }
 
 fn timpani(bank: &mut Bank) {
@@ -195,7 +212,7 @@ fn players(p: &mut Patch) -> Node {
     let bodies = p.add(
         "zdf_filter",
         "Bodies",
-        json!({"model": "Clean 12 dB", "cutoff": 370.0, "key_track": 0.35}),
+        json!({"model": "Clean 12 dB", "cutoff": 370.0, "key_track": 0.8}),
     );
     let velocity = p.velocity();
     p.wire(&velocity, &bodies, PortId::CutoffMod, By::Add, 0.2);

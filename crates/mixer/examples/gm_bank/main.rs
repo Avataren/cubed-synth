@@ -17,6 +17,7 @@ mod patch;
 mod pipe_perc;
 mod strings;
 mod synth;
+mod tuned;
 
 use patch::Patch;
 use serde_json::{json, Map, Value};
@@ -36,30 +37,29 @@ const FAMILIES: &[(&str, fn(&mut Bank))] = &[
 
 /// What each program's level is changed by in the mix, in dB, its variations with it.
 ///
-/// The families level their sounds by single notes, which leaves a chord on a piano far
-/// over a tune on a flute. These come from every program played in its part (a bass
-/// line, chords, a tune) beside a sampled General MIDI set: six tenths of the way to
-/// that set's balance, and 5 dB at most, as its mallets and bells are very quiet.
-/// The electric guitars (26 to 31) have theirs in the level of their amplifier: more
-/// gain would drive it harder.
+/// Measured, not played by ear: every program is as loud as the same notes are on a Roland
+/// SC-55, the module most General MIDI files were written on, and then corrected by what
+/// 73 whole songs still said. Three things were changed after listening: the tubular bells
+/// are 3 dB under it, and what plays the tune over a full song (flute, piccolo, English
+/// horn) is 1.5 to 2.5 dB over it.
 #[rustfmt::skip]
 const BALANCE: [f64; 128] = [
-    -4.0, -4.5, -1.0, -5.0, 0.0, -2.5, -5.0, -2.0, // 0
-    -3.0, -2.5, -2.5, -4.5, -1.5, -5.0, -2.5, -5.0, // 8
-    -2.0, -0.5, 0.0, 1.0, 0.5, -0.5, 0.0, -0.5, // 16
-    -1.5, -3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, // 24
-    -4.0, -3.0, -3.5, -2.5, -5.0, -5.0, -4.0, 2.0, // 32
-    2.0, 2.0, 2.0, -0.5, 2.0, -2.0, -2.5, -5.0, // 40
-    1.5, 3.5, 2.5, 3.5, 1.5, 1.5, 2.0, -3.5, // 48
-    -0.5, 3.5, 3.0, 0.0, 2.0, 2.0, 0.5, 0.5, // 56
-    2.5, 2.5, 2.5, 1.0, 3.0, -2.0, 3.0, 4.5, // 64
-    3.5, 3.5, 3.0, 2.5, 3.0, 4.5, 4.5, 3.5, // 72
-    2.0, 0.0, 0.0, 0.0, 1.0, 1.0, -3.0, -0.5, // 80
-    -2.0, 1.5, 1.5, 0.0, 3.5, 4.0, -0.5, 2.0, // 88
-    -1.0, -1.0, -3.5, -0.5, 0.0, 3.0, -2.5, -0.5, // 96
-    -4.5, -3.5, -5.0, -3.0, -4.5, -0.5, 1.5, 1.0, // 104
-    0.5, -5.0, -1.0, -2.5, 0.0, 0.0, 2.0, 0.0, // 112
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, // 120
+    -5.9, -7.9, -3.3, -6.7, -1.8, -8.4, -8.0, -4.1, // 0
+    -2.1, -5.6, -10.0, 0.3, -5.8, -10.0, -1.9, -4.4, // 8
+    0.1, -3.0, -2.4, -1.5, 2.0, -0.7, 4.0, -1.8, // 16
+    1.0, -4.6, 0.6, -10.4, 1.9, -11.0, -13.0, -4.5, // 24
+    -3.6, 4.0, 2.0, -5.3, -9.2, -1.3, -5.5, -2.0, // 32
+    3.6, 5.8, 6.8, 3.2, 7.6, -6.7, -4.2, 3.2, // 40
+    5.2, 1.5, 7.0, 1.5, 3.6, 6.1, 9.0, -8.3, // 48
+    -1.9, 0.3, -0.8, -2.2, 1.0, 4.4, 12.0, 7.0, // 56
+    2.8, 3.8, -1.0, -0.1, 4.1, 5.1, 2.2, 6.1, // 64
+    5.6, 5.4, 3.1, 4.8, 3.0, 3.5, 5.5, 7.9, // 72
+    6.6, 5.3, 7.8, 0.3, 3.3, 5.7, 6.3, 7.6, // 80
+    6.0, 6.0, 7.0, 4.1, -1.4, 2.0, 5.9, -0.4, // 88
+    4.5, 5.5, -1.3, -3.4, 4.1, 6.4, -1.2, 1.9, // 96
+    0.1, -2.9, -5.0, -3.6, 2.1, -5.5, 5.5, 2.8, // 104
+    10.4, -3.1, 0.2, 2.1, 6.4, 9.8, 4.5, 0.5, // 112
+    -5.6, -11.0, -1.8, -1.1, -5.9, -14.6, -21.0, 1.2, // 120
 ];
 
 /// The bank while it is written.
@@ -87,11 +87,15 @@ impl Bank {
         let gain = entry["gain"].as_f64().unwrap_or(1.0);
         let gain = gain * 10f64.powf(BALANCE[number as usize] / 20.0);
         entry["gain"] = json!((gain * 1e4).round() / 1e4);
+        if entry.get("bank").is_none() {
+            tuned::program(number, &mut entry);
+        }
         self.programs.push(entry);
     }
 
     /// Adds a drum kit, its `keys` in it.
-    pub fn kit(&mut self, entry: Value) {
+    pub fn kit(&mut self, mut entry: Value) {
+        tuned::kit(&mut entry);
         self.kits.push(entry);
     }
 
