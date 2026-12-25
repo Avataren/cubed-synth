@@ -135,16 +135,17 @@ pub struct Pipe {
     slit: Ramp,
     air: Ramp,
     mass: Ramp,
-    cup: Ramp,
-    /// What all the ways into the mouthpiece take together.
+    /// What all the ways into the mouthpiece take together, and the volume's part of it (these
+    /// two move in step, or the volume would give more than it holds).
     meet: Ramp,
+    cup: Ramp,
     keep: f32,
     lay: f32,
     duct: f32,
     ahead: f32,
-    /// What the mass and the volume hold, and the pressures of the frame before.
+    /// What the mass and the volume hold (a flow and a pressure, so that both may be changed
+    /// at any time), and the pressures of the frame before.
     held: [f32; 2],
-    inside: f32,
     drop: f32,
     bent: f32,
     top: f32,
@@ -158,6 +159,7 @@ pub struct Pipe {
     round: [f32; 2],
     pull: f32,
     mouth: f32,
+    holding: f32,
     /// The tuner: where the wave went up last, and what the tube must be longer by, in cycles.
     since: f32,
     last: f32,
@@ -170,8 +172,9 @@ pub struct Pipe {
     fall: f32,
     push: f32,
     pub known: Known,
-    /// How loud this setting is expected to be, in dB.
+    /// How loud this setting is expected to be, in dB, and how loud the note before was.
     pub gives: f32,
+    gave: f32,
 }
 
 /// How often a second the player is looked at.
@@ -233,7 +236,6 @@ impl Pipe {
             duct: 0.0,
             ahead: 0.0,
             held: [0.0; 2],
-            inside: 0.0,
             drop: 0.0,
             bent: 0.0,
             top: 0.0,
@@ -245,6 +247,7 @@ impl Pipe {
             round: [1.0, 0.0],
             pull: 0.0,
             mouth: 0.0,
+            holding: 0.0,
             since: 0.0,
             last: 0.0,
             good: 0,
@@ -256,6 +259,7 @@ impl Pipe {
             push: 0.0,
             known: [0.0; 11],
             gives: 0.0,
+            gave: 0.0,
         }
     }
 
@@ -263,7 +267,7 @@ impl Pipe {
         self.line.clear();
         self.holes.clear();
         self.reed.clear();
-        (self.held, self.inside, self.top) = ([0.0; 2], 0.0, 0.0);
+        (self.held, self.top) = ([0.0; 2], 0.0);
         (self.drop, self.bent) = (0.0, 0.0);
         self.hiss = [0.0; 2];
         self.passing = false;
@@ -279,7 +283,7 @@ impl Pipe {
         kit::flush(&mut self.turn);
         kit::flush(&mut self.clean);
         kit::flush(&mut self.hiss);
-        for x in [&mut self.inside, &mut self.drop, &mut self.bent, &mut self.top] {
+        for x in [&mut self.drop, &mut self.bent, &mut self.top] {
             kit::flush(std::slice::from_mut(x));
         }
     }
@@ -300,7 +304,11 @@ impl Pipe {
         self.hz = hz;
         self.driven = now.driven;
         // A note starts with a push, which is gone after a few cycles.
-        self.push = if jump { 0.5 } else { self.push * exp2(-0.4 * hz / LOOKS) };
+        self.push = if jump {
+            0.5
+        } else {
+            self.push * exp2(-0.4 * hz / LOOKS)
+        };
         let breath = now.breath + self.push * (0.9 - now.breath).max(0.0);
 
         // Above the break a hole high on the tube is open. It spoils the hollow sound of a
@@ -336,11 +344,16 @@ impl Pipe {
         let mass = hold / (tip * 2.0 * rate);
         let cup = 2.0 * rate * (hold * hold * tip * 0.36 + (1.0 - hold) * 4e-6);
         self.mass.aim(mass, each, jump);
-        self.cup.aim(cup, each, jump);
-        self.meet.aim(1.0 / (1.0 + mass + cup), each, jump);
+        let meet = 1.0 / (1.0 + mass + cup);
+        self.meet.aim(meet, each, jump);
+        self.cup.aim(meet * cup, each, jump);
 
         // The reed: looser lips let it open wider.
-        let wide = if tube.double { 0.85 } else { 0.4 + 0.22 * tube.bore };
+        let wide = if tube.double {
+            0.85
+        } else {
+            0.4 + 0.22 * tube.bore
+        };
         let slit = wide * exp2((0.5 - now.lip) * 1.3 / (1.0 + hz * hz * 1e-6));
         self.known = [
             1.0,
@@ -355,8 +368,12 @@ impl Pipe {
             breath.max(0.0).sqrt(),
             if tube.double { 1.0 } else { 0.0 },
         ];
-        self.gives = estimate(&LOUD, &self.known);
-        self.guess = if now.driven { 0.0 } else { estimate(&LONGER, &self.known) };
+        let gives = estimate(&LOUD, &self.known);
+        self.guess = if now.driven {
+            0.0
+        } else {
+            estimate(&LONGER, &self.known)
+        };
 
         // How much comes back at the pitch, and the angle it must come back with.
         let (size, late) = self.holes.back(hz, rate);
@@ -373,6 +390,7 @@ impl Pipe {
         }
         let way = (way / turn - 1.0).min(self.line.max_delay() - 2.0);
         if leap {
+            self.gave = self.gives;
             self.finger(rate / was, way);
             self.pass.aim(0.0, each, true);
             self.passing = true;
@@ -386,9 +404,12 @@ impl Pipe {
                 self.passing = false;
             } else {
                 let step = 1.0 / (slur * LOOKS).max(1.0);
-                self.pass.aim((self.pass.value + step).min(1.0), each, false);
+                self.pass
+                    .aim((self.pass.value + step).min(1.0), each, false);
             }
         }
+        let new = if self.passing { self.pass.value } else { 1.0 };
+        self.gives = self.gave + new * (gives - self.gave);
 
         // The mouth helps where the tube holds the note less than the reed needs.
         let gives = (1.0 + 2.0 * back * angle.cos() + back * back) / (1.0 - back * back);
@@ -431,6 +452,10 @@ impl Pipe {
             before_the_duct(pressure, slit, self.duct)
         };
         let (pressure, steady) = (blown(breath), blown(now.steady));
+        // It gives no more than it needs to: after a leap down the old wave is far too large.
+        let size = (self.turn[0] * self.turn[0] + self.turn[1] * self.turn[1]).sqrt();
+        let most = (0.8 + 0.25 / share) * pressure;
+        self.holding = (self.mouth * size / most).max(1.0).recip() * self.mouth;
         self.pressure.aim(pressure, each, jump);
         self.slit.aim(slit * now.open, each, jump);
         self.air.aim(now.air, each, jump);
@@ -484,7 +509,8 @@ impl Pipe {
             }
             let k = (at as usize).min(n - 2);
             let part = at - k as f32;
-            self.line.write(self.past[k] + part * (self.past[k + 1] - self.past[k]));
+            self.line
+                .write(self.past[k] + part * (self.past[k + 1] - self.past[k]));
         }
         self.way.aim(way, 0.0, true);
     }
@@ -528,8 +554,7 @@ impl Pipe {
             // The mouthpiece: three ways in, one pressure.
             let (mass, cup) = (self.mass.next(), self.cup.next());
             let res = self.meet.next();
-            let store = self.held[0] + mass * self.inside - (cup * self.inside + self.held[1]);
-            let from = res * (2.0 * back - store);
+            let from = res * (2.0 * back - self.held[0]) + cup * self.held[1];
             let slit = self.slit.next();
             let pressure = self.pressure.next();
             let hiss = self.rng.bipolar();
@@ -546,7 +571,7 @@ impl Pipe {
                 let open = 1.0 - low - self.ahead * (low - self.bent);
                 self.bent = low;
                 let open = 0.5 * (open + (open * open + lay).sqrt());
-                let over = pressure - from - self.mouth * self.turn[0];
+                let over = pressure - from - self.holding * self.turn[0];
                 let zy = slit * open;
                 let (wide, g) = (1.0 + duct * zy * zy, res * zy);
                 let s = ((g * g + 4.0 * wide * over.abs()).sqrt() - g) / (2.0 * wide);
@@ -554,9 +579,8 @@ impl Pipe {
                 (zy * s).copysign(over) * hiss
             };
             let p = from + res * (u + clap);
-            self.held[0] += mass * (p + self.inside);
-            self.held[1] = cup * (p - self.inside) - self.held[1];
-            self.inside = p;
+            self.held[0] += 2.0 * mass * p;
+            self.held[1] = 2.0 * p - self.held[1];
             self.line.write(p - back);
 
             // What moves at the pitch, and when it goes up through nothing.

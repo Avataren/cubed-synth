@@ -90,7 +90,8 @@ impl Holes {
     /// `focus` is how sharp the cutoff is, from 0 (Butterworth's three poles) to 1
     /// (Chebyshev's with half a decibel of ripple). No wave comes back larger than it went.
     pub fn set(&mut self, hz: f32, focus: f32, bell: f32, rate: f32) {
-        self.poles.set(hz * (1.0 - 0.084 * focus), 1.0 + 0.707 * focus, rate);
+        self.poles
+            .set(hz * (1.0 - 0.084 * focus), 1.0 + 0.707 * focus, rate);
         let third = hz * (1.0 - focus * (0.763 - 0.3 * focus));
         self.third_g = tangent((third / rate).min(0.45));
         self.third_c = self.third_g / (1.0 + self.third_g);

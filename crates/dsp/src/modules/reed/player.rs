@@ -130,7 +130,11 @@ impl Player {
         // A hard tongue is off the reed at once, a soft one draws back from it.
         let shut = self.gate && self.hush > 0.0;
         let to = if shut { 1.0 - m.tongue } else { 1.0 };
-        let time = if shut { 0.002 } else { 0.001 + 0.012 * (1.0 - m.tongue) * (1.0 - m.tongue) };
+        let time = if shut {
+            0.002
+        } else {
+            0.001 + 0.012 * (1.0 - m.tongue) * (1.0 - m.tongue)
+        };
         self.open += (to - self.open) * part(dt, time);
         self.accent *= 1.0 - part(dt, 0.03);
         let accent = self.accent * m.tongue * (0.3 + 0.7 * self.velocity);
@@ -159,7 +163,8 @@ impl Player {
 
         let soft = 1.0 - m.velocity * (1.0 - self.velocity);
         let steady = (a.breath * soft).max(0.0).min(1.0);
-        let breath = steady * self.env * (1.0 + 0.35 * accent) * (1.0 + sway) * (1.0 - 0.85 * rough);
+        let breath =
+            steady * self.env * (1.0 + 0.35 * accent) * (1.0 + sway) * (1.0 - 0.85 * rough);
         let late = m.scoop * exp2(-PER_E * self.age / (0.05 + 0.6 * m.attack));
         let cents = 5.0 * m.waver * (self.wander + 0.7 * self.drift) - late - 8.0 * accent;
         Moment {

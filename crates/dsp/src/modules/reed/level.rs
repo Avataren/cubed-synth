@@ -20,6 +20,8 @@ pub struct Level {
     power: f32,
     heard: f32,
     seconds: f32,
+    /// How fast it learns at first.
+    quick: f32,
     /// What the sound was expected to be, and what that is off by, in dB.
     gives: f32,
     wrong: f32,
@@ -32,7 +34,7 @@ const LOUDNESS: f32 = -10.5;
 /// The most the estimate may be wrong.
 const MOST: f32 = 15.0;
 /// No wave may be larger than this, whatever is done to the reed.
-const PEAK: f32 = 3.0;
+const PEAK: f32 = 2.5;
 
 impl Level {
     pub fn new() -> Level {
@@ -40,6 +42,7 @@ impl Level {
             power: 0.0,
             heard: 0.0,
             seconds: 0.0,
+            quick: 0.015,
             gives: 0.0,
             wrong: 0.0,
             gain: 0.0,
@@ -52,13 +55,13 @@ impl Level {
         if fresh {
             (self.power, self.gain, self.wrong) = (0.0, 0.0, 0.0);
         }
-        (self.seconds, self.heard) = (0.0, 0.0);
+        (self.seconds, self.heard, self.quick) = (0.0, 0.0, 0.015);
     }
 
     /// Other fingers: what was learned of the last note says little of this one.
     pub fn leap(&mut self) {
         self.wrong *= 0.5;
-        (self.seconds, self.heard) = (0.0, 0.0);
+        (self.seconds, self.heard, self.quick) = (0.0, 0.0, 0.06);
     }
 
     /// The next tick: a breath of `breath` in a reed that is expected to give `gives` dB.
@@ -80,7 +83,7 @@ impl Level {
             let off = 10.0 * self.power.max(1e-12).log10() - gives;
             let to = off.max(-MOST).min(MOST);
             // Quick at first, for what is off by much; then as slow as a player's ear.
-            let time = 0.015 + 0.485 * (self.seconds * 2.0).min(1.0);
+            let time = self.quick + 0.5 * self.seconds.min(1.0);
             self.wrong += trust * (to - self.wrong) * part(dt, time);
         }
         let loud = breath.max(0.0);
@@ -121,7 +124,9 @@ impl Level {
         // Some three cycles, or the level would follow the wave.
         let dt = frames as f32 / rate;
         self.heard += dt * hz;
-        let k = part(dt, 3.0 / hz).max(dt * hz / self.heard.max(1e-3)).min(1.0);
+        let k = part(dt, 3.0 / hz)
+            .max(dt * hz / self.heard.max(1e-3))
+            .min(1.0);
         self.power += k * (sum / frames.max(1) as f32 - self.power);
     }
 }

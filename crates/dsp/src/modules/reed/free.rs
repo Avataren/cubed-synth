@@ -175,7 +175,11 @@ impl Free {
             self.set[k] = own.bipolar();
             self.deep[k] = own.bipolar();
             self.strays[k] = 1.6 * own.bipolar();
-            self.parts[k] = if k < block.ranks { 1.0 - 0.15 * own.unit() } else { 0.0 };
+            self.parts[k] = if k < block.ranks {
+                1.0 - 0.15 * own.unit()
+            } else {
+                0.0
+            };
             let at = self.rng.unit();
             if fresh {
                 self.swing[k] = 0.0;
@@ -209,11 +213,11 @@ impl Free {
 
             // It grows by a part of itself every cycle, until the air cannot push it on.
             let wide = 0.25 + 0.95 * breath.sqrt();
-            let cycles = (7.0 + 5.0 * block.strength) * (1.35 - 0.6 * breath - 0.35 * now.accent);
-            let speed = hz / cycles.max(2.0);
+            let cycles = (6.0 + 4.0 * block.strength) * (1.35 - 0.6 * breath - 0.35 * now.accent);
+            let speed = (hz + 60.0) / cycles.max(2.0);
             let grown = self.swing[k];
             self.swing[k] = if now.on {
-                let start = grown.max((0.03 + 0.35 * now.accent) * wide);
+                let start = grown.max((0.08 + 0.35 * now.accent) * wide);
                 let left = 1.0 - (start / wide) * (start / wide);
                 let more = (speed * dt * left).max(-0.5).min(0.5);
                 (start * (1.0 + more)).min(1.3)

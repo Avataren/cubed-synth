@@ -247,7 +247,10 @@ fn harder_is_louder_and_brighter() {
             for pair in steps.windows(2) {
                 let ((soft, dark), (loud, bright)) = (pair[0], pair[1]);
                 assert!(loud > soft + 2.5, "{name} {key}: {soft:.1}, {loud:.1} dB");
-                assert!(bright > 1.01 * dark, "{name} {key}: {dark:.0}, {bright:.0} Hz");
+                assert!(
+                    bright > 1.01 * dark,
+                    "{name} {key}: {dark:.0}, {bright:.0} Hz"
+                );
             }
         }
     }
