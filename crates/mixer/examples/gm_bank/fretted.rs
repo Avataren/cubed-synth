@@ -83,7 +83,7 @@ fn guitars(bank: &mut Bank) {
     let jazz = bank.patch(electric("fretted_jazz", Some(clean), jazz).0);
     let bridge = json!({
         "position": 0.1, "hardness": 0.7, "pickup": 0.07, "humbucker": 1.0, "tone": 1700,
-        "peak": 0.45, "scratch": 0.15, "decay": 25.0, "damping": 0.18, "near": 0.45,
+        "peak": 0.45, "scratch": 0.15, "decay": 45.0, "damping": 0.18, "near": 0.45,
         "gain": 1.4,
     });
     let crunch = json!({
@@ -91,7 +91,9 @@ fn guitars(bank: &mut Bank) {
     });
     let crunch = electric("fretted_crunch", Some(crunch), bridge.clone()).0;
     let crunch = bank.patch(crunch);
-    let lead = json!({"character": "Lead", "drive": 0.5, "tight": 110, "level": -12.5});
+    let lead = json!({
+        "character": "Lead", "drive": 0.5, "tight": 110, "bass": 6, "middle": -2, "level": -12.5,
+    });
     let lead = bank.patch(electric("fretted_lead", Some(lead), bridge).0);
 
     let mut on = |program: i32, patch: &str, gain: f64, dynamics: i32, string: Value| {
@@ -104,11 +106,11 @@ fn guitars(bank: &mut Bank) {
     on(27, &direct, 0.6, 0, json!({}));
     // The palm hardly touches: it takes the ring and leaves the note.
     let muted = json!({
-        "position": 0.09, "hardness": 0.6, "mute": 0.02, "pickup": 0.13, "tone": 1300,
-        "scratch": 0.8, "decay": 6.0, "damping": 0.5,
+        "position": 0.09, "hardness": 0.55, "vel_hardness": 1.0, "mute": 0.02, "pickup": 0.13,
+        "tone": 1300, "scratch": 0.8, "decay": 6.0, "damping": 0.5,
     });
     on(28, &direct, 0.26, 0, muted);
-    on(29, &crunch, 0.6, 1, json!({"humbucker": 0.5}));
+    on(29, &crunch, 0.57, 1, json!({"humbucker": 0.5}));
     on(
         30,
         &lead,
@@ -120,9 +122,9 @@ fn guitars(bank: &mut Bank) {
     // else. Plucked at an eighth, so that the next one of its partials stays out.
     let harmonics = json!({
         "harmonic": 4, "detune_semi": 24, "position": 0.13, "pickup": 0.04, "decay": 60.0,
-        "damping": 0.0, "tone": 5000, "release": 0.25,
+        "damping": 0.05, "tone": 4000, "peak": 0.2, "release": 0.25,
     });
-    on(31, &direct, 1.68, 0, harmonics);
+    on(31, &direct, 0.83, 0, harmonics);
 
     // Variations of GS and GM2.
     let funk = json!({
@@ -168,8 +170,8 @@ fn basses(bank: &mut Bank) {
     let electric = bank.patch(bass("fretted_bass", None, json!({})).0);
     bank.program(bass_entry(33, &electric, 0.64, json!({})));
     let pick = json!({
-        "position": 0.1, "hardness": 0.85, "pickup": 0.13, "humbucker": 0.0, "tone": 800,
-        "peak": 0.2, "damping": 0.35, "decay": 20.0, "action": 0.6, "clatter": 0.4,
+        "position": 0.1, "hardness": 0.75, "vel_hardness": 1.0, "pickup": 0.13, "humbucker": 0.0,
+        "tone": 800, "peak": 0.2, "damping": 0.35, "decay": 40.0, "action": 0.6, "clatter": 0.4,
         "scratch": 0.35,
     });
     bank.program(bass_entry(34, &electric, 0.58, pick));
@@ -225,7 +227,7 @@ fn more_guitars(bank: &mut Bank) {
 
     let clean = |drive: f64, cabinet: &str| {
         json!({
-            "character": "Clean", "drive": drive, "bass": -2, "cabinet": cabinet, "level": -11.6,
+            "character": "Clean", "drive": drive, "bass": -2, "cabinet": cabinet, "level": -10.4,
         })
     };
     // A single coil by the bridge, thick strings struck hard: they start sharp. The wheel is the
@@ -287,10 +289,10 @@ fn more_guitars(bank: &mut Bank) {
         "feedback": 1.0, "feedback_partial": 1, "bloom": 0.45, "position": 0.3,
         "hardness": 0.0, "pickup": 0.12, "humbucker": 1.0, "tone": 1700, "peak": 0.35,
         "decay": 30.0, "damping": 0.3, "scratch": 0.0, "velocity": 0.35, "vel_hardness": 0.0,
-        "gain": 1.0, "release": 0.15, "action": 0.25, "near": 0.6,
+        "gain": 1.0, "release": 0.15, "action": 0.35, "near": 0.6,
     });
     let warm = json!({
-        "character": "Crunch", "drive": 0.35, "tight": 90, "bass": -2, "level": -13.3,
+        "character": "Crunch", "drive": 0.35, "tight": 90, "bass": -2, "level": -10.4,
     });
     let (mut p, node) = electric("fretted_bow", Some(warm), bow);
     p.amp(
@@ -301,7 +303,7 @@ fn more_guitars(bank: &mut Bank) {
     let bow = bank.patch(p);
     bank.program(json!({
         "program": 29, "bank": 65, "name": "Electric Bow", "patch": bow, "gain": 0.62,
-        "dynamics": 0, "polyphony": 2, "mono": true, "legato": true, "glide": 0.05,
+        "dynamics": 0.6, "polyphony": 2, "mono": true, "legato": true, "glide": 0.05,
         "vibrato": {"rate": 5.3, "depth": 6, "delay": 0.6, "wheel": 0.4}, "set": [],
     }));
 
@@ -425,7 +427,7 @@ fn more_basses(bank: &mut Bank) {
     let torn = json!({
         "board": "Bare wood", "body": 0.6, "body_size": 5.0, "position": 0.24,
         "hardness": 0.45, "strike": 0.4, "angle": 0.9, "action": 0.12, "clatter": 1.0,
-        "pickup": 0.45, "tone": 4000,
+        "pickup": 0.06, "tone": 5000,
         "damping": 0.6, "decay": 5.0, "turn": 0.6, "scratch": 0.2, "stiffness": 0.35,
         "tension": 0.35, "lowest": 28, "release": 0.07,
     });
@@ -439,7 +441,7 @@ fn more_basses(bank: &mut Bank) {
         json!(64),
         "Slapped Upright Bass",
         &torn,
-        json!({"gain": 0.68, "vibrato": {"wheel": 0}}),
+        json!({"gain": 0.78, "vibrato": {"wheel": 0}}),
     ));
 
     // The stay of a bridge, struck with a spanner: so stiff that the highs of the blow arrive

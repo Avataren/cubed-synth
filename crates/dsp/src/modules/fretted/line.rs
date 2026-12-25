@@ -257,9 +257,8 @@ impl Line {
             *row = [row[0] + low[0], row[1] + low[1]];
         }
         for row in &mut self.chain {
-            for lane in row.chunks_exact_mut(2) {
-                lane[0] += low[0];
-                lane[1] += low[1];
+            for (x, low) in row.iter_mut().zip(low.iter().cycle()) {
+                *x += low;
             }
         }
         self.slow += f32x4::from_array([low[0], low[1], low[0], low[1]]);

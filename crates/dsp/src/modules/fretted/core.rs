@@ -239,7 +239,8 @@ impl Core {
 
     /// Once a block: nothing that is no number stays.
     pub fn rest(&mut self) {
-        if !(self.coil.s[0].abs() + self.coil.s[1].abs() < 1e4) {
+        let coil = self.coil.s[0].abs() + self.coil.s[1].abs();
+        if coil.is_nan() || coil >= 1e4 {
             self.reset();
         }
     }

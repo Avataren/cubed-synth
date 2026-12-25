@@ -113,6 +113,41 @@ impl Line {
         coil.now = [a, b];
     }
 
+    /// The hand at `x`, clear of the coils: on the one side of each or on the other, whichever
+    /// changes less. (A coil that met the hand on the wave's way out and not on its way back
+    /// would hear a string move that is held still.)
+    pub fn hand_at(&self, x: f32) -> Place {
+        let first = self.place(x);
+        let count = if self.twin { 2 } else { 1 };
+        let clear = |place: Place| {
+            (0..2).filter(|p| self.blend[*p] > 0.0).all(|p| {
+                self.coils[p][..count].iter().all(|coil| {
+                    let [a, b] = coil.now;
+                    (a + 0.5 - place.a as f32).abs() >= 1.6
+                        && (b + 0.5 - place.b as f32).abs() >= 1.6
+                })
+            })
+        };
+        let span = |place: Place| (place.b - place.a) as f32;
+        let mut best = (f32::MAX, first);
+        // Towards the bridge its tone changes the sooner the nearer it is.
+        for a in first.a.saturating_sub(8).max(4)..=first.a + 8 {
+            if 2 * a >= self.cells {
+                break;
+            }
+            let place = Place {
+                a,
+                b: self.cells - a,
+            };
+            let ratio = span(place) / span(first).max(1.0);
+            let change = ratio.max(1.0 / ratio);
+            if change < best.0 && clear(place) {
+                best = (change, place);
+            }
+        }
+        best.1
+    }
+
     /// How far the string is from rest over the pickups, once it has been pulled.
     pub fn settle_swing(&mut self) {
         for p in 0..2 {
@@ -183,10 +218,10 @@ impl Line {
             let [mut up, mut side, mut swings] = [[0.0f32; TICK]; 3];
             let mut swing = self.swing[p];
             for (i, sum) in sum.into_iter().enumerate() {
-                let two = sum.to_array();
-                for (i, two) in (2 * i..).zip(two.chunks_exact(2)) {
-                    swing = swing * leak + two[0];
-                    (up[i], side[i], swings[i]) = (two[0], two[1], swing);
+                let [u, s, next, beside] = sum.to_array();
+                for (i, u, s) in [(2 * i, u, s), (2 * i + 1, next, beside)] {
+                    swing = swing * leak + u;
+                    (up[i], side[i], swings[i]) = (u, s, swing);
                 }
             }
             self.swing[p] = swings[n - 1];

@@ -353,6 +353,29 @@ fn feedback_holds_a_note() {
     }
 }
 
+/// A string that is held aside stands still: a pickup right by the hand hears it let go, and
+/// nothing before.
+#[test]
+fn a_pickup_by_the_hand_does_not_hear_it_hold() {
+    let by = [
+        (POSITION, 0.055),
+        (PICKUP, 0.05),
+        (HARDNESS, 0.9),
+        (TONE, 8_000.0),
+        (SCRATCH, 0.0),
+    ];
+    for rate in [44_100.0, 48_000.0] {
+        for key in 45..=84 {
+            let x = Rig::new(rate, 1, &by).note(key as f32, 0.5, 0.1, 0.0);
+            let round = (rate / 150.0) as usize;
+            let sums = x[..(0.04 * rate) as usize].windows(round);
+            let low = sums.map(|w| w.iter().sum::<f32>().abs() / round as f32);
+            let (low, most) = (low.fold(0.0f32, f32::max), peak(&x));
+            assert!(low < 0.12 * most, "{rate} Hz, key {key}: {low} of {most}");
+        }
+    }
+}
+
 /// Every setting anywhere, turned while it plays, at any rate.
 #[test]
 fn nothing_makes_it_run_away() {

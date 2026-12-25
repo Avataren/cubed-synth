@@ -176,9 +176,9 @@ impl Str {
         self.line
             .string_up(self.period, self.tight, stages, delay, way);
         self.filters = (self.line.filters(self.period), self.period);
-        (self.line.hand, self.at) = (self.line.place(place), place);
-        self.line.pull(self.line.hand, hold, self.period);
         self.listen(now, set, true);
+        (self.line.hand, self.at) = (self.line.hand_at(place), place);
+        self.line.pull(self.line.hand, hold, self.period);
         self.fit(now, set, hz, true);
         self.line.settle_swing();
         self.swing = 0.5 * self.line.swing[0] * self.line.swing[0];
@@ -195,45 +195,67 @@ impl Str {
         );
         // The finger that touches the string leaves it when the other partials are gone.
         self.finger = if self.harmonic > 1 { 0.4 } else { 0.0 };
-        self.ticks = (0.05 * rate).max(8.0 * self.period) / TICK as f32;
-        self.level_goal = self.wanted(now, set, hz, wood);
+        self.ticks = 5.0 * self.period / TICK as f32;
+        // (Where it really is, on a string of so many rows.)
+        let (is, meant) = (self.line.hand, self.line.place(place));
+        let off = (is.b - is.a) as f32 / ((meant.b - meant.a) as f32).max(1.0);
+        self.level_goal = self.wanted(now, set, hz, wood, off) * self.missed();
         self.level = self.level_goal;
         self.sounds = true;
     }
 
-    /// The gain at which this note is as loud as any other.
-    fn wanted(&self, now: &Now, set: &Settings, hz: f32, wood: Option<&Wood>) -> f32 {
+    /// The finger on a harmonic lies on a whole row, and on a short string that is a little beside
+    /// the node: what this takes of the note by the time it leaves, to be given back.
+    fn missed(&self) -> f32 {
+        if self.harmonic < 2 {
+            return 1.0;
+        }
+        let node = self.line.touch[1].0;
+        let x = (node.b - node.a) as f32 / self.period;
+        let beside = sin_cycle(0.5 * self.harmonic as f32 * x);
+        let trips = 5.0 + 2.5 * TICK as f32 / self.period;
+        exp2(2.9 * self.finger * beside * beside * trips).min(3.0)
+    }
+
+    /// The gain at which this note is as loud as any other. `off`: how far from its place the
+    /// hand is.
+    fn wanted(&self, now: &Now, set: &Settings, hz: f32, wood: Option<&Wood>, off: f32) -> f32 {
         // (At a good stroke: that a harder one is louder and brighter is to be heard.)
         let (_, seconds) = now.stroke(set, hz, 0.75);
         let sound = Sound {
             hz,
             losses: Losses::at(set, hz, 0.0, 0.0),
-            place: along(now.position, self.fret),
+            place: (along(now.position, self.fret) * off).min(0.5),
             seconds,
             strike: set.strike,
             upright: 1.0,
         };
+        // A finger on a harmonic leaves the partials that have a node under it, and little else.
+        let every = self.harmonic as f32;
+        let rings = |n: f32| if n % every == 0.0 { 1.0 } else { 0.03 };
+        let ears = Ears {
+            coils: [
+                (along(set.pickup, self.fret), 1.0 - now.blend),
+                (along(set.second, self.fret), now.blend),
+            ],
+            wide: wide(set),
+            tone: (now.tone, now.q()),
+        };
         let level = match wood {
-            Some(wood) => sound.level(|n, f| {
-                let power = if n < 7.0 {
-                    wood.power(f)
-                } else {
-                    wood.power_about(f)
-                };
-                let bridge = f / heavy(set.body_size);
-                1.2 * power * ear(f) / (1.0 + bridge * bridge)
-            }),
-            None => {
-                let ears = Ears {
-                    coils: [
-                        (along(set.pickup, self.fret), 1.0 - now.blend),
-                        (along(set.second, self.fret), now.blend),
-                    ],
-                    wide: wide(set),
-                    tone: (now.tone, now.q()),
-                };
-                sound.level(|n, f| ears.power(n, f))
+            Some(wood) => {
+                let (of_wood, bare) = (set.body * set.body, (1.0 - set.body) * (1.0 - set.body));
+                sound.level(|n, f| {
+                    let power = if n < 7.0 {
+                        wood.power(f)
+                    } else {
+                        wood.power_about(f)
+                    };
+                    let bridge = f / heavy(set.body_size);
+                    let power = 1.2 * power * ear(f) / (1.0 + bridge * bridge);
+                    rings(n) * (of_wood * power + bare * ears.power(n, f))
+                })
             }
+            None => sound.level(|n, f| rings(n) * ears.power(n, f)),
         };
         let up = sin_cycle(0.25 * set.angle) * (1.0 - set.strike) + set.strike;
         LEVEL / (level * up.max(0.4)).max(0.05)
@@ -272,7 +294,9 @@ impl Str {
         let palm = 4.0 * now.mute * now.mute;
         let seat = along(PALM * (1.0 + now.mute), self.fret);
         self.line.touch[0] = (self.line.place(seat), palm / (1.0 + palm));
-        let node = 1.0 - 1.0 / self.harmonic as f32;
+        // (As far from the bridge as a player has it from the nut: to the partials it is the same,
+        // and what the finger's end of a short line takes is out of the way.)
+        let node = 1.0 / self.harmonic as f32;
         self.line.touch[1] = (self.line.place(node), self.finger);
         let last = 0.28 * exp2(self.fret / 12.0);
         for k in 0..FRETS {
@@ -311,6 +335,7 @@ impl Str {
         self.filters = (self.line.filters(self.period), self.period);
         self.line.stop_at(self.period - self.filters.0);
         self.slide = 0.0;
+        self.listen(now, set, true);
         let (loud, _) = now.stroke(set, hz, velocity);
         // The more the string swings already, the less the finger adds.
         let loud = loud / (1.0 + self.line.power / FULL);
@@ -327,7 +352,7 @@ impl Str {
             }
         } else {
             self.at = was / self.period;
-            self.line.hand = self.line.place(self.at);
+            self.line.hand = self.line.hand_at(self.at);
             let hold = [0.2 * loud, 0.3 * loud];
             self.line.pull(self.line.hand, hold, self.period);
             Stroke {
@@ -340,9 +365,8 @@ impl Str {
             }
         };
         self.hand.start(&stroke, rate);
-        self.listen(now, set, true);
         self.fit(now, set, hz, true);
-        self.level_goal = self.wanted(now, set, hz, wood);
+        self.level_goal = self.wanted(now, set, hz, wood, 1.0);
     }
 
     /// Where everything goes in the next [`TICK`] frames. `hz` is the note's, `moved` whether
@@ -414,14 +438,18 @@ impl Str {
         }
         let shifted = self.line.follow();
         if shifted {
-            self.line.hand = self.line.place(self.at);
+            self.line.hand = if self.hand.busy() {
+                self.line.hand_at(self.at)
+            } else {
+                self.line.place(self.at)
+            };
         }
 
         if self.finger > 0.0 {
             self.ticks -= 1.0;
             if self.ticks < 0.0 {
                 self.finger = if self.finger > 0.01 {
-                    0.8 * self.finger
+                    0.6 * self.finger
                 } else {
                     0.0
                 };
