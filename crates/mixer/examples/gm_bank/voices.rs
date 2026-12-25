@@ -84,13 +84,13 @@ fn choir(bank: &mut Bank) {
 fn synth_voice(bank: &mut Bank) {
     let patch = bank.patch(singers(
         "voice_synth",
-        json!({"singers": 4, "lead": 0.65, "track": 0.9, "vowel": 4.0, "shift": -4.0,
+        json!({"singers": 4, "lead": 0.85, "track": 0.9, "vowel": 4.0, "shift": -3.0,
             "resonance": 0.5, "voice": 0.7, "follow": 0.3, "breath": 0.25, "vibrato": 9.0,
             "vibrato_rate": 5.2, "vibrato_delay": 0.4, "scoop": 0.0, "detune": 12.0,
             "human": 0.1, "variation": 0.2, "attack": 0.02, "onset": 0.4, "stagger": 0.0, "release": 0.7,
             "width": 1.0}),
-        0.2,
-        0.55,
+        0.1,
+        0.9,
     ));
     bank.program(
         json!({"program": 54, "patch": patch, "gain": 0.71, "polyphony": 8,
