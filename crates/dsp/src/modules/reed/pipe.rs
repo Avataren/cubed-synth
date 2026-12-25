@@ -584,7 +584,7 @@ impl Pipe {
         }
         // Whatever was done to it, a wave that has run away is not left in the tube.
         let holds = self.held[0] + self.held[1] + self.drop + self.top + self.turn[0];
-        if !(holds.abs() < 1e6) {
+        if !holds.is_finite() || holds.abs() > 1e6 {
             self.clear();
             self.thin = 0.5;
             out.fill(0.0);
