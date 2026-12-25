@@ -50,7 +50,7 @@ fn choir(bank: &mut Bank) {
         program["also"] = json!([[121, 1]]);
         program
     };
-    bank.program(program(0.68, json!([])));
+    bank.program(program(0.64, json!([])));
     let slow = json!([
         ["Singers", "vowel", 2.5],
         ["Singers", "attack", 0.4],
@@ -93,7 +93,7 @@ fn synth_voice(bank: &mut Bank) {
         0.55,
     ));
     bank.program(
-        json!({"program": 54, "patch": patch, "gain": 0.73, "polyphony": 8,
+        json!({"program": 54, "patch": patch, "gain": 0.71, "polyphony": 8,
         "reverb": 1.2, "vibrato": {"wheel": 0}}),
     );
 }
