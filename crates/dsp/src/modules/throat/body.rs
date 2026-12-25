@@ -37,6 +37,7 @@ impl Mouth {
         let hump = 0.34 + 0.42 * self.tongue;
         let gape = 1.5 * (self.jaw - 0.35);
         let lips = 0.22 + 1.6 * self.lips * (0.35 + 0.9 * self.jaw);
+        let slope = 1.0 / (0.7 / n as f32).max(0.09);
         for (i, area) in areas[..n].iter_mut().enumerate() {
             let x = (i as f32 + 0.5) / n as f32;
             let above = ((x - 0.12) * 12.0 + 0.5).max(0.0).min(1.0);
@@ -52,7 +53,7 @@ impl Mouth {
             let slit = 1.35 - 0.9 * self.ring;
             wide = slit + (wide - slit) * above;
             // Shut: a dent two pieces wide.
-            let near = (1.0 - (x - self.place).abs() * (1.0 / 0.09)).max(0.0);
+            let near = (1.0 - (x - self.place).abs() * slope).max(0.0);
             let dent = (2.0 * near).min(1.0) * self.shut;
             wide *= 1.0 - dent;
             *area = (0.785 * wide * wide).max(0.0015);

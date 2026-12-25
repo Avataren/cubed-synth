@@ -12,7 +12,7 @@
 
 use cubed_simd::f32x4;
 
-/// Pieces of a tube, and of the nose. A tiny throat has half as many.
+/// Pieces of a tube, and of the nose. A small throat has half as many, a tiny one a quarter.
 pub const PIECES: usize = 16;
 pub const NOSE: usize = 8;
 /// The most steps a wave needs through one piece.
@@ -119,7 +119,7 @@ pub struct Tube {
     at: usize,
     /// Steps a wave takes through a piece, a power of two.
     deep: usize,
-    /// Pieces in use: 16 or 8.
+    /// Pieces in use: 16, 8 or 4.
     pieces: usize,
     lips: [f32; 2],
     tip: [f32; 2],

@@ -30,7 +30,7 @@ fn crow_caw(p: &mut Patch) {
         0.5,
         &[(&crow, port::RASP, 0.6), (&crow, port::BREATH, 0.12)],
     );
-    afar(p, 2, &[(&crow, 0.57, 0.57)], 1_100.0, 0.75);
+    afar(p, 2, &[(&crow, 0.52, 0.52)], 1_100.0, 0.75);
 }
 
 fn songbird(p: &mut Patch) {
@@ -79,7 +79,7 @@ fn owl_hoot(p: &mut Patch) {
         0.2,
         &[(&shiver, port::M1, 0.5), (&owl, port::RASP, 0.08)],
     );
-    afar(p, 2, &[(&owl, 3.6, 3.6)], 450.0, 0.75);
+    afar(p, 2, &[(&owl, 4.0, 4.0)], 450.0, 0.75);
 }
 
 fn seagulls(p: &mut Patch) {

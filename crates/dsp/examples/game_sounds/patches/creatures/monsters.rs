@@ -61,7 +61,7 @@ fn goblin_chatter(p: &mut Patch) {
         (&goblin, port::BREATH, 0.2),
     ];
     mood(p, 2, 0.3, &malice);
-    p.out_mono(&goblin, 0.55);
+    p.out_mono(&goblin, 0.46);
 }
 
 fn zombie_moan(p: &mut Patch) {
@@ -110,7 +110,7 @@ fn dragon_roar(p: &mut Patch) {
         0.5,
         &[(&dragon, port::RASP, 0.45), (&dragon, port::PUSH, 0.3)],
     );
-    p.out_mono(&dragon, 0.34);
+    p.out_mono(&dragon, 0.31);
     // What comes along with the voice: a second, wider throat that only blows.
     let fire = throat(
         p,
@@ -122,7 +122,7 @@ fn dragon_roar(p: &mut Patch) {
         }),
     );
     mood(p, 2, 0.3, &[(&fire, port::GAIN, 0.25)]);
-    p.out_mono(&fire, 0.3);
+    p.out_mono(&fire, 0.27);
 }
 
 fn giant_asleep(p: &mut Patch) {
@@ -143,7 +143,7 @@ fn giant_asleep(p: &mut Patch) {
         (&giant, port::BREATH, 0.2),
     ];
     mood(p, 1, 0.5, &deep);
-    p.out_mono(&giant, 0.6);
+    p.out_mono(&giant, 0.58);
 }
 
 fn crowd_murmur(p: &mut Patch) {

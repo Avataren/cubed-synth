@@ -175,6 +175,24 @@ fn loudest(x: &[f32], n: usize) -> (usize, usize) {
         .expect("a sound")
 }
 
+/// The engine takes a voice by a reset in the middle of its note: nothing is left of that.
+#[test]
+fn a_reset_leaves_nothing_behind() {
+    for kind in [0.0, 1.0] {
+        let set = [(KIND, kind), (SIZE, 4.5), (CHANCE, 0.0)];
+        let start = |rig: &mut Rig| level(&rig.note(60.0, 0.8, 0.003, 0.0));
+        let fresh = start(&mut Rig::new(RATE, 3, &set));
+        let mut rig = Rig::new(RATE, 3, &set);
+        rig.note(60.0, 1.0, 0.3, 0.0);
+        rig.node.reset();
+        let again = start(&mut rig);
+        assert!(
+            (again - fresh).abs() < 3.0,
+            "{kind}: {again} dB, {fresh} dB"
+        );
+    }
+}
+
 /// A voice that another note takes jumps in pitch and, where the throat follows the key, in
 /// length, by which the tube takes more steps or fewer.
 #[test]

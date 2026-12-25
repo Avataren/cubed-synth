@@ -125,6 +125,8 @@ impl Folds {
         self.kick = [1.0; VALVES];
         self.pace = [1.0; VALVES];
         self.mean = [0.0; VALVES];
+        self.noise = [0.0; 2];
+        self.flow = [0.0; 2];
     }
 
     /// The next note is on its way: folds that were still begin to swing at `hard`, 0 a

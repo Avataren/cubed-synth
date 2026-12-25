@@ -139,7 +139,7 @@ fn frog_croak(p: &mut Patch) {
         0.4,
         &[(&frog, port::BREATH, 0.25), (&frog, port::TONGUE, 0.5)],
     );
-    p.out_mono(&frog, 0.55);
+    p.out_mono(&frog, 0.5);
 }
 
 fn snake_hiss(p: &mut Patch) {
@@ -177,7 +177,7 @@ fn rat_squeak(p: &mut Patch) {
         (&rat, port::MOUTH, 0.3),
     ];
     mood(p, 1, 0.3, &fear);
-    p.out_mono(&rat, 0.5);
+    p.out_mono(&rat, 0.4);
 }
 
 fn whale_song(p: &mut Patch) {

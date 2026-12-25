@@ -14,6 +14,7 @@ mod caller;
 mod calls;
 mod folds;
 mod reader;
+mod spec;
 mod talk;
 mod tube;
 
@@ -28,7 +29,7 @@ use self::reader::Reader;
 use self::tube::{Shape, Tube, PIECES};
 use super::kit::{self, exp2, semitones, DcBlocker, Edge, Gate, Lane, Pitch, Rng};
 use super::{Context, VoiceModule};
-use crate::catalog::{audio_in, audio_out, modulated, system, Category, NodeSpec, ParamSpec};
+use crate::catalog::NodeSpec;
 use crate::traits::{Inputs, Outputs, PortId};
 
 const KIND: usize = 1;
@@ -62,15 +63,18 @@ const CLICKS: usize = 28;
 const TUNE: usize = 29;
 const GAIN: usize = 30;
 
-/// Frames from one look at the call and the knobs to the next, and those in which nothing
-/// but the pitch moves.
+/// Frames from one look at the call and the knobs to the next, and those in which the mouth
+/// stands still.
 const TICK: usize = 32;
 const HOP: usize = 8;
 /// The tube's clock is kept at this many steps a second or more, by taking more steps
 /// through a piece; twice as much is the most, but for throats too small for it.
 const CLOCK: f32 = 32_000.0;
-/// A throat shorter than this (cm) has eight pieces.
-const TINY: f32 = 5.0;
+/// Throats shorter than these (cm) have half and a quarter of the pieces, which keeps the
+/// tube's clock between one and two of the synth's.
+const HALF: usize = PIECES / 2;
+const SMALL: f32 = 8.0;
+const TINY: f32 = 4.2;
 /// So that a voice is about as loud as the other generators at a gain of 0.5.
 const LEVEL: f32 = 16.0;
 /// Where a voice that screams begins to be held back, and the most it comes to beyond it.
@@ -180,74 +184,7 @@ impl Moment {
 }
 
 impl VoiceModule for Throat {
-    const SPEC: NodeSpec = NodeSpec::module(
-        "throat",
-        "Throat",
-        Category::Generator,
-        &[
-            system(PortId::GlobalFrequency, "Pitch"),
-            system(PortId::CombinedGate, "Gate"),
-            system(PortId::GlobalVelocity, "Velocity"),
-            audio_in(PortId::AudioInput0, "A sound in place of the folds"),
-            modulated(PortId::FrequencyMod, "Frequency"),
-            modulated(PortId::DetuneMod, "Detune"),
-            modulated(PortId::ParamMod1, "Mouth"),
-            modulated(PortId::ParamMod2, "Tongue"),
-            modulated(PortId::ParamMod3, "Rasp"),
-            modulated(PortId::ParamMod4, "Push"),
-            modulated(PortId::CutoffMod, "Size"),
-            modulated(PortId::ResonanceMod, "Breath"),
-            modulated(PortId::EnvelopeMod, "Falsetto"),
-            modulated(PortId::ModIndex, "Mood"),
-            modulated(PortId::GainMod, "Gain"),
-        ],
-        &[audio_out(PortId::AudioOutput0, "Out")],
-        &[
-            ParamSpec::boolean("active", "Active", true),
-            ParamSpec::enumeration("kind", "Kind", &["Folds", "Syrinx"], 0),
-            ParamSpec::enumeration("call", "Call", NAMES, 0),
-            ParamSpec::float("size", "Size of the throat", 1.5, 1_000.0, 17.0)
-                .unit("cm")
-                .log()
-                .modulated_by(PortId::CutoffMod),
-            ParamSpec::float("track", "Smaller for higher notes", 0.0, 1.0, 0.0),
-            ParamSpec::float("push", "Push", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod4),
-            ParamSpec::float("close", "Folds (apart to pressed)", 0.0, 1.0, 0.5),
-            ParamSpec::float("falsetto", "Chest to falsetto", 0.0, 1.0, 0.0)
-                .modulated_by(PortId::EnvelopeMod),
-            ParamSpec::float("rasp", "Rasp (steady to breaking up)", 0.0, 1.0, 0.0)
-                .modulated_by(PortId::ParamMod3),
-            ParamSpec::float("growl", "Growl an octave below", 0.0, 1.0, 0.0),
-            ParamSpec::float("flutter", "Flutter (purr, rolled r, snore)", 0.0, 1.0, 0.0),
-            ParamSpec::float("flutter_rate", "Flutter rate", 3.0, 80.0, 25.0)
-                .unit("Hz")
-                .log(),
-            ParamSpec::float("breath", "Breath", 0.0, 1.0, 0.2).modulated_by(PortId::ResonanceMod),
-            ParamSpec::float("mouth", "Mouth (shut to wide)", 0.0, 1.0, 0.5)
-                .modulated_by(PortId::ParamMod1),
-            ParamSpec::float("tongue", "Tongue (back to front)", 0.0, 1.0, 0.5)
-                .modulated_by(PortId::ParamMod2),
-            ParamSpec::float("arch", "Tongue raised", 0.0, 1.0, 0.3),
-            ParamSpec::float("lips", "Lips (pursed to spread)", 0.0, 1.0, 0.6),
-            ParamSpec::float("nose", "Through the nose", 0.0, 1.0, 0.0),
-            ParamSpec::float("ring", "Narrow above the folds", 0.0, 1.0, 0.3),
-            ParamSpec::float("walls", "Walls (soft to hard)", 0.0, 1.0, 0.5),
-            ParamSpec::float("second", "Second voice", 0.0, 1.0, 0.0),
-            ParamSpec::float("interval", "Its interval", -24.0, 24.0, 7.0).unit("st"),
-            ParamSpec::float("reach", "How far the call goes", 0.0, 2.0, 1.0).unit("x"),
-            ParamSpec::float("pace", "Pace", 0.25, 4.0, 1.0)
-                .unit("x")
-                .log(),
-            ParamSpec::int("repeats", "Calls (0 while held)", 0.0, 16.0, 1.0),
-            ParamSpec::float("chance", "No two alike", 0.0, 1.0, 0.3),
-            ParamSpec::float("mood", "Mood (sad to glad)", 0.0, 1.0, 0.5)
-                .modulated_by(PortId::ModIndex),
-            ParamSpec::boolean("whole", "Always the whole call", false),
-            ParamSpec::float("clicks", "Smacks and clicks", 0.0, 1.0, 0.3),
-            ParamSpec::float("tune", "Tune", -48.0, 48.0, 0.0).unit("st"),
-            ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
-        ],
-    );
+    const SPEC: NodeSpec = spec::THROAT;
 
     fn new(ctx: &Context) -> Self {
         let lane = |index| Lane::of(&Self::SPEC, index, ctx);
@@ -439,6 +376,9 @@ impl Throat {
         self.reader.silence();
         self.still.reset();
         self.smack = 0.0;
+        self.hiss = 0.0;
+        self.heard = 0.0;
+        self.shut = 0.0;
         self.quiet = 0;
     }
 
@@ -452,8 +392,12 @@ impl Throat {
         if !self.sounding {
             self.hush();
             self.sounding = true;
-            let tiny = self.length(at) < TINY;
-            self.tube.rebuild(if tiny { PIECES / 2 } else { PIECES });
+            let length = self.length(at);
+            self.tube.rebuild(match length {
+                _ if length < TINY => PIECES / 4,
+                _ if length < SMALL => HALF,
+                _ => PIECES,
+            });
             self.tube.deepen(1);
             let low = 14.0 + 500.0 / self.length(at);
             self.still = DcBlocker::new(low, self.rate);
@@ -488,10 +432,10 @@ impl Throat {
                 level: self.from.level + (self.to.level - self.from.level) * part,
                 clock: self.from.clock + (self.to.clock - self.from.clock) * part,
             };
-            if self.tube.pieces() == PIECES {
-                self.hop::<4>(&now, at, n);
-            } else {
-                self.hop::<2>(&now, at, n);
+            match self.tube.pieces() {
+                PIECES => self.hop::<4>(&now, at, n),
+                HALF => self.hop::<2>(&now, at, n),
+                _ => self.hop::<1>(&now, at, n),
             }
             self.until -= n;
             at += n;
