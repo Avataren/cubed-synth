@@ -60,6 +60,7 @@ mod stereo_width;
 mod string;
 mod tape_delay;
 mod va_oscillator;
+mod wood;
 mod zdf_filter;
 
 use std::any::Any;
