@@ -198,3 +198,64 @@ impl Pulse {
         }
     }
 }
+
+/// The air and the wood between the partials for the first tenth of a second: noise that a
+/// blow leaves, another on each side.
+pub struct Haze {
+    /// Its own chances, so that nobody else's depend on how long it lasts.
+    rng: Rng,
+    size: f32,
+    fall: f32,
+    cut: f32,
+    under: [[f32; 3]; 2],
+}
+
+impl Haze {
+    pub fn new(seed: u64) -> Haze {
+        Haze {
+            rng: Rng::new(seed),
+            size: 0.0,
+            fall: 0.0,
+            cut: 0.0,
+            under: [[0.0; 3]; 2],
+        }
+    }
+
+    /// Starts it `size` loud, dull above `hz`, 60 dB down after `seconds`.
+    pub fn start(&mut self, size: f32, hz: f32, seconds: f32, sample_rate: f32) {
+        // White noise is spread up to half the rate: as loud in every band at any rate.
+        let even = (sample_rate / 48_000.0).sqrt();
+        self.size = self.size.max(size * even);
+        self.fall = 1.0 - kit::time_coef(seconds / 6.9, sample_rate);
+        self.cut = kit::one_pole(hz, sample_rate);
+    }
+
+    pub fn silence(&mut self) {
+        self.size = 0.0;
+        self.under = [[0.0; 3]; 2];
+    }
+
+    /// Ends one that has died away.
+    pub fn settle(&mut self) {
+        if self.size < SILENT {
+            self.silence();
+        }
+    }
+
+    pub fn add(&mut self, sums: &mut [Lanes]) {
+        if self.size == 0.0 {
+            return;
+        }
+        for sum in sums {
+            let [left, right] = [0, 1].map(|side| {
+                let [a, b, c] = &mut self.under[side];
+                *a += self.cut * (self.size * self.rng.bipolar() - *a);
+                *b += self.cut * (*a - *b);
+                *c += self.cut * (*b - *c);
+                *c
+            });
+            self.size *= self.fall;
+            *sum += Lanes::from_array([left, right, 0.0, 0.0]);
+        }
+    }
+}

@@ -1212,7 +1212,7 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
 At 96 kHz the shares double: the band takes 19 %, and `--dense` 38 % with a worst block of 1.29 ms out of 1.33, so give a synth fewer voices there.
 
 A voice of the bank that sounds alone in its engine takes 6 to 13 us of a 2667 us block (10 for the middle program, 6 for the middle drum), an engine with nothing to play none. The
-chorus of the mixer (oversampled) takes 150 us a block while a channel sends to it. An engine takes 1 to 4 MB (a piano 3.9, strings 2.7, an
+chorus of the mixer (oversampled) takes 150 us a block while a channel sends to it. An engine takes 1 to 4 MB (strings 2.7, an
 organ 1.9, a trumpet 0.8) and 1 to 4 ms to build at the default polyphony; the 47 drums of General MIDI are 27 MB together, the ten a song strikes some 7.
 The bank itself is read once, at the first song or synth, in about 20 ms (it is part of the wasm module's 5.7 MB, 1.6 MB gzipped).
 

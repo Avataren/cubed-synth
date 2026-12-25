@@ -69,7 +69,6 @@ impl Rig {
             outputs.insert(PortId::AudioOutput0, &mut left);
             outputs.insert(PortId::AudioOutput1, &mut right);
             self.node.process(&inputs, &mut outputs, BLOCK);
-            drop(outputs);
             out[0].extend_from_slice(&left);
             out[1].extend_from_slice(&right);
         }
@@ -207,6 +206,37 @@ fn harder_is_louder_and_brighter_and_a_quill_does_not_care() {
     assert!((db(rms(&soft)) - db(rms(&hard))).abs() < 0.5);
     let [soft, hard] = [soft, hard].map(|x| brightness(&x, RATE));
     assert!((soft - hard).abs() < 0.1, "{soft} {hard}");
+}
+
+/// A host without velocities gets a full note, but not one struck with all one's might.
+#[test]
+fn untold_it_is_struck_neither_softly_nor_hard() {
+    let mut rig = Rig::new(RATE, &[(VARIATION, 0.0)]);
+    let [soft, untold, hard] = [0.1, 0.0, 1.0].map(|v| {
+        let x = mono(&rig.note(60.0, v, 0.3));
+        (db(rms(&x)), brightness(&x, RATE))
+    });
+    assert!((untold.0 - hard.0).abs() < 2.0, "{untold:?} {hard:?}");
+    assert!(
+        untold.1 > soft.1 + 0.1 && untold.1 < hard.1 - 0.1,
+        "{untold:?}"
+    );
+}
+
+/// The noise of the blow is soon gone and never near as loud as the note.
+#[test]
+fn the_blow_is_heard_under_the_first_moment_only() {
+    for (exciter, key) in [(0.0, 60.0), (0.0, 84.0), (0.0, 100.0), (1.0, 60.0)] {
+        let [bare, with] = [0.0, 0.5].map(|knock| {
+            let mut rig = Rig::new(RATE, &[(EXCITER, exciter), (KNOCK, knock)]);
+            mono(&rig.note(key, 0.7, 1.0))
+        });
+        let blow: Vec<f32> = bare.iter().zip(&with).map(|(a, b)| b - a).collect();
+        let under = |from: usize, to: usize| db(rms(&blow[from..to])) - db(rms(&bare[..4800]));
+        let (first, later) = (under(0, 2400), under(24_000, 28_800));
+        assert!(first > -45.0 && first < -8.0, "{key}: {first}");
+        assert!(later < first - 20.0, "{key}: {first} {later}");
+    }
 }
 
 #[test]

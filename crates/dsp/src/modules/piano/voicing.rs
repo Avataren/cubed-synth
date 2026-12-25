@@ -25,6 +25,8 @@ const FIRST: [usize; HALF] = [0, 2, 3, 1, 7, 5, 4, 6];
 const SECOND: [usize; HALF] = [11, 9, 10, 8, 13, 15, 14, 12];
 const SINGLES: [usize; WIDE] = [0, 2, 3, 1, 7, 5, 4, 6, 9, 11, 10, 8, 14, 12, 13, 15];
 
+/// The pitch of the octave strings: a cent wide, as no tuner leaves them quite alike.
+const OCTAVE: f32 = 2.001_155;
 /// Nothing sounds above this.
 const TOP_HZ: f32 = 16_000.0;
 /// Decibels a second as a loss of amplitude in 1/s.
@@ -65,6 +67,8 @@ pub struct Blow {
     pub knock_hz: f32,
     /// Seconds the low and the high partials take to come out of the board.
     pub rise: [f32; 2],
+    /// The noise it leaves: how loud, up to how many Hz, seconds to 60 dB down.
+    pub haze: [f32; 3],
 }
 
 /// The value at `key` of a line through these points.
@@ -195,7 +199,9 @@ impl Note<'_> {
         };
         let stiff =
             2.5e-4 * (-0.084 * (key - 22.0)).exp() + 4.45e-4 * (0.0878 * (key - 62.0)).exp();
-        let bend = s.stiffness * if s.quill { 0.2 } else { 1.0 } * stiff;
+        // (A harpsichord's strings are long and thin.)
+        let stiffness = s.stiffness * if s.quill { 0.2 } else { 1.0 };
+        let bend = stiffness * stiff;
         // Octaves are tuned to beat least with stiff strings: wide.
         let stretch = [
             (24.0, -6.0),
@@ -206,7 +212,7 @@ impl Note<'_> {
             (96.0, 8.0),
             (108.0, 14.0),
         ];
-        let stretch = along(&stretch, key) * s.stiffness.min(1.0);
+        let stretch = along(&stretch, key) * stiffness.min(1.0);
         let apart = if s.strings > 1 { s.spread } else { 0.0 };
         let apart = apart * (0.7 + 0.5 * fate(number, 3, 11).abs());
         Note {
@@ -309,8 +315,8 @@ impl Note<'_> {
     fn plucked_db(&self, n: usize, hz: f32) -> f32 {
         let over = hz / self.edge;
         // A harpsichord's thin board gives least where a piano's sings.
-        let away = (hz / 1800.0).log2();
-        -3.6 * (n as f32).log2() - 10.0 * (over * over).min(9.0) - 5.5 / (1.0 + 1.5 * away * away)
+        let away = (hz / 1700.0).log2();
+        -4.2 * (n as f32).log2() - 10.0 * (over * over).min(9.0) - 7.0 / (1.0 + 1.5 * away * away)
     }
 
     /// Losses of the first and the second stage at a frequency.
@@ -388,7 +394,7 @@ impl Note<'_> {
         let khz = hz * 1e-3;
         let [fast, slow] = self.losses(khz);
         let side = fate(self.number, 5, 32).signum();
-        let off = 2.0 * self.apart * hz * (0.6 + 0.9 * own(31).abs()) * side;
+        let off = 2.0 * self.apart * hz * (0.15 + 0.5 * own(31).abs()) * side;
         let free = (2.0 * self.apart * hz / fast).min(1.0);
         let share = db_gain(self.after(khz) - 3.0 + 5.0 * own(33));
         (
@@ -423,7 +429,23 @@ pub fn strike(chunks: &mut [Chunk; CHUNKS], s: &Strike, rng: &mut Rng, sample_ra
     let (key, number) = (note.key, note.number);
     let limit = (0.45 * sample_rate).min(TOP_HZ);
     let push_hz = if s.quill { 9000.0 } else { 0.5 * note.edge };
+    // A quill is a hard thing and leaves as much of the highest as of the rest.
+    let haze = if s.quill {
+        [db_gain(-5.0), 8000.0, 0.9]
+    } else {
+        let loud = [(48.0, -21.0), (62.0, -19.0), (84.0, -16.0), (104.0, -12.0)];
+        [
+            db_gain(along(&loud, key)),
+            1300.0 * exp2((key - 60.0) / 40.0) * force,
+            0.65,
+        ]
+    };
     let blow = Blow {
+        haze: [
+            2.0 * s.knock * (1.0 - s.pickup) * LEVEL * haze[0],
+            haze[1],
+            haze[2],
+        ],
         push_hz: push_hz.min(0.3 * sample_rate).max(200.0),
         knock_hz: (700.0 * exp2((key - 60.0) / 24.0) * force)
             .max(150.0)
@@ -469,7 +491,7 @@ pub fn strike(chunks: &mut [Chunk; CHUNKS], s: &Strike, rng: &mut Rng, sample_ra
         let ear = ear(hz);
         power += ear * heard(a, a, loss[0]);
         let lift = note.lift(hz) * (1.0 + 0.5 * fate(number, n as u32, 9));
-        if single && (n - PAIRED) % 2 == 0 {
+        if single && (n - PAIRED).is_multiple_of(2) {
             let i = slots - 1;
             chunks[i / HALF].mode(SECOND[i % HALF], hz, loss[0], lift, a);
             continue;
@@ -502,12 +524,15 @@ pub fn strike(chunks: &mut [Chunk; CHUNKS], s: &Strike, rng: &mut Rng, sample_ra
         let n = i + 1;
         let (hz, size, loss) = if s.quill {
             let k = n as f32;
-            let hz = 2.0 * s.hz * k * (1.0 + 2.0 * note.bend * k * k).sqrt();
+            let hz = OCTAVE * s.hz * k * (1.0 + 2.0 * note.bend * k * k).sqrt();
             let mut db = 10.0 * note.swing(n, note.place * 1.3).log10() + note.plucked_db(n, hz);
             db += s.body * (board_db(hz) + 2.0 * fate(number, n as u32, 21));
             let size = s.octave * db_gain(db) * fate(number, n as u32, 22).signum();
             let loss = note.losses(hz * 1e-3)[1] + 0.6 * note.long * note.slower * DB;
-            power += ear(hz) * heard(size, size, loss);
+            // It sounds with every second partial of the long strings.
+            let there = sizes.get(2 * n - 1).copied().unwrap_or(0.0);
+            let with = 2.0 * heard(size, there, loss) * together((OCTAVE - 2.0) * 0.5 * TAU * hz);
+            power += ear(hz) * (heard(size, size, loss) + with);
             (hz, size, loss)
         } else {
             let hz = note.hz(n);

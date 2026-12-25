@@ -22,7 +22,7 @@
 mod bank;
 mod voicing;
 
-use self::bank::{Chunk, Lanes, Pulse, Sums, BOARD, BUSES, CHUNKS, GRID, HIGH, LOW, WIDE};
+use self::bank::{Chunk, Haze, Lanes, Pulse, Sums, BOARD, BUSES, CHUNKS, GRID, HIGH, LOW, WIDE};
 use self::voicing::{Blow, Strike};
 use super::kit::{self, Edge, Gate, Lane, Pitch, Rng};
 use super::{Context, VoiceModule};
@@ -57,6 +57,9 @@ const GAIN: usize = 25;
 
 const QUILL: usize = 1;
 
+/// The velocity whose tone a strike has when nobody says how hard it is: a middling one, at
+/// full level.
+const UNTOLD: f32 = 0.45;
 /// Seconds the damper takes to lie on the strings.
 const LANDING: f32 = 0.012;
 /// Seconds a string that moves to another key takes to be silent first.
@@ -121,6 +124,7 @@ struct Core {
     /// The hammer, and what the board gets of the blow (or of a damper that lands).
     hammer: Pulse,
     thud: Pulse,
+    haze: Haze,
     driving: bool,
     /// The pitch the strings were struck at, and what they are tuned to now: the bend from
     /// it, how far the damper lies on.
@@ -135,8 +139,9 @@ struct Core {
     /// after a frame.
     risen: [f32; 2],
     rise: [f32; 2],
-    /// A strike that waits for the strings to be still: the velocity, the frames.
-    waiting: Option<(f32, usize)>,
+    /// A strike that waits for the strings to be still: the velocity, if it is known, the
+    /// frames.
+    waiting: Option<(Option<f32>, usize)>,
     /// What the pull at the ends is worth, and its filters.
     growl: f32,
     growl_cut: f32,
@@ -286,7 +291,7 @@ impl VoiceModule for Piano {
             let Some((at, edge)) = edge else { break };
             on = edge == Edge::On;
             if on {
-                core.key_down(at, kit::velocity(inputs, at), set, &controls);
+                core.key_down(at, kit::told_velocity(inputs, at), set, &controls);
             } else {
                 core.key_up(set);
             }
@@ -316,6 +321,7 @@ impl Core {
             sums: Box::new([[Lanes::splat(0.0); GRID]; BUSES]),
             hammer: Pulse::default(),
             thud: Pulse::default(),
+            haze: Haze::new(ctx.seed ^ 0x4a2e),
             driving: false,
             struck_hz: 0.0,
             tuned: (0.0, 0.0),
@@ -346,6 +352,7 @@ impl Core {
         self.chunks.iter_mut().for_each(Chunk::silence);
         self.hammer = Pulse::default();
         self.thud = Pulse::default();
+        self.haze.silence();
         self.driving = false;
         self.struck_hz = 0.0;
         self.tuned = (0.0, 0.0);
@@ -358,7 +365,7 @@ impl Core {
         self.chunks.iter().any(|c| c.live)
     }
 
-    fn key_down(&mut self, at: usize, velocity: f32, set: &Settings, controls: &Controls<'_>) {
+    fn key_down(&mut self, at: usize, told: Option<f32>, set: &Settings, controls: &Controls<'_>) {
         let moved = (controls.hz[at] / self.struck_hz.max(1.0) - 1.0).abs() > 0.003;
         if self.rings() && moved {
             // These strings are to be another key's: they are stopped first.
@@ -366,13 +373,14 @@ impl Core {
                 chunk.felt = [7.0 / HUSH; WIDE];
             }
             self.damped = 1.0;
-            self.waiting = Some((velocity, (HUSH * self.sample_rate) as usize));
+            self.waiting = Some((told, (HUSH * self.sample_rate) as usize));
         } else {
-            self.strike(at, velocity, set, controls);
+            self.strike(at, told, set, controls);
         }
     }
 
-    fn strike(&mut self, at: usize, velocity: f32, set: &Settings, controls: &Controls<'_>) {
+    fn strike(&mut self, at: usize, told: Option<f32>, set: &Settings, controls: &Controls<'_>) {
+        let velocity = told.unwrap_or(UNTOLD);
         let hz = controls.hz[at];
         let strike = Strike {
             hz,
@@ -400,13 +408,16 @@ impl Core {
         }
         let blow: Blow =
             voicing::strike(&mut self.chunks, &strike, &mut self.rng, self.sample_rate);
-        self.loud = velocity.powf(2.0 * set.vel_level);
+        self.loud = told.unwrap_or(1.0).powf(2.0 * set.vel_level);
         self.push_hz = blow.push_hz;
         self.knock_hz = blow.knock_hz;
         self.hammer
             .start(blow.push_hz, self.loud, 0.0, self.sample_rate);
         self.thud
             .start(blow.knock_hz, self.loud, ROUGH, self.sample_rate);
+        let [size, up_to, seconds] = blow.haze;
+        self.haze
+            .start(size * self.loud, up_to, seconds, self.sample_rate);
         self.driving = true;
         self.rise = blow.rise.map(|s| 1.0 - kit::time_coef(s, self.sample_rate));
         // As loud as the swing squared, which is what pulls: only wide swings growl.
@@ -443,10 +454,10 @@ impl Core {
     ) {
         let mut at = from;
         while at < to {
-            if let Some((velocity, 0)) = self.waiting {
+            if let Some((told, 0)) = self.waiting {
                 self.waiting = None;
                 self.hush();
-                self.strike(at, velocity, set, controls);
+                self.strike(at, told, set, controls);
                 self.until = 0;
             }
             if self.until == 0 {
@@ -466,6 +477,7 @@ impl Core {
 
     /// Follows the pitch and the damper, and lets go of what has died away.
     fn look(&mut self, at: usize, on: bool, controls: &Controls<'_>) {
+        self.haze.settle();
         if self.driving {
             self.hammer.settle();
             self.thud.settle();
@@ -520,6 +532,7 @@ impl Core {
             let drive = self.driving.then_some(&drive[..n]);
             chunk.run(drive, &mut self.sums[chunk.bus][..n]);
         }
+        self.haze.add(&mut self.sums[BOARD][..n]);
         // Where the lanes stand.
         let width = controls.width[at];
         let lean = self.lean * width;
