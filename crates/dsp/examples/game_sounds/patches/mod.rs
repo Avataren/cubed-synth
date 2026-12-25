@@ -1,6 +1,7 @@
 //! The sounds, a file for each group. Levels: about -14 LUFS (loudest 0.4 s) for
 //! what is loud in the world, less for what is not, peaks under 0.95.
 
+mod creatures;
 mod footsteps;
 mod impacts;
 mod interface;
@@ -47,6 +48,9 @@ type Maker = (&'static str, fn(&mut Patch));
 
 const MAKERS: &[&[Maker]] = &[
     vehicles::SOUNDS,
+    creatures::beasts::SOUNDS,
+    creatures::birds::SOUNDS,
+    creatures::monsters::SOUNDS,
     weapons::SOUNDS,
     impacts::SOUNDS,
     footsteps::SOUNDS,

@@ -1,6 +1,6 @@
 //! Finished game sounds: patches for the synth engine, with what a game needs to
 //! know to play them. Vehicles, weapons, struck things by material, footsteps,
-//! weather, signals, interface sounds and magic.
+//! weather, creatures, signals, interface sounds and magic.
 //!
 //! ```
 //! # #[cfg(feature = "native-host")] {
@@ -107,6 +107,28 @@ pub const GAME_SOUNDS: &[GameSound] = sounds! {
         "wind", "Wind", 60, HELD, 2.0, ["Strength", "Howl", "Gusts", ""];
         "sea", "Sea", 60, HELD, 2.5, ["Swell", "Distance", "", ""];
         "brook", "Brook", 60, HELD, 1.5, ["Flow", "Size", "", ""];
+    }
+    "creatures" {
+        "wolf_howl", "Wolf howls", 66, ONE_SHOT, 9.0, ["Size", "Mournful to eager", "Distance", ""];
+        "dog_bark", "Dog barks", 62, ONE_SHOT, 1.5, ["Size", "Anger", "", ""];
+        "lion_roar", "Lion roars", 40, ONE_SHOT, 5.0, ["Size", "Rage", "Distance", ""];
+        "bear_growl", "Bear growls", 36, HELD, 2.0, ["Size", "Rage", "", ""];
+        "horse_neigh", "Horse neighs", 76, ONE_SHOT, 5.5, ["Size", "Fear", "", ""];
+        "frog_croak", "Frog croaks", 50, ONE_SHOT, 2.0, ["Size", "Wetness", "", ""];
+        "snake_hiss", "Snake hisses", 60, HELD, 1.0, ["Size", "Anger", "", ""];
+        "rat_squeak", "Rat squeaks", 98, ONE_SHOT, 2.0, ["Size", "Fear", "", ""];
+        "whale_song", "Whale sings", 47, ONE_SHOT, 13.0, ["Size", "Sorrow to joy", "Distance", ""];
+        "crow_caw", "Crow caws", 62, ONE_SHOT, 3.0, ["Size", "Hoarseness", "Distance", ""];
+        "songbird", "Songbird sings", 95, HELD, 1.0, ["Size", "Calm to lively", "Distance", ""];
+        "owl_hoot", "Owl hoots", 62, ONE_SHOT, 5.0, ["Size", "Tremble", "Distance", ""];
+        "seagulls", "Seagulls cry", 82, HELD, 1.5, ["Size", "Quarrel", "Distance", ""];
+        "ogre_grunt", "Ogre grunts", 37, ONE_SHOT, 1.8, ["Size", "Effort", "Pain", ""];
+        "goblin_chatter", "Goblin chatters", 58, HELD, 1.0, ["Size", "Mood", "Malice", ""];
+        "zombie_moan", "Zombie moans", 42, ONE_SHOT, 7.0, ["Size", "Rot", "Hunger", ""];
+        "dragon_roar", "Dragon roars", 34, ONE_SHOT, 7.5, ["Size", "Rage", "Fire", ""];
+        "giant_asleep", "Giant asleep", 36, HELD, 5.0, ["Size", "Depth of sleep", "", ""];
+        "crowd_murmur", "Crowd murmurs", 47, HELD, 3.0, ["Calm to uproar", "Distance", "", ""];
+        "creature_baby", "Baby creature", 70, ONE_SHOT, 5.0, ["Sad to happy", "Size", "", ""];
     }
     "signals" {
         "siren", "Motor siren", 60, HELD, 4.8, ["Speed", "Distance", "", ""];
