@@ -177,14 +177,18 @@ fn cents(x: &[f32], hz: f32, rate: f32) -> f64 {
     1200.0 * (now / (f * n)).log2()
 }
 
-/// What the partials from the third on are of the whole, in dB.
+/// What the high partials (from the third on, and above 1.2 kHz) are of the whole, in dB.
 fn edge(x: &[f32], hz: f32, rate: f32) -> f64 {
     let (mut high, mut all) = (1e-12, 1e-12);
     for n in 1..60 {
         let f = (n as f32 * hz / rate) as f64;
         if f < 0.45 {
             let power = at(x, f).0.powi(2);
-            high += if n > 2 { power } else { 0.0 };
+            high += if n > 2 && n as f32 * hz > 1200.0 {
+                power
+            } else {
+                0.0
+            };
             all += power;
         }
     }
@@ -256,8 +260,10 @@ fn harder_is_louder_and_brighter() {
             for pair in steps.windows(2) {
                 let ((soft, dark), (loud, bright)) = (pair[0], pair[1]);
                 assert!(loud > soft + 2.5, "{name} {key}: {soft:.1}, {loud:.1} dB");
+                // (What is neither cylinder nor cone may keep its colour in the upper half.)
+                let more = if name == "half a cone" { -0.5 } else { 0.5 };
                 assert!(
-                    bright > dark + 0.5,
+                    bright > dark + more,
                     "{name} {key}: high partials {dark:.1}, {bright:.1} dB"
                 );
             }

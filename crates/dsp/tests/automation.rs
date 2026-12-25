@@ -208,6 +208,10 @@ fn scenes(spec: &'static NodeSpec) -> Vec<Scene> {
                 scene.name = "driven".into();
                 out.push(scene);
             }
+            // One that slurs is heard from one note to the next.
+            if kind == "reed" {
+                out.push(plain(doc.clone(), id.clone()).played(Play::Legato));
+            }
             if kind == "wavetable_oscillator" {
                 out.push(plain(modulated(doc.clone(), &id), id.clone()).with("fm", &[]));
             }
