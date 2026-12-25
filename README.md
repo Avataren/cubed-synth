@@ -211,6 +211,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `particles` | many small sounds: gravel, bubbles, debris, sparks |
 | `rotor` | motors, turbines, propellers, helicopters, jets, a sword's swing |
 | `zdf_filter` | a clean filter, a ladder and a comb that stay in tune at any resonance and take a cutoff that moves at audio rate |
+| `singers` | one voice, a few or a choir of twelve: men and women with cords, breath and a throat of their own, who sing ee, eh, ah, oh, oo or hum |
 | `formant` | vowels, and the bodies of violins, guitars, horns: resonances that stay where they are while the note moves |
 | `shaper` | clipping, folding and an octave rectifier for one voice, oversampled |
 | `ring_mod` | one sound times another |

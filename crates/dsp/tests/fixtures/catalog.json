@@ -7193,6 +7193,356 @@
           "system": true
         },
         {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Vowel",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Effort",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Vibrato",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "Breath",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "curve": "linear",
+          "default": 8,
+          "key": "singers",
+          "kind": "int",
+          "label": "Singers",
+          "max": 12,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 2,
+          "key": "vowel",
+          "kind": "float",
+          "label": "Vowel (ee eh ah oh oo mm)",
+          "max": 5,
+          "min": 0,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "voice",
+          "kind": "float",
+          "label": "Voice (bass to soprano)",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "follow",
+          "kind": "float",
+          "label": "Men low, women high",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "effort",
+          "kind": "float",
+          "label": "Effort",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.2,
+          "key": "breath",
+          "kind": "float",
+          "label": "Breath",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 25,
+          "key": "vibrato",
+          "kind": "float",
+          "label": "Vibrato",
+          "max": 100,
+          "min": 0,
+          "modulated_by": "ParamMod3",
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 5.5,
+          "key": "vibrato_rate",
+          "kind": "float",
+          "label": "Vibrato rate",
+          "max": 8,
+          "min": 3,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "vibrato_delay",
+          "kind": "float",
+          "label": "Vibrato delay",
+          "max": 2,
+          "min": 0,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "scoop",
+          "kind": "float",
+          "label": "Scoop into the note",
+          "max": 3,
+          "min": 0,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 12,
+          "key": "detune",
+          "kind": "float",
+          "label": "Out of tune",
+          "max": 50,
+          "min": 0,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "human",
+          "kind": "float",
+          "label": "Unsteady",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "variation",
+          "kind": "float",
+          "label": "Singers differ",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "shift",
+          "kind": "float",
+          "label": "Shift",
+          "max": 12,
+          "min": -12,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "resonance",
+          "kind": "float",
+          "label": "Resonance",
+          "max": 4,
+          "min": 0.25,
+          "unit": "x"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.12,
+          "key": "attack",
+          "kind": "float",
+          "label": "Attack",
+          "max": 2,
+          "min": 0.005,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.03,
+          "key": "stagger",
+          "kind": "float",
+          "label": "Not together",
+          "max": 0.3,
+          "min": 0,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.5,
+          "key": "release",
+          "kind": "float",
+          "label": "Release",
+          "max": 5,
+          "min": 0.02,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.8,
+          "key": "width",
+          "kind": "float",
+          "label": "Width",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "tune",
+          "kind": "float",
+          "label": "Tune",
+          "max": 24,
+          "min": -24,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "lead",
+          "kind": "float",
+          "label": "One in front",
+          "max": 1,
+          "min": 0
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Singers",
+      "type": "singers"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
           "default_modulation": "additive",
           "id": 10,
           "kind": "control",
