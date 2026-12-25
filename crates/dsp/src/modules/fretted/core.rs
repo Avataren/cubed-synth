@@ -97,7 +97,7 @@ impl Core {
         self.struck = velocity;
         self.octave = now.hz.log2();
         let now = &Now {
-            hz: now.hz.max(LOWEST).min(0.1 * self.pace.rate),
+            hz: (now.hz.max(LOWEST)).min(0.1 * self.pace.rate * set.harmonic.max(1) as f32),
             ..*now
         };
         self.body = set.body;
@@ -220,11 +220,15 @@ impl Core {
                 self.bridge = 0.0;
             }
             self.wood.run(&bridge[..n], &mut left[..n], &mut right[..n]);
-        }
-        let bare = 1.0 - self.body;
-        for ((l, r), x) in left.iter_mut().zip(right).zip(&heard[..n]) {
-            *l = ceiling(*l + bare * x);
-            *r = ceiling(*r + bare * x);
+            let bare = 1.0 - self.body;
+            for ((l, r), x) in left.iter_mut().zip(right).zip(&heard[..n]) {
+                *l = ceiling(*l + bare * x);
+                *r = ceiling(*r + bare * x);
+            }
+        } else {
+            let heard = heard.map(ceiling);
+            left[..n].copy_from_slice(&heard[..n]);
+            right[..n].copy_from_slice(&heard[..n]);
         }
         let coil = self.coil.s[0].abs() + self.coil.s[1].abs();
         if !rings && coil < 1e-7 && !(wooden && self.wood.sounds()) {
@@ -257,6 +261,7 @@ struct Coil {
     goal: Two,
     g: f32,
     r: f32,
+    all: f32,
     step: Two,
     s: Two,
 }
@@ -270,6 +275,7 @@ impl Coil {
             return;
         } else {
             [self.g, self.r] = self.goal;
+            self.all = 0.0;
         }
         if self.g == 0.0 {
             [self.g, self.r] = self.goal;
@@ -288,7 +294,10 @@ impl Coil {
             self.g += n * self.step[0];
             self.r += n * self.step[1];
             let (g, both) = (self.g, self.r + self.g);
-            let all = 1.0 / (1.0 + g * both);
+            if self.step != [0.0; 2] || self.all == 0.0 {
+                self.all = 1.0 / (1.0 + g * both);
+            }
+            let all = self.all;
             for x in x {
                 let high = (*x - both * s0 - s1) * all;
                 let band = g * high + s0;

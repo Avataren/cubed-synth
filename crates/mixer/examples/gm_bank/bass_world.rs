@@ -1,4 +1,4 @@
-//! Basses and the instruments of the world: programs 32 to 39 and 104 to 111.
+//! Basses and the instruments of the world: programs 32, 38, 39 and 104 to 111.
 
 use cubed_dsp::PortId::{self, CutoffMod, DetuneMod, GainMod, ParamMod1, ParamMod2, ParamMod3};
 use serde_json::{json, Value};
@@ -7,7 +7,7 @@ use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 
 pub fn add(bank: &mut Bank) {
-    basses(bank);
+    upright(bank);
     synth_basses(bank);
     plucked(bank);
     blown(bank);
@@ -90,7 +90,7 @@ fn slide(p: &mut Patch, semitones: f32, seconds: f32) {
 }
 
 // ---------------------------------------------------------------------------
-// Basses
+// The upright bass
 
 /// What the string does with the velocity is part of the sound (the rattle on the
 /// frets, the pitch that a wide swing pulls up), so the level is made in there and
@@ -104,7 +104,7 @@ fn bass_string(p: &mut Patch, settings: Value) -> Node {
     string
 }
 
-fn basses(bank: &mut Bank) {
+fn upright(bank: &mut Bank) {
     let mut p = Patch::new("bass_upright");
     let string = bass_string(
         &mut p,
@@ -119,90 +119,14 @@ fn basses(bank: &mut Bank) {
     p.mono(&string, &tone, 1.0);
     p.out_mono(&tone, 1.0);
     let upright = bank.patch(p);
-    let on = |program: u8, patch: &str, gain: f32, set: Value| {
-        json!({
-            "program": program, "patch": patch, "gain": gain, "dynamics": 0, "polyphony": 6,
-            "reverb": 0.25, "chorus": 0.5, "set": set,
-        })
-    };
-    bank.program(on(32, &upright, 1.05, json!([])));
-
-    let electric = bank.patch(electric_bass("bass_electric", 960.0, 2.0, 0.4, json!({})).0);
-    bank.program(on(33, &electric, 0.8, json!([])));
-    bank.program(on(
-        34,
-        &electric,
-        0.8,
-        json!([
-            ["String", "position", 0.12],
-            ["String", "hardness", 0.92],
-            ["String", "pickup", 0.17],
-            ["String", "damping", 0.41],
-            ["String", "noise", 0.5],
-            ["Tone", "cutoff", 350.0]
-        ]),
-    ));
-
-    // The fingerboard is so near that the string sings against it (the "mwah").
-    let settings = json!({
-        "position": 0.065, "hardness": 0.92, "damping": 0.77, "decay": 12.0, "coupling": 0.2,
-        "pickup": 0.44, "buzz": 0.27, "clearance": 0.18, "knock": 0.0, "tension": 0.0,
-    });
-    let fretless = bank.patch(electric_bass("bass_fretless", 900.0, 2.0, 0.4, settings).0);
-    let mut entry = on(35, &fretless, 1.05, json!([]));
-    entry["vibrato"] = json!({"rate": 4.8, "depth": 7, "delay": 0.45});
-    entry["chorus"] = json!(1.0);
-    bank.program(entry);
-
-    // A string that is hit wide enough to clatter on the frets. The harder, the
-    // nearer to the bridge: from the thumb to the finger that tears at it.
-    let settings = json!({
-        "position": 0.41, "hardness": 0.98, "damping": 0.5, "decay": 5.0, "coupling": 0.2,
-        "pickup": 0.26, "buzz": 0.7, "clearance": 0.42, "knock": 0.38, "tension": 0.0,
-        "noise": 0.9,
-    });
-    let (mut p, string, tone) = electric_bass("bass_slap", 12000.0, 3.0, 0.0, settings);
-    let velocity = p.velocity();
-    p.wire(&velocity, &string, ParamMod1, By::Add, -0.54);
-    treble(&mut p, &tone, 1000.0, 0.85);
-    let slap = bank.patch(p);
-    bank.program(on(36, &slap, 1.05, json!([])));
-    bank.program(on(
-        37,
-        &slap,
-        0.98,
-        json!([
-            ["String", "damping", 0.3],
-            ["String", "decay", 4.0],
-            ["String", "pickup", 0.18],
-            ["String", "detune_cents", 2.5],
-            ["String", "buzz", 0.72],
-            ["String", "clearance", 0.23]
-        ]),
-    ));
+    bank.program(json!({
+        "program": 32, "patch": upright, "gain": 1.05, "dynamics": 0, "polyphony": 6,
+        "reverb": 0.25, "chorus": 0.5, "set": [],
+    }));
 }
 
-/// A string under a pickup and a tone knob (see [`tone`]).
-fn electric_bass(
-    name: &str,
-    cutoff: f32,
-    octaves: f32,
-    key_track: f32,
-    settings: Value,
-) -> (Patch, Node, Node) {
-    let mut p = Patch::new(name);
-    // A solid body takes next to nothing from the string (the coupling), so it rings
-    // on where the upright's is gone.
-    let finger = json!({
-        "position": 0.19, "hardness": 0.8, "damping": 0.35, "decay": 11.0, "coupling": 0.08,
-        "pickup": 0.16, "body": 0.0, "knock": 0.05, "stiffness": 0.25, "tension": 0.08,
-    });
-    let string = bass_string(&mut p, with(finger, settings));
-    let tone = tone(&mut p, cutoff, octaves, json!({"key_track": key_track}));
-    p.mono(&string, &tone, 1.0);
-    p.out_mono(&tone, 1.0);
-    (p, string, tone)
-}
+// ---------------------------------------------------------------------------
+// Synth basses
 
 fn synth_basses(bank: &mut Bank) {
     let build = |name: &str| {

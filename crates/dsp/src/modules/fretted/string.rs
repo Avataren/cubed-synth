@@ -393,7 +393,9 @@ impl Str {
         self.swing += 3.0 * frames / self.period.max(3.0 * frames) * 0.1 * (swing - self.swing);
         let beat = (swing / self.swing.max(1e-9)).min(3.0);
         if !self.hand.busy() {
-            self.tight = tighter(set, self.line.power) * (0.6 + 0.4 * beat);
+            // (On a high note that is quicker than the looks at it.)
+            let depth = 0.4 * (1.0 - 7.0 * frames / self.period).max(0.0);
+            self.tight = tighter(set, self.line.power) * (1.0 + depth * (beat - 1.0));
         }
         let from = self.line.way();
         let to = self.period * (1.0 - self.tight.min(0.3)) - self.filters.0;
@@ -419,7 +421,7 @@ impl Str {
             self.ticks -= 1.0;
             if self.ticks < 0.0 {
                 self.finger = if self.finger > 0.01 {
-                    0.9 * self.finger
+                    0.8 * self.finger
                 } else {
                     0.0
                 };
@@ -434,7 +436,7 @@ impl Str {
         if let Some(hz) = hz {
             self.slid(hz.log2(), set, pace, rng);
         }
-        self.level += 0.06 * (self.level_goal - self.level);
+        self.level += 0.12 * (self.level_goal - self.level);
         self.held_up(now, set, own, hz.is_some());
     }
 

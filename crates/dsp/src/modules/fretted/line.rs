@@ -26,7 +26,7 @@ use super::frets::{Frets, FRETS};
 use super::pickup::{Coil, Late};
 
 /// Frames between two looks at the controls; what moves goes in straight lines in between.
-pub const TICK: usize = 16;
+pub const TICK: usize = 32;
 /// The most all-passes of the stiffness.
 pub const STAGES: usize = 8;
 /// The lowest pitch the line has room for, in Hz.
@@ -187,7 +187,7 @@ impl Line {
             feed: Feed::default(),
             late: Late::default(),
             drift: [0.0; 2],
-            drift_ticks: (0, 32),
+            drift_ticks: (0, 16),
             power: 0.0,
             power_coef: 0.0,
             loudest: 0.0,
@@ -287,7 +287,7 @@ impl Line {
             if mean[0] * mean[0] + mean[1] * mean[1] > 1e-5 * self.power {
                 self.straighten(mean);
             }
-            self.drift_ticks = (0, (6 * self.cells / TICK).max(24));
+            self.drift_ticks = (0, (6 * self.cells / TICK).max(12));
         }
     }
 
@@ -325,7 +325,7 @@ impl Line {
             mean = [mean[0] + row[0], mean[1] + row[1]];
         }
         self.straighten(mean.map(|m| m / cells as f32));
-        (self.drift, self.drift_ticks) = ([0.0; 2], (0, 32));
+        (self.drift, self.drift_ticks) = ([0.0; 2], (0, 16));
         self.aim(self.way, self.way, TICK);
     }
 
@@ -343,7 +343,7 @@ impl Line {
 
     /// The rows behind the pen that may still be read.
     fn keep(&self) -> usize {
-        (self.rate / LOWEST) as usize + 24
+        (self.rate / LOWEST) as usize + TICK + 24
     }
 
     /// How far back the next frames look.
@@ -376,7 +376,7 @@ impl Line {
         let push = push.map(|push| &push[at..at + n]);
         let heard = &mut heard[at..at + n];
         self.room(n);
-        let need = self.reach() + 4;
+        let need = self.reach() + TICK + 4;
         if self.at < need {
             // Fingers came down on it many times in a row.
             let more = need - self.at;

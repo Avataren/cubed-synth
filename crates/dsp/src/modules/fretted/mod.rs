@@ -95,14 +95,18 @@ pub struct Fretted {
 
 /// Whether the gate stays as it is all block long, as it does in most.
 fn steady(inputs: &Inputs<'_>, on: bool, frames: usize) -> bool {
-    match inputs.get(&PortId::CombinedGate) {
-        Some([gate]) if gate.buffer.len() >= frames && frames > 0 => {
-            let first = gate.buffer[0];
-            let same = gate.buffer[..frames].iter();
-            (first * gate.amount > 0.0) == on && same.fold(true, |same, x| same & (*x == first))
+    let mut level = 0.0;
+    for gate in inputs.get(&PortId::CombinedGate).unwrap_or(&[]) {
+        let Some(gates) = gate.buffer.get(..frames).filter(|x| !x.is_empty()) else {
+            return false;
+        };
+        let first = gates[0];
+        if !gates.iter().fold(true, |same, x| same & (*x == first)) {
+            return false;
         }
-        _ => false,
+        level += first * gate.amount;
     }
+    (level > 0.0) == on
 }
 
 /// The settings that move, in the order they are kept.
