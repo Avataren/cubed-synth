@@ -203,6 +203,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
+| `coupled` | two bodies that ring together and give each other their energy, both ways: a bar over its tube, a tongue on a box, a bowl, a glass, a steel pan's shell, a gong; struck, plucked, or rubbed by a bow, a wet finger, a stick or a hinge for as long as the key is held |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |

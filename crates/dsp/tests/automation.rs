@@ -403,6 +403,11 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("quill", &[("exciter", 1.0), ("octave", 0.7)]),
             set("wired", &[("pickup", 1.0), ("growl", 1.0)]),
         ],
+        "coupled" => vec![
+            set("bowed", &[("strike", 2.0), ("rub", 0.7), ("joint", 0.6)]),
+            set("loose", &[("buzz", 0.8), ("body", 14.0), ("swing", 0.8)]),
+            set("round", &[("body", 11.0), ("uneven", 3.0), ("joined", 0.0)]),
+        ],
         "modal" => vec![set("damped", &[("damper", 1.0), ("beat", 3.0)])],
         "fm6" => vec![
             set(
