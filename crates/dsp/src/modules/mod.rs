@@ -35,6 +35,7 @@ mod amp;
 mod blast;
 mod blown_bowed;
 mod combine;
+mod drum;
 mod engine;
 mod equalizer;
 mod fm6;
@@ -92,6 +93,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<harmonic::Harmonic>(),
     Module::voice::<percussion::Percussion>(),
     Module::voice::<stages::Stages>(),
+    Module::voice::<drum::Drum>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

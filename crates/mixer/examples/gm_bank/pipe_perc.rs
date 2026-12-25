@@ -1,5 +1,6 @@
 //! Pipes and percussive instruments: programs 72 to 79 and 112 to 119.
 
+use super::drums::{skin, skins};
 use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 use cubed_dsp::PortId::*;
@@ -465,67 +466,34 @@ fn struck(bank: &mut Bank) {
         ]),
     );
 
-    // A wide, deep skin and the thick sticks on it.
-    let mut taiko = Patch::new("taiko");
-    let skin = taiko.add(
-        "modal",
-        "Skin",
-        json!({"model": "Drum", "detune_oct": -1, "detune_semi": -8, "detune_cents": 30.0,
-            "position": 0.6, "brightness": 0.25, "hardness": 0.4, "decay": 1.6, "damping": 0.7,
-            "noise": 0.55, "bend": 3.5, "vel_level": 0.0, "vel_hardness": 0.8, "gain": 1.0}),
+    // A wide, deep skin on a trunk of wood, and the thick sticks on it: it rings for
+    // seconds. The keys are as far apart as half a keyboard's.
+    let drums = bank.patch(skins("deep_drums").0);
+    let taiko = "keytrack=0.5 pitch=79 other_head=1.44 air=0.5 uneven=0.5 overtones=0.65
+        position=0.12 decay=5 damping=0.68 punch=0.1 bend=6 bend_time=0.028 hardness=0.25
+        slap=0.35 slap_color=380 slap_decay=0.35 click=0.04 click_color=3000
+        click_decay=0.006 wires=0 drive=0.3 vel_tone=0.7";
+    strikes_with(bank, 116, &drums, 0.418, skin(taiko));
+    let set = skin(
+        "keytrack=0.5 pitch=62 other_head=1.15 air=0.5 uneven=0.45 overtones=0.75 position=0.32
+        decay=2.6 damping=0.35 punch=0.3 bend=2.5 bend_time=0.03 hardness=0.3 slap=0.4
+        slap_color=480 slap_decay=0.32 click=0.12 click_color=2000 click_decay=0.03 wires=0
+        drive=0.15 vel_tone=0.7",
     );
-    taiko.knob(knob::BRIGHTNESS, &skin, ParamMod4, By::Times, 2.0);
-    let key = taiko.add(
-        "performance",
-        "Key",
-        json!({"key_amount": -0.5, "human": 0.0}),
-    );
-    taiko.connect((&key, AudioOutput2), (&skin, DetuneMod), By::Add, 12.0, 0);
-    taiko.out(&skin, 1.0);
-    let taiko = bank.patch(taiko);
-    strikes(bank, 116, &taiko, 0.48, 6);
-    more(
-        bank,
-        116,
-        1,
-        "Concert Bass Drum",
-        &taiko,
-        0.65,
-        json!([
-            ["Skin", "detune_semi", -12],
-            ["Skin", "position", 0.35],
-            ["Skin", "hardness", 0.15],
-            ["Skin", "noise", 0.25],
-            ["Skin", "bend", 1.5],
-            ["Skin", "decay", 2.4],
-        ]),
-    );
+    more(bank, 116, 1, "Concert Bass Drum", &drums, 0.65, set);
 
-    let (mut tom, hit) = stroke(
-        "melodic_tom",
-        json!({"tone_freq": 156.0, "tone_mix": 0.4, "tone_decay": 0.65, "sweep": 6.0, "sweep_time": 0.014,
-            "click": 0.27, "click_color": 2300.0, "noise_level": 0.4, "noise_color": 900.0,
-            "noise_decay": 0.28, "drive": 0.1, "keytrack": 0.5}),
+    let tom = "keytrack=0.5 pitch=152 other_head=1.4 air=0.32 uneven=0.4 overtones=0.36
+        position=0.13 decay=1.7 damping=0.8 punch=0.1 bend=1.5 bend_time=0.015 hardness=0.55
+        slap=0.48 slap_color=2700 slap_decay=0.115 click=0.05 click_color=3300
+        click_decay=0.006 wires=0 drive=0.12";
+    strikes_with(bank, 117, &drums, 0.405, skin(tom));
+    let set = skin(
+        "keytrack=0.5 pitch=125 other_head=1.4 air=0.3 uneven=0.42 overtones=0.4 position=0.13
+        decay=2.8 damping=0.5 punch=0.1 bend=5 bend_time=0.03 hardness=0.6 slap=0.5
+        slap_color=3200 slap_decay=0.17 click=0.1 click_color=3300 click_decay=0.006 wires=0
+        drive=0.35",
     );
-    felt(&mut tom, &hit, 12000.0, 0.2);
-    let tom = bank.patch(tom);
-    strikes(bank, 117, &tom, 0.47, 6);
-    more(
-        bank,
-        117,
-        1,
-        "Power Tom",
-        &tom,
-        0.6,
-        json!([
-            ["Hit", "tone_freq", 128.0],
-            ["Hit", "tone_decay", 1.0],
-            ["Hit", "sweep", 9.0],
-            ["Hit", "sweep_time", 0.03],
-            ["Hit", "noise_decay", 0.45],
-            ["Hit", "drive", 0.3],
-        ]),
-    );
+    more(bank, 117, 1, "Power Tom", &drums, 0.6, set);
 
     // The six-sided drums of 1981: a pure tone that falls an octave, and a breath of noise.
     let (mut synth, hit) = stroke(
@@ -578,6 +546,14 @@ fn strikes(bank: &mut Bank, number: u8, patch: &str, gain: f32, polyphony: u8) {
     bank.program(
         json!({"program": number, "patch": patch, "gain": gain, "polyphony": polyphony,
         "one_shot": true}),
+    );
+}
+
+/// The same with settings of its own.
+fn strikes_with(bank: &mut Bank, number: u8, patch: &str, gain: f32, set: Value) {
+    bank.program(
+        json!({"program": number, "patch": patch, "gain": gain, "polyphony": 6,
+        "one_shot": true, "set": set}),
     );
 }
 

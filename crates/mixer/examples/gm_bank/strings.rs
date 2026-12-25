@@ -3,6 +3,7 @@
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
 
+use super::drums::{skin, skins};
 use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 
@@ -167,30 +168,30 @@ fn strung(name: &str, settings: Value) -> (Patch, Node) {
 }
 
 fn timpani(bank: &mut Bank) {
-    let mut p = Patch::new("timpani");
-    let drum = p.add(
-        "modal",
-        "Drum",
-        json!({"model": "Timpani", "hardness": 0.7, "vel_hardness": 0.8, "vel_level": 0.0,
-            "brightness": 0.2, "damping": 0.28, "noise": 0.4, "bend": 0.2, "damper": true,
-            "release": 2.5}),
+    let set = skin(
+        "body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.4 position=0.76 decay=2.2
+        damping=0.3 bend=0.4 bend_time=0.08 hardness=0.5 slap=0.22 slap_color=500
+        slap_decay=0.45 click=0.05 click_color=1900 click_decay=0.018 wires=0 drive=0
+        variation=0.15 play=Damped damp_time=1.6 vel_tone=0.7",
     );
-    let velocity = p.velocity();
-    p.wire(&velocity, &drum, PortId::ParamMod4, By::Add, 0.35);
-    p.knob(knob::BRIGHTNESS, &drum, PortId::ParamMod4, By::Add, 0.3);
-    p.out(&drum, 1.0);
-    // The felt on the skin, and the many modes of the skin that make no note.
-    let skin = p.add(
-        "percussion",
-        "Skin",
-        json!({"tone_level": 0.0, "click": 0.0, "noise_level": 0.8, "noise_filter": "Low pass",
-            "noise_color": 790.0, "noise_decay": 1.4, "noise_res": 0.0, "velocity": 0.0,
-            "vel_tone": 0.6, "width": 0.8}),
+    let (mut p, drum) = skins("timpani");
+    // The small ones are heard better: a sixth of the level an octave.
+    let key = p.add(
+        "performance",
+        "Key",
+        json!({"key_centre": 45, "key_amount": 1.0, "human": 0.0}),
     );
-    p.out(&skin, 0.4);
+    p.connect(
+        (&key, PortId::AudioOutput2),
+        (&drum, PortId::GainMod),
+        By::Add,
+        -0.16,
+        0,
+    );
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 47, "patch": patch, "gain": 1.45, "polyphony": 6, "chorus": 0.0}),
+        json!({"program": 47, "patch": patch, "gain": 0.965, "polyphony": 6,
+        "chorus": 0.0, "set": set}),
     );
 }
 

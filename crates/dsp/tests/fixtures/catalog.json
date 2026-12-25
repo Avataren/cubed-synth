@@ -10514,6 +10514,522 @@
       "state_shape": "map",
       "title": "Stages",
       "type": "stages"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Drum pitch",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Colour",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Decay",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "Hardness",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": 0,
+          "key": "body",
+          "kind": "enum",
+          "label": "Body",
+          "options": [
+            "Two heads",
+            "Kettle"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 180,
+          "key": "pitch",
+          "kind": "float",
+          "label": "Drum pitch",
+          "max": 2000,
+          "min": 20,
+          "modulated_by": "ParamMod1",
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1.25,
+          "key": "other_head",
+          "kind": "float",
+          "label": "Other head",
+          "max": 2,
+          "min": 0.5,
+          "unit": "x"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "air",
+          "kind": "float",
+          "label": "Air between",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "uneven",
+          "kind": "float",
+          "label": "Uneven tuning",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "overtones",
+          "kind": "float",
+          "label": "Overtones",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "position",
+          "kind": "float",
+          "label": "Position",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.6,
+          "key": "decay",
+          "kind": "float",
+          "label": "Decay",
+          "max": 10,
+          "min": 0.02,
+          "modulated_by": "ParamMod3",
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "damping",
+          "kind": "float",
+          "label": "Damping",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "punch",
+          "kind": "float",
+          "label": "Punch",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1.5,
+          "key": "bend",
+          "kind": "float",
+          "label": "Pitch fall",
+          "max": 48,
+          "min": 0,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.03,
+          "key": "bend_time",
+          "kind": "float",
+          "label": "Fall time",
+          "max": 1,
+          "min": 0.001,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "hardness",
+          "kind": "float",
+          "label": "Hardness",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "brush",
+          "kind": "float",
+          "label": "Brush",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "heads",
+          "kind": "float",
+          "label": "Heads",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "slap",
+          "kind": "float",
+          "label": "Slap",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1500,
+          "key": "slap_color",
+          "kind": "float",
+          "label": "Slap colour",
+          "max": 12000,
+          "min": 100,
+          "modulated_by": "ParamMod2",
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.08,
+          "key": "slap_decay",
+          "kind": "float",
+          "label": "Slap decay",
+          "max": 2,
+          "min": 0.002,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "click",
+          "kind": "float",
+          "label": "Click",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 3500,
+          "key": "click_color",
+          "kind": "float",
+          "label": "Click colour",
+          "max": 12000,
+          "min": 300,
+          "modulated_by": "ParamMod2",
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.02,
+          "key": "click_decay",
+          "kind": "float",
+          "label": "Click decay",
+          "max": 0.2,
+          "min": 0.001,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "wires",
+          "kind": "float",
+          "label": "Wires",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 4000,
+          "key": "wires_color",
+          "kind": "float",
+          "label": "Wire colour",
+          "max": 16000,
+          "min": 300,
+          "modulated_by": "ParamMod2",
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.3,
+          "key": "wires_decay",
+          "kind": "float",
+          "label": "Wire decay",
+          "max": 5,
+          "min": 0.01,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "loose",
+          "kind": "float",
+          "label": "Loose wires",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "default": 0,
+          "key": "play",
+          "kind": "enum",
+          "label": "Play",
+          "options": [
+            "One shot",
+            "Damped"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.3,
+          "key": "damp_time",
+          "kind": "float",
+          "label": "Damping time",
+          "max": 5,
+          "min": 0.01,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.1,
+          "key": "drive",
+          "kind": "float",
+          "label": "Drive",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "velocity",
+          "kind": "float",
+          "label": "Velocity",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "vel_tone",
+          "kind": "float",
+          "label": "Velocity to tone",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "variation",
+          "kind": "float",
+          "label": "Variation",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "keytrack",
+          "kind": "float",
+          "label": "Key tracking",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "width",
+          "kind": "float",
+          "label": "Width",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Fine tune",
+          "max": 100,
+          "min": -100,
+          "unit": "ct"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Drum",
+      "type": "drum"
     }
   ],
   "patch": {

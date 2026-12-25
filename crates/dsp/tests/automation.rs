@@ -416,6 +416,14 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ],
             ),
         ],
+        "drum" => vec![
+            set(
+                "snare",
+                &[("wires", 1.0), ("wires_decay", 2.0), ("slap", 1.0)],
+            ),
+            set("kettle", &[("body", 1.0), ("decay", 5.0), ("slap", 0.0)]),
+            set("held", &[("play", 1.0), ("decay", 5.0), ("bend", 20.0)]),
+        ],
         "percussion" => vec![
             set(
                 "metal",

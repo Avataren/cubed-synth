@@ -351,7 +351,7 @@ fn tongue(n: usize, x: f64) -> f64 {
 }
 
 /// The Bessel function J of whole order `m`, from its integral.
-fn bessel(m: usize, x: f64) -> f64 {
+pub(super) fn bessel(m: usize, x: f64) -> f64 {
     const STEPS: usize = 128;
     let at = |i: usize| {
         let t = PI * (i as f64 + 0.5) / STEPS as f64;

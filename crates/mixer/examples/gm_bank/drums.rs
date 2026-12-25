@@ -26,6 +26,8 @@ const OPEN: f32 = 0.2;
 const HARD: f32 = 0.16;
 /// And how far it tilts a struck body.
 const TILT: f32 = 0.4;
+/// And how much harder the stick gets.
+const TOUCH: f32 = 0.3;
 /// How far a hand can move the pitch of a slide, in semitones.
 const BEND: f32 = 24.0;
 
@@ -84,6 +86,26 @@ fn two() -> Patch {
     });
     air(&mut p, &layers);
     p
+}
+
+/// A drum with skins: two heads and the air between them, what is too high to be a tone,
+/// the wires under a snare, the stick.
+pub fn skins(name: &str) -> (Patch, Node) {
+    let mut p = Patch::new(name);
+    let skins = p.add("drum", "Skins", json!({"velocity": 0.0, "gain": 1.0}));
+    p.knob(knob::BRIGHTNESS, &skins, PortId::ParamMod2, By::Add, BRIGHT);
+    p.knob(knob::BRIGHTNESS, &skins, PortId::ParamMod4, By::Add, TOUCH);
+    p.out(&skins, 1.0);
+    (p, skins)
+}
+
+/// What a program that plays [`skins`] sets, as text like that of the kits.
+pub fn skin(text: &str) -> Value {
+    let words = text.split_whitespace();
+    let pairs = words.map(|word| word.split_once('=').expect("key=value"));
+    pairs
+        .map(|(key, value)| json!(["Skins", key, setting("Skins", key, value)]))
+        .collect()
 }
 
 /// One whose pitch a hand or a breath moves: scratches, whistles.
@@ -178,6 +200,7 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
         "Air" => "zdf_filter",
         "Bend" => "stages",
         "Bell" => "modal",
+        "Skins" => "drum",
         _ => panic!("no drum has a node {node}"),
     };
     let spec = catalog::node_spec(kind).expect("a type of the catalogue");
@@ -194,6 +217,8 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
     let half = |amount: f32| (0.5 * amount as f64 * octaves).exp2();
     let rest = match key {
         "noise_color" | "metal_color" => value / half(BRIGHT),
+        "slap_color" | "click_color" | "wires_color" if kind == "drum" => value / half(BRIGHT),
+        "hardness" if kind == "drum" => value - 0.5 * TOUCH as f64,
         "cutoff" => value / half(OPEN + 2.0 * HARD),
         "brightness" => value - 0.5 * TILT as f64,
         _ => value,
@@ -206,7 +231,14 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
 }
 
 pub fn add(bank: &mut Bank) {
-    for patch in [one(), pair(), two(), slide(), kettle()] {
+    for patch in [
+        one(),
+        pair(),
+        two(),
+        skins("drum_skins").0,
+        slide(),
+        kettle(),
+    ] {
         bank.patch(patch);
     }
     let mut drums: Vec<Drum> = Vec::new();

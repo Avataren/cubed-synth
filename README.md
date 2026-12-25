@@ -205,6 +205,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `modal` | bars, bells, bowls, drums, plates, blocks: 20 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
+| `drum` | a drum with skins, as physics: two heads with air between them or one over a kettle, struck by a stick, a beater or a brush; snare wires that the head throws off; slap and click |
 | `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load; the starter motor is a switch, off in a new node |
 | `nature` | a fire, rain, thunder, wind, the sea, a brook: beds whose bands swell each by itself, and snaps, drops, strikes and bubbles out of them |
 | `blast` | gunshots, explosions, near and far |
