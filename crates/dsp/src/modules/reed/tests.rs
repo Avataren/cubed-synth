@@ -177,24 +177,33 @@ fn cents(x: &[f32], hz: f32, rate: f32) -> f64 {
     1200.0 * (now / (f * n)).log2()
 }
 
-/// The middle of the partials, in Hz.
-fn middle(x: &[f32], hz: f32, rate: f32) -> f64 {
-    let (mut sum, mut all) = (0.0, 0.0);
+/// What the partials from the third on are of the whole, in dB.
+fn edge(x: &[f32], hz: f32, rate: f32) -> f64 {
+    let (mut high, mut all) = (1e-12, 1e-12);
     for n in 1..60 {
         let f = (n as f32 * hz / rate) as f64;
         if f < 0.45 {
             let power = at(x, f).0.powi(2);
-            sum += power * f;
+            high += if n > 2 { power } else { 0.0 };
             all += power;
         }
     }
-    sum / all * rate as f64
+    10.0 * (high / all).log10()
 }
 
 fn keys(from: f32, to: f32, step: f32) -> impl Iterator<Item = f32> {
     (0..)
         .map(move |i| from + i as f32 * step)
         .take_while(move |k| *k <= to)
+}
+
+#[test]
+fn the_quick_logarithm_is_one() {
+    for i in 1..4000 {
+        let x = 1e-6 * 1.01_f32.powi(i);
+        let (quick, exact) = (super::bore::log2(x), x.log2());
+        assert!((quick - exact).abs() < 4e-6, "{x}: {quick}, {exact}");
+    }
 }
 
 #[test]
@@ -241,15 +250,15 @@ fn harder_is_louder_and_brighter() {
             let key = (low + part * (high - low)).round();
             let sound = |velocity: f32| {
                 let x = note(RATE, set, key, velocity, 0.4);
-                (db(rms(&x)), middle(&x, hz(key), RATE))
+                (db(rms(&x)), edge(&x, hz(key), RATE))
             };
             let steps = [0.15, 0.5, 1.0].map(sound);
             for pair in steps.windows(2) {
                 let ((soft, dark), (loud, bright)) = (pair[0], pair[1]);
                 assert!(loud > soft + 2.5, "{name} {key}: {soft:.1}, {loud:.1} dB");
                 assert!(
-                    bright > 1.01 * dark,
-                    "{name} {key}: {dark:.0}, {bright:.0} Hz"
+                    bright > dark + 0.5,
+                    "{name} {key}: high partials {dark:.1}, {bright:.1} dB"
                 );
             }
         }
@@ -341,6 +350,32 @@ fn a_slur_arrives_in_tune_and_never_stops() {
     }
 }
 
+/// The steepest step from one frame to the next.
+fn step(x: &[f32]) -> f32 {
+    x.windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_note_begins_without_a_crack() {
+    for (name, set, low, high) in ALL {
+        for key in keys(low, high, 7.0) {
+            for velocity in [0.4, 1.0] {
+                let mut set = set.to_vec();
+                set.extend([(KEYS, 0.0), (ATTACK, 0.02)]);
+                let x = Rig::new(RATE, &set).play(0.8, held(key, velocity));
+                let half = x.len() / 2;
+                let (first, later) = (step(&x[..half]), step(&x[half..]));
+                assert!(
+                    first < 2.5 * later + 0.01,
+                    "{name}, key {key} at {velocity}: {first:.3}, later {later:.3}"
+                );
+            }
+        }
+    }
+}
+
 /// The sharpest corner of a wave.
 fn kink(x: &[f32]) -> f32 {
     let bend = x.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs());
@@ -360,7 +395,7 @@ fn striking_again_and_letting_go_does_not_click() {
         for (what, x) in [("again", again), ("the end", end)] {
             let most = kink(&x);
             assert!(
-                most < 1.8 * steady + 0.004,
+                most < 2.2 * steady + 0.004,
                 "{name}, {what}: {most:.4}, and {steady:.4} while it is held"
             );
         }

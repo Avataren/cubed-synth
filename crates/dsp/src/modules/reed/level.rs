@@ -5,6 +5,7 @@
 //! that were tried), so the start of a note is right already; then the sound is listened to and
 //! the rest is made up for, slowly.
 
+use super::bore::log2;
 use super::player::part;
 
 /// A product of two things that are known of a setting, and how much it counts for.
@@ -27,6 +28,11 @@ pub struct Level {
     wrong: f32,
     gain: f32,
     step: f32,
+}
+
+/// A power in dB.
+fn in_db(power: f32) -> f32 {
+    3.010_3 * log2(power.max(1e-12))
 }
 
 /// So that a gain of 0.5 is about as loud as the other generators.
@@ -80,7 +86,7 @@ impl Level {
         self.seconds += dt;
         let cycles = self.seconds * hz;
         if trust > 0.0 && cycles > 1.5 && self.heard > 0.0 {
-            let off = 10.0 * self.power.max(1e-12).log10() - gives;
+            let off = in_db(self.power) - gives;
             let to = off.max(-MOST).min(MOST);
             // Quick at first, for what is off by much; then as slow as a player's ear.
             let time = self.quick + 0.5 * self.seconds.min(1.0);
@@ -91,7 +97,7 @@ impl Level {
         let mut db = (LOUDNESS - gives - self.wrong).min(60.0);
         if self.heard > 1.0 {
             // A wave that comes out much too large is held down at once.
-            db = db.min(LOUDNESS + 5.0 - 10.0 * self.power.max(1e-12).log10());
+            db = db.min(LOUDNESS + 5.0 - in_db(self.power));
         }
         let to = loud * super::super::kit::db_gain(db);
         self.step = (to - self.gain) / frames as f32;

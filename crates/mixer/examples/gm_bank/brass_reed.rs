@@ -1,6 +1,6 @@
-//! Brass and reeds: programs 56 to 71.
+//! Brass: programs 56 to 63. (The reeds have a file of their own, `reeds.rs`.)
 //!
-//! The solo instruments are the lips, the cone and the reed of `blown_bowed`. A
+//! The solo instruments are the lips and the cone of `blown_bowed`. A
 //! section and the synths that stand in for one are saws through a filter.
 
 use super::patch::{knob, By, Node, Patch};
@@ -17,7 +17,7 @@ struct Force {
     edge: f32,
 }
 
-/// Lips or a reed and the bore behind them.
+/// Lips and the bore behind them.
 fn blown(name: &str, model: &str, force: Force, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
     let blow = p.add(

@@ -31,6 +31,20 @@ impl Ramp {
     }
 }
 
+/// The logarithm to the base 2 of a number above 0, exact to 0.000001. (Every tick asks for nine
+/// of them.)
+#[inline]
+pub fn log2(x: f32) -> f32 {
+    let bits = x.max(f32::MIN_POSITIVE).to_bits();
+    // Between the roots of 1/2 and 2, and the power of two that was taken off.
+    let whole = (bits.wrapping_sub(0x3f35_04f3) as i32) >> 23;
+    let m = f32::from_bits(bits.wrapping_sub((whole as u32) << 23));
+    let t = (m - 1.0) / (m + 1.0);
+    let s = t * t;
+    let row = 1.0 + s * (0.333_333_33 + s * (0.2 + s * 0.142_857_14));
+    whole as f32 + 2.0 * std::f32::consts::LOG2_E * t * row
+}
+
 /// Two poles in the form that stays stable however fast they are moved (Zavalishin, "The Art
 /// of VA Filter Design").
 #[derive(Clone, Copy, Default)]

@@ -23,7 +23,7 @@
 use std::f32::consts::{PI, TAU};
 
 use super::super::kit::{self, exp2, sin_cycle, DelayLine, Rng};
-use super::bore::{tangent, Holes, Ramp};
+use super::bore::{log2, tangent, Holes, Ramp};
 use super::level::{estimate, Term};
 
 /// What the maker built.
@@ -70,62 +70,62 @@ type Known = [f32; 13];
 /// Fitted to 9000 settings: how loud the tube will be, in dB, and what it must be longer by
 /// than theory says to be in tune, in cycles.
 const LOUD: [Term; 30] = [
-    (0, 0, -47.4),
-    (0, 2, -1.86),
-    (5, 9, 2.45),
-    (3, 11, 4.25),
-    (4, 6, -0.779),
-    (5, 7, -0.609),
-    (0, 9, 27.2),
-    (0, 5, -19.0),
-    (2, 6, 1.27),
-    (5, 5, -4.02),
+    (0, 0, -48.5),
+    (0, 2, -3.46),
+    (5, 9, 4.79),
+    (3, 11, 6.93),
+    (4, 6, -0.734),
+    (3, 4, -1.13),
+    (5, 7, -0.0433),
+    (0, 9, 27.4),
+    (0, 5, -22.2),
+    (2, 6, 0.855),
+    (0, 1, -1.75),
+    (5, 5, -3.9),
     (4, 8, 1.54),
-    (1, 5, 2.13),
-    (1, 11, 2.99),
-    (2, 8, -1.54),
-    (11, 11, 7.77),
-    (1, 3, 2.23),
-    (1, 10, -0.706),
-    (3, 7, -7.79),
-    (0, 7, 8.01),
-    (2, 2, -0.298),
-    (6, 6, 0.835),
-    (0, 6, 3.59),
-    (0, 11, -6.77),
-    (1, 8, 1.39),
-    (2, 11, 1.28),
-    (1, 6, 0.41),
-    (4, 7, 1.46),
-    (8, 9, -6.29),
-    (8, 8, 5.8),
-    (6, 9, -1.13),
+    (1, 3, 2.6),
+    (1, 11, 2.62),
+    (1, 10, -0.616),
+    (3, 7, -7.91),
+    (0, 7, 9.25),
+    (2, 8, -2.08),
+    (6, 6, 0.834),
+    (0, 6, 3.26),
+    (5, 12, -1.24),
+    (1, 5, 0.886),
+    (11, 11, 6.36),
+    (0, 11, -7.47),
+    (2, 11, 1.18),
+    (6, 12, 0.785),
+    (2, 4, 0.402),
+    (4, 7, 1.59),
+    (1, 7, -0.658),
 ];
 const LONGER: [Term; 24] = [
-    (0, 0, -0.247),
-    (0, 1, -0.0358),
-    (0, 7, 0.0591),
-    (4, 5, 0.0059),
-    (3, 8, 0.0157),
-    (5, 12, 0.00141),
-    (1, 4, -0.0109),
-    (1, 5, -0.00681),
-    (2, 8, 0.00698),
-    (1, 3, 0.00707),
-    (4, 4, -0.014),
-    (8, 8, 0.0991),
-    (0, 4, -0.0747),
-    (4, 8, 0.0388),
-    (4, 7, 0.0211),
-    (5, 8, 0.168),
-    (1, 1, 0.00198),
-    (1, 2, 0.00217),
-    (5, 5, 0.0104),
-    (0, 8, 0.148),
-    (0, 5, -0.112),
-    (1, 7, -0.00598),
-    (5, 7, 0.0112),
-    (8, 12, -0.0193),
+    (0, 0, -0.261),
+    (0, 1, -0.0333),
+    (0, 7, 0.0627),
+    (4, 8, 0.0302),
+    (5, 12, 0.00291),
+    (3, 8, 0.0147),
+    (0, 4, -0.0734),
+    (1, 4, -0.00989),
+    (8, 8, 0.0603),
+    (5, 8, 0.143),
+    (1, 3, 0.00711),
+    (2, 8, 0.00721),
+    (4, 7, 0.0192),
+    (4, 4, -0.0134),
+    (1, 5, -0.00601),
+    (12, 12, -0.0158),
+    (1, 7, -0.00729),
+    (1, 1, 0.00219),
+    (1, 2, 0.00228),
+    (5, 7, 0.0206),
+    (7, 8, 0.0181),
+    (0, 5, -0.146),
+    (0, 8, 0.118),
+    (4, 12, -0.00633),
 ];
 
 pub struct Pipe {
@@ -208,6 +208,8 @@ const HOLD: f32 = 34.0;
 const TOP: f32 = 1000.0;
 /// How much of its wave a new note has, about.
 const SPARK: f32 = 0.5;
+/// How long its corners take, in cycles.
+const ROUND: f32 = 0.12;
 /// The softest is this much more than nothing, the loudest leaves the reed this far from shut.
 const MARGIN: f32 = 0.015;
 const FULL: f32 = 0.82;
@@ -260,7 +262,8 @@ impl Pipe {
             top_c: 0.5,
             edge: 1.0,
             hiss: [0.0; 2],
-            windy: [4500.0, 400.0].map(|hz| 1.0 - exp2(-TAU * std::f32::consts::LOG2_E * hz / rate)),
+            windy: [4500.0, 400.0]
+                .map(|hz| 1.0 - exp2(-TAU * std::f32::consts::LOG2_E * hz / rate)),
             rng: Rng::new(seed),
             turn: [0.0; 2],
             clean: [0.0; 2],
@@ -302,7 +305,12 @@ impl Pipe {
         kit::flush(&mut self.turn);
         kit::flush(&mut self.clean);
         kit::flush(&mut self.hiss);
-        for x in [&mut self.drop, &mut self.bent, &mut self.top, &mut self.knock] {
+        for x in [
+            &mut self.drop,
+            &mut self.bent,
+            &mut self.top,
+            &mut self.knock,
+        ] {
             kit::flush(std::slice::from_mut(x));
         }
     }
@@ -332,9 +340,9 @@ impl Pipe {
 
         // Above the break a hole high on the tube is open. It spoils the hollow sound of a
         // cylinder, whose even partials are as strong up there as the odd ones.
-        let above = smooth(12.0 * (hz / tube.register).log2() + 0.5);
+        let above = smooth(12.0 * log2(hz / tube.register) + 0.5);
         // The lowest notes have few holes left to go out by, the last one only the bell.
-        let under = smooth(1.0 - 4.0 * (hz / tube.lowest).log2());
+        let under = smooth(1.0 - 4.0 * log2(hz / tube.lowest));
 
         if leap {
             self.leaving = self.holes;
@@ -346,7 +354,7 @@ impl Pipe {
         let above_it = 1.35 + 9.0 * hz / rate;
         let cutoff = (quartic(holes) + quartic(above_it * hz)).sqrt().sqrt();
         let sharp = if tube.double { 0.85 } else { 0.2 };
-        let focus = sharp * smooth((cutoff / hz).log2() - 0.4);
+        let focus = sharp * smooth(log2(cutoff / hz) - 0.4);
         let bell = (0.06 + 0.5 * tube.bell) * (1.0 + 0.6 * under);
         self.holes.set(cutoff.min(0.42 * rate), focus, bell, rate);
 
@@ -354,14 +362,15 @@ impl Pipe {
         // as long as half the tube, which takes the even partials away, and then loses hold.
         let share = 2.0 * tube.tip * hz;
         let share = (share * share + 0.0036).sqrt();
-        let share = share / (1.0 + (share / TIP) * (share / TIP) * (share / TIP)).cbrt();
+        let over = share * (1.0 / TIP);
+        let share = share * exp2(-log2(1.0 + over * over * over) * (1.0 / 3.0));
         let share = share + (0.5 - share) * (2.0 - 2.0 * tube.bore).min(1.0);
         let tip = 0.5 * share / hz;
         let hold = (2.0 * tube.bore).min(1.0);
         let hold = hold + (1.0 - hold) * 0.1 * above;
         let warped = tangent((hz / rate).min(0.45));
         let mass = hold / (tip * 2.0 * rate);
-        let room = 0.12 * exp2(2.6 * tube.chamber);
+        let room = 0.07 * exp2(3.2 * tube.chamber);
         let cup = 2.0 * rate * room * (hold * hold * tip + (1.0 - hold) * 1.2e-5);
         self.mass.aim(mass, each, jump);
         let meet = 1.0 / (1.0 + mass + cup);
@@ -377,18 +386,18 @@ impl Pipe {
         let slit = wide * exp2((0.5 - now.lip) * 1.3 / (1.0 + hz * hz * 1e-6));
         self.known = [
             1.0,
-            (hz * (1.0 / 440.0)).log2(),
-            (cutoff / hz).log2(),
+            log2(hz * (1.0 / 440.0)),
+            log2(cutoff / hz),
             breath,
-            slit.log2(),
-            share.log2(),
-            bell.log2(),
+            log2(slit),
+            log2(share),
+            log2(bell),
             tube.strength,
             tube.bore,
             breath.max(0.0).sqrt(),
             if tube.double { 1.0 } else { 0.0 },
             tube.facing,
-            tube.chamber,
+            1.23 * tube.chamber - 0.3,
         ];
         let gives = estimate(&LOUD, &self.known);
         self.guess = if now.driven {
@@ -478,11 +487,14 @@ impl Pipe {
         let size = (self.turn[0] * self.turn[0] + self.turn[1] * self.turn[1]).sqrt();
         let most = (0.8 + 0.25 / share) * pressure;
         self.holding = (self.mouth * size / most).max(1.0).recip() * self.mouth;
-        self.pressure.aim(pressure, each, jump);
+        if jump {
+            self.pressure = Ramp::default();
+        }
+        self.pressure.aim(pressure, each, false);
         self.slit.aim(slit * now.open, each, jump);
         self.air.aim(now.air, each, jump);
         // A loud wave is steeper by the time it leaves.
-        self.edge = 0.3 * exp2(4.0 * tube.facing + 2.4 * (breath - 0.7));
+        self.edge = 0.3 * exp2(4.0 * tube.facing + 3.4 * (breath - 0.75));
         let top = (TOP * exp2(1.5 * breath) / rate).min(0.45);
         self.top_c = 1.0 - exp2(-TAU * std::f32::consts::LOG2_E * top);
 
@@ -496,18 +508,24 @@ impl Pipe {
 
         if jump && !now.driven {
             let part = share + (0.5 - share) * (1.0 - hold);
+            let part = part.max(0.2);
             self.spark(SPARK * steady / part, way, part);
         }
     }
 
-    /// Puts the wave a reed makes into the tube: shut for `part` of a cycle, else open.
+    /// Puts the wave a reed makes into the tube: shut for `part` of a cycle, else open, with
+    /// round corners. It comes out of nothing at both ends, for nothing is what the reed and
+    /// the holes did before.
     fn spark(&mut self, size: f32, way: f32, part: f32) {
         let n = way as usize + 4;
         let step = self.hz / self.rate;
+        let round = |x: f32| smooth(x * (1.0 / ROUND));
         for i in 0..n {
             let at = (i as f32 - n as f32) * step;
-            let shut = at - at.floor() < part;
-            self.line.write(size * if shut { part - 1.0 } else { part });
+            let at = at - at.floor();
+            let shut = round(at) * round(part + ROUND - at);
+            let end = round(i.min(n - i) as f32 * step);
+            self.line.write(size * end * (part - shut));
         }
     }
 

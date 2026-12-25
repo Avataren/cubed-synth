@@ -2,24 +2,24 @@
 //! instruments that are not on that list, and players who play those that are in their own way.
 
 use super::patch::{knob, By, Node, Patch};
-use super::reeds::{blown, entry_of, program};
+use super::reeds::{blown, entry_of, program, Loud};
 use super::Bank;
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
 
-/// A variation: `number` and its bank, a name, the patch, a gain, what the entry says besides,
-/// and what is set of the reed.
+/// A variation: `number` and its bank, a name, the patch, how loud it is, what the entry says
+/// besides, and what is set of the reed.
 #[allow(clippy::too_many_arguments)]
 fn own(
     bank: &mut Bank,
     (number, variation): (u8, u8),
     name: &str,
     patch: &str,
-    gain: f64,
+    loud: Loud,
     more: Value,
     reed: Value,
 ) {
-    let mut entry = entry_of(number, patch, gain);
+    let mut entry = entry_of(number, patch, loud);
     entry["bank"] = json!(variation);
     entry["name"] = json!(name);
     for (key, value) in more.as_object().expect("an entry's settings") {
@@ -51,9 +51,17 @@ pub fn add(bank: &mut Bank, double: &str, growling: &str, free: &str) {
     boxes(bank, free);
     let (long, _) = long_pipe();
     let long = bank.patch(long);
-    let slow = json!({"dynamics": 0.4, "polyphony": 6, "vibrato": {"depth": 0, "wheel": 0.3}});
+    let slow = json!({"polyphony": 6, "vibrato": {"depth": 0, "wheel": 0.3}});
     // A reed on a pipe that nobody could build: 30 feet of it and more for the lowest keys.
-    own(bank, (70, 66), "Foghorn", &long, 0.6, slow, json!({}));
+    own(
+        bank,
+        (70, 66),
+        "Foghorn",
+        &long,
+        (0.548, 0.4),
+        slow,
+        json!({}),
+    );
 }
 
 fn pipes(bank: &mut Bank, double: &str, growling: &str) {
@@ -63,7 +71,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         (71, 64),
         "Klezmer Clarinet",
         growling,
-        0.6,
+        (0.539, 0.54),
         alone(sung),
         json!({"bore": 0.0, "throat": 0.4, "holes": 2300, "bell": 0.8, "facing": 0.45,
             "strength": 0.3, "lip": 0.45, "breath": 0.85, "velocity": 0.7, "lowest": 50,
@@ -75,8 +83,8 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         (70, 64),
         "Contrabassoon",
         double,
-        0.6,
-        json!({"dynamics": 0.6, "vibrato": {"depth": 5, "delay": 0.4}}),
+        (0.701, 0.72),
+        json!({"vibrato": {"depth": 5, "delay": 0.4}}),
         json!({"throat": 0.6, "holes": 380, "bell": 0.25, "facing": 0.5, "strength": 0.2,
             "lip": 0.4, "breath": 0.75, "velocity": 0.6, "lowest": 22, "register": 41,
             "attack": 0.04, "release": 0.16, "air": 0.1, "keys": 0.4}),
@@ -86,8 +94,8 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         (68, 64),
         "Shawm",
         double,
-        0.6,
-        json!({"dynamics": 0.4, "vibrato": {"depth": 14, "delay": 0.2, "rate": 6.0}}),
+        (0.789, 1.25),
+        json!({"vibrato": {"depth": 14, "delay": 0.2, "rate": 6.0}}),
         json!({"throat": 0.35, "holes": 2600, "bell": 1.0, "facing": 0.8, "strength": 0.6,
             "lip": 0.15, "breath": 0.9, "velocity": 0.35, "lowest": 55, "register": 72,
             "attack": 0.015, "tongue": 0.8, "release": 0.07, "waver": 0.5, "air": 0.06}),
@@ -98,7 +106,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         (68, 65),
         "Duduk",
         double,
-        0.6,
+        (1.42, 0.99),
         alone(slow),
         json!({"bore": 0.06, "holes": 1100, "bell": 0.35, "facing": 0.1, "strength": 0.15,
             "lip": 0.6, "breath": 0.6, "velocity": 0.7, "lowest": 50, "register": 90,
@@ -110,8 +118,8 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
         (68, 66),
         "Crumhorn",
         double,
-        0.6,
-        json!({"dynamics": 0.1, "vibrato": {"depth": 0}}),
+        (0.434, 0.15),
+        json!({"vibrato": {"depth": 0}}),
         json!({"bore": 0.0, "holes": 3200, "bell": 0.6, "facing": 0.55, "strength": 0.5,
             "lip": 0.45, "breath": 0.8, "velocity": 0.1, "lowest": 41, "register": 100,
             "attack": 0.012, "tongue": 0.9, "release": 0.05, "waver": 0.15, "air": 0.05}),
@@ -125,16 +133,24 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
             "register": 74, "attack": 0.012, "tongue": 0.6, "slur": 0.012, "release": 0.08,
             "waver": 0.3, "air": 0.05}),
     );
-    let drone = |tune: i32| {
-        json!({"reed": "Single", "bore": 0.0, "holes": 1500, "bell": 0.5, "facing": 0.5,
-            "strength": 0.3, "lip": 0.5, "breath": 0.7, "velocity": 0.0, "tune": tune,
-            "lowest": 24, "register": 90, "attack": 0.15, "release": 0.15, "waver": 0.3})
-    };
-    let two = [("Tenor drone", 0.25, drone(-12)), ("Bass drone", 0.3, drone(-24))];
-    drones(&mut p, 62, &two);
+    // A tenor and a bass drone. Their tongues of cane mind their tubes as little as a tongue of
+    // brass does its frame.
+    let two = json!({"reed": "Free", "ranks": 2, "stops": "Unison and octave below",
+        "beating": 1.5, "holes": 1600, "lip": 0.3, "strength": 0.6, "breath": 0.7,
+        "velocity": 0.0, "tune": -12, "attack": 0.15, "tongue": 0.1, "release": 0.15,
+        "waver": 0.3, "width": 0.3});
+    drones(&mut p, 62, &[("Drones", 0.35, two)]);
     let uilleann = bank.patch(p);
     let turns = alone(json!({"depth": 14, "rate": 5.5, "delay": 0.3, "wheel": 0.5}));
-    own(bank, (109, 64), "Uilleann Pipes", &uilleann, 0.6, turns, json!({}));
+    own(
+        bank,
+        (109, 64),
+        "Uilleann Pipes",
+        &uilleann,
+        (0.6, 0.3),
+        turns,
+        json!({}),
+    );
 }
 
 fn saxophones(bank: &mut Bank, growling: &str) {
@@ -144,7 +160,7 @@ fn saxophones(bank: &mut Bank, growling: &str) {
         (66, 8),
         "Breathy Tenor",
         growling,
-        0.6,
+        (1.61, 0.46),
         alone(slow),
         json!({"throat": 0.55, "chamber": 0.5, "holes": 1300, "bell": 0.6, "facing": 0.4, "strength": 0.15,
             "lip": 0.25, "breath": 0.45, "velocity": 0.75, "lowest": 44, "register": 63,
@@ -157,7 +173,7 @@ fn saxophones(bank: &mut Bank, growling: &str) {
         (65, 9),
         "Screaming Alto",
         growling,
-        0.6,
+        (0.534, 0.66),
         alone(wide),
         json!({"throat": 0.75, "chamber": 0.1, "holes": 2600, "bell": 0.85, "facing": 0.85, "strength": 0.3,
             "lip": 0.2, "breath": 0.98, "velocity": 0.4, "lowest": 49, "register": 68,
@@ -186,8 +202,16 @@ fn saxophones(bank: &mut Bank, growling: &str) {
         p.connect(from, (&mixer, PortId::AudioInput1), By::Add, sides.1, 0);
     }
     let section = bank.patch(p);
-    let together = json!({"dynamics": 0.6, "polyphony": 6, "vibrato": {"depth": 7, "delay": 0.4}});
-    own(bank, (65, 64), "Sax Section", &section, 0.6, together, json!({}));
+    let together = json!({"polyphony": 6, "vibrato": {"depth": 7, "delay": 0.4}});
+    own(
+        bank,
+        (65, 64),
+        "Sax Section",
+        &section,
+        (0.64, 0.45),
+        together,
+        json!({}),
+    );
 }
 
 /// The bank's macros on a reed that has no patch of its own.
@@ -204,8 +228,8 @@ fn boxes(bank: &mut Bank, free: &str) {
         (21, 64),
         "Musette",
         free,
-        0.6,
-        json!({"dynamics": 0.6, "polyphony": 12, "vibrato": {"depth": 0, "wheel": 0.4}}),
+        (0.86, 0.55),
+        json!({"polyphony": 12, "vibrato": {"depth": 0, "wheel": 0.4}}),
         json!({"ranks": 3, "beating": 21, "stops": "Unison", "holes": 4800, "lip": 0.25,
             "strength": 0.3, "breath": 0.7, "attack": 0.03, "release": 0.07, "width": 0.8}),
     );
@@ -233,38 +257,34 @@ fn boxes(bank: &mut Bank, free: &str) {
     p.knob(knob::WHEEL, &hand, PortId::ParamMod1, By::Add, 1.0);
     let harp = bank.patch(p);
     let wah = alone(json!({"depth": 8, "rate": 5.4, "delay": 0.3, "wheel": 0.1}));
-    own(bank, (22, 8), "Blues Harp", &harp, 0.6, wah, json!({}));
     own(
         bank,
-        (22, 64),
-        "Melodica",
-        free,
-        0.6,
-        json!({"dynamics": 0.7, "vibrato": {"depth": 0, "wheel": 0.4}}),
-        json!({"ranks": 1, "holes": 2600, "lip": 0.5, "strength": 0.6, "breath": 0.7,
-            "velocity": 0.7, "tube": 0.35, "bore": 0.3, "bell": 0.5, "attack": 0.02,
-            "tongue": 0.5, "release": 0.05, "air": 0.12, "sink": 0.5}),
+        (22, 8),
+        "Blues Harp",
+        &harp,
+        (0.724, 1.05),
+        wah,
+        json!({}),
     );
     own(
         bank,
-        (22, 65),
+        (22, 64),
         "Sho",
         free,
-        0.6,
-        json!({"dynamics": 0.3, "polyphony": 11, "vibrato": {"depth": 0, "wheel": 0.2}}),
+        (1.8, 0.4),
+        json!({"polyphony": 11, "vibrato": {"depth": 0, "wheel": 0.2}}),
         json!({"ranks": 1, "holes": 4200, "lip": 0.4, "strength": 0.9, "breath": 0.55,
             "velocity": 0.35, "tube": 0.75, "bore": 0.0, "bell": 0.8, "facing": 0.4,
             "attack": 0.5, "tongue": 0.0, "release": 0.5, "waver": 0.6, "sink": 0.1,
             "air": 0.1, "keys": 0.0}),
     );
     // One hand on the bellows, a drone on C and G, and a tune over it.
-    let (mut p, reed) = blown(
+    let (mut p, _) = blown(
         "reed_harmonium",
         json!({"reed": "Free", "ranks": 2, "stops": "Unison and octave below", "beating": 2,
             "holes": 2600, "lip": 0.4, "strength": 0.4, "breath": 0.7, "velocity": 0.4,
             "attack": 0.06, "tongue": 0.1, "release": 0.15, "slur": 0.02, "waver": 0.6}),
     );
-    p.out(&reed, 1.0);
     let drone = |tune: i32| {
         json!({"reed": "Free", "ranks": 1, "holes": 1500, "lip": 0.5, "strength": 0.3,
             "breath": 0.6, "velocity": 0.0, "tune": tune, "attack": 0.4, "tongue": 0.0,
@@ -277,7 +297,15 @@ fn boxes(bank: &mut Bank, free: &str) {
     );
     let harmonium = bank.patch(p);
     let sung = alone(json!({"depth": 0, "wheel": 0.4}));
-    own(bank, (21, 65), "Harmonium with Drone", &harmonium, 0.6, sung, json!({}));
+    own(
+        bank,
+        (21, 65),
+        "Harmonium with Drone",
+        &harmonium,
+        (0.634, 0.4),
+        sung,
+        json!({}),
+    );
 }
 
 /// Two octaves below what the keys say, from a tube with one hole at its end.

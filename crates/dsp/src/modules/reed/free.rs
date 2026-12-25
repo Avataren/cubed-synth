@@ -19,7 +19,7 @@ use std::f32::consts::LOG2_E;
 use cubed_simd::f32x4;
 
 use super::super::kit::{exp2, sin_cycle, Rng};
-use super::bore::{tangent, Ramp};
+use super::bore::{log2, tangent, Ramp};
 use super::level::{estimate, Term};
 use super::pipe::smooth;
 
@@ -228,7 +228,7 @@ impl Free {
             to[k] = self.swing[k];
             // A small tongue is thick for its size: it hardly gets through its frame, stays on
             // one side, and the air follows it more evenly.
-            let small = smooth(0.6 * (hz * (1.0 / 280.0)).log2()) * (1.0 - block.strength);
+            let small = smooth(0.6 * log2(hz * (1.0 / 280.0))) * (1.0 - block.strength);
             // (Nor does one that hardly swings snap through its frame.)
             let round = 0.05 + 0.12 * (1.0 - block.strength) + 0.9 * (1.0 - to[k]).max(0.0);
             let round = round + 0.8 * small;
@@ -237,7 +237,7 @@ impl Free {
             rest[k] = -0.12 + 0.2 * self.set[k] - 0.75 * small;
             // The box is tuned above its reeds, a large one sits in a larger chamber: what gets
             // out falls on both sides of that.
-            let chamber = exp2(0.4 * (hz * (1.0 / 440.0)).log2() + 1.8 * (breath - 0.6));
+            let chamber = exp2(0.4 * log2(hz * (1.0 / 440.0)) + 1.8 * (breath - 0.6));
             let holes = now.holes * chamber;
             let cutoff = (holes * holes + 0.6 * hz * hz).sqrt();
             g[k] = tangent((cutoff / rate).min(0.42));
@@ -266,10 +266,10 @@ impl Free {
         self.load = 2.2;
         self.drive.aim(if now.on { 1.0 } else { 0.0 }, each, jump);
         self.hiss = now.air;
-        let whole = (now.holes * (1.0 / now.hz)).log2();
+        let whole = log2(now.holes * (1.0 / now.hz));
         self.known = [
             1.0,
-            (now.hz * (1.0 / 440.0)).log2(),
+            log2(now.hz * (1.0 / 440.0)),
             whole,
             breath,
             breath.sqrt(),

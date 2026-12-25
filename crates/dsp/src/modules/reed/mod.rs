@@ -148,7 +148,7 @@ impl VoiceModule for Reed {
             ParamSpec::float("strength", "Reed strength", 0.0, 1.0, 0.3),
             ParamSpec::float("bore", "Cylinder to cone", 0.0, 1.0, 1.0),
             ParamSpec::float("throat", "Throat", 0.0, 1.0, 0.15),
-            ParamSpec::float("chamber", "Mouthpiece chamber", 0.0, 1.0, 0.5),
+            ParamSpec::float("chamber", "Mouthpiece chamber", 0.0, 1.0, 0.6),
             ParamSpec::float("holes", "Tone holes", 200.0, 8000.0, 1350.0)
                 .unit("Hz")
                 .log()
@@ -346,8 +346,13 @@ impl VoiceModule for Reed {
             {
                 if let Some(target) = outputs.get_mut(port) {
                     let from = &side[self.done..self.done + n];
-                    for (i, x) in from.iter().enumerate() {
-                        target[at + i] = x * self.gain.at(at + i);
+                    let to = target[at..at + n].iter_mut().zip(from);
+                    if let Some(gain) = self.gain.constant() {
+                        to.for_each(|(y, x)| *y = x * gain);
+                    } else {
+                        for (i, (y, x)) in to.enumerate() {
+                            *y = x * self.gain.at(at + i);
+                        }
                     }
                 }
             }
