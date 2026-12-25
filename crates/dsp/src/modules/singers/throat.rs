@@ -182,7 +182,7 @@ impl Voice {
                 p /= (1.0 - x) * (1.0 - x) + damp * x;
             }
             // Lows weigh less, and what is above 1.5 kHz somewhat more.
-            let low = square / (square + 3_600.0);
+            let low = square / (square + 1_600.0);
             *power = p * low * low * (1.0 + 1.5 * square / (square + 2_250_000.0));
             if let Some(line) = lines.get_mut(h) {
                 // The way it is turned: by the pulse, which ends with the cycle, by the
@@ -305,7 +305,7 @@ mod tests {
             }
             let hz = 200.0 * h as f64;
             let square = hz * hz;
-            let low = square / (square + 3_600.0);
+            let low = square / (square + 1_600.0);
             let weight = low * low * (1.0 + 1.5 * square / (square + 2_250_000.0));
             let hz_part = square / 1e12;
             let through = 1.0 / (1.0 + hz_part) / ((1.0 - hz_part).powi(2) + hz_part).powi(5);

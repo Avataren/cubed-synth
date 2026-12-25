@@ -206,6 +206,9 @@ impl People {
                 self.lead[i] += way * (goal - self.lead[i]);
                 self.level[i] += way * (self.lead[i] - self.level[i]);
             }
+            // The tongue leaves the palate: a breath, the second formant on its way down to
+            // where the vowel has it, and a little push.
+            let tongue = set.onset * exp2(-18.0 * (self.age - late).max(0.0));
             let level = self.level[i];
             loudest = loudest.max(level).max(self.lead[i]);
 
@@ -241,7 +244,7 @@ impl People {
                 .min(1.0);
             // Some have more metal in the voice than others: they are the ones a listener can
             // tell from the crowd.
-            let metal = 1.0 + 0.8 * odd * set.variation * self.metal[i];
+            let metal = 1.0 + 0.6 * odd * set.variation * self.metal[i];
             let effort = (now.effort * metal - 0.35 * (1.0 - level))
                 .max(0.0)
                 .min(1.0);
@@ -249,7 +252,8 @@ impl People {
             let tilt = 450.0 * exp2(6.4 * effort) * vowel.lips * scale;
             to.open[i] = 1.0 / open;
             to.tilt[i] = one_pole(tilt, 1.0 / seconds).max(1e-5);
-            to.breath[i] = 1.5 * now.breath * now.breath * (1.5 - effort) * hiss;
+            let breath = 1.5 * now.breath * now.breath * (1.5 - effort) + 0.8 * tongue * tongue;
+            to.breath[i] = breath * hiss;
 
             // The throat.
             let size = follows + set.shift / 12.0 + 0.07 * set.variation * self.size[i];
@@ -282,7 +286,12 @@ impl People {
                 let wide = (own * own + 0.0144 * hz * hz).sqrt().min(0.5 / seconds);
                 formants[k] = hz_k;
                 widths[k] = wide / set.resonance;
-                let ring = resonance(hz_k, widths[k], seconds);
+                let from = match k {
+                    0 => 0.5 * hz_k.min(400.0) + 0.5 * hz_k,
+                    1 => hz_k.max(1_900.0),
+                    _ => hz_k,
+                };
+                let ring = resonance(hz_k + tongue * (from - hz_k), widths[k], seconds);
                 to.ring[k][0][i] = ring[0];
                 to.ring[k][1][i] = ring[1];
             }
@@ -317,7 +326,7 @@ impl People {
                 self.lines[i] = lines.map(|Line(a, b)| Line(even * a, even * b));
             }
 
-            let gain = LEVEL * part * loud * level * exp2(0.17 * swell);
+            let gain = LEVEL * part * loud * level * (1.0 + 0.4 * tongue) * exp2(0.17 * swell);
             let angle = 0.125 * (1.0 + odd * aside * set.width * self.place[i]);
             to.gain[0][i] = gain * sin_cycle(angle + 0.25);
             to.gain[1][i] = gain * sin_cycle(angle);

@@ -7522,6 +7522,16 @@
           "label": "Throat follows the note",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "onset",
+          "kind": "float",
+          "label": "A soft d before it",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,

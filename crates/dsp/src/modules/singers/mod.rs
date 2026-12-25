@@ -7,6 +7,10 @@
 //! a listener hear people. Low notes are sung by men, high ones by women, those between by
 //! both.
 //!
+//! Singers hear each other: where the lowest partials of a few voices would meet or cancel,
+//! the group evens that out. With `lead` one stands in front, `onset` puts a soft consonant
+//! before the vowel, and `track` lets the throat go with the note, as in a machine.
+//!
 //! `effort` is the voice's colour, not its level: soft, the cords hardly touch, the wave is
 //! round and there is more breath; loud, they snap shut and the upper partials come out.
 //! The level is the same for all vowels and notes, near enough.
@@ -48,12 +52,13 @@ const GAIN: usize = 20;
 const TUNE: usize = 21;
 const LEAD: usize = 22;
 const TRACK: usize = 23;
+const ONSET: usize = 24;
 
 /// The most singers.
 const MAX: usize = 12;
 /// Frames from one look at the singers to the next, and those in which all but their level
 /// stands still.
-const TICK: usize = 64;
+const TICK: usize = 128;
 const STEP: usize = 16;
 /// So that a choir is as loud as the other generators at a gain of 1.
 const LEVEL: f32 = 0.16;
@@ -79,6 +84,7 @@ struct Settings {
     tune: f32,
     lead: f32,
     track: f32,
+    onset: f32,
 }
 
 /// The controls that move, at a tick.
@@ -170,6 +176,7 @@ impl VoiceModule for Singers {
             ParamSpec::float("tune", "Tune", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("lead", "One in front", 0.0, 1.0, 0.0),
             ParamSpec::float("track", "Throat follows the note", 0.0, 1.0, 0.0),
+            ParamSpec::float("onset", "A soft d before it", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -227,6 +234,7 @@ impl VoiceModule for Singers {
             TUNE => settings.tune = value,
             LEAD => settings.lead = value,
             TRACK => settings.track = value,
+            ONSET => settings.onset = value,
             _ => {}
         }
     }
@@ -515,7 +523,7 @@ mod tests {
                     let x = still(48_000.0, hz, &[(VOWEL, vowel)]);
                     let ear = |n: usize| {
                         let hz = n as f32 * hz;
-                        let low = hz * hz / (hz * hz + 3_600.0);
+                        let low = hz * hz / (hz * hz + 1_600.0);
                         (level_at(&x, (hz / 48_000.0) as f64) * low).powi(2)
                     };
                     db((1..24).map(ear).sum::<f32>().sqrt())
@@ -622,6 +630,21 @@ mod tests {
         };
         let (crowd, led) = (swing(0.0), swing(0.8));
         assert!(led < 0.6 * crowd, "{led} dB against {crowd}");
+    }
+
+    #[test]
+    fn a_soft_d_is_bright_and_soon_over() {
+        let bright = |onset: f32, from: f32| {
+            let set = [STILL, &[(VOWEL, 4.0), (ONSET, onset)]].concat();
+            let [left, _] = sing(48_000.0, 200.0, &set, 0.6, 0.0);
+            let at = (from * 48_000.0) as usize;
+            let x = &left[at..at + 1_920];
+            between(x, 48_000.0, 200.0, 1_300.0, 4_000.0) - db(rms(x))
+        };
+        let (with, without) = (bright(1.0, 0.02), bright(0.0, 0.02));
+        assert!(with > without + 6.0, "{with} dB against {without}");
+        let (with, without) = (bright(1.0, 0.5), bright(0.0, 0.5));
+        assert!((with - without).abs() < 1.0, "{with} dB against {without}");
     }
 
     #[test]

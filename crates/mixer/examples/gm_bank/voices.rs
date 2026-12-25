@@ -36,7 +36,7 @@ fn choir(bank: &mut Bank) {
         "choir",
         json!({"singers": 8, "vowel": 2.0, "breath": 0.12, "vibrato": 26.0, "vibrato_rate": 5.5,
             "vibrato_delay": 0.25, "scoop": 0.4, "detune": 14.0, "human": 0.7, "variation": 0.7,
-            "attack": 0.1, "stagger": 0.05, "release": 0.6, "width": 1.0}),
+            "attack": 0.06, "stagger": 0.03, "onset": 0.2, "release": 0.6, "width": 1.0}),
         0.1,
         0.7,
     ));
@@ -61,7 +61,7 @@ fn choir(bank: &mut Bank) {
         "voice_oohs",
         json!({"singers": 6, "lead": 0.3, "vowel": 4.0, "breath": 0.2, "vibrato": 18.0, "vibrato_rate": 5.4,
             "vibrato_delay": 0.3, "scoop": 0.25, "detune": 8.0, "human": 0.5, "variation": 0.5,
-            "attack": 0.08, "stagger": 0.03, "release": 0.6, "width": 0.7}),
+            "attack": 0.015, "stagger": 0.01, "onset": 0.8, "release": 0.6, "width": 0.7}),
         0.1,
         0.7,
     ));
@@ -69,9 +69,14 @@ fn choir(bank: &mut Bank) {
         json!({"program": 53, "patch": patch, "gain": gain, "polyphony": 10, "reverb": 1.3,
             "chorus": 0.7, "vibrato": {"wheel": 0}, "set": set})
     };
-    bank.program(program(0.63, json!([])));
-    let hum = json!([["Singers", "vowel", 5.0], ["Singers", "vibrato", 14.0]]);
-    bank.program(variation(program(0.68, hum), "Humming", 8));
+    bank.program(program(0.645, json!([])));
+    let hum = json!([
+        ["Singers", "vowel", 5.0],
+        ["Singers", "vibrato", 14.0],
+        ["Singers", "onset", 0.2],
+        ["Singers", "attack", 0.05]
+    ]);
+    bank.program(variation(program(0.705, hum), "Humming", 8));
 }
 
 /// One in front and three who follow, with a throat that goes along with the note: every
@@ -79,16 +84,16 @@ fn choir(bank: &mut Bank) {
 fn synth_voice(bank: &mut Bank) {
     let patch = bank.patch(singers(
         "voice_synth",
-        json!({"singers": 4, "lead": 0.65, "track": 0.9, "vowel": 4.0, "shift": -3.0,
-            "resonance": 0.5, "voice": 0.7, "follow": 0.3, "breath": 0.2, "vibrato": 9.0,
+        json!({"singers": 4, "lead": 0.65, "track": 0.9, "vowel": 4.0, "shift": -4.0,
+            "resonance": 0.5, "voice": 0.7, "follow": 0.3, "breath": 0.25, "vibrato": 9.0,
             "vibrato_rate": 5.2, "vibrato_delay": 0.4, "scoop": 0.0, "detune": 12.0,
-            "human": 0.1, "variation": 0.2, "attack": 0.05, "stagger": 0.0, "release": 0.7,
+            "human": 0.1, "variation": 0.2, "attack": 0.02, "onset": 0.4, "stagger": 0.0, "release": 0.7,
             "width": 1.0}),
-        0.1,
-        0.6,
+        0.2,
+        0.55,
     ));
     bank.program(
-        json!({"program": 54, "patch": patch, "gain": 0.72, "polyphony": 8,
+        json!({"program": 54, "patch": patch, "gain": 0.73, "polyphony": 8,
         "reverb": 1.2, "vibrato": {"wheel": 0}}),
     );
 }
@@ -113,7 +118,7 @@ fn lead(bank: &mut Bank) {
 fn pad(bank: &mut Bank) {
     let patch = bank.patch(singers(
         "choir_pad",
-        json!({"singers": 8, "vowel": 2.7, "breath": 0.2, "vibrato": 12.0, "detune": 18.0,
+        json!({"singers": 8, "track": 0.5, "vowel": 2.7, "breath": 0.2, "vibrato": 12.0, "detune": 18.0,
             "human": 0.6, "variation": 0.6, "attack": 0.3, "stagger": 0.1, "release": 1.8,
             "width": 1.0}),
         0.2,
@@ -123,8 +128,8 @@ fn pad(bank: &mut Bank) {
         json!({"program": 91, "patch": patch, "gain": gain, "polyphony": 12, "reverb": 1.2,
             "chorus": 0.6, "vibrato": {"wheel": 0}})
     };
-    bank.program(program(0.89));
-    let mut slow = program(0.90);
+    bank.program(program(0.92));
+    let mut slow = program(0.93);
     slow["bank"] = json!([121, 1]);
     slow["also"] = json!([]);
     slow["name"] = json!("Pad 4a (itopia)");
