@@ -290,6 +290,7 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "drum",
         "metal",
         "blown_bowed",
+        "singers",
         "va_oscillator",
         "spectral_pad",
         "blast",

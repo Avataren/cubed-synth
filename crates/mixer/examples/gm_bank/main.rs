@@ -18,6 +18,7 @@ mod pipe_perc;
 mod strings;
 mod synth;
 mod tuned;
+mod voices;
 
 use patch::Patch;
 use serde_json::{json, Map, Value};
@@ -31,6 +32,7 @@ const FAMILIES: &[(&str, fn(&mut Bank))] = &[
     ("brass_reed", brass_reed::add),
     ("pipe_perc", pipe_perc::add),
     ("synth", synth::add),
+    ("voices", voices::add),
     ("effects", effects::add),
     ("drums", drums::add),
 ];

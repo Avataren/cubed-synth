@@ -275,6 +275,15 @@ impl Lane {
         &self.values[..frames]
     }
 
+    /// The value at `frame` of the block, after [`fill`](Lane::fill).
+    #[inline]
+    pub fn at(&self, frame: usize) -> f32 {
+        self.values
+            .get(frame)
+            .copied()
+            .unwrap_or(self.param.min as f32)
+    }
+
     /// The block's one value if it does not move, after [`fill`](Lane::fill): a
     /// node may take a cheaper path then.
     #[inline]
@@ -347,6 +356,12 @@ impl Pitch {
         }
         self.constant = (!moved && frames > 0).then(|| hz[0]);
         &self.hz[..frames]
+    }
+
+    /// The frequency at `frame` of the block, after `fill`.
+    #[inline]
+    pub fn at(&self, frame: usize) -> f32 {
+        self.hz.get(frame).copied().unwrap_or(440.0)
     }
 
     /// The block's one frequency if it does not move, after `fill`.

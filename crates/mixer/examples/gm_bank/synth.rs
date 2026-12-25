@@ -1,4 +1,5 @@
-//! Synth leads and pads, General MIDI programs 80 to 95.
+//! Synth leads and pads, General MIDI programs 80 to 95 (the voices, 85 and 91, are in
+//! `voices.rs`).
 
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
@@ -124,41 +125,6 @@ fn charang() -> Patch {
     p
 }
 
-/// A singer of a synthesizer. The filter before the throat opens like a mouth, so
-/// that every note goes from "oo" to "oh", or to "ah" when it is sung hard.
-fn vox() -> Patch {
-    let mut p = Patch::new("synth_vox");
-    let osc = p.add("va_oscillator", "Osc", json!({
-        "velocity": 0.0, "saw": 0.7, "pulse": 0.6, "pulse_width": 0.35, "unison": 1, "drift": 0.5,
-    }));
-    let mouth = p.add(
-        "zdf_filter",
-        "Mouth",
-        json!({"model": "Clean 12 dB", "cutoff": 150.0, "resonance": 0.25,
-        "key_track": 0.6}),
-    );
-    let throat = p.add("formant", "Throat", json!({
-        "model": "Vowel", "vowel": 3.4, "voice": 0.5, "breath": 0.2, "resonance": 0.8, "shift": 1.5, "width": 0.7,
-    }));
-    p.mono(&osc, &mouth, 1.0);
-    p.mono(&mouth, &throat, 1.0);
-    p.out(&throat, 1.0);
-    let velocity = p.velocity();
-    let open = p.add(
-        "envelope",
-        "Open",
-        json!({"attack": 0.09, "decay": 1.2, "sustain": 0.7, "release": 0.4}),
-    );
-    p.wire(&velocity, &open, PortId::ParamMod1, By::Times, 1.0);
-    p.wire(&open, &mouth, PortId::CutoffMod, By::Add, 0.32);
-    tone_knobs(&mut p, &mouth);
-    p.amp(
-        "Amp",
-        json!({"attack": 0.035, "decay": 0.6, "sustain": 0.85, "release": 0.4}),
-    );
-    p
-}
-
 /// A bell that is struck, or metal that swells, over a soft pad.
 fn bell_pad() -> Patch {
     let mut p = Patch::new("synth_bell_pad");
@@ -268,15 +234,7 @@ struct Sound {
 }
 
 pub fn add(bank: &mut Bank) {
-    for patch in [
-        analog(),
-        pipe(),
-        charang(),
-        vox(),
-        bell_pad(),
-        choir(),
-        glass(),
-    ] {
+    for patch in [analog(), pipe(), charang(), bell_pad(), choir(), glass()] {
         bank.patch(patch);
     }
     let sound = |program, patch, gain, polyphony, more, set| Sound {
@@ -293,7 +251,6 @@ pub fn add(bank: &mut Bank) {
     let whistle = json!({
         "reverb": 1.0, "dynamics": 0.8, "vibrato": {"rate": 5.0, "depth": 5, "delay": 0.2},
     });
-    let singer = json!({"reverb": 1.1, "vibrato": {"rate": 5.4, "depth": 14, "delay": 0.35}});
     let pad = json!({"reverb": 1.2, "chorus": 0.6});
     let other = |lsb, also: &[u8], name| json!({"bank": [121, lsb], "also": also, "name": name, "reverb": 1.0, "chorus": 0.6});
     let sounds = [
@@ -340,7 +297,6 @@ pub fn add(bank: &mut Bank) {
             ]),
         ),
         sound(84, "synth_charang", 0.65, 8, breathed.clone(), json!([])),
-        sound(85, "synth_vox", 0.85, 8, singer, json!([])),
         // The fifth is above the note played, so that the melody is the lower voice.
         sound(
             86,
@@ -413,7 +369,6 @@ pub fn add(bank: &mut Bank) {
                 ["Sweep", "sustain", 0.6],
             ]),
         ),
-        sound(91, "synth_choir", 0.75, 12, pad.clone(), json!([])),
         sound(92, "synth_glass", 0.61, 12, pad.clone(), json!([])),
         // The bell is three octaves and a fifth up here: the shine of the metal, not a note.
         sound(
@@ -630,21 +585,6 @@ pub fn add(bank: &mut Bank) {
                 ["Sweep", "decay", 5.0],
                 ["Sweep", "sustain", 0.3],
                 ["Sweep", "release", 1.0],
-            ]),
-        ),
-        sound(
-            91,
-            "synth_choir",
-            0.78,
-            12,
-            other(1, &[], "Pad 4a (itopia)"),
-            json!([
-                ["Filter", "cutoff", 700.0],
-                ["Filter", "resonance", 0.4],
-                ["Slow", "gain", 1.5],
-                ["Slow", "frequency", 0.35],
-                ["Amp", "attack", 0.6],
-                ["Amp", "release", 2.0],
             ]),
         ),
     ];

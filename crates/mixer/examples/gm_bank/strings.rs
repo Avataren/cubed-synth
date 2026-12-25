@@ -1,4 +1,4 @@
-//! Strings and ensembles: programs 40 to 55.
+//! Strings and the orchestra: programs 40 to 51 and 55.
 
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
@@ -17,8 +17,6 @@ pub fn add(bank: &mut Bank) {
     section(bank);
     tremolo(bank);
     synth_strings(bank);
-    choir(bank);
-    synth_voice(bank);
     orchestra_hit(bank);
 }
 
@@ -298,120 +296,6 @@ fn synth_strings(bank: &mut Bank) {
         "set": [["Osc", "pulse", 0.0], ["Osc", "detune", 20.0], ["Filter", "cutoff", 600.0],
             ["Amp", "attack", 0.07]]});
     bank.program(variation(third, "SynthStrings 3", 8, 1));
-}
-
-/// Six singers, each a little out of tune, through formants that stay where they are
-/// whatever the note.
-fn choir(bank: &mut Bank) {
-    let mut p = Patch::new("choir");
-    let singers = p.add(
-        "va_oscillator",
-        "Singers",
-        json!({"unison": 6, "detune": 15.0, "blend": 1.0, "width": 1.0, "drift": 1.0, "velocity": 0.0}),
-    );
-    let throat = p.add(
-        "formant",
-        "Throat",
-        json!({"vowel": 2.3, "voice": 0.42, "resonance": 1.1, "shift": -2.9, "breath": 0.08,
-            "variation": 0.5, "width": 0.8}),
-    );
-    p.pair(&singers, &throat, 1.0);
-    // Men below and women above: the throat gets shorter with the note, by a semitone at
-    // C3 and 2.5 at C5. The pitch comes in Hz.
-    let pitch = (&p.pitch(), PortId::GlobalFrequency);
-    p.connect(pitch, (&throat, PortId::ParamMod2), By::Add, 0.0002, 0);
-    // Who sings louder opens the mouth, and more goes past it as it is.
-    let mix = PortId::ParamMod4;
-    let velocity = p.velocity();
-    p.wire(&velocity, &throat, PortId::ParamMod1, By::Add, -0.15);
-    p.wire(&velocity, &throat, mix, By::Add, -0.15);
-    p.knob_down(knob::BRIGHTNESS, &throat, mix, By::Add, 0.2);
-    p.knob_down(knob::BRIGHTNESS, &throat, PortId::ParamMod1, By::Add, 0.15);
-    p.knob(knob::BRIGHTNESS, &throat, PortId::ParamMod2, By::Add, 0.08);
-    p.out(&throat, 1.0);
-    p.amp(
-        "Amp",
-        json!({"attack": 0.13, "decay": 0.5, "sustain": 0.9, "release": 0.8}),
-    );
-    let patch = bank.patch(p);
-    let program = |number: u8, gain: f32, set: Value| {
-        json!({"program": number, "patch": patch, "gain": gain, "polyphony": 10, "reverb": 1.3,
-            "chorus": 0.7, "vibrato": {"wheel": 0.6}, "set": set})
-    };
-    bank.program(program(52, 0.64, json!([])));
-    // One leads and four follow, with a soft "d" before the "oo".
-    let oohs = json!([
-        ["Singers", "unison", 5],
-        ["Singers", "blend", 0.2],
-        ["Singers", "drift", 0.4],
-        ["Singers", "saw", 0.75],
-        ["Singers", "pulse", 0.55],
-        ["Throat", "vowel", 4.0],
-        ["Throat", "voice", 0.9],
-        ["Throat", "shift", -2.0],
-        ["Throat", "resonance", 1.7],
-        ["Throat", "breath", 0.07],
-        ["Throat", "mix", 0.85],
-        ["Amp", "attack", 0.06],
-        ["Amp", "decay", 0.35],
-        ["Amp", "sustain", 0.72],
-        ["Amp", "release", 0.6]
-    ]);
-    bank.program(program(53, 0.75, oohs));
-    let ohs = json!([
-        ["Throat", "vowel", 2.9],
-        ["Amp", "attack", 0.3],
-        ["Amp", "release", 1.2]
-    ]);
-    bank.program(variation(program(52, 0.77, ohs), "Choir Aahs 2", 32, 1));
-    // The mouth closed: little is left above the first formant.
-    let hum = json!([
-        ["Singers", "unison", 5],
-        ["Singers", "blend", 0.5],
-        ["Singers", "drift", 0.6],
-        ["Throat", "vowel", 4.0],
-        ["Throat", "voice", 0.5],
-        ["Throat", "shift", -7.0],
-        ["Throat", "resonance", 0.7],
-        ["Throat", "breath", 0.02],
-        ["Amp", "attack", 0.1]
-    ]);
-    bank.program(variation(program(53, 0.55, hum), "Humming", 8, 1));
-}
-
-/// One voice through a mouth that opens with the note.
-fn synth_voice(bank: &mut Bank) {
-    let mut p = Patch::new("voice_synth");
-    let cords = p.add(
-        "va_oscillator",
-        "Cords",
-        json!({"saw": 1.0, "triangle": 0.6, "drift": 0.4, "velocity": 0.0}),
-    );
-    let throat = p.add(
-        "formant",
-        "Throat",
-        json!({"vowel": 3.3, "voice": 0.85, "variation": 0.2, "width": 1.0, "mix": 0.8}),
-    );
-    // What goes past the throat is the edge of the sound: little of it when played softly.
-    let mix = PortId::ParamMod4;
-    let velocity = p.velocity();
-    p.wire(&velocity, &throat, PortId::ParamMod1, By::Add, -0.15);
-    p.wire(&velocity, &throat, mix, By::Add, -0.35);
-    p.knob_down(knob::BRIGHTNESS, &throat, PortId::ParamMod1, By::Add, 0.2);
-    p.knob_down(knob::BRIGHTNESS, &throat, mix, By::Add, 0.3);
-    p.mono(&cords, &throat, 1.0);
-    p.out(&throat, 1.0);
-    // From "oo" towards "ah" and a little back, with the level.
-    let amp = p.amp(
-        "Amp",
-        json!({"attack": 0.11, "decay": 0.9, "sustain": 0.8, "release": 0.6}),
-    );
-    p.wire(&amp, &throat, PortId::ParamMod1, By::Add, -0.25);
-    let patch = bank.patch(p);
-    bank.program(
-        json!({"program": 54, "patch": patch, "gain": 0.75, "polyphony": 8, "reverb": 1.2,
-        "vibrato": {"rate": 5.2, "depth": 12, "delay": 0.4}}),
-    );
 }
 
 /// The whole orchestra on one short chord of octaves: strings over three of them with the bow

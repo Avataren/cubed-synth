@@ -59,6 +59,7 @@ mod rotor;
 mod shaker;
 mod section;
 mod shaper;
+mod singers;
 mod space;
 mod spectral_pad;
 mod stages;
@@ -95,6 +96,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<string::Strings>(),
     Module::voice::<modal::Modal>(),
     Module::voice::<formant::Formant>(),
+    Module::voice::<singers::Singers>(),
     Module::voice::<blown_bowed::BlownBowed>(),
     Module::voice::<fm6::Fm6>(),
     Module::voice::<harmonic::Harmonic>(),

@@ -78,12 +78,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (36, -0.2, &[("Tone", "cutoff", 2291.0), ("String", "mute", 0.04049), ("Treble", "drive", 0.0), ("String", "pickup", 0.4461), ("String", "decay", 6.288), ("String", "release_noise", 0.0), ("String", "damping", 0.3355), ("String", "noise", 1.0), ("Tone", "key_track", 0.0), ("Tone", "resonance", 0.01632), ("Treble", "cutoff", 2319.0), ("String", "stiffness", 0.09051), ("String", "release", 0.02), ("Treble", "gain", 1.318)]),
     // Synth Bass 2
     (39, -0.2, &[("Amp", "delay", 0.0), ("Tone", "cutoff", 1240.0), ("Depth", "a_amount", 0.2853), ("Depth", "b_amount", 0.7769), ("Depth", "offset", -0.1583), ("Sweep", "hold", 0.05248), ("Sweep", "decay", 1.049), ("Tone", "key_track", 0.4707), ("Sweep", "delay", 0.0), ("Sweep", "attack", 0.0), ("Amp", "attack", 0.0), ("Sweep", "decayCurve", -10.0), ("Sweep", "sustain", 0.1154), ("Amp", "attackCurve", 10.0)]),
-    // Choir Aahs
-    (52, 0.0, &[("Amp", "delay", 0.0), ("Amp", "attackCurve", -7.72), ("Amp", "release", 0.5014), ("Amp", "attack", 0.4528), ("Throat", "vowel", 2.222), ("Amp", "releaseCurve", -10.0), ("Throat", "shift", -1.61), ("Throat", "breath", 0.05264), ("Singers", "sub", 0.0), ("Throat", "voice", 0.4598), ("Amp", "sustain", 0.6563), ("Throat", "mix", 0.8638), ("Throat", "variation", 1.0), ("Throat", "resonance", 0.2895)]),
-    // Voice Oohs
-    (53, 5.4, &[("Amp", "delay", 0.0), ("Amp", "attackCurve", 5.98), ("Amp", "attack", 0.01319), ("Throat", "mix", 0.5954), ("Throat", "vowel", 3.324), ("Throat", "shift", -12.0), ("Amp", "sustain", 0.4241), ("Singers", "pulse_width", 0.7228), ("Amp", "hold", 0.0), ("Singers", "blend", 0.5018), ("Singers", "sub", 0.09608), ("Amp", "release", 0.7256), ("Singers", "pulse", 0.7917), ("Throat", "variation", 0.7491)]),
-    // Synth Voice
-    (54, 0.7, &[("Amp", "delay", 0.0), ("Amp", "attackCurve", -3.515), ("Amp", "attack", 0.04346), ("Throat", "mix", 0.8447), ("Throat", "vowel", 1.009), ("Amp", "release", 1.615), ("Throat", "shift", -5.567), ("Amp", "sustain", 0.4944), ("Throat", "breath", 0.01122), ("Cords", "sub", 0.0), ("Cords", "triangle", 0.4475), ("Amp", "releaseCurve", -10.0), ("Amp", "hold", 0.0), ("Cords", "saw", 0.8443)]),
     // Trumpet
     (56, 6.0, &[("Blow", "attack", 0.0171), ("Blow", "release", 0.02), ("Blow", "pressure", 0.346), ("Blow", "bite", 0.4116), ("Blow", "size", 0.932), ("Blow", "noise", 0.08758), ("Blow", "brightness", 0.02148), ("Blow", "gain", 0.234), ("Blow", "position", 0.9334)]),
     // Trombone
@@ -140,8 +134,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (83, 27.1, &[("Pipe", "attack", 0.05341), ("Pipe", "noise", 0.1669), ("Pipe", "position", 0.237), ("Pipe", "bite", 0.8632), ("Pipe", "size", 8.0), ("Pipe", "brightness", 0.01257), ("Pipe", "body", 0.09655), ("Pipe", "pressure", 0.0469), ("Pipe", "release", 0.02976), ("Pipe", "gain", 1.0)]),
     // Lead 5 (charang)
     (84, 2.0, &[("Amp", "delay", 0.002476), ("Amp", "attack", 0.0), ("Amp", "release", 0.0), ("Pick", "release", 1.457), ("Osc", "blend", 0.0), ("Pick", "attack", 0.08105), ("Drive", "tone", 548.1), ("Amp", "releaseCurve", -7.826), ("Drive", "bias", 0.9865), ("Amp", "decay", 2.103), ("Osc", "gain", 0.7077), ("Amp", "hold", 0.7106), ("Pick", "delay", 0.0), ("Drive", "mix", 1.0)]),
-    // Lead 6 (voice)
-    (85, 0.6, &[("Amp", "delay", 0.0), ("Amp", "attack", 0.0), ("Throat", "breath", 0.2751), ("Mouth", "cutoff", 98.07), ("Throat", "resonance", 0.277), ("Throat", "voice", 0.9137), ("Throat", "shift", 11.15), ("Open", "attackCurve", -5.893), ("Open", "delay", 0.0), ("Amp", "releaseCurve", -7.862), ("Throat", "vowel", 3.456), ("Osc", "sub", 0.0), ("Amp", "attackCurve", -8.21), ("Amp", "release", 0.2292)]),
     // Lead 7 (fifths)
     (86, -1.4, &[("Amp", "delay", 0.0), ("Amp", "release", 3.43), ("OscB", "sub", 0.261), ("Sweep", "attack", 0.4741), ("Filter", "cutoff", 1288.0), ("Sweep", "delay", 0.0), ("OscA", "sub", 0.3349), ("Slow", "gain", 2.819), ("Amp", "attack", 0.01857), ("OscA", "gain", 0.6381), ("OscB", "gain", 0.3284), ("Amp", "releaseCurve", -8.321), ("Filter", "resonance", 0.04299), ("Sweep", "hold", 0.0)]),
     // Pad 1 (new age)
@@ -150,8 +142,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (89, -0.9, &[("Amp", "delay", 0.0), ("Amp", "releaseCurve", -8.169), ("Sweep", "delay", 0.0), ("Filter", "cutoff", 121.4), ("Amp", "release", 3.002), ("Amp", "attack", 0.2964), ("Slow", "gain", 0.3801), ("Sweep", "release", 0.6439), ("OscA", "sub", 0.0), ("Amp", "attackCurve", -1.109), ("Sweep", "releaseCurve", 4.756), ("Sweep", "attack", 0.4999), ("Slow", "frequency", 0.1853), ("Filter", "key_track", 0.2673)]),
     // Pad 3 (polysynth)
     (90, -0.1, &[("Amp", "delay", 0.0), ("Filter", "cutoff", 589.8), ("Sweep", "delay", 0.0), ("Sweep", "attack", 0.0), ("Slow", "gain", 4.443), ("Amp", "attack", 0.0), ("Slow", "delay", 0.2935), ("Slow", "fade", 1.823), ("Amp", "attackCurve", 9.003), ("Sweep", "release", 4.429), ("Slow", "frequency", 1.359), ("Sweep", "attackCurve", -8.678), ("Sweep", "decay", 4.196), ("Sweep", "sustain", 0.0)]),
-    // Pad 4 (choir)
-    (91, -0.2, &[("Amp", "delay", 0.0), ("Air", "cutoff", 0.8718), ("Filter", "cutoff", 9725.0), ("Filter", "gain", 0.6314), ("Crowd", "gain", 0.8207), ("Amp", "attack", 0.1897), ("Slow", "gain", -2.638), ("Amp", "release", 1.032), ("Slow", "phaseOffset", 0.2815), ("Amp", "attackCurve", -10.0), ("Crowd", "bandwidth", 0.1776), ("Slow", "delay", 0.2904), ("Slow", "fade", 1.507), ("Slow", "frequency", 2.642)]),
     // Pad 5 (bowed)
     (92, 1.9, &[("Glass", "tilt", 17.1), ("Glass", "release", 1.643), ("Glass", "attack", 0.7201), ("Glass", "comb_depth", 0.2443), ("Glass", "comb_spacing", 51.29), ("Glass", "partials", 56.55), ("Glass", "bloom", -0.7064), ("Glass", "sustain", 0.423), ("Glass", "decay", 10.89), ("Glass", "odd_even", 0.3259), ("Glass", "comb_phase", 0.4787), ("Glass", "damping", 0.1478), ("Glass", "shimmer_rate", 0.3695), ("Glass", "width", 1.0)]),
     // Pad 6 (metallic)
