@@ -219,14 +219,14 @@ fn section(bank: &mut Bank) {
     };
     bank.program(program(48, 0.54, json!([])));
     let slow = json!([
-        ["Players", "attack", 0.5],
+        ["Players", "attack", 0.43],
         ["Players", "release", 0.8],
         ["Players", "bite", 0.05],
         ["Players", "brightness", 0.4],
         ["Players", "rosin", 0.1],
         ["Players", "stagger", 0.06]
     ]);
-    bank.program(program(49, 0.73, slow));
+    bank.program(program(49, 0.68, slow));
     // Fewer players near one microphone, on tape.
     let sixties = json!([
         ["Players", "players", 6],
