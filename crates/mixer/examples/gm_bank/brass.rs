@@ -8,22 +8,27 @@ use super::Bank;
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
 
-/// One instrument, or as many as the settings have players.
-fn horn(name: &str, settings: Value) -> (Patch, Node) {
+/// One instrument, or as many as the settings have players. `edge` is how much tighter the lips
+/// and the air get for the hardest notes, and how far the bell comes up: that and the wave that
+/// steepens is what blazes in the last third of the way, and leaves soft notes round.
+fn horn(name: &str, edge: f32, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
     let horn = p.add("brass", "Horn", json!({"pressure": 0.96}));
     p.set(&horn, settings);
     // Nobody blows two notes with quite the same force.
     let velocity = p.velocity();
-    p.set(&velocity, json!({"randomize": 0.06}));
+    p.set(&velocity, json!({"randomize": 0.05}));
+    let cubed = 3;
+    let (from, to) = (PortId::AudioOutput0, PortId::ParamMod2);
+    p.connect((&velocity, from), (&horn, to), By::Add, edge, cubed);
     p.knob(knob::BRIGHTNESS, &horn, PortId::ParamMod2, By::Times, 2.0);
     p.knob(knob::BREATH, &horn, PortId::ParamMod1, By::Add, 0.2);
     p.out(&horn, 1.0);
     (p, horn)
 }
 
-fn plain(bank: &mut Bank, name: &str, settings: Value) {
-    bank.patch(horn(name, settings).0);
+fn plain(bank: &mut Bank, name: &str, edge: f32, settings: Value) {
+    bank.patch(horn(name, edge, settings).0);
 }
 
 /// Adds a program, with the settings it changes in its patch's horn.
@@ -45,39 +50,45 @@ fn patches(bank: &mut Bank) {
     plain(
         bank,
         "brass_trumpet",
-        json!({"tube": 1.48, "bore": 0.5, "bell": 0.85, "cup": 0.42, "lips": 0.27, "brightness": 0.66,
+        0.5,
+        json!({"tube": 1.48, "bore": 0.5, "bell": 0.8, "cup": 0.42, "lips": 0.27, "brightness": 0.48,
             "breath": 0.12, "attack": 0.03, "tongue": 0.85, "search": 0.3, "release": 0.09}),
     );
     plain(
         bank,
         "brass_trombone",
-        json!({"tube": 2.9, "bore": 0.6, "bell": 0.88, "cup": 0.4, "lips": 0.31, "brightness": 0.62,
+        0.5,
+        json!({"tube": 2.9, "bore": 0.6, "bell": 0.88, "cup": 0.4, "lips": 0.31, "brightness": 0.34,
             "breath": 0.12, "attack": 0.03, "tongue": 0.7, "search": 0.3, "release": 0.1}),
     );
     plain(
         bank,
         "brass_tuba",
-        json!({"tube": 5.9, "bore": 0.45, "bell": 1.9, "cup": 0.36, "lips": 0.45, "brightness": 0.8,
+        0.35,
+        json!({"tube": 5.9, "bore": 0.45, "bell": 1.9, "cup": 0.36, "lips": 0.45, "brightness": 0.52,
             "breath": 0.1, "attack": 0.025, "tongue": 0.8, "search": 0.2, "release": 0.1}),
     );
     plain(
         bank,
         "brass_horn",
-        json!({"tube": 3.9, "bore": 0.4, "bell": 1.7, "cup": 0.5, "lips": 0.2, "brightness": 0.36,
+        0.5,
+        json!({"tube": 3.9, "bore": 0.4, "bell": 1.7, "cup": 0.4, "lips": 0.2, "brightness": 0.22,
             "breath": 0.12, "attack": 0.04, "tongue": 0.55, "search": 0.4, "release": 0.14}),
     );
     plain(
         bank,
         "brass_muted",
-        json!({"tube": 1.48, "bore": 0.6, "bell": 0.75, "cup": 0.5, "lips": 0.75, "brightness": 0.95,
+        0.3,
+        json!({"tube": 1.48, "bore": 0.6, "bell": 0.75, "cup": 0.5, "lips": 0.75, "brightness": 0.82,
             "breath": 0.12, "attack": 0.03, "tongue": 0.7, "search": 0.3, "release": 0.09,
             "mute": "Harmon", "gain": 1.0}),
     );
     plain(
         bank,
         "brass_section",
-        json!({"tube": 1.48, "bore": 1.0, "bell": 0.64, "cup": 0.2, "lips": 0.24, "brightness": 0.95,
-            "vel_pressure": 0.7, "breath": 0.12, "attack": 0.03, "tongue": 0.4, "search": 0.4,
+        0.5,
+        json!({"tube": 1.48, "bore": 1.0, "bell": 0.74, "cup": 0.2, "lips": 0.24, "brightness": 0.5,
+            "vel_pressure": 0.55, "breath": 0.12, "attack": 0.03, "tongue": 0.4, "search": 0.4,
             "release": 0.1, "players": 4, "spread": 0.75, "parts": "Two sizes", "width": 0.8}),
     );
 }
@@ -85,37 +96,37 @@ fn patches(bank: &mut Bank) {
 fn programs(bank: &mut Bank) {
     program(
         bank,
-        json!({"program": 56, "patch": "brass_trumpet", "gain": 0.571, "dynamics": 0.48,
+        json!({"program": 56, "patch": "brass_trumpet", "gain": 0.536, "dynamics": 0.39,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 7, "delay": 0.5}}),
         json!({}),
     );
     program(
         bank,
-        json!({"program": 57, "patch": "brass_trombone", "gain": 0.49, "dynamics": 0.4,
+        json!({"program": 57, "patch": "brass_trombone", "gain": 0.45, "dynamics": 0.24,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 5, "delay": 0.6}}),
         json!({}),
     );
     program(
         bank,
-        json!({"program": 58, "patch": "brass_tuba", "gain": 0.498, "dynamics": 0.62,
+        json!({"program": 58, "patch": "brass_tuba", "gain": 0.645, "dynamics": 0.88,
             "polyphony": 8, "chorus": 0.3, "reverb": 0.7}),
         json!({}),
     );
     program(
         bank,
-        json!({"program": 59, "patch": "brass_muted", "gain": 0.82, "dynamics": 0.55,
+        json!({"program": 59, "patch": "brass_muted", "gain": 0.745, "dynamics": 0.55,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 8, "delay": 0.4}}),
         json!({}),
     );
     program(
         bank,
-        json!({"program": 60, "patch": "brass_horn", "gain": 0.534, "dynamics": 0.55,
+        json!({"program": 60, "patch": "brass_horn", "gain": 0.475, "dynamics": 0.44,
             "polyphony": 8, "chorus": 0.5, "reverb": 1.2}),
         json!({}),
     );
     program(
         bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 0.36, "dynamics": 0.15}),
+        json!({"program": 61, "patch": "brass_section", "gain": 0.338, "dynamics": 0.15}),
         json!({}),
     );
 }
@@ -132,22 +143,24 @@ fn variations(bank: &mut Bank) {
         bank,
         other(56, 8, 1, "Flugelhorn", "brass_trumpet", 0.61, 6.0),
         // The tube of a trumpet, but nearly all of it a cone, and a deep cup.
-        json!({"bore": 0.12, "bell": 1.4, "cup": 0.85, "lips": 0.25, "brightness": 0.58,
+        json!({"bore": 0.12, "bell": 1.4, "cup": 0.85, "lips": 0.25, "brightness": 0.42,
             "attack": 0.045, "tongue": 0.5}),
     );
+    let mut bright = other(57, 8, 2, "Bright Trombone", "brass_trombone", 0.51, 5.0);
+    bright["dynamics"] = json!(0.8);
     program(
         bank,
-        other(57, 8, 2, "Bright Trombone", "brass_trombone", 0.415, 5.0),
-        json!({"bore": 1.0, "bell": 0.95, "cup": 0.2, "brightness": 0.95}),
+        bright,
+        json!({"bore": 1.0, "bell": 0.95, "cup": 0.2, "brightness": 0.65}),
     );
     program(
         bank,
-        other(60, 8, 1, "Warm French Horn", "brass_horn", 0.555, 0.0),
-        json!({"bore": 0.25, "bell": 2.1, "cup": 0.8, "brightness": 0.24, "attack": 0.07,
+        other(60, 8, 1, "Warm French Horn", "brass_horn", 0.53, 0.0),
+        json!({"bore": 0.25, "bell": 2.1, "cup": 0.8, "brightness": 0.14, "attack": 0.07,
             "tongue": 0.35}),
     );
-    let mut octaves = other(61, 8, 1, "Brass in Octaves", "brass_section", 0.435, 0.0);
-    octaves["dynamics"] = json!(0.15);
+    let mut octaves = other(61, 8, 1, "Brass in Octaves", "brass_section", 0.36, 0.0);
+    octaves["dynamics"] = json!(0.0);
     program(bank, octaves, json!({"parts": 2, "bell": 0.72}));
     let own = |number: u32, n: u32, name: &str, patch: &str, gain: f64, vibrato: Value| {
         json!({"program": number, "bank": n, "name": name, "patch": patch, "gain": gain,
@@ -163,7 +176,7 @@ fn variations(bank: &mut Bank) {
             0.65,
             json!({"depth": 11, "delay": 0.3, "rate": 5.9}),
         ),
-        json!({"tube": 1.4, "bore": 0.3, "bell": 1.0, "cup": 0.75, "brightness": 0.52, "tongue": 0.7}),
+        json!({"tube": 1.4, "bore": 0.3, "bell": 1.0, "cup": 0.75, "brightness": 0.36, "tongue": 0.7}),
     );
     program(
         bank,
@@ -176,7 +189,7 @@ fn variations(bank: &mut Bank) {
             json!({"depth": 9, "delay": 0.35, "rate": 5.6}),
         ),
         // As long as a trombone and twice as wide.
-        json!({"tube": 2.9, "bore": 0.12, "bell": 2.0, "cup": 0.7, "lips": 0.25, "brightness": 0.5,
+        json!({"tube": 2.9, "bore": 0.12, "bell": 2.0, "cup": 0.7, "lips": 0.25, "brightness": 0.38,
             "attack": 0.045, "tongue": 0.55}),
     );
     // The number that later Sound Canvases have for an orchestra's horns.
@@ -185,7 +198,7 @@ fn variations(bank: &mut Bank) {
     program(
         bank,
         horns,
-        json!({"players": 4, "spread": 0.75, "width": 0.9, "bore": 0.55, "brightness": 0.42,
+        json!({"players": 4, "spread": 0.75, "width": 0.9, "bore": 0.55, "brightness": 0.3,
             "tongue": 0.6}),
     );
 }
@@ -203,7 +216,7 @@ fn slides_and_mutes(bank: &mut Bank) {
         bank,
         bass,
         // The thumb's valve is always down: a fourth longer.
-        json!({"tube": 3.9, "bore": 0.9, "bell": 1.5, "cup": 0.55, "brightness": 0.72, "slur": 0.0,
+        json!({"tube": 3.9, "bore": 0.9, "bell": 1.5, "cup": 0.55, "brightness": 0.5, "slur": 0.0,
             "release": 0.13}),
     );
 
@@ -215,13 +228,14 @@ fn slides_and_mutes(bank: &mut Bank) {
         bank,
         ballad,
         json!({"pressure": 0.75, "breath": 0.28, "attack": 0.08, "tongue": 0.25, "search": 0.5,
-            "slur": 0.09, "release": 0.2, "brightness": 0.85}),
+            "slur": 0.09, "release": 0.2, "brightness": 0.75}),
     );
 
     // Every note says "wah"; the wheel takes the plunger away, and force adds a growl.
     let (mut p, blow) = horn(
         "brass_plunger",
-        json!({"tube": 1.48, "bore": 0.6, "bell": 0.9, "cup": 0.35, "lips": 0.3, "brightness": 0.8,
+        0.3,
+        json!({"tube": 1.48, "bore": 0.6, "bell": 0.9, "cup": 0.35, "lips": 0.3, "brightness": 0.7,
             "breath": 0.15, "attack": 0.04, "tongue": 0.6, "search": 0.6, "slur": 0.07,
             "release": 0.1, "mute": "Plunger", "closed": 0.2, "voice": -5.0, "gain": 1.0}),
     );
@@ -244,7 +258,8 @@ fn slides_and_mutes(bank: &mut Bank) {
     // The hand right in: a buzz from far away. The wheel takes it out.
     let (mut p, blow) = horn(
         "brass_stopped",
-        json!({"tube": 3.9, "bore": 0.8, "bell": 1.5, "cup": 0.35, "lips": 0.5, "brightness": 0.75,
+        0.3,
+        json!({"tube": 3.9, "bore": 0.8, "bell": 1.5, "cup": 0.35, "lips": 0.5, "brightness": 0.65,
             "breath": 0.12, "attack": 0.03, "tongue": 0.75, "search": 0.4, "release": 0.1,
             "mute": "Hand", "closed": 0.0, "gain": 1.0}),
     );
@@ -261,8 +276,8 @@ fn slides_and_mutes(bank: &mut Bank) {
 /// Horns to be heard across a valley, and what a game may want to frighten with.
 fn calls(bank: &mut Bank) {
     // The wheel makes the player shout into it.
-    let shouted = |bank: &mut Bank, name: &str, settings: Value| {
-        let (mut p, blow) = horn(name, settings);
+    let shouted = |bank: &mut Bank, name: &str, edge: f32, settings: Value| {
+        let (mut p, blow) = horn(name, edge, settings);
         p.knob(knob::WHEEL, &blow, PortId::FeedbackMod, By::Add, 0.8);
         bank.patch(p);
     };
@@ -273,6 +288,7 @@ fn calls(bank: &mut Bank) {
     shouted(
         bank,
         "brass_hunt",
+        0.4,
         // Without valves, long and narrow, blown until they rattle.
         json!({"tube": 4.5, "bore": 1.0, "bell": 1.25, "cup": 0.35, "lips": 0.35, "brightness": 0.74,
             "breath": 0.15, "attack": 0.03, "tongue": 0.9, "search": 0.8, "release": 0.12,
@@ -288,7 +304,8 @@ fn calls(bank: &mut Bank) {
     plain(
         bank,
         "brass_alphorn",
-        json!({"tube": 3.4, "bore": 0.1, "bell": 1.5, "cup": 0.9, "lips": 0.15, "brightness": 0.3,
+        0.3,
+        json!({"tube": 3.4, "bore": 0.1, "bell": 1.5, "cup": 0.9, "lips": 0.15, "brightness": 0.24,
             "breath": 0.3, "attack": 0.1, "tongue": 0.3, "search": 0.7, "slur": 0.12,
             "release": 0.25}),
     );
@@ -300,7 +317,8 @@ fn calls(bank: &mut Bank) {
     plain(
         bank,
         "brass_conch",
-        json!({"tube": 0.6, "bore": 0.0, "bell": 0.8, "cup": 1.0, "lips": 0.1, "brightness": 0.22,
+        0.2,
+        json!({"tube": 0.6, "bore": 0.0, "bell": 0.8, "cup": 1.0, "lips": 0.1, "brightness": 0.2,
             "breath": 0.35, "attack": 0.16, "tongue": 0.1, "search": 1.0, "slur": 0.15,
             "release": 0.3}),
     );
@@ -312,6 +330,7 @@ fn calls(bank: &mut Bank) {
     shouted(
         bank,
         "brass_war_horn",
+        0.4,
         json!({"tube": 3.0, "bore": 0.8, "bell": 1.3, "cup": 0.6, "lips": 0.75, "brightness": 0.7,
             "breath": 0.2, "attack": 0.2, "tongue": 0.15, "search": 1.0, "release": 0.4,
             "growl": 0.12, "voice": -12.0, "players": 2, "parts": "Two sizes", "spread": 1.0,
@@ -326,7 +345,8 @@ fn calls(bank: &mut Bank) {
     // Low brass that hits together and is held until it hurts.
     let (mut p, blow) = horn(
         "brass_braam",
-        json!({"tube": 5.9, "bore": 1.0, "bell": 1.2, "cup": 0.1, "lips": 0.5, "brightness": 0.95,
+        0.3,
+        json!({"tube": 5.9, "bore": 1.0, "bell": 1.2, "cup": 0.1, "lips": 0.5, "brightness": 0.85,
             "pressure": 0.45, "vel_pressure": 0.5, "breath": 0.15, "attack": 0.02, "tongue": 1.0,
             "search": 0.6, "release": 0.6, "growl": 0.15, "voice": -12.0, "players": 4,
             "parts": "Octaves", "spread": 1.0, "width": 1.0}),
@@ -350,7 +370,8 @@ fn calls(bank: &mut Bank) {
     // the voice of the player in it.
     let (mut p, blow) = horn(
         "brass_didgeridoo",
-        json!({"tube": 2.6, "bore": 0.5, "bell": 2.2, "cup": 0.6, "lips": 0.7, "brightness": 0.95,
+        0.2,
+        json!({"tube": 2.6, "bore": 0.5, "bell": 2.2, "cup": 0.6, "lips": 0.7, "brightness": 0.85,
             "breath": 0.25, "attack": 0.05, "tongue": 0.5, "search": 0.5, "slur": 0.12,
             "release": 0.15, "growl": 0.1, "voice": 7.0, "mute": "Mouth", "closed": 0.45,
             "gain": 1.0}),
@@ -376,6 +397,7 @@ fn calls(bank: &mut Bank) {
     shouted(
         bank,
         "brass_leviathan",
+        0.2,
         json!({"tube": 18.0, "bore": 0.9, "bell": 3.2, "cup": 0.25, "lips": 0.55, "brightness": 0.95,
             "breath": 0.3, "attack": 0.12, "tongue": 0.5, "search": 0.5, "slur": 0.2, "release": 0.6,
             "voice": -12.0, "players": 2, "parts": "Octaves", "spread": 0.7, "width": 0.8}),

@@ -366,10 +366,12 @@ impl Players {
                 let sealed = if self.gate { 1.0 } else { p.breath.min(1.0) };
                 self.tubes.hold(k, rest, sealed);
                 to.delay[k] = (length - lag - 1.0).max(1.0);
-                // As far as the crests get before one would stand upright. (It forgets how
-                // steep they were slowly: what sags between two of them bends the wave.)
+                // As far as the crests get before one would stand upright: a soft wave as far as
+                // it goes, a loud one nearly there. (It forgets how steep they were slowly:
+                // what sags between two of them bends the wave.)
                 let shock = pushed * self.tubes.steepest(k, forget) * (1.0 / STEEPEST);
-                to.early[k] = pushed / (1.0 + shock * shock).sqrt();
+                let shock = shock * shock;
+                to.early[k] = pushed / (1.0 + shock * shock).sqrt().sqrt();
             }
         }
         if fresh {

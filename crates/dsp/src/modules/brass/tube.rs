@@ -324,7 +324,7 @@ fn atan(x: f32) -> f32 {
 const FEW: usize = 4;
 
 /// How far a wave may steepen, by what would make one of its crests stand upright.
-pub const STEEPEST: f32 = 0.8;
+pub const STEEPEST: f32 = 0.92;
 
 /// `tan(pi * turn)`, for a filter at `turn` of the sample rate.
 pub fn warp(turn: f32) -> f32 {

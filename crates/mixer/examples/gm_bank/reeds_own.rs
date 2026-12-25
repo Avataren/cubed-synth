@@ -138,7 +138,7 @@ fn pipes(bank: &mut Bank, double: &str, growling: &str) {
     let two = json!({"reed": "Free", "ranks": 2, "stops": "Unison and octave below",
         "beating": 1.5, "holes": 1600, "lip": 0.3, "strength": 0.6, "breath": 0.7,
         "velocity": 0.0, "tune": -12, "attack": 0.03, "tongue": 0.3, "release": 0.6,
-        "waver": 0.3, "width": 0.3});
+        "waver": 0.3, "width": 0.3, "air": 0.02});
     drones(&mut p, 62, &[("Drones", 0.35, two)]);
     let uilleann = bank.patch(p);
     let turns = alone(json!({"depth": 14, "rate": 5.5, "delay": 0.3, "wheel": 0.5}));
@@ -231,7 +231,7 @@ fn boxes(bank: &mut Bank, free: &str) {
         (0.877, 0.54),
         json!({"polyphony": 12, "vibrato": {"depth": 0, "wheel": 0.4}}),
         json!({"ranks": 3, "beating": 21, "stops": "Unison", "holes": 4800, "lip": 0.25,
-            "strength": 0.3, "breath": 0.7, "attack": 0.01, "release": 0.07, "width": 0.8, "tongue": 0.7}),
+            "strength": 0.3, "breath": 0.7, "attack": 0.01, "release": 0.07, "width": 0.8, "tongue": 0.7, "air": 0.02}),
     );
     // A harp held to a microphone that a small amplifier cannot keep up with; the wheel is the
     // hand that opens and shuts over both.
@@ -239,7 +239,7 @@ fn boxes(bank: &mut Bank, free: &str) {
         "reed_blues_harp",
         json!({"reed": "Free", "ranks": 1, "holes": 3400, "lip": 0.4, "strength": 0.8,
             "breath": 0.8, "velocity": 0.6, "attack": 0.012, "tongue": 0.7, "release": 0.06,
-            "scoop": 130, "slur": 0.05, "waver": 0.4, "sink": 0.5, "air": 0.1}),
+            "scoop": 130, "slur": 0.05, "waver": 0.4, "sink": 0.5, "air": 0.05}),
     );
     let amplifier = p.add(
         "shaper",
@@ -283,12 +283,12 @@ fn boxes(bank: &mut Bank, free: &str) {
         "reed_harmonium",
         json!({"reed": "Free", "ranks": 2, "stops": "Unison and octave below", "beating": 2,
             "holes": 2600, "lip": 0.4, "strength": 0.4, "breath": 0.7, "velocity": 0.4,
-            "attack": 0.06, "tongue": 0.1, "release": 0.15, "slur": 0.02, "waver": 0.6}),
+            "attack": 0.06, "tongue": 0.1, "release": 0.15, "slur": 0.02, "waver": 0.6, "air": 0.03}),
     );
     let drone = |tune: i32| {
         json!({"reed": "Free", "ranks": 1, "holes": 1500, "lip": 0.5, "strength": 0.3,
             "breath": 0.6, "velocity": 0.0, "tune": tune, "attack": 0.03, "tongue": 0.3,
-            "release": 0.6, "waver": 0.6})
+            "release": 0.6, "waver": 0.6, "air": 0.02})
     };
     drones(
         &mut p,

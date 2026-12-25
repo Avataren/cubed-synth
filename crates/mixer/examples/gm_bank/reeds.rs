@@ -73,29 +73,29 @@ fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
     };
     program(
         bank,
-        sings(entry_of(68, double, (1.06, 0.96)), 10.0),
+        sings(entry_of(68, double, (0.885, 0.91)), 10.0),
         json!({"throat": 0.17, "holes": 1450, "bell": 0.8, "facing": 0.95, "strength": 0.75,
             "lip": 0.25, "breath": 0.73, "velocity": 0.8, "lowest": 58, "register": 74,
             "attack": 0.025, "release": 0.12, "air": 0.018, "chamber": 0.65}),
     );
     program(
         bank,
-        sings(entry_of(69, double, (0.601, 0.42)), 10.0),
-        json!({"throat": 0.2, "holes": 1400, "bell": 0.86, "facing": 1.0, "strength": 0.3,
-            "lip": 0.35, "breath": 0.88, "velocity": 0.8, "lowest": 52, "register": 67,
-            "attack": 0.03, "release": 0.14, "air": 0.015, "chamber": 0.43}),
+        sings(entry_of(69, double, (0.51, 0.68)), 10.0),
+        json!({"throat": 0.2, "holes": 1850, "bell": 0.86, "facing": 1.0, "strength": 0.6,
+            "lip": 0.35, "breath": 0.97, "velocity": 0.55, "lowest": 52, "register": 67,
+            "attack": 0.03, "release": 0.14, "air": 0.015, "chamber": 0.3}),
     );
     program(
         bank,
-        sings(entry_of(70, double, (0.705, 0.75)), 6.0),
-        json!({"throat": 0.25, "holes": 680, "bell": 0.26, "facing": 0.9, "strength": 0.12,
-            "lip": 0.3, "breath": 0.8, "velocity": 0.7, "lowest": 34, "register": 53,
-            "attack": 0.025, "release": 0.12, "air": 0.02, "chamber": 0.7}),
+        sings(entry_of(70, double, (0.765, 0.93)), 6.0),
+        json!({"throat": 0.25, "holes": 680, "bell": 0.26, "facing": 1.0, "strength": 0.25,
+            "lip": 0.25, "breath": 0.8, "velocity": 0.6, "lowest": 34, "register": 53,
+            "attack": 0.025, "release": 0.12, "air": 0.02, "chamber": 0.5}),
     );
-    let clarinet = json!({"bore": 0.0, "holes": 2350, "bell": 0.76, "facing": 0.5, "strength": 0.33,
-        "lip": 0.8, "breath": 0.88, "velocity": 0.6, "lowest": 50, "register": 70,
+    let clarinet = json!({"bore": 0.0, "holes": 2350, "bell": 0.76, "facing": 0.3, "strength": 0.6,
+        "lip": 0.95, "breath": 0.88, "velocity": 0.6, "lowest": 50, "register": 70,
         "attack": 0.025, "release": 0.1, "air": 0.014, "throat": 0.26, "chamber": 0.6});
-    program(bank, entry_of(71, single, (0.547, 0.7)), clarinet);
+    program(bank, entry_of(71, single, (0.611, 0.84)), clarinet);
     let mut bass = entry_of(71, single, (0.669, 0.92));
     bass["bank"] = json!(8);
     bass["also"] = json!([[121, 1]]);
@@ -117,28 +117,28 @@ fn saxophones(bank: &mut Bank, patch: &str) {
     };
     program(
         bank,
-        sax(64, (0.587, 0.37), 12.0),
+        sax(64, (0.562, 0.47), 12.0),
         json!({"throat": 0.85, "holes": 1900, "bell": 0.95, "facing": 0.8, "strength": 0.36,
-            "lip": 0.7, "breath": 0.88, "velocity": 0.85, "lowest": 56, "register": 75,
+            "lip": 0.7, "breath": 0.88, "velocity": 0.75, "lowest": 56, "register": 75,
             "attack": 0.025, "release": 0.1, "air": 0.02, "chamber": 0.14}),
     );
     program(
         bank,
-        sax(65, (0.531, 0.38), 12.0),
-        json!({"throat": 0.5, "holes": 2400, "bell": 0.88, "facing": 0.9, "strength": 0.25,
-            "lip": 0.5, "breath": 0.92, "velocity": 0.8, "lowest": 49, "register": 68,
-            "attack": 0.025, "release": 0.1, "air": 0.022, "chamber": 0.22}),
+        sax(65, (0.54, 0.57), 12.0),
+        json!({"throat": 0.5, "holes": 2400, "bell": 0.88, "facing": 1.0, "strength": 0.25,
+            "lip": 0.5, "breath": 0.92, "velocity": 0.65, "lowest": 49, "register": 68,
+            "attack": 0.025, "release": 0.1, "air": 0.022, "chamber": 0.12}),
     );
     program(
         bank,
-        sax(66, (0.59, 0.42), 12.0),
-        json!({"throat": 0.5, "holes": 2350, "bell": 0.75, "facing": 0.95, "strength": 0.25,
-            "lip": 0.35, "breath": 0.92, "velocity": 0.74, "lowest": 44, "register": 63,
-            "attack": 0.03, "release": 0.11, "air": 0.03, "chamber": 0.22}),
+        sax(66, (0.656, 0.6), 12.0),
+        json!({"throat": 0.5, "holes": 2350, "bell": 0.75, "facing": 1.0, "strength": 0.35,
+            "lip": 0.35, "breath": 0.92, "velocity": 0.62, "lowest": 44, "register": 63,
+            "attack": 0.03, "release": 0.11, "air": 0.03, "chamber": 0.12}),
     );
     program(
         bank,
-        sax(67, (0.474, 0.44), 9.0),
+        sax(67, (0.459, 0.44), 9.0),
         json!({"throat": 0.42, "holes": 2400, "bell": 0.28, "facing": 0.65, "strength": 0.5,
             "lip": 0.3, "breath": 0.86, "velocity": 0.7, "lowest": 36, "register": 55,
             "attack": 0.03, "release": 0.12, "air": 0.03, "chamber": 0.39}),
@@ -154,10 +154,10 @@ fn squeezed(bank: &mut Bank, patch: &str) {
     };
     program(
         bank,
-        free(21, (0.969, 0.7)),
+        free(21, (0.816, 0.65)),
         json!({"ranks": 3, "beating": 13, "stops": "Unison", "holes": 2900, "lip": 0.25,
             "strength": 0.3, "breath": 0.65, "velocity": 0.6, "attack": 0.008, "release": 0.07,
-            "width": 0.6, "tongue": 0.8}),
+            "width": 0.6, "tongue": 0.8, "air": 0.02}),
     );
     // The reeds of a bandoneon do not beat: one of each pair is an octave above the other.
     program(
@@ -165,41 +165,32 @@ fn squeezed(bank: &mut Bank, patch: &str) {
         free(23, (0.92, 0.62)),
         json!({"ranks": 2, "beating": 1.5, "stops": "Unison and octave", "holes": 3200,
             "lip": 0.3, "strength": 0.4, "breath": 0.75, "velocity": 0.7, "attack": 0.005,
-            "tongue": 1.0, "release": 0.05, "width": 0.3}),
+            "tongue": 1.0, "release": 0.05, "width": 0.3, "air": 0.015}),
     );
-    let mut harp = free(22, (1.271, 0.98));
+    let mut harp = free(22, (1.215, 0.96));
     harp["vibrato"] = json!({"depth": 6, "delay": 0.5, "rate": 5.2, "wheel": 0.7});
     program(
         bank,
         harp,
         json!({"ranks": 1, "holes": 2300, "lip": 0.12, "strength": 1.0, "breath": 0.62,
-            "velocity": 0.7, "attack": 0.01, "release": 0.06, "air": 0.05, "sink": 0.4, "tongue": 0.7}),
+            "velocity": 0.7, "attack": 0.01, "release": 0.06, "air": 0.03, "sink": 0.4, "tongue": 0.7}),
     );
 }
 
 /// Pipes that are blown by a bag, and those that are blown to be heard across a village.
 fn pipers(bank: &mut Bank, double: &str) {
-    let (mut p, _) = blown(
+    let (p, _) = blown(
         "reed_bagpipe",
         json!({"reed": "Double", "throat": 0.3, "holes": 3000, "bell": 0.9, "facing": 0.95,
             "strength": 0.6, "lip": 0.25, "breath": 0.85, "velocity": 0.0, "lowest": 55,
             "register": 80, "attack": 0.012, "tongue": 0.4, "release": 0.08, "waver": 0.2,
             "air": 0.02, "chamber": 0.25}),
     );
-    // Each key brings its drone, an octave below: a single reed on a cylinder.
-    let drone = p.add(
-        "reed",
-        "Drone",
-        json!({"reed": "Single", "bore": 0.0, "holes": 1400, "bell": 0.6, "facing": 0.5,
-            "strength": 0.3, "lip": 0.6, "breath": 0.75, "velocity": 0.0, "lowest": 30,
-            "register": 100, "tune": -12, "attack": 0.12, "release": 0.12, "waver": 0.3,
-            "air": 0.04}),
-    );
-    p.out(&drone, 0.45);
+    // Only the chanter: a drone stays on one note, and songs that want it have written it.
     let bagpipe = bank.patch(p);
     let entry = entry_of(109, &bagpipe, (0.52, 0.0));
     program(bank, entry, json!({}));
-    let mut shanai = entry_of(111, double, (0.583, 0.6));
+    let mut shanai = entry_of(111, double, (0.555, 0.6));
     shanai["vibrato"] = json!({"rate": 5.2, "depth": 18, "delay": 0.4});
     program(
         bank,
