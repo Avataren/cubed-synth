@@ -198,57 +198,6 @@ fn patches(bank: &mut Bank) {
     bank.patch(saws("brass_section", 0.3, formant));
     let low_pass = json!({"model": "Clean 24 dB"});
     bank.patch(saws("brass_synth", 0.0, low_pass));
-    let (mut sax, blow) = voiced(
-        "reed_sax",
-        "Cone",
-        Force {
-            pressure: 0.6,
-            edge: 0.3,
-        },
-        json!({"pressure": 0.22, "attack": 0.08, "release": 0.17, "bite": 0.6, "brightness": 0.75,
-            "noise": 0.18, "position": 0.2, "size": 1.3, "body": 0.6}),
-        0.24,
-        json!({}),
-    );
-    growl(&mut sax, &blow);
-    bank.patch(sax);
-    bank.patch(plain(
-        "reed_double",
-        "Cone",
-        Force {
-            pressure: 0.5,
-            edge: 0.35,
-        },
-        json!({"pressure": 0.24, "attack": 0.05, "release": 0.23, "bite": 0.15, "brightness": 0.175,
-            "noise": 0.09, "position": 0.9, "size": 0.8, "body": 0.5}),
-    ));
-    // The formant near 450 Hz that every note of a bassoon has.
-    let (bassoon, _) = voiced(
-        "reed_bassoon",
-        "Cone",
-        Force {
-            pressure: 0.5,
-            edge: 0.2,
-        },
-        json!({"pressure": 0.03, "attack": 0.07, "release": 0.23, "bite": 0.25, "brightness": 0.83,
-            "noise": 0.12, "position": 0.32, "size": 2.73, "body": 0.7}),
-        0.05,
-        json!({"model": "Clean 12 dB", "mode": "Band", "cutoff": 220.0, "resonance": 0.05}),
-    );
-    bank.patch(bassoon);
-    let (clarinet, _) = voiced(
-        "reed_clarinet",
-        "Reed",
-        Force {
-            pressure: 0.42,
-            edge: 0.25,
-        },
-        json!({"pressure": 0.25, "attack": 0.08, "release": 0.07, "bite": 0.35, "brightness": 0.42,
-            "noise": 0.13, "position": 0.6, "size": 0.75, "body": 0.6}),
-        0.17,
-        json!({"cutoff": 735.0, "resonance": 0.4}),
-    );
-    bank.patch(clarinet);
 }
 
 /// Adds a program, with the settings it changes in its patch node by node.
@@ -265,7 +214,6 @@ fn program(bank: &mut Bank, mut entry: Value, changes: Value) {
 pub fn add(bank: &mut Bank) {
     patches(bank);
     brass(bank);
-    reeds(bank);
     variations(bank);
 }
 
@@ -329,69 +277,6 @@ fn brass(bank: &mut Bank) {
     );
 }
 
-fn reeds(bank: &mut Bank) {
-    // Half of a saxophone's wheel is vibrato, the other half the growl.
-    let sax = |number: u32, gain: f64, cents: f64| {
-        json!({"program": number, "patch": "reed_sax", "gain": gain, "dynamics": 0.85,
-            "polyphony": 8, "chorus": 0.5,
-            "vibrato": {"depth": cents, "delay": 0.35, "rate": 5.2, "wheel": 0.5}})
-    };
-    program(
-        bank,
-        sax(64, 0.57, 12.0),
-        json!({
-            "Blow": {"size": 1.08, "position": 0.03, "body": 0.4},
-            "Tone": {"cutoff": 506, "resonance": 0.18},
-        }),
-    );
-    program(
-        bank,
-        sax(65, 0.62, 12.0),
-        json!({
-            "Blow": {"size": 1.38, "position": 0.0, "body": 0.85, "brightness": 0.65},
-            "Tone": {"cutoff": 832, "resonance": 0.1},
-        }),
-    );
-    program(
-        bank,
-        sax(66, 0.62, 12.0),
-        json!({
-            "Blow": {"size": 1.7, "noise": 0.21, "pressure": 0.3},
-            "Tone": {"cutoff": 666, "resonance": 0.05, "key_track": 0.15},
-        }),
-    );
-    program(
-        bank,
-        sax(67, 0.57, 9.0),
-        json!({
-            "Blow": {"size": 0.93, "noise": 0.21, "pressure": 0.3},
-            "Tone": {"cutoff": 610},
-        }),
-    );
-    let double = |number: u32, gain: f64, dynamics: f64, cents: f64| {
-        json!({"program": number, "patch": "reed_double", "gain": gain, "dynamics": dynamics,
-            "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": cents, "delay": 0.35}})
-    };
-    program(bank, double(68, 0.64, 0.85, 10.0), json!({}));
-    program(
-        bank,
-        double(69, 0.66, 0.85, 10.0),
-        json!({"Blow": {"size": 1.9, "body": 0.35, "position": 0.35, "brightness": 0.42}}),
-    );
-    program(
-        bank,
-        json!({"program": 70, "patch": "reed_bassoon", "gain": 1.2, "dynamics": 0.7,
-            "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 6, "delay": 0.35}}),
-        json!({}),
-    );
-    program(
-        bank,
-        json!({"program": 71, "patch": "reed_clarinet", "gain": 0.57, "dynamics": 0.85,
-            "polyphony": 8, "chorus": 0.5}),
-        json!({}),
-    );
-}
-
 /// What other settings of the same patches are good for, where General Standard has
 /// its variations and where General MIDI 2 has them.
 fn variations(bank: &mut Bank) {
@@ -439,10 +324,5 @@ fn variations(bank: &mut Bank) {
             "Open": {"attack": 0.35, "decay": 2.0, "sustain": 0.7},
             "Amp": {"attack": 0.08, "release": 0.4},
         }),
-    );
-    program(
-        bank,
-        other(71, 1, "Bass Clarinet", "reed_clarinet", 0.6, 0.0),
-        json!({"Blow": {"size": 1.7}, "Tone": {"cutoff": 480, "resonance": 0.3}}),
     );
 }
