@@ -1,0 +1,368 @@
+use super::*;
+use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
+
+const RATE: f32 = 48_000.0;
+const BLOCK: usize = 128;
+
+fn hz(key: f32) -> f32 {
+    440.0 * ((key - 69.0) / 12.0).exp2()
+}
+
+struct Rig {
+    node: Throat,
+    rate: f32,
+    /// Ports that something moves, in part of their way.
+    moved: Vec<(PortId, f32)>,
+}
+
+impl Rig {
+    fn new(rate: f32, seed: u64, set: &[(usize, f32)]) -> Rig {
+        let mut node = Throat::new(&Context {
+            sample_rate: rate,
+            block_size: BLOCK,
+            seed,
+        });
+        for (index, value) in set {
+            node.set_param(*index, *value);
+        }
+        Rig {
+            node,
+            rate,
+            moved: Vec::new(),
+        }
+    }
+
+    /// `on` seconds of a note and `off` seconds after it.
+    fn note(&mut self, key: f32, velocity: f32, on: f32, off: f32) -> Vec<f32> {
+        let mut sound = Vec::new();
+        let last = (on * self.rate) as usize;
+        for start in (0..((on + off) * self.rate) as usize).step_by(BLOCK) {
+            let gate: [f32; BLOCK] = std::array::from_fn(|i| (start + i < last) as u32 as f32);
+            let mut lanes = vec![
+                (PortId::GlobalFrequency, [hz(key); BLOCK]),
+                (PortId::CombinedGate, gate),
+                (PortId::GlobalVelocity, [velocity; BLOCK]),
+            ];
+            for (port, depth) in &self.moved {
+                let swing = |i| depth * (0.013 * (start + i) as f32).sin();
+                lanes.push((*port, std::array::from_fn(swing)));
+            }
+            let sources: Vec<_> = lanes
+                .iter()
+                .map(|(_, lane)| {
+                    [ModulationSource {
+                        buffer: lane,
+                        amount: 1.0,
+                        mod_type: ModulationType::Additive,
+                        transformation: ModulationTransformation::None,
+                    }]
+                })
+                .collect();
+            let mut inputs = Inputs::new();
+            for ((port, _), source) in lanes.iter().zip(&sources) {
+                inputs.insert(*port, source);
+            }
+            let mut out = [0.0; BLOCK];
+            let mut outputs = Outputs::new();
+            outputs.insert(PortId::AudioOutput0, &mut out);
+            self.node.render(&inputs, &mut outputs, BLOCK);
+            sound.extend(out);
+        }
+        sound
+    }
+}
+
+fn level(x: &[f32]) -> f32 {
+    10.0 * (x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32 + 1e-20).log10()
+}
+
+/// How much of a sound is high: the change of its change against itself, where a partial
+/// counts by the square of its number.
+fn bright(x: &[f32]) -> f32 {
+    let bend = |w: &[f32]| (w[2] - 2.0 * w[1] + w[0]).powi(2);
+    let bends: f32 = x.windows(3).map(bend).sum();
+    10.0 * (bends / x.iter().map(|x| x * x).sum::<f32>()).log10()
+}
+
+/// The power of one line of a second of sound.
+fn line(x: &[f32], hz: f32, rate: f32) -> f32 {
+    let step = std::f64::consts::TAU * hz as f64 / rate as f64;
+    let (mut a, mut b) = (0.0f64, 0.0f64);
+    for (i, s) in x.iter().enumerate() {
+        let window = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / x.len() as f64).cos();
+        (a, b) = (*s as f64 * window + 2.0 * step.cos() * a - b, a);
+    }
+    (a * a + b * b - 2.0 * step.cos() * a * b) as f32
+}
+
+/// Middle of the first partial, in cents from where it should be.
+fn off(x: &[f32], hz: f32, rate: f32) -> f32 {
+    let lines = (-60..=60).map(|k| hz * (k as f32 / 1200.0).exp2());
+    let (mut middle, mut all) = (0.0, 0.0);
+    for f in lines {
+        let power = line(x, f, rate);
+        middle += power * f;
+        all += power;
+    }
+    1200.0 * (middle / all / hz).log2()
+}
+
+#[test]
+fn a_held_note_is_in_tune_at_every_rate_and_for_every_size() {
+    for (rate, size) in [
+        (RATE, 17.0),
+        (44_100.0, 4.0),
+        (96_000.0, 60.0),
+        (8_000.0, 17.0),
+    ] {
+        for kind in [0.0, 1.0] {
+            let mut all = 0.0;
+            for (seed, key) in [48.0, 60.0, 67.0, 79.0].into_iter().enumerate() {
+                let set = [(SIZE, size), (KIND, kind)];
+                let sound = Rig::new(rate, seed as u64, &set).note(key, 0.8, 1.3, 0.0);
+                let from = (0.3 * rate) as usize;
+                let cents = off(&sound[from..from + rate as usize], hz(key), rate);
+                assert!(
+                    cents.abs() < 12.0,
+                    "key {key}, {size} cm, {rate}: {cents} cents"
+                );
+                all += 0.25 * cents;
+            }
+            assert!(all.abs() < 5.0, "{size} cm, {rate}: {all} cents");
+        }
+    }
+}
+
+#[test]
+fn every_key_is_about_as_loud() {
+    let all: Vec<f32> = (24..=96)
+        .step_by(4)
+        .map(|key| level(&Rig::new(RATE, 3, &[]).note(key as f32, 0.8, 0.6, 0.0)))
+        .collect();
+    for (i, x) in all.iter().enumerate() {
+        let near = &all[i.saturating_sub(2)..(i + 3).min(all.len())];
+        let mean = near.iter().sum::<f32>() / near.len() as f32;
+        assert!((x - mean).abs() < 4.0, "key {}: {all:?}", 24 + 4 * i);
+    }
+}
+
+#[test]
+fn harder_is_louder_and_brighter() {
+    for call in 0..NAMES.len() {
+        let play = |velocity: f32| {
+            let set = [(CALL, call as f32), (CHANCE, 0.0), (BREATH, 0.1)];
+            Rig::new(RATE, 5, &set).note(60.0, velocity, 0.8, 0.5)
+        };
+        let (soft, hard) = (play(0.3), play(1.0));
+        let (more, name) = (level(&hard) - level(&soft), NAMES[call]);
+        assert!(more > 5.0, "{name}: {more} dB louder");
+        // Loud speech has louder vowels, and its hisses hardly follow: a vowel is what counts.
+        let (from, to) = match call {
+            TALK => loudest(&hard, 2_048),
+            _ => (0, hard.len()),
+        };
+        let more = bright(&hard[from..to]) - bright(&soft[from..to]);
+        assert!(more > 0.3, "{name}: {more} dB brighter");
+    }
+}
+
+/// Where the loudest `n` frames are.
+fn loudest(x: &[f32], n: usize) -> (usize, usize) {
+    let parts = (0..x.len() / n).map(|i| (i * n, (i + 1) * n));
+    let power = |(from, to): (usize, usize)| x[from..to].iter().map(|x| x * x).sum::<f32>();
+    parts
+        .max_by(|a, b| power(*a).total_cmp(&power(*b)))
+        .expect("a sound")
+}
+
+/// A voice that another note takes jumps in pitch and, where the throat follows the key, in
+/// length, by which the tube takes more steps or fewer.
+#[test]
+fn a_note_that_takes_the_voice_does_not_click() {
+    let rough = |x: &[f32]| {
+        let third = |w: &[f32]| (w[3] - 3.0 * w[2] + 3.0 * w[1] - w[0]).abs();
+        x.windows(4).map(third).fold(0.0, f32::max)
+    };
+    for kind in [0.0, 1.0] {
+        for (key, next) in [(72.0, 48.0), (84.0, 60.0), (48.0, 72.0), (60.0, 60.0)] {
+            let set = [(KIND, kind), (SIZE, 4.5), (TRACK, 0.7), (CHANCE, 0.0)];
+            let set = [&set[..], &[(BREATH, 0.0), (REGISTER, 0.4)]].concat();
+            let mut rig = Rig::new(RATE, 2, &set);
+            let one = rig.note(key, 0.8, 0.2, 0.005);
+            let two = rig.note(next, 0.8, 0.3, 0.0);
+            let still = rough(&one[4_000..9_000]).max(rough(&two[6_000..]));
+            let join = rough(&two[..1_500]);
+            assert!(
+                join < 6.0 * still,
+                "{kind}, {key} to {next}: {join}, {still}"
+            );
+        }
+    }
+}
+
+#[test]
+fn it_is_silent_when_it_should_be() {
+    let mut rig = Rig::new(RATE, 1, &[]);
+    let nothing = rig.note(60.0, 0.0, 0.0, 0.2);
+    assert!(nothing.iter().all(|x| *x == 0.0));
+    // Every call comes to an end, long after its key too.
+    for call in 0..NAMES.len() {
+        for whole in [0.0, 1.0] {
+            let set = [(CALL, call as f32), (WHOLE, whole), (REPEATS, 2.0)];
+            let mut rig = Rig::new(RATE, 1, &set);
+            let sound = rig.note(60.0, 1.0, 0.3, if whole > 0.0 { 14.0 } else { 3.5 });
+            let end = &sound[sound.len() - 4_000..];
+            assert!(
+                end.iter().all(|x| *x == 0.0),
+                "{}, whole {whole}",
+                NAMES[call]
+            );
+            assert!(!rig.node.keeps_sounding());
+        }
+    }
+}
+
+#[test]
+fn a_whole_call_does_not_need_its_key() {
+    let mut rig = Rig::new(RATE, 1, &[(CALL, 1.0), (WHOLE, 1.0)]);
+    let sound = rig.note(69.0, 1.0, 0.05, 1.5);
+    assert!(rig.node.keeps_sounding());
+    assert!(level(&sound[60_000..]) > level(&sound) - 6.0);
+    let mut rig = Rig::new(RATE, 1, &[(CALL, 1.0)]);
+    let short = rig.note(69.0, 1.0, 0.05, 1.5);
+    assert!(level(&short[60_000..]) < level(&sound[60_000..]) - 20.0);
+}
+
+/// Whatever is asked of it, it stays within what a voice may be.
+#[test]
+fn nothing_makes_it_run_away() {
+    let mut dice = Rng::new(99);
+    for round in 0..60 {
+        let mut set = Vec::new();
+        for (index, spec) in Throat::SPEC.params.iter().enumerate().skip(1) {
+            let part = match dice.next_u32() % 3 {
+                0 => 0.0,
+                1 => 1.0,
+                _ => dice.unit(),
+            };
+            let value = spec.min as f32 + part * (spec.max - spec.min) as f32;
+            if index != GAIN {
+                set.push((index, value));
+            }
+        }
+        let rate = [8_000.0, 44_100.0, 48_000.0, 192_000.0][round % 4];
+        let mut rig = Rig::new(rate, round as u64, &set);
+        for (port, much) in [
+            (PortId::ParamMod1, 1.0),
+            (PortId::ParamMod2, 1.0),
+            (PortId::ParamMod3, 0.5),
+            (PortId::ParamMod4, 1.0),
+            (PortId::CutoffMod, 1.0),
+            (PortId::FrequencyMod, 2.0),
+        ] {
+            if dice.unit() < 0.4 {
+                rig.moved.push((port, much));
+            }
+        }
+        for key in [0.0, 24.0, 60.0, 96.0, 127.0] {
+            let sound = rig.note(key, 1.0, 0.12, 0.05);
+            let peak = sound.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+            assert!(
+                peak.is_finite() && peak < 12.0,
+                "round {round}, key {key}: {peak} {set:?}"
+            );
+        }
+    }
+}
+
+/// The tube by itself, with everything moving: what is in it only gets less.
+#[test]
+fn a_tube_that_moves_gives_back_no_more_than_it_got() {
+    let mut tube = Tube::new();
+    let mut dice = Rng::new(3);
+    let shape = |dice: &mut Rng| {
+        let mut any = || dice.unit();
+        Mouth {
+            jaw: any(),
+            tongue: any(),
+            arch: any(),
+            lips: any(),
+            nose: any(),
+            ring: any(),
+            walls: 1.0,
+            shut: any(),
+            place: any(),
+        }
+        .shape(PIECES, PIECES, 0.0)
+    };
+    let mut now = shape(&mut dice);
+    tube.step::<4>(&now, true, false, 1.0, 0.0);
+    let mut peak = 0.0f32;
+    for i in 0..4_000 {
+        if i % 8 == 0 {
+            now = shape(&mut dice);
+        }
+        // Shut at the folds.
+        let back = tube.back;
+        tube.step::<4>(&now, true, false, back, 0.0);
+        peak = peak.max(tube.loudest());
+    }
+    assert!(peak < 1.01, "{peak}");
+    assert!(tube.loudest() < 0.5);
+}
+
+/// The mouth makes the vowels: the first two tones of the tube.
+#[test]
+fn the_mouth_makes_vowels() {
+    for (name, mouth, first, second) in [
+        ("ee", [0.85, 0.92, 0.9, 0.95], 280.0, 2_230.0),
+        ("ah", [1.0, 0.0, 0.55, 0.9], 710.0, 1_110.0),
+        ("oo", [0.46, 0.0, 0.65, 0.16], 310.0, 860.0),
+    ] {
+        let [jaw, tongue, arch, lips] = mouth;
+        let mouth = Mouth {
+            jaw,
+            tongue,
+            arch,
+            lips,
+            nose: 0.0,
+            ring: 0.3,
+            walls: 0.8,
+            shut: 0.0,
+            place: 0.0,
+        };
+        let shape = mouth.shape(PIECES, PIECES, 0.0);
+        let mut tube = Tube::new();
+        let mut sent = 1.0;
+        let sound: Vec<f32> = (0..8_192)
+            .map(|_| {
+                let out = tube.step::<4>(&shape, false, false, sent, 0.0);
+                sent = 0.97 * tube.back;
+                out
+            })
+            .collect();
+        let clock = SOUND * PIECES as f32 / 17.0;
+        let power: Vec<f32> = (1..140)
+            .map(|k| line(&sound, 20.0 * k as f32, clock))
+            .collect();
+        let tops: Vec<f32> = (1..power.len() - 1)
+            .filter(|i| power[*i] > power[i - 1] && power[*i] >= power[i + 1])
+            .map(|i| 20.0 * (i + 1) as f32)
+            .collect();
+        for (is, should) in tops.iter().zip([first, second]) {
+            assert!((is / should - 1.0).abs() < 0.12, "{name}: {tops:?}");
+        }
+    }
+}
+
+#[test]
+fn no_two_calls_are_alike() {
+    for call in [2.0, SONG as f32, TALK as f32] {
+        let mut rig = Rig::new(RATE, 1, &[(CALL, call)]);
+        let one = rig.note(60.0, 1.0, 0.5, 0.5);
+        let two = rig.note(60.0, 1.0, 0.5, 0.5);
+        let both: f32 = one.iter().zip(&two).map(|(a, b)| a * b).sum();
+        let each = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((both / each(&one) / each(&two)).abs() < 0.9);
+    }
+}

@@ -57,8 +57,8 @@ mod piano;
 mod ring_mod;
 mod rotary;
 mod rotor;
-mod shaker;
 mod section;
+mod shaker;
 mod shaper;
 mod singers;
 mod space;
@@ -67,6 +67,7 @@ mod stages;
 mod stereo_width;
 mod string;
 mod tape_delay;
+mod throat;
 mod va_oscillator;
 mod wood;
 mod zdf_filter;
@@ -109,6 +110,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<shaker::Shaker>(),
     Module::voice::<section::Section>(),
     Module::voice::<piano::Piano>(),
+    Module::voice::<throat::Throat>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

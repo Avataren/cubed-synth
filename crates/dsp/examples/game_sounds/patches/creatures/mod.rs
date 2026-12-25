@@ -1,0 +1,60 @@
+//! Beasts, birds and what else has a voice: each is a `throat` with a call of its own.
+//! Size is the length of the throat and, by less, the pitch.
+
+pub mod beasts;
+pub mod birds;
+pub mod monsters;
+
+use cubed_dsp::traits::PortId;
+use serde_json::{json, Value};
+
+use crate::patch::{bend, port, By, Node, Patch};
+
+/// The part of the size's range that is an octave.
+const OCTAVE: f32 = 0.1066;
+
+fn throat(p: &mut Patch, name: &str, settings: Value) -> Node {
+    p.add("throat", name, settings)
+}
+
+/// Macro `index` is how big it is: from the length its throat has to one `octaves` longer,
+/// from `semitones` above the note down to it. It stands in the middle.
+fn grows(p: &mut Patch, index: usize, throats: &[&Node], octaves: f32, semitones: f32) {
+    for throat in throats {
+        p.turn(index, throat, port::SIZE, By::Add, octaves * OCTAVE);
+    }
+    super::size(p, index, semitones);
+}
+
+/// Macro `index` from one way to be to another: it starts at `at`, and each input goes by so
+/// much on the way.
+fn mood(p: &mut Patch, index: usize, at: f64, ways: &[(&Node, PortId, f32)]) {
+    p.start(index, at);
+    for (node, input, much) in ways {
+        let way = if *much > 0.0 {
+            bend::NONE
+        } else {
+            bend::INVERT
+        };
+        p.turn_bent(index, node, *input, By::Add, much.abs(), way);
+    }
+}
+
+/// Throats to the ear, through the air that is between: macro `index` takes the highs above
+/// `far` Hz and `quieter` of the level.
+fn afar(p: &mut Patch, index: usize, from: &[(&Node, f32, f32)], far: f64, quieter: f32) {
+    let air = p.add(
+        "zdf_filter",
+        "Air",
+        json!({"model": "Clean 12 dB", "cutoff": far, "gain": 1.0 - quieter}),
+    );
+    let octaves = (20_480.0 / far).log2() as f32;
+    for (input, much) in [(port::CUTOFF, 0.1 * octaves), (port::GAIN, 0.5 * quieter)] {
+        p.turn_bent(index, &air, input, By::Add, much, bend::INVERT);
+    }
+    for (node, left, right) in from {
+        p.wire(node, &air, port::IN, By::Add, *left);
+        p.wire(node, &air, port::IN2, By::Add, *right);
+    }
+    p.out(&air, 1.0);
+}
