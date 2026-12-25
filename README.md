@@ -205,6 +205,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
+| `brass` | lips on a mouthpiece, a tube as long as the note and a bell: trumpet to tuba, alphorn and didgeridoo, one to four players; slurs over the partials, growl, flutter, and mutes that open and shut |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
 | `drum` | a drum with skins, as physics: two heads with air between them or one over a kettle, struck by a stick, a beater or a brush; snare wires that the head throws off; slap and click |

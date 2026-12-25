@@ -370,6 +370,12 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("tremolo", &[("tremolo", 1.0), ("rosin", 0.8)]),
             set("octaves", &[("parts", 2.0), ("players", 7.0)]),
         ],
+        "brass" => vec![
+            set("growled", &[("growl", 0.7), ("flutter", 0.5)]),
+            set("muted", &[("mute", 5.0), ("closed", 0.6)]),
+            set("four", &[("players", 4.0), ("parts", 2.0)]),
+            set("shaken", &[("vibrato", 60.0), ("vibrato_delay", 0.1)]),
+        ],
         "rotor" => vec![set(
             "geared",
             &[("gear", 0.7), ("start", 0.3), ("stop", 0.3)],
@@ -592,6 +598,10 @@ fn variations(spec: &'static NodeSpec) -> Vec<Scene> {
             if scene.play == Play::Held {
                 out.push(scene.played(Play::Struck));
                 out.push(scene.played(Play::High));
+                // A slur is what it does when the pitch leaps under a held gate.
+                if spec.type_name == "brass" {
+                    out.push(scene.played(Play::Legato));
+                }
             }
             for param in spec.params {
                 if matches!(param.key, "active" | "is_enabled") || param.rebuild {

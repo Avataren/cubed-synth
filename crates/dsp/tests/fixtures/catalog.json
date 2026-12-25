@@ -13169,6 +13169,461 @@
       "state_shape": "map",
       "title": "Piano",
       "type": "piano"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Pressure",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Brightness",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Breath",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "Closed",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 14,
+          "kind": "control",
+          "label": "Vibrato",
+          "modulatable": true,
+          "port": "ModIndex",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 18,
+          "kind": "control",
+          "label": "Flutter",
+          "modulatable": true,
+          "port": "EnvelopeMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 20,
+          "kind": "control",
+          "label": "Growl",
+          "modulatable": true,
+          "port": "FeedbackMod",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "pressure",
+          "kind": "float",
+          "label": "Pressure",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "vel_pressure",
+          "kind": "float",
+          "label": "Velocity",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1.48,
+          "key": "tube",
+          "kind": "float",
+          "label": "Tube length",
+          "max": 18,
+          "min": 0.3,
+          "unit": "m"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "bore",
+          "kind": "float",
+          "label": "Bore",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "bell",
+          "kind": "float",
+          "label": "Bell size",
+          "max": 16,
+          "min": 0.25,
+          "unit": "x"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "cup",
+          "kind": "float",
+          "label": "Cup",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "lips",
+          "kind": "float",
+          "label": "Lips",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "brightness",
+          "kind": "float",
+          "label": "Brightness",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.25,
+          "key": "breath",
+          "kind": "float",
+          "label": "Breath",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.05,
+          "key": "attack",
+          "kind": "float",
+          "label": "Attack",
+          "max": 3,
+          "min": 0.003,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "tongue",
+          "kind": "float",
+          "label": "Tongue",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "search",
+          "kind": "float",
+          "label": "Search",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.06,
+          "key": "slur",
+          "kind": "float",
+          "label": "Slur",
+          "max": 1,
+          "min": 0,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.12,
+          "key": "release",
+          "kind": "float",
+          "label": "Release",
+          "max": 3,
+          "min": 0.01,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "vibrato",
+          "kind": "float",
+          "label": "Vibrato",
+          "max": 100,
+          "min": 0,
+          "modulated_by": "ModIndex",
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 5.3,
+          "key": "vibrato_rate",
+          "kind": "float",
+          "label": "Vibrato rate",
+          "max": 12,
+          "min": 1,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "vibrato_delay",
+          "kind": "float",
+          "label": "Vibrato delay",
+          "max": 3,
+          "min": 0,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "flutter",
+          "kind": "float",
+          "label": "Flutter",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "EnvelopeMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "growl",
+          "kind": "float",
+          "label": "Growl",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "FeedbackMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": -5,
+          "key": "voice",
+          "kind": "float",
+          "label": "Voice",
+          "max": 36,
+          "min": -36,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "mute",
+          "kind": "enum",
+          "label": "Mute",
+          "options": [
+            "Open",
+            "Straight",
+            "Cup",
+            "Harmon",
+            "Stem in",
+            "Plunger",
+            "Hand",
+            "Mouth"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "closed",
+          "kind": "float",
+          "label": "Closed",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "players",
+          "kind": "int",
+          "label": "Players",
+          "max": 4,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "spread",
+          "kind": "float",
+          "label": "Spread",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "default": 0,
+          "key": "parts",
+          "kind": "enum",
+          "label": "Parts",
+          "options": [
+            "Unison",
+            "Two sizes",
+            "Octaves"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "width",
+          "kind": "float",
+          "label": "Width",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "tune",
+          "kind": "float",
+          "label": "Tune",
+          "max": 24,
+          "min": -24,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Brass",
+      "type": "brass"
     }
   ],
   "patch": {

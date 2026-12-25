@@ -74,18 +74,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (36, -0.2, &[("Tone", "cutoff", 2291.0), ("String", "mute", 0.04049), ("Treble", "drive", 0.0), ("String", "pickup", 0.4461), ("String", "decay", 6.288), ("String", "release_noise", 0.0), ("String", "damping", 0.3355), ("String", "noise", 1.0), ("Tone", "key_track", 0.0), ("Tone", "resonance", 0.01632), ("Treble", "cutoff", 2319.0), ("String", "stiffness", 0.09051), ("String", "release", 0.02), ("Treble", "gain", 1.318)]),
     // Synth Bass 2
     (39, -0.2, &[("Amp", "delay", 0.0), ("Tone", "cutoff", 1240.0), ("Depth", "a_amount", 0.2853), ("Depth", "b_amount", 0.7769), ("Depth", "offset", -0.1583), ("Sweep", "hold", 0.05248), ("Sweep", "decay", 1.049), ("Tone", "key_track", 0.4707), ("Sweep", "delay", 0.0), ("Sweep", "attack", 0.0), ("Amp", "attack", 0.0), ("Sweep", "decayCurve", -10.0), ("Sweep", "sustain", 0.1154), ("Amp", "attackCurve", 10.0)]),
-    // Trumpet
-    (56, 6.0, &[("Blow", "attack", 0.0171), ("Blow", "release", 0.02), ("Blow", "pressure", 0.346), ("Blow", "bite", 0.4116), ("Blow", "size", 0.932), ("Blow", "noise", 0.08758), ("Blow", "brightness", 0.02148), ("Blow", "gain", 0.234), ("Blow", "position", 0.9334)]),
-    // Trombone
-    (57, 0.4, &[("Blow", "pressure", 0.4206), ("Blow", "attack", 0.04946), ("Blow", "noise", 0.1724), ("Blow", "size", 1.258), ("Blow", "position", 1.0), ("Blow", "brightness", 0.06189), ("Blow", "release", 0.1378), ("Blow", "gain", 0.4194), ("Blow", "body", 0.9471), ("Blow", "bite", 0.1247)]),
-    // Tuba
-    (58, 7.0, &[("Blow", "noise", 0.1782), ("Blow", "attack", 0.1345), ("Blow", "bite", 0.4505), ("Blow", "position", 0.6681), ("Blow", "brightness", 0.0), ("Blow", "release", 0.245), ("Blow", "size", 4.025), ("Blow", "pressure", 0.0), ("Blow", "body", 1.0), ("Blow", "gain", 0.3799)]),
-    // Muted Trumpet
-    (59, -2.6, &[("Tone", "cutoff", 11360.0), ("Blow", "noise", 0.0431), ("Blow", "attack", 0.06402), ("Blow", "pressure", 0.4542), ("Blow", "brightness", 1.0), ("Blow", "size", 3.529), ("Blow", "position", 0.992), ("Tone", "key_track", 0.2202), ("Blow", "release", 0.04526), ("Tone", "resonance", 0.1144), ("Blow", "body", 0.0), ("Tone", "drive", 0.02748), ("Tone", "gain", 1.263), ("Blow", "gain", 0.4838)]),
-    // French Horn
-    (60, 0.4, &[("Amp", "delay", 0.0), ("Blow", "attack", 0.04133), ("Amp", "attack", 0.0), ("Amp", "attackCurve", 6.851), ("Blow", "pressure", 0.182), ("Blow", "size", 5.484), ("Blow", "noise", 0.05071), ("Amp", "sustain", 0.8736), ("Blow", "bite", 0.04275), ("Blow", "release", 0.3065), ("Amp", "releaseCurve", -8.843), ("Amp", "release", 3.934), ("Blow", "brightness", 0.6879), ("Blow", "position", 0.8695)]),
-    // Brass Section
-    (61, 1.2, &[("Amp", "delay", 0.0), ("Open", "delay", 0.0), ("Amp", "attack", 0.3033), ("Open", "attack", 0.0), ("Tone", "cutoff", 94.77), ("Amp", "release", 0.0), ("Amp", "releaseCurve", -9.572), ("Open", "attackCurve", -6.822), ("Tone", "resonance", 0.05421), ("Tone", "key_track", 0.2017), ("Amp", "attackCurve", -10.0), ("Osc", "sub", 0.03195), ("Open", "releaseCurve", -3.873), ("Open", "sustain", 0.9383)]),
     // SynthBrass 1
     (62, -0.2, &[("Amp", "delay", 0.0), ("Tone", "cutoff", 564.1), ("Open", "delay", 0.0), ("Open", "attack", 0.0), ("Amp", "attack", 0.0), ("Open", "hold", 1.414), ("Open", "sustain", 1.0), ("Amp", "release", 0.0), ("Open", "attackCurve", 7.099), ("Open", "decay", 4.388), ("Open", "release", 0.0), ("Open", "decayCurve", -2.453), ("Osc", "sub", 0.0), ("Tone", "key_track", 0.8359)]),
     // SynthBrass 2

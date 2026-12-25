@@ -1,7 +1,7 @@
-//! Brass and reeds: programs 56 to 71.
+//! Synthesizer brass and reeds: programs 62 to 71.
 //!
-//! The solo instruments are the lips, the cone and the reed of `blown_bowed`. A
-//! section and the synths that stand in for one are saws through a filter.
+//! The reeds are the cone and the reed of `blown_bowed`, the synths saws through a filter.
+//! Brass that is blown is in `brass.rs`.
 
 use super::patch::{knob, By, Node, Patch};
 use super::Bank;
@@ -81,15 +81,6 @@ fn voiced(
     (p, blow)
 }
 
-/// A round attack: the lips speak at once, the bell takes a moment.
-fn round(mut patch: Patch) -> Patch {
-    patch.amp(
-        "Amp",
-        json!({"attack": 0.055, "decay": 0.0, "sustain": 1.0, "release": 0.12}),
-    );
-    patch
-}
-
 /// The player hums into the horn: the wheel chops the sound 40 times a second.
 fn growl(p: &mut Patch, blow: &Node) {
     let hum = p.add(
@@ -102,8 +93,8 @@ fn growl(p: &mut Patch, blow: &Node) {
 }
 
 /// Detuned saws through a filter that opens with the attack, and further the harder
-/// the note. They start flat by `scoop` semitones and are in tune once they are loud.
-fn saws(name: &str, scoop: f32, filter: Value) -> Patch {
+/// the note.
+fn saws(name: &str, filter: Value) -> Patch {
     let mut p = Patch::new(name);
     let osc = p.add(
         "va_oscillator",
@@ -123,81 +114,18 @@ fn saws(name: &str, scoop: f32, filter: Value) -> Patch {
     p.wire(&open, &tone, PortId::CutoffMod, By::Add, 0.35);
     knobs(&mut p, &tone, 1.5);
     p.knob(knob::BREATH, &tone, PortId::CutoffMod, By::Add, 0.1);
-    let amp = p.amp(
+    p.amp(
         "Amp",
         json!({"attack": 0.035, "decay": 0.3, "sustain": 1.0, "release": 0.2}),
     );
-    if scoop > 0.0 {
-        let one_less = 1;
-        let (from, to) = (PortId::AudioOutput0, PortId::DetuneMod);
-        p.connect((&amp, from), (&osc, to), By::Add, -scoop, one_less);
-    }
     p.pair(&osc, &tone, 1.0);
     p.out(&tone, 1.0);
     p
 }
 
 fn patches(bank: &mut Bank) {
-    bank.patch(plain(
-        "brass_trumpet",
-        "Brass",
-        Force {
-            pressure: 0.8,
-            edge: 0.6,
-        },
-        json!({"pressure": 0.2, "attack": 0.055, "release": 0.2, "bite": 0.65, "brightness": 0.175,
-            "noise": 0.08, "position": 0.95, "size": 0.75, "body": 0.95}),
-    ));
-    bank.patch(plain(
-        "brass_trombone",
-        "Brass",
-        Force {
-            pressure: 0.65,
-            edge: 0.5,
-        },
-        json!({"pressure": 0.17, "attack": 0.1, "release": 0.25, "bite": 0.6, "brightness": 0.39,
-            "noise": 0.14, "position": 1.0, "size": 1.65, "body": 1.0}),
-    ));
-    bank.patch(plain(
-        "brass_tuba",
-        "Brass",
-        Force {
-            pressure: 0.5,
-            edge: 0.6,
-        },
-        json!({"pressure": 0.12, "attack": 0.06, "release": 0.25, "bite": 0.12, "brightness": 0.3,
-            "noise": 0.04, "position": 0.2, "size": 4.3, "body": 0.9}),
-    ));
-    bank.patch(round(plain(
-        "brass_horn",
-        "Brass",
-        Force {
-            pressure: 0.75,
-            edge: 0.4,
-        },
-        json!({"pressure": 0.2, "attack": 0.11, "release": 0.3, "bite": 0.4, "brightness": 0.175,
-            "noise": 0.14, "position": 0.95, "size": 2.6, "body": 0.75}),
-    )));
-    let (muted, _) = voiced(
-        "brass_muted",
-        "Brass",
-        Force {
-            pressure: 0.6,
-            edge: 0.2,
-        },
-        json!({"pressure": 0.42, "attack": 0.055, "release": 0.15, "bite": 0.5, "brightness": 0.65,
-            "noise": 0.08, "position": 0.95, "size": 0.65, "body": 0.25}),
-        0.15,
-        json!({"cutoff": 2400.0, "resonance": 0.15}),
-    );
-    bank.patch(muted);
-    // A band-pass on a saw is level up to the formant and falls off above it, as brass
-    // does; the synths have the plain low-pass of theirs.
-    let formant = json!({"model": "Clean 12 dB", "mode": "Band", "cutoff": 85.0,
-        "resonance": 0.28, "key_track": 0.25});
-    bank.patch(saws("brass_section", 0.3, formant));
     let low_pass = json!({"model": "Clean 24 dB"});
-    bank.patch(saws("brass_synth", 0.0, low_pass));
+    bank.patch(saws("brass_synth", low_pass));
     let (mut sax, blow) = voiced(
         "reed_sax",
         "Cone",
@@ -272,41 +200,6 @@ pub fn add(bank: &mut Bank) {
 /// Soft notes are weaker already for being blown with less pressure: `dynamics` leaves
 /// that much less of the level to the velocity.
 fn brass(bank: &mut Bank) {
-    program(
-        bank,
-        json!({"program": 56, "patch": "brass_trumpet", "gain": 0.68, "dynamics": 0.85,
-            "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 7, "delay": 0.5}}),
-        json!({}),
-    );
-    program(
-        bank,
-        json!({"program": 57, "patch": "brass_trombone", "gain": 0.62, "dynamics": 0.8,
-            "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 5, "delay": 0.6}}),
-        json!({}),
-    );
-    program(
-        bank,
-        json!({"program": 58, "patch": "brass_tuba", "gain": 0.74, "dynamics": 0.65,
-            "polyphony": 8, "chorus": 0.3, "reverb": 0.7}),
-        json!({}),
-    );
-    program(
-        bank,
-        json!({"program": 59, "patch": "brass_muted", "gain": 0.72, "dynamics": 0.95,
-            "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 8, "delay": 0.4}}),
-        json!({}),
-    );
-    program(
-        bank,
-        json!({"program": 60, "patch": "brass_horn", "gain": 0.58, "dynamics": 0.85,
-            "polyphony": 8, "chorus": 0.5, "reverb": 1.2}),
-        json!({}),
-    );
-    program(
-        bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 1.02, "dynamics": 1.1}),
-        json!({}),
-    );
     program(
         bank,
         json!({"program": 62, "patch": "brass_synth", "gain": 0.78, "dynamics": 0.9}),
@@ -399,27 +292,6 @@ fn variations(bank: &mut Bank) {
         json!({"program": number, "bank": 8, "also": [[121, gm2]], "name": name, "patch": patch,
             "gain": gain, "dynamics": 0.9, "vibrato": {"depth": cents, "delay": 0.5}})
     };
-    program(
-        bank,
-        other(56, 1, "Flugelhorn", "brass_trumpet", 0.66, 6.0),
-        json!({"Blow": {"size": 1.3, "brightness": 0.02, "bite": 0.4, "attack": 0.08}}),
-    );
-    program(
-        bank,
-        other(57, 2, "Bright Trombone", "brass_trombone", 0.6, 5.0),
-        json!({"Blow": {"size": 1.45, "brightness": 0.6}}),
-    );
-    program(
-        bank,
-        other(60, 1, "Warm French Horn", "brass_horn", 0.58, 0.0),
-        json!({"Blow": {"size": 3.1, "brightness": 0.05}}),
-    );
-    program(
-        bank,
-        other(61, 1, "Brass in Octaves", "brass_section", 1.1, 0.0),
-        // The square under each saw is an octave down.
-        json!({"Osc": {"sub": 0.6, "detune": 14}}),
-    );
     program(
         bank,
         other(62, 3, "Jump Brass", "brass_synth", 0.53, 0.0),

@@ -36,6 +36,7 @@ mod blast;
 #[cfg(test)]
 mod blow_rig;
 mod blown_bowed;
+mod brass;
 mod combine;
 mod drum;
 mod engine;
@@ -57,8 +58,8 @@ mod piano;
 mod ring_mod;
 mod rotary;
 mod rotor;
-mod shaker;
 mod section;
+mod shaker;
 mod shaper;
 mod singers;
 mod space;
@@ -109,6 +110,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<shaker::Shaker>(),
     Module::voice::<section::Section>(),
     Module::voice::<piano::Piano>(),
+    Module::voice::<brass::Brass>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
