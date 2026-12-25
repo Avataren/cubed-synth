@@ -122,7 +122,7 @@ RIDE metal
 51 RIDE gain=0.251 pan=-0.25 reverb=0.8
 52 metal gain=0.295 pan=-0.35 reverb=0.8
   Plate kind=China decay=2 ping=0.3 bloom=0.8 stick=0.15 vel_tone=0.55 width=0.6
-53 RIDE gain=0.407 pan=-0.25 reverb=0.8
+53 RIDE gain=0.435 pan=-0.25 reverb=0.8
   Plate strike=0 decay=2.4 ping=0.5 stick=0.5 stick_color=8000
 54 metal gain=0.124 pan=0.1
   Plate kind=Jingles decay=0.32 sizzle=1 hold=0.05 grain=0.5 stick=0.1 stick_color=6000
@@ -448,9 +448,9 @@ ANALOG_KICK one
     metal_decay=0.119 metal_damp=0.18 vel_tone=0.15 noise_level=0.311 noise_filter=High_pass
     noise_color=5520 noise_decay=0.142 width=0.2 metal_freq=400 metal_spread=0.962
     click_color=4620
-44 one gain=0.275 pan=0.2 reverb=0.5
+44 one gain=0.342 pan=0.2 reverb=0.5
   Drum tone_level=0 click=0.174 metal_level=1 metal_type=808 metal_color=8950
-    metal_decay=0.628 metal_damp=0.132 vel_tone=0.15 width=0.2 metal_freq=502
+    metal_decay=0.24 metal_damp=0.132 vel_tone=0.15 width=0.2 metal_freq=502
     metal_spread=0.98 click_color=3240
 46 one gain=0.27 pan=0.2 reverb=0.5
   Drum tone_level=0 click=0.231 metal_level=1 metal_type=808 metal_color=8980

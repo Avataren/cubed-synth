@@ -9,7 +9,7 @@ pub fn add(bank: &mut Bank) {
     pipes(bank);
     struck(bank);
     let patch = bank.patch(reverse_cymbal());
-    bank.program(json!({"program": 119, "patch": patch, "gain": 0.2, "polyphony": 6}));
+    bank.program(json!({"program": 119, "patch": patch, "gain": 0.32, "polyphony": 6}));
 }
 
 // ---- Pipes
@@ -391,7 +391,7 @@ fn struck(bank: &mut Bank) {
         json!({"kind": "Small bell", "size": 1.0, "strike": 0.5, "decay": 4.0, "stick": 0.35,
             "stick_color": 6000.0, "width": 0.3}),
     ));
-    strikes(bank, 112, &bell, 0.25, 8);
+    strikes(bank, 112, &bell, 0.165, 8);
 
     let agogo = bank.patch(metal(
         "agogo",
