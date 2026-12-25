@@ -78,7 +78,7 @@ SNARE skins
     damping=0.5 punch=0.65 bend=2.4 bend_time=0.017 hardness=0.63 slap=0.4 slap_color=1650
     slap_decay=0.044 click=0.4 click_color=6500 click_decay=0.013 wires=0.2 wires_color=4000
     wires_decay=0.68 loose=0.38 drive=0.15 vel_tone=0.85
-38 SNARE gain=0.461
+38 SNARE gain=0.5
 39 one gain=0.703
   Drum tone_level=0 click=0.0877 noise_level=1 noise_color=1890 noise_res=0.0638
     noise_sweep=-11.2 noise_decay=0.0719 noise_tail=0.914 strikes=4 strike_gap=8.97
@@ -88,7 +88,7 @@ SNARE_2 skins
     damping=0.4 punch=0.85 bend=0.6 bend_time=0.012 hardness=0.63 slap=0.28 slap_color=1500
     slap_decay=0.025 click=0.62 click_color=5200 click_decay=0.01 wires=0.25 wires_color=3600
     wires_decay=0.5 loose=0.5 drive=0.15 vel_tone=0.85
-40 SNARE_2 gain=0.594
+40 SNARE_2 gain=0.644
 # 42, 44 and 46 cut each other off: that is the group GM gives these keys.
 HAT one
   Drum tone_level=0.275 tone_type=Bell tone_freq=331 tone_mix=0.61 tone_decay=0.4 sweep=0
@@ -321,9 +321,9 @@ const ROOM: &str = "
     click_color=3400 click_decay=0.035
 36 KICK gain=1.05 reverb=0.4
   Skins decay=0.62
-38 SNARE gain=0.495 reverb=1.6
+38 SNARE gain=0.537 reverb=1.6
   Skins decay=1.15 wires_decay=0.78
-40 SNARE_2 gain=0.574 reverb=1.6
+40 SNARE_2 gain=0.622 reverb=1.6
   Skins decay=1.2 wires_decay=0.58
 41 TOM gain=0.621 note=36.4 pan=-0.3 reverb=1.6
   Skins decay=2.3 slap_decay=0.16
@@ -354,8 +354,8 @@ POWER_SNARE skins
     damping=0.15 punch=0.1 bend=1 bend_time=0.012 hardness=0.95 slap=0.42 slap_color=3000
     slap_decay=0.035 click=0.35 click_color=5400 click_decay=0.045 wires=0.48 wires_color=3500
     wires_decay=1.35 loose=0.36 drive=0.12 vel_tone=0.85
-38 POWER_SNARE gain=0.711
-40 SNARE_2 gain=0.506
+38 POWER_SNARE gain=0.771
+40 SNARE_2 gain=0.548
   Skins decay=1.2 wires=0.32 wires_decay=0.7 slap=0.4 drive=0.2
 41 TOM gain=0.538 note=36.4 pan=-0.3
   Skins decay=2.6 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
