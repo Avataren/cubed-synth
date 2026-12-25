@@ -51,6 +51,7 @@ mod performance;
 mod ring_mod;
 mod rotary;
 mod rotor;
+mod section;
 mod shaper;
 mod space;
 mod spectral_pad;
@@ -92,6 +93,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<harmonic::Harmonic>(),
     Module::voice::<percussion::Percussion>(),
     Module::voice::<stages::Stages>(),
+    Module::voice::<section::Section>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

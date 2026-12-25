@@ -86,8 +86,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (42, -6.4, &[("Bow", "attack", 0.05157), ("Bow", "noise", 0.1164), ("Lean", "attack", 1.266), ("Lean", "delay", 0.0), ("Bow", "size", 2.085), ("Bow", "bite", 0.6184), ("Hand", "fade", 1.356), ("Bow", "brightness", 0.2031), ("Bow", "pressure", 0.7385), ("Lean", "attackCurve", 5.124), ("Bow", "position", 0.7154), ("Bow", "release", 0.3266), ("Lean", "sustain", 0.9789), ("Hand", "rate", 2.279)]),
     // Contrabass
     (43, -6.5, &[("Bow", "attack", 0.03008), ("Bow", "noise", 0.07174), ("Bow", "bite", 0.3399), ("Lean", "attack", 0.309), ("Bow", "body", 0.02585), ("Bow", "brightness", 0.1303), ("Bow", "pressure", 0.8358), ("Lean", "delay", 5.0), ("Bow", "size", 5.622), ("Bow", "position", 0.4839), ("Bow", "release", 0.5185), ("Lean", "release", 2.19), ("Lean", "attackCurve", -8.918), ("Lean", "sustain", 0.6894)]),
-    // Tremolo Strings
-    (44, -1.0, &[("Amp", "delay", 0.0), ("Amp", "attack", 0.0), ("Bodies", "cutoff", 574.3), ("Amp", "attackCurve", 1.511), ("Hair", "gain", 0.03), ("Amp", "release", 1.546), ("Strokes", "delay", 0.2993), ("Strokes", "fade", 1.348), ("Amp", "sustain", 0.9306), ("Players", "sub", 0.01426), ("Strokes", "bias", -0.02416), ("Bodies", "key_track", 0.4537), ("Strokes", "rate", 2.622), ("Amp", "releaseCurve", -10.0)]),
     // Pizzicato Strings
     (45, 0.8, &[("String", "hardness", 0.7858), ("String", "spread", 0.0), ("String", "noise", 0.2266), ("String", "position", 0.361), ("String", "buzz", 0.01593), ("String", "decay", 12.53), ("String", "pickup", 0.0), ("String", "mute", 0.3396), ("String", "release_noise", 0.01293), ("String", "release", 2.366), ("String", "knock", 0.1499), ("String", "body_size", 0.716), ("String", "coupling", 0.6636)]),
     // Timpani

@@ -194,100 +194,62 @@ fn timpani(bank: &mut Bank) {
     );
 }
 
-/// Seven players on one note: each a little out of tune by an amount of its own that
-/// moves, so that no two moments and no two notes are alike, the hair on the strings
-/// (some 26 dB under them: a held chord hisses when it is at 14),
-/// and the bodies, which are warm and pass little above 3 kHz until the bow digs in.
-/// Gives the node to listen to.
-fn players(p: &mut Patch) -> Node {
-    let players = p.add(
-        "va_oscillator",
-        "Players",
-        json!({"unison": 7, "detune": 11.0, "blend": 1.0, "width": 1.0, "drift": 1.0, "velocity": 0.0}),
-    );
-    let hair = p.add(
-        "noise",
-        "Hair",
-        json!({"is_enabled": true, "noiseType": "White", "gain": 0.02}),
-    );
-    let bodies = p.add(
-        "zdf_filter",
-        "Bodies",
-        json!({"model": "Clean 12 dB", "cutoff": 370.0, "key_track": 0.8}),
-    );
-    let velocity = p.velocity();
-    p.wire(&velocity, &bodies, PortId::CutoffMod, By::Add, 0.2);
-    p.knob(knob::BRIGHTNESS, &bodies, PortId::CutoffMod, By::Add, 0.2);
-    p.knob(knob::RESONANCE, &bodies, PortId::ResonanceMod, By::Add, 0.4);
-    p.pair(&players, &bodies, 1.0);
-    p.pair(&hair, &bodies, 1.0);
-    bodies
+/// A section of players, all over the program's range: the bow's hair is in it, no noise
+/// beside it. The wheel makes the vibrato wider.
+fn players(name: &str, settings: Value) -> (Patch, Node) {
+    let mut p = Patch::new(name);
+    let players = p.add("section", "Players", settings);
+    p.set(&players, json!({"velocity": 0.0, "brightness": 0.3}));
+    p.knob(knob::WHEEL, &players, PortId::ParamMod2, By::Add, 0.16);
+    p.knob(knob::BRIGHTNESS, &players, PortId::ParamMod1, By::Add, 0.4);
+    p.out(&players, 1.0);
+    (p, players)
 }
 
-/// The string ensembles: one sound, the second with a slow bow.
+/// The string ensembles: a dozen players on every note, the second time with a slow bow.
 fn section(bank: &mut Bank) {
-    let mut p = Patch::new("strings_section");
-    let bodies = players(&mut p);
-    p.out(&bodies, 1.0);
-    // The hair catches the string before the note is there.
-    let bite = p.add(
-        "envelope",
-        "Bite",
-        json!({"attack": 0.01, "decay": 0.25, "sustain": 0.0, "release": 0.1}),
+    let (p, _) = players(
+        "strings_section",
+        json!({"players": 12, "attack": 0.055, "release": 0.5, "bite": 0.3}),
     );
-    p.wire(&bite, &bodies, PortId::CutoffMod, By::Add, 0.08);
-    let amp = p.amp(
-        "Amp",
-        json!({"attack": 0.16, "decay": 0.6, "sustain": 0.88, "release": 0.7}),
-    );
-    // Played hard they speak at once: in 65 ms, against 130 at velocity 40.
-    let velocity = p.velocity();
-    p.wire(&velocity, &amp, PortId::AttackMod, By::Swing, -0.6);
     let patch = bank.patch(p);
     let program = |number: u8, gain: f32, set: Value| {
         json!({"program": number, "patch": patch, "gain": gain, "polyphony": 12, "reverb": 1.2,
-            "chorus": 0.7, "vibrato": {"wheel": 0.6}, "set": set})
+            "chorus": 0.7, "vibrato": {"wheel": 0}, "set": set})
     };
     bank.program(program(48, 0.68, json!([])));
     let slow = json!([
-        ["Amp", "attack", 0.6],
-        ["Amp", "release", 1.1],
-        ["Bodies", "cutoff", 330.0]
+        ["Players", "attack", 0.5],
+        ["Players", "release", 0.8],
+        ["Players", "bite", 0.05],
+        ["Players", "stagger", 0.06]
     ]);
     bank.program(program(49, 0.68, slow));
     // Fewer players near one microphone, on tape.
     let sixties = json!([
-        ["Players", "unison", 4],
-        ["Players", "detune", 14.0],
-        ["Players", "width", 0.4],
-        ["Hair", "gain", 0.03],
-        ["Bodies", "cutoff", 480.0],
-        ["Bodies", "key_track", 0.2],
-        ["Amp", "attack", 0.11]
+        ["Players", "players", 6],
+        ["Players", "width", 0.35],
+        ["Players", "vibrato", 17.0],
+        ["Players", "vibrato_rate", 6.1],
+        ["Players", "spread", 9.0],
+        ["Players", "size", 0.85],
+        ["Players", "rosin", 0.35],
+        ["Players", "brightness", 0.2]
     ]);
     bank.program(variation(program(48, 0.57, sixties), "60s Strings", 8, 2));
 }
 
-/// The same section with short strokes, uneven and in every voice at another moment.
+/// The same section with short strokes, uneven and at every desk at another moment.
 fn tremolo(bank: &mut Bank) {
-    let mut p = Patch::new("strings_tremolo");
-    let bodies = players(&mut p);
-    let strokes = p.add(
-        "performance",
-        "Strokes",
-        json!({"shape": "Triangle", "rate": 11.0, "delay": 0.0, "fade": 0.05, "human": 0.5, "retrigger": false}),
-    );
-    p.wire(&strokes, &bodies, PortId::GainMod, By::Swing, 0.5);
-    p.wire(&strokes, &bodies, PortId::CutoffMod, By::Add, 0.03);
-    p.out(&bodies, 1.0);
-    p.amp(
-        "Amp",
-        json!({"attack": 0.05, "decay": 0.5, "sustain": 0.9, "release": 0.4}),
+    let (p, _) = players(
+        "strings_tremolo",
+        json!({"players": 12, "attack": 0.03, "release": 0.45, "bite": 0.3, "tremolo": 1.0,
+            "strokes": 11.0, "vibrato": 6.0}),
     );
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 44, "patch": patch, "gain": 0.65, "polyphony": 12, "reverb": 1.2,
-        "chorus": 0.7, "vibrato": {"wheel": 0.6}}),
+        "chorus": 0.7, "vibrato": {"wheel": 0}}),
     );
 }
 
