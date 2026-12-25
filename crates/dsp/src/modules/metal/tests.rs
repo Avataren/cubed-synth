@@ -16,6 +16,8 @@ struct Take<'a> {
     note: f32,
     /// When, how hard, and how long the gate is open, in seconds.
     hits: &'a [(f32, f32, f32)],
+    /// A longer or a shorter decay that is set after a tenth of a second.
+    then: Option<f32>,
 }
 
 const TAKE: Take<'static> = Take {
@@ -24,6 +26,7 @@ const TAKE: Take<'static> = Take {
     rate: RATE,
     note: 440.0,
     hits: &[(0.0, 1.0, 0.1)],
+    then: None,
 };
 
 impl Take<'_> {
@@ -50,6 +53,9 @@ impl Take<'_> {
         let mut out = [vec![0.0; frames], vec![0.0; frames]];
         let [left, right] = &mut out;
         for at in (0..frames).step_by(BLOCK) {
+            if let Some(decay) = self.then.filter(|_| at >= frame(0.1)) {
+                node.as_module().unwrap().set_param(DECAY, decay);
+            }
             let block = at..at + BLOCK;
             let gate = [source(&gate[block.clone()])];
             let velocity = [source(&velocity[block.clone()])];
@@ -283,6 +289,21 @@ fn a_hand_stops_it() {
     let stopped = take("kind=2 decay=5 play=1 damp_time=0.1").left();
     let late = |x: &[f32]| level(part(x, 0.5, 0.8));
     assert!(late(&stopped) < late(&ringing) - 40.0);
+}
+
+#[test]
+fn a_longer_decay_turned_up_while_it_rings_lets_nothing_grow() {
+    for kind in 0..KINDS {
+        let x = Take {
+            settings: &format!("kind={kind} decay=0.3 damping=0.6"),
+            seconds: 2.0,
+            then: Some(20.0),
+            ..TAKE
+        }
+        .left();
+        let [first, last] = [(0.1, 0.3), (1.7, 1.9)].map(|(a, b)| level(part(&x, a, b)));
+        assert!(last < first, "{kind}: {last} dB after {first}");
+    }
 }
 
 #[test]

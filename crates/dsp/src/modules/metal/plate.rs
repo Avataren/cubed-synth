@@ -139,6 +139,11 @@ impl Plate {
         self.bands
     }
 
+    /// The band a mode of `hz` is in.
+    pub fn band(&self, hz: f32) -> usize {
+        ((hz / (0.5 * self.rate) + 0.5) as usize).min(BANDS - 1)
+    }
+
     /// The middle of band `b`, in Hz.
     pub fn middle(&self, b: usize) -> f32 {
         let width = 0.5 * self.rate;
@@ -153,11 +158,10 @@ impl Plate {
     /// Lays the modes (from low to high) into bands. They may be ringing: where a place
     /// goes on at another pitch it does so without a jump.
     pub fn tune(&mut self, modes: &[Mode]) {
-        let width = 0.5 * self.rate;
         let (mut at, mut band) = (0, 0);
         self.from[0] = 0;
         for (i, mode) in modes.iter().enumerate().take(MODES) {
-            let b = ((mode.hz / width + 0.5) as usize).min(BANDS - 1);
+            let b = self.band(mode.hz);
             while band < b {
                 // The band before ends, its last four filled up with nothing.
                 at = self.fill_up(at);
