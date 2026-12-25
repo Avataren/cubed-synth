@@ -73,25 +73,27 @@ fn vibrato(p: &mut Patch, to: &Node, port: PortId, settings: Value) -> Node {
 }
 
 /// For the keyboard. Where there is no number for such a thing in GS or General MIDI 2 the
-/// banks from 66 on are ours.
+/// banks from 66 on are ours. (The wheel has something else to do in each than the vibrato
+/// it makes by itself.)
 fn played(bank: &mut Bank) {
     // A drone out of a pressed throat, over which the mouth picks single overtones: the wheel
-    // goes from the sixth to the fourteenth. (The two tones of the mouth that fall together
-    // for that are narrower than a tube of sixteen pieces has them: a filter helps.)
+    // goes from the sixth to the tenth. (The two tones of the mouth that fall together for
+    // that are narrower than a tube of sixteen pieces has them: a filter helps, which must
+    // not ring by itself, or it whistles beside the overtones.)
     let (mut p, monk) = throat(
         "overtone_monk",
-        json!({"size": 17.5, "push": 0.55, "close": 0.85, "breath": 0.06, "ring": 0.9,
-            "walls": 0.8, "arch": 0.9, "tongue": 0.35, "mouth": 0.6, "lips": 0.3, "chance": 0.15,
-            "nose": 0.25, "growl": 0.2, "track": 0.3, "gain": 0.6}),
+        json!({"size": 17.5, "push": 0.8, "close": 1, "breath": 0.01, "ring": 0.9,
+            "walls": 0.8, "arch": 0.7, "tongue": 0.35, "mouth": 0.6, "lips": 0.3, "chance": 0.1,
+            "nose": 0.1, "growl": 0.2, "track": 0.3, "gain": 0.6}),
     );
     let whistle = p.add(
         "zdf_filter",
         "Whistle",
-        json!({"mode": "Band", "cutoff": 1_570, "key_track": 1, "resonance": 0.87, "gain": 2}),
+        json!({"mode": "Band", "cutoff": 1_320, "key_track": 1, "resonance": 0.82, "gain": 2}),
     );
     p.wire(&monk, &whistle, AudioInput0, By::Add, 1.0);
-    p.out_mono(&whistle, 0.35);
-    p.knob(knob::WHEEL, &whistle, CutoffMod, By::Add, 0.122);
+    p.out_mono(&whistle, 0.6);
+    p.knob(knob::WHEEL, &whistle, CutoffMod, By::Add, 0.1143);
     p.knob(knob::WHEEL, &monk, ParamMod2, By::Add, 0.45);
     vibrato(
         &mut p,
@@ -103,7 +105,7 @@ fn played(bank: &mut Bank) {
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 52, "bank": 66, "name": "Overtone Monk", "patch": patch,
-        "gain": 1.0, "polyphony": 6, "reverb": 1.2}),
+        "gain": 0.62, "polyphony": 6, "vibrato": {"wheel": 0}, "reverb": 1.2}),
     );
 
     // A saw blown into a mouth through a hose: the wheel says wah, and each note says a
@@ -139,7 +141,7 @@ fn played(bank: &mut Bank) {
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 85, "bank": 66, "name": "Talking Lead", "patch": patch,
-        "gain": 1.25, "polyphony": 6}),
+        "gain": 1.25, "polyphony": 6, "vibrato": {"wheel": 0}}),
     );
 
     // Somebody who mumbles along: a syllable or more a note, on the note.
@@ -147,13 +149,13 @@ fn played(bank: &mut Bank) {
         "mumbling_voice",
         json!({"call": "Talk", "size": 15, "track": 0.3, "repeats": 0, "push": 0.55,
             "breath": 0.18, "reach": 0.15, "chance": 0.12, "mood": 0.5, "clicks": 0.4, "ring": 0.6,
-            "pace": 0.8}),
+            "pace": 0.8, "tune": -0.23}),
     );
     p.knob(knob::WHEEL, &mumbler, ModIndex, By::Add, 0.5);
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 85, "bank": 67, "name": "Mumbling Voice", "patch": patch,
-        "gain": 0.85, "polyphony": 6}),
+        "gain": 0.85, "polyphony": 6, "vibrato": {"wheel": 0}}),
     );
 
     // A bird that has learned the keys: a whistle with a flick at its start; the wheel trills.
@@ -180,7 +182,7 @@ fn played(bank: &mut Bank) {
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 123, "bank": 66, "name": "Bird on the Keys", "patch": patch,
-        "gain": 3.8, "polyphony": 6}),
+        "gain": 3.8, "polyphony": 6, "vibrato": {"wheel": 0}}),
     );
 
     // One key a wolf, a chord a pack.
@@ -193,6 +195,6 @@ fn played(bank: &mut Bank) {
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 123, "bank": 67, "name": "Wolves", "patch": patch,
-        "gain": 1.4, "polyphony": 6, "reverb": 1.3}),
+        "gain": 1.4, "polyphony": 6, "vibrato": {"wheel": 0}, "reverb": 1.3}),
     );
 }

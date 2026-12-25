@@ -68,8 +68,9 @@ const GAIN: usize = 30;
 const TICK: usize = 32;
 const HOP: usize = 8;
 /// The tube's clock is kept at this many steps a second or more, by taking more steps
-/// through a piece; twice as much is the most, but for throats too small for it.
-const CLOCK: f32 = 32_000.0;
+/// through a piece; twice as much is the most, but for throats too small for it. (A man's
+/// throat, up to 18 cm, still takes one step.)
+const CLOCK: f32 = 30_000.0;
 /// Throats shorter than these (cm) have half and a quarter of the pieces, which keeps the
 /// tube's clock between one and two of the synth's.
 const HALF: usize = PIECES / 2;

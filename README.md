@@ -331,20 +331,20 @@ gate, pitch and velocity, `set_macro_value`, and `process_with_frame_instrument`
 | `bear_growl` | Size, Rage | held | 0.4 |
 | `horse_neigh` | Size, Fear | one-shot | 0.4 |
 | `frog_croak` | Size, Wetness | one-shot | 0.1 |
-| `snake_hiss` | Size, Anger | held | 0.5 |
-| `rat_squeak` | Size, Fear | one-shot | 0.4 |
-| `whale_song` | Size, Sorrow to joy, Distance | one-shot | 1.0 |
-| `crow_caw` | Size, Hoarseness, Distance | one-shot | 0.5 |
-| `songbird` | Size, Calm to lively, Distance | held | 0.5 |
-| `owl_hoot` | Size, Tremble, Distance | one-shot | 0.5 |
-| `seagulls` | Size, Quarrel, Distance | held | 0.9 |
-| `ogre_grunt` | Size, Effort, Pain | one-shot | 0.4 |
+| `snake_hiss` | Size, Anger | held | 0.4 |
+| `rat_squeak` | Size, Fear | one-shot | 0.3 |
+| `whale_song` | Size, Sorrow to joy, Distance | one-shot | 0.9 |
+| `crow_caw` | Size, Hoarseness, Distance | one-shot | 0.4 |
+| `songbird` | Size, Calm to lively, Distance | held | 0.4 |
+| `owl_hoot` | Size, Tremble, Distance | one-shot | 0.4 |
+| `seagulls` | Size, Quarrel, Distance | held | 0.8 |
+| `ogre_grunt` | Size, Effort, Pain | one-shot | 0.3 |
 | `goblin_chatter` | Size, Mood, Malice | held | 0.4 |
 | `zombie_moan` | Size, Rot, Hunger | one-shot | 0.5 |
-| `dragon_roar` | Size, Rage, Fire | one-shot | 0.8 |
+| `dragon_roar` | Size, Rage, Fire | one-shot | 0.7 |
 | `giant_asleep` | Size, Depth of sleep | held | 0.4 |
-| `crowd_murmur` | Calm to uproar, Distance | held | **1.9** |
-| `creature_baby` | Sad to happy, Size | one-shot | 0.5 |
+| `crowd_murmur` | Calm to uproar, Distance | held | **1.5** |
+| `creature_baby` | Sad to happy, Size | one-shot | 0.4 |
 | `siren` | Speed, Distance | held | 0.7 |
 | `sonar` | Range of the echo, Echo | one-shot | 0.8 |
 | `car_horn` | Muffling | held | 0.6 |
