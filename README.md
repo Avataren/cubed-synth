@@ -202,6 +202,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling; also a comb |
+| `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 20 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |

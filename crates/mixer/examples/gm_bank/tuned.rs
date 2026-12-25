@@ -18,12 +18,8 @@ type Settings = &'static [(&'static str, &'static str, f64)];
 #[rustfmt::skip]
 #[allow(clippy::approx_constant)]
 const PROGRAMS: &[(u64, f64, Settings)] = &[
-    // Electric Grand Piano
-    (2, 0.8, &[("String", "hardness", 0.4131), ("String", "decay", 20.94), ("String", "noise", 0.1203), ("String", "mute", 0.0), ("String", "damping", 0.6621), ("Swell", "delay", 0.0), ("String", "pickup", 0.293), ("Knock", "noise_color", 8605.0), ("Swell", "attack", 0.0), ("Swell", "attackCurve", -8.206), ("String", "position", 0.1902), ("Knock", "gain", 0.3291), ("String", "stiffness", 0.6476), ("String", "buzz", 0.2615)]),
     // Electric Piano 1
     (4, -0.3, &[("Tines", "mod_shift", 0.07682), ("Tines", "mod_depth", 0.4453), ("Tines", "op4_key_above", -55.6), ("Tines", "op4_key_below", 39.71), ("Tines", "op3_key_below", -17.53), ("Tines", "op2_key_below", -6.037), ("Tines", "op3_key_above", 99.0), ("Tines", "op1_key_below", 73.67), ("Tines", "eg_time", 0.8898), ("Tines", "op4_key_rate", 2.904), ("Tines", "op1_key_above", -61.96), ("Tines", "op3_key_rate", 4.101), ("Tines", "op2_key_rate", 0.9842)]),
-    // Harpsichord
-    (6, -0.5, &[("String", "mute", 0.0), ("String", "hardness", 1.0), ("String", "noise", 0.7708), ("String", "buzz", 0.0), ("String", "decay", 10.36), ("String", "pickup", 0.0), ("String", "damping", 0.1679), ("String", "position", 0.3858), ("String", "stiffness", 0.0), ("String", "coupling", 0.1017), ("String", "body_size", 0.3481), ("String", "knock", 0.0009908), ("String", "release", 0.6736), ("String", "release_noise", 0.1125)]),
     // Clavi
     (7, -1.9, &[("String", "mute", 0.005542), ("String", "pickup", 0.3886), ("String", "decay", 9.704), ("String", "hardness", 0.1004), ("String", "damping", 0.09776), ("String", "buzz", 0.0), ("String", "position", 0.02), ("String", "release_noise", 0.02679), ("String", "knock", 0.01897), ("String", "stiffness", 0.1816), ("String", "body_size", 0.7655), ("String", "noise", 0.3214), ("String", "decay_key", 0.1461), ("String", "coupling", 0.1377)]),
     // Celesta

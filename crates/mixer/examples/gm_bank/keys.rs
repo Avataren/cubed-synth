@@ -1,4 +1,4 @@
-//! Pianos and chromatic percussion: programs 0 to 15.
+//! Electric pianos and chromatic percussion: programs 4 to 15 (see `pianos.rs` for the rest).
 
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
@@ -7,7 +7,6 @@ use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 
 const OUT: PortId = PortId::AudioOutput0;
-const RIGHT: PortId = PortId::AudioOutput1;
 
 /// An input that follows the pitch, by `amount` for each hertz: it is the upper octaves
 /// that it moves.
@@ -24,67 +23,6 @@ fn swell(p: &mut Patch, string: &Node, attack: f32) {
     });
     let swell = p.add("envelope", "Swell", settings);
     p.wire(&swell, string, PortId::GainMod, By::Times, 1.0);
-}
-
-/// Three strings to a note under a felt hammer, the thump of the action, and the
-/// soundboard as an equaliser. All four pianos are this one.
-fn piano() -> Patch {
-    let mut p = Patch::new("piano");
-    let string = p.add(
-        "string",
-        "String",
-        json!({
-            "exciter": "Strike", "position": 0.115, "hardness": 0.24, "vel_hardness": 0.5,
-            "vel_level": 0.0, "stiffness": 0.5, "strings": 3, "spread": 0.5,
-            "coupling": 0.5, "decay": 28.0, "decay_key": 0.85, "damping": 0.53,
-            // The last damper is over E6 (key 88, 1319 Hz).
-            "release": 0.45, "free_above": 1350.0, "knock": 0.1, "body": 0.4,
-            "body_size": 0.92, "width": 1.0, "tension": 0.0, "noise": 0.0, "gain": 0.5,
-        }),
-    );
-    let knock = p.add(
-        "percussion",
-        "Knock",
-        json!({
-            "tone_type": "Wood", "tone_level": 0.45, "tone_freq": 102.0, "tone_ratio": 2.1,
-            "tone_mix": 0.5, "tone_decay": 0.4, "sweep": 0.0, "noise_level": 0.55,
-            "noise_filter": "Low pass", "noise_color": 1500.0, "noise_decay": 0.42,
-            "click": 0.0, "velocity": 0.25, "width": 0.6, "gain": 0.085,
-        }),
-    );
-    let velocity = p.velocity();
-    // From felt to wood as it is struck harder.
-    p.wire(&velocity, &string, PortId::ParamMod3, By::Add, 0.45);
-    // A hammer is bright enough on a short string, and the treble loud enough.
-    by_hertz(&mut p, &string, PortId::ParamMod3, By::Add, -1e-4);
-    by_hertz(&mut p, &string, PortId::ParamMod2, By::Add, 2e-5);
-    by_hertz(&mut p, &string, PortId::GainMod, By::Swing, -1e-4);
-    by_hertz(&mut p, &knock, PortId::GainMod, By::Swing, -2e-4);
-    p.knob(knob::BRIGHTNESS, &string, PortId::ParamMod3, By::Add, 0.5);
-    p.knob_down(knob::BRIGHTNESS, &string, PortId::ParamMod2, By::Times, 2.0);
-    swell(&mut p, &string, 0.015);
-    // The bass on the left, as the player hears it, and the treble to the right.
-    let mixer = p.mixer();
-    p.wire(&string, &mixer, PortId::AudioInput0, By::Add, 1.12);
-    p.connect(
-        (&string, RIGHT),
-        (&mixer, PortId::AudioInput1),
-        By::Add,
-        0.9,
-        0,
-    );
-    by_hertz(&mut p, &mixer, PortId::ParamMod1, By::Add, 8e-5);
-    p.out(&knock, 1.0);
-    p.add(
-        "equalizer",
-        "Soundboard",
-        json!({
-            "mid1_freq": 900.0, "mid1_gain": -5.5, "mid2_freq": 3000.0, "mid2_gain": 5.0,
-            "high_freq": 9000.0, "high_gain": -6.0,
-        }),
-    );
-    p.add("stereo_width", "Lid", json!({"width": 1.6}));
-    p
 }
 
 /// Tines or an FM chip: up to six operators by their settings.
@@ -116,36 +54,6 @@ fn motor(p: &mut Patch, name: &str, depth: f32, rate: f32) -> Node {
     let motor = p.add("performance", name, settings);
     p.knob(knob::WHEEL, &motor, PortId::ParamMod1, By::Add, 1.0 - depth);
     motor
-}
-
-/// Quills that lift past two choirs of strings: hardly any dynamics, all sheen, and a
-/// little rattle when they fall back.
-fn harpsichord() -> Patch {
-    let mut p = Patch::new("harpsichord");
-    let string = p.add(
-        "string",
-        "String",
-        json!({
-            "position": 0.21, "hardness": 0.48, "vel_hardness": 0.3, "vel_level": 0.0,
-            "stiffness": 0.22, "strings": 2, "spread": 1.2, "coupling": 0.35, "decay": 16.0,
-            "decay_key": 0.53, "damping": 0.23, "release": 0.14, "release_noise": 0.4,
-            "knock": 0.1, "body": 0.22, "body_size": 0.6, "tension": 0.0, "noise": 0.3,
-            "width": 0.8, "gain": 0.5,
-        }),
-    );
-    p.knob(knob::BRIGHTNESS, &string, PortId::ParamMod3, By::Swing, 2.0);
-    p.knob_down(knob::BRIGHTNESS, &string, PortId::ParamMod2, By::Times, 2.0);
-    by_hertz(&mut p, &string, PortId::GainMod, By::Swing, -1e-4);
-    p.out(&string, 1.0);
-    p.add(
-        "equalizer",
-        "Case",
-        json!({
-            "low_freq": 180.0, "low_gain": -2.0, "mid2_freq": 5500.0, "mid2_gain": 4.5,
-            "high_freq": 7000.0, "high_gain": 2.5,
-        }),
-    );
-    p
 }
 
 /// A rubber tip pins the string to an anvil under a pickup; wool stops it at once.
@@ -276,7 +184,7 @@ fn dulcimer() -> Patch {
 }
 
 /// Programs in a row, their `set` written by node.
-fn programs(bank: &mut Bank, table: Value) {
+pub fn programs(bank: &mut Bank, table: Value) {
     for mut program in table.as_array().expect("a list").iter().cloned() {
         let mut set = Vec::new();
         for (node, values) in program["set"].as_object().into_iter().flatten() {
@@ -290,53 +198,16 @@ fn programs(bank: &mut Bank, table: Value) {
 }
 
 pub fn add(bank: &mut Bank) {
-    pianos(bank);
     electric_pianos(bank);
     bars(bank);
-    let harpsichord = bank.patch(harpsichord());
     let clavinet = bank.patch(clavinet());
     let vibraphone = bank.patch(vibraphone());
     let dulcimer = bank.patch(dulcimer());
     let table = json!([
-        // A quill plucks as loud as it plucks.
-        {"program": 6, "patch": harpsichord, "polyphony": 16, "gain": 1.5, "dynamics": 0.5},
         {"program": 7, "patch": clavinet, "polyphony": 12, "gain": 1.1, "reverb": 0.7},
         {"program": 11, "patch": vibraphone, "polyphony": 10, "gain": 1.35,
             "vibrato": {"wheel": 0}},
         {"program": 15, "patch": dulcimer, "polyphony": 12, "gain": 1.7},
-    ]);
-    programs(bank, table);
-}
-
-fn pianos(bank: &mut Bank) {
-    let piano = bank.patch(piano());
-    let table = json!([
-        {"program": 0, "patch": piano, "polyphony": 20, "gain": 1.63},
-        // Harder hammers, and a microphone nearer to them.
-        {"program": 1, "patch": piano, "polyphony": 20, "gain": 1.62, "set": {
-            "String": {"hardness": 0.4, "damping": 0.44, "knock": 0.06},
-            "Equalizer": {"mid1_gain": -5.0, "mid2_gain": 6.5, "high_gain": -1.0},
-        }},
-        // Two strings over a pickup, and no soundboard.
-        {"program": 2, "patch": piano, "polyphony": 16, "gain": 1.25, "set": {
-            "String": {"strings": 2, "pickup": 0.147, "body": 0.0, "position": 0.138,
-                "decay": 12.0, "decay_key": 0.75, "spread": 0.6, "coupling": 0.27},
-            "Knock": {"gain": 0.025},
-            "Equalizer": {"mid1_gain": 0.0},
-            "Stereo width": {"width": 0.6},
-        }},
-        // The strings of a note spread over 13 cents, and hammers gone hard: two pianos
-        // for the price of one.
-        {"program": 3, "patch": piano, "polyphony": 16, "gain": 1.72, "set": {
-            "String": {"spread": 13.0, "coupling": 0.2, "hardness": 0.4, "decay": 12.0},
-            "Equalizer": {"mid1_gain": -2.0},
-        }},
-        // The variations are where the Sound Canvas has them.
-        {"program": 0, "bank": 16, "name": "Mellow Piano", "patch": piano, "polyphony": 20,
-            "gain": 1.68, "set": {
-            "String": {"hardness": 0.1, "damping": 0.6},
-            "Equalizer": {"mid2_gain": 0.0, "high_gain": -9.0},
-        }},
     ]);
     programs(bank, table);
 }

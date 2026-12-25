@@ -14,6 +14,7 @@ mod effects;
 mod keys;
 mod organ_guitar;
 mod patch;
+mod pianos;
 mod pipe_perc;
 mod strings;
 mod synth;
@@ -24,6 +25,7 @@ use serde_json::{json, Map, Value};
 
 /// Every module of sounds, by the name `--only` knows it by.
 const FAMILIES: &[(&str, fn(&mut Bank))] = &[
+    ("pianos", pianos::add),
     ("keys", keys::add),
     ("organ_guitar", organ_guitar::add),
     ("bass_world", bass_world::add),
