@@ -44,6 +44,7 @@ pub mod kit;
 mod lines;
 mod modal;
 mod motion;
+mod nature;
 mod particles;
 mod percussion;
 mod performance;
@@ -75,6 +76,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<engine::Engine>(),
     Module::voice::<blast::Blast>(),
     Module::voice::<particles::Particles>(),
+    Module::voice::<nature::Nature>(),
     Module::voice::<rotor::Rotor>(),
     Module::voice::<performance::Performance>(),
     Module::voice::<combine::Combine>(),

@@ -45,7 +45,8 @@ pub use cell::{
     parse_instrument, parse_note, parse_volume, NativeCell, NativeNote, ParsedEffect,
 };
 pub use clip::{
-    Kept, Lane, Lanes, Meter, Note, NoteClip, Output, Point, Strip, Studio, Target, TICKS_PER_ROW,
+    Kept, Lane, Lanes, Meter, Note, NoteClip, Output, Point, Returns, Strip, Studio, Target,
+    TICKS_PER_ROW,
 };
 pub use cmod::{
     peek_cmod, read_cmod, read_cmod_json, to_json, write_cmod, write_cmod_snapshot,

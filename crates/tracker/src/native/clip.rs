@@ -15,6 +15,7 @@
 //! "meter": {"rowsPerBeat":4,"rowsPerBar":12},
 //! // "data", after "songPatches"
 //! "studio": {"meter":{..},"tracks":[{"volume":0.8,"pan":-0.2,"reverb":0.3,"chorus":0},null],
+//!            "returns":{"reverb":0.8,"chorus":1,"style":"hall","decay":1.9,"predelay":14,"tone":9000},
 //!            "output":{"level":0.99,"limiter":true},"ui":{..}}
 //! ```
 //!
@@ -371,6 +372,94 @@ pub struct Output {
     pub limiter: bool,
 }
 
+/// The rooms [`Returns::style`] counts through.
+pub const REVERB_STYLES: [&str; 5] = ["room", "chamber", "plate", "hall", "vast"];
+/// The limits of the numbers of [`Returns`], by their key: levels, seconds, milliseconds, Hz.
+pub const RETURN_FIELDS: [(&str, f32, f32); 5] = [
+    ("reverb", 0.0, 2.0),
+    ("chorus", 0.0, 2.0),
+    ("decay", 0.2, 12.0),
+    ("predelay", 0.0, 150.0),
+    ("tone", 1000.0, 20_000.0),
+];
+
+/// The reverb and the chorus that all tracks send to: how loud what comes back is, and which
+/// room the reverb is. A song that says nothing has [`Returns::default`], the medium hall MIDI
+/// files are played with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Returns {
+    /// How loud each comes back, 0-2.
+    pub reverb: f32,
+    pub chorus: f32,
+    /// One of [`REVERB_STYLES`].
+    pub style: u8,
+    /// Seconds until the reverb has fallen 60 dB.
+    pub decay: f32,
+    /// Milliseconds before it starts.
+    pub predelay: f32,
+    /// Where its highs end, in Hz.
+    pub tone: f32,
+}
+
+impl Default for Returns {
+    fn default() -> Returns {
+        Returns {
+            reverb: 1.0,
+            chorus: 1.0,
+            style: 3,
+            decay: 1.9,
+            predelay: 14.0,
+            tone: 9000.0,
+        }
+    }
+}
+
+impl Returns {
+    /// The numbers, in the order of [`RETURN_FIELDS`].
+    pub fn numbers(&self) -> [f32; 5] {
+        [
+            self.reverb,
+            self.chorus,
+            self.decay,
+            self.predelay,
+            self.tone,
+        ]
+    }
+
+    pub(crate) fn numbers_mut(&mut self) -> [&mut f32; 5] {
+        [
+            &mut self.reverb,
+            &mut self.chorus,
+            &mut self.decay,
+            &mut self.predelay,
+            &mut self.tone,
+        ]
+    }
+
+    /// The same with everything where it may be; what is no number is as in the default.
+    pub fn within_limits(mut self) -> Returns {
+        let default = Returns::default();
+        let limits = RETURN_FIELDS.iter().zip(default.numbers());
+        for (((_, min, max), usual), slot) in limits.zip(self.numbers_mut()) {
+            *slot = if slot.is_finite() {
+                slot.clamp(*min, *max)
+            } else {
+                usual
+            };
+        }
+        if self.style as usize >= REVERB_STYLES.len() {
+            self.style = default.style;
+        }
+        self
+    }
+
+    pub fn style_name(&self) -> &'static str {
+        REVERB_STYLES
+            .get(self.style as usize)
+            .unwrap_or(&REVERB_STYLES[3])
+    }
+}
+
 /// `data.studio`: what a studio adds to a song. The DAW this format comes from drops it when
 /// it saves (it keeps clips and lanes).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -379,6 +468,8 @@ pub struct Studio {
     pub meter: Option<Meter>,
     /// By track; none is an untouched strip.
     pub tracks: Vec<Option<Strip>>,
+    /// The shared effects; none is [`Returns::default`].
+    pub returns: Option<Returns>,
     pub output: Option<Output>,
     /// Editor state, by view. Nobody plays it.
     pub ui: SharedExtras,
@@ -1104,6 +1195,31 @@ fn strip_of(value: Value) -> Result<Option<Strip>, String> {
     Ok(Some(strip))
 }
 
+fn returns_of(value: Value) -> Result<Returns, String> {
+    let Value::Object(mut map) = value else {
+        return Err(format!("the returns are {}, no object", brief(&value)));
+    };
+    let mut returns = Returns::default();
+    if let Some(v) = map.remove("style") {
+        let named = |name: &str| REVERB_STYLES.iter().position(|s| *s == name);
+        let Some(style) = v.as_str().and_then(named) else {
+            return Err(format!("style {} is no room", brief(&v)));
+        };
+        returns.style = style as u8;
+    }
+    let mut f = Fields {
+        what: "returns",
+        map: &mut map,
+    };
+    for ((key, min, max), slot) in RETURN_FIELDS.into_iter().zip(returns.numbers_mut()) {
+        if let Some(v) = f.num(key)? {
+            *slot = v.float(key, min, max)?;
+        }
+    }
+    f.done()?;
+    Ok(returns)
+}
+
 fn output_of(value: Value) -> Result<Output, String> {
     let Value::Object(mut map) = value else {
         return Err(format!("the output is {}, no object", brief(&value)));
@@ -1186,6 +1302,10 @@ pub(crate) fn read_studio(text: &str) -> Result<Studio, String> {
                                 let list = map.next_value::<Bounded<StripIn>>()?.0;
                                 out.tracks = list.into_iter().map(|s| s.0).collect();
                             }
+                            "returns" => {
+                                let returns = returns_of(map.next_value()?);
+                                out.returns = Some(returns.map_err(custom)?);
+                            }
                             "output" => {
                                 let output = output_of(map.next_value()?);
                                 out.output = Some(output.map_err(custom)?);
@@ -1235,6 +1355,17 @@ impl Serialize for Strip {
     }
 }
 
+impl Serialize for Returns {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut map = s.serialize_map(Some(6))?;
+        map.serialize_entry("style", self.style_name())?;
+        for ((key, ..), value) in RETURN_FIELDS.iter().zip(self.numbers()) {
+            map.serialize_entry(key, &number(value))?;
+        }
+        map.end()
+    }
+}
+
 impl Serialize for Output {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut map = s.serialize_map(Some(2))?;
@@ -1253,6 +1384,9 @@ impl Serialize for Studio {
         if !self.tracks.is_empty() {
             map.serialize_entry("tracks", &self.tracks)?;
         }
+        if let Some(returns) = &self.returns {
+            map.serialize_entry("returns", returns)?;
+        }
         if let Some(output) = &self.output {
             map.serialize_entry("output", output)?;
         }
@@ -1260,7 +1394,7 @@ impl Serialize for Studio {
             map.serialize_entry("ui", &*self.ui)?;
         }
         for (k, v) in &self.extras {
-            if !matches!(k.as_str(), "meter" | "tracks" | "output" | "ui") {
+            if !matches!(k.as_str(), "meter" | "tracks" | "returns" | "output" | "ui") {
                 map.serialize_entry(k, v)?;
             }
         }
@@ -1313,6 +1447,14 @@ impl NativeSong {
         self.studio
             .as_ref()
             .and_then(|s| s.tracks.get(track).copied().flatten())
+            .unwrap_or_default()
+    }
+
+    /// The effects all tracks send to.
+    pub fn returns(&self) -> Returns {
+        self.studio
+            .as_ref()
+            .and_then(|s| s.returns)
             .unwrap_or_default()
     }
 

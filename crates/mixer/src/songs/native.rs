@@ -479,6 +479,7 @@ impl NativeSongPlayer {
             deck.attach(engine);
         }
         let mut strips = TrackStrips::new(sample_rate, None)?;
+        strips.set_returns(&song.returns());
         if needs.sends {
             strips.set_sends(Some(Box::new(SongSends::of_the_bank(sample_rate)?)));
         }
@@ -1045,6 +1046,10 @@ impl NativeSongPlayer {
     pub fn live(&mut self, control: LiveControl) {
         match control {
             LiveControl::Strip { track, strip } => self.deck.set_strip(track as usize, &strip),
+            LiveControl::Returns(returns) => {
+                self.strips.set_returns(&returns);
+                return;
+            }
             LiveControl::Output(output) => {
                 self.set_output(output);
                 return;

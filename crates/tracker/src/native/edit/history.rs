@@ -30,7 +30,7 @@ use super::NativeDoc;
 use crate::native::clip::KeptKeys;
 use crate::native::{
     parse_instrument, Interpolation, Kept, Lanes, Meter, NativeEntry, NativePattern, NativeSlot,
-    NativeSong, NativeTrack, Note, NoteClip, Number, Output, Point, Strip, Studio,
+    NativeSong, NativeTrack, Note, NoteClip, Number, Output, Point, Returns, Strip, Studio,
 };
 
 /// The song-wide fields.
@@ -65,6 +65,7 @@ pub(crate) struct SequenceState {
 pub(crate) struct MixState {
     pub meter: Option<Meter>,
     pub tracks: Vec<Option<Strip>>,
+    pub returns: Option<Returns>,
     pub output: Option<Output>,
     /// The file's studio when it cannot be read: an edit of the studio replaces it.
     pub kept: Option<Kept>,
@@ -78,6 +79,7 @@ impl MixState {
         MixState {
             meter: studio.and_then(|s| s.meter),
             tracks: studio.map_or_else(Vec::new, |s| s.tracks.clone()),
+            returns: studio.and_then(|s| s.returns),
             output: studio.and_then(|s| s.output),
             kept: song.studio_kept.clone(),
             empty: studio.is_some_and(Studio::is_empty),
@@ -90,6 +92,7 @@ impl MixState {
         let studio = Studio {
             meter: self.meter,
             tracks: self.tracks,
+            returns: self.returns,
             output: self.output,
             ui: song
                 .studio
@@ -727,7 +730,9 @@ impl Change {
                 for track in strips_between(was, &now) {
                     out.strip(track);
                 }
-                out.mix |= was.meter != now.meter || was.output != now.output;
+                out.mix |= was.meter != now.meter
+                    || was.output != now.output
+                    || was.returns != now.returns;
             }
             Change::PatternRows { index, .. } => {
                 out.layout = true;

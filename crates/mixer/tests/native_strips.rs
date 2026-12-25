@@ -15,14 +15,14 @@ use common::Patch;
 use cubed_dsp::live::ParamEdit;
 use cubed_mixer::midi::{MidiBank, StripValues};
 use cubed_mixer::songs::{
-    open_native, BankSlot, CellPath, CellPaths, NativeBuild, NativeSongPlayer, SongOptions,
-    SongPlayer, StripUse, TrackStrips, VoiceBank,
+    open_native, BankSlot, CellPath, CellPaths, LiveControl, NativeBuild, NativeSongPlayer,
+    SongOptions, SongPlayer, StripUse, TrackStrips, VoiceBank,
 };
 use cubed_mixer::SongControl;
 use cubed_tracker::native::{
     clip::{Lane, Lanes, Point, Studio},
-    NativeCommand, NativeCtx, NativeEntry, NativePattern, NativeProgram, NativeSong, Number, Strip,
-    Target, MAX_TRACKS,
+    NativeCommand, NativeCtx, NativeEntry, NativePattern, NativeProgram, NativeSong, Number,
+    Returns, Strip, Target, MAX_TRACKS,
 };
 use serde_json::{json, Value};
 
@@ -566,6 +566,79 @@ fn the_sends_give_the_reverb_a_share_and_the_patch_says_how_much() {
     assert_eq!(after_the_note(0.5, 0.0), 0.0);
     let twice = after_the_note(0.5, 2.0);
     assert!((twice / half - 2.0).abs() < 0.01, "{twice} and {half}");
+}
+
+/// What a song says of the shared reverb: nothing is the reverb MIDI files are played with, bit
+/// for bit, and every setting is heard, from the start and while it plays.
+#[test]
+fn a_song_sets_the_reverb_its_tracks_share() {
+    let bank = MidiBank::general_midi();
+    let reverb = &bank.settings().reverb;
+    let usual = Returns::default();
+    let of = |key: &str| reverb.params.iter().find(|(k, _)| k == key).unwrap().1;
+    assert_eq!(reverb.effect, "space");
+    assert_eq!(
+        (of("style"), of("decay"), of("predelay"), of("high_cut")),
+        (usual.style as f32, usual.decay, usual.predelay, usual.tone),
+        "a song that says nothing is not played with the bank's reverb"
+    );
+
+    let mut song = song(&[tone()], &[(0, 1)]);
+    let wet = Strip {
+        reverb: 1.0,
+        chorus: 0.5,
+        ..Strip::default()
+    };
+    let with = |returns: Option<Returns>| {
+        let mut song = song.clone();
+        song.studio = Some(Arc::new(Studio {
+            tracks: vec![Some(wet)],
+            returns,
+            ..Studio::default()
+        }));
+        song
+    };
+    let plain = played(&with(None));
+    assert!(bits(&played(&with(Some(usual)))) == bits(&plain));
+    let set = |change: &dyn Fn(&mut Returns)| {
+        let mut returns = usual;
+        change(&mut returns);
+        returns
+    };
+    let mut heard = vec![plain.clone()];
+    for returns in [
+        set(&|r| r.reverb = 0.5),
+        set(&|r| r.chorus = 0.0),
+        set(&|r| r.style = 0),
+        set(&|r| r.decay = 6.0),
+        set(&|r| r.predelay = 80.0),
+        set(&|r| r.tone = 2000.0),
+    ] {
+        let from_the_start = played(&with(Some(returns)));
+        assert!(
+            heard.iter().all(|h| bits(h) != bits(&from_the_start)),
+            "{returns:?} is not heard"
+        );
+        heard.push(from_the_start);
+        // By hand, in the middle.
+        let options = SongOptions::default();
+        let build = NativeBuild::default();
+        let mut player = NativeSongPlayer::new(with(None), RATE, options, true, &build).unwrap();
+        player.control(SongControl::Play);
+        let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+        player.render(&mut l, &mut r);
+        player.live(LiveControl::Returns(returns));
+        player.render(&mut l, &mut r);
+        assert!(l[..] != plain.0[24_000..48_000], "{returns:?} by hand");
+        assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() < 4.0));
+    }
+    // With both down the tracks are as dry as without the sends.
+    let none = set(&|r| (r.reverb, r.chorus) = (0.0, 0.0));
+    let off = played(&with(Some(none)));
+    song.studio = studio(vec![None]);
+    let dry = played(&song);
+    let apart = dry.0.iter().zip(&off.0).map(|(a, b)| (a - b).abs());
+    assert!(apart.fold(0.0, f32::max) < 1e-6);
 }
 
 #[test]

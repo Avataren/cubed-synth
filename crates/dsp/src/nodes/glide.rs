@@ -70,6 +70,11 @@ impl Glide {
         }
     }
 
+    /// Whether it is on and takes any time.
+    pub fn slides(&self) -> bool {
+        self.active && self.glide_time > 0.0
+    }
+
     fn time_to_alpha(sample_rate: f32, time_sec: f32) -> f32 {
         if time_sec <= 0.0 {
             1.0

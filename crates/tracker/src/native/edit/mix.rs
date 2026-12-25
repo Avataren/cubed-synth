@@ -12,8 +12,8 @@ use super::history::{Change, MixState};
 use super::instruments::filled_id;
 use super::{Changes, NativeDoc};
 use crate::edit::json::{field, req_str, Res};
-use crate::native::clip::{json_len, MAX_OUTPUT_LEVEL, MAX_UI_BYTES};
-use crate::native::{Meter, Output, Playing, Strip, Studio};
+use crate::native::clip::{json_len, MAX_OUTPUT_LEVEL, MAX_UI_BYTES, RETURN_FIELDS, REVERB_STYLES};
+use crate::native::{Meter, Output, Playing, Returns, Strip, Studio};
 
 /// How deep a value of the editor's state may be nested.
 const MAX_UI_DEPTH: usize = 64;
@@ -120,7 +120,8 @@ impl NativeDoc {
             next.tracks.pop();
         }
         // Nothing but the kept text would go: that is no edit.
-        let same = (next.meter, &next.tracks, next.output) == (now.meter, &now.tracks, now.output);
+        let same = (next.meter, &next.tracks, next.returns, next.output)
+            == (now.meter, &now.tracks, now.returns, now.output);
         let ((), changes) = self.edit(|d| {
             if !same {
                 d.change(Change::Mix(Box::new(next)));
@@ -166,6 +167,19 @@ impl NativeDoc {
             }
             m.tracks[channel] = (strip != Strip::default()).then_some(strip);
         })
+    }
+
+    /// Sets the effects all tracks send to.
+    pub fn set_returns(&mut self, returns: Returns) -> Res<Changes> {
+        for ((key, min, max), v) in RETURN_FIELDS.iter().zip(returns.numbers()) {
+            if !(*min..=*max).contains(&v) {
+                return Err(format!("'{key}' {v} is not {min} to {max}"));
+            }
+        }
+        if returns.style as usize >= REVERB_STYLES.len() {
+            return Err(format!("there is no reverb style {}", returns.style));
+        }
+        self.change_mix(|m| m.returns = (returns != Returns::default()).then_some(returns))
     }
 
     /// Sets the song's output stage; `None`: the song goes out as it is.
@@ -348,6 +362,35 @@ impl NativeDoc {
             }
         }
         done(self.set_strip(channel, strip)?)
+    }
+
+    pub(super) fn op_set_returns(&mut self, op: &Value) -> Res<Value> {
+        let keys: Vec<&str> = RETURN_FIELDS.iter().map(|f| f.0).collect();
+        fields::only(op, &[&keys[..], &["style", "off"]].concat())?;
+        let mut returns = self.song.returns();
+        let mut given = false;
+        if let Some(v) = field(op, "style") {
+            let named = |name: &str| REVERB_STYLES.iter().position(|s| *s == name);
+            let Some(style) = v.as_str().and_then(named) else {
+                return Err(format!("'style' is one of {}", REVERB_STYLES.join(", ")));
+            };
+            (returns.style, given) = (style as u8, true);
+        }
+        for ((key, min, max), slot) in RETURN_FIELDS.iter().zip(returns.numbers_mut()) {
+            if let Some(v) = fields::opt_number(op, key, *min, *max)? {
+                (*slot, given) = (v, true);
+            }
+        }
+        if fields::opt_switch(op, "off")? == Some(true) {
+            return done(self.set_returns(Returns::default())?);
+        }
+        if !given {
+            return Err(format!(
+                "set_returns needs 'style', '{}' or 'off'",
+                keys.join("', '")
+            ));
+        }
+        done(self.set_returns(returns)?)
     }
 
     pub(super) fn op_set_output(&mut self, op: &Value) -> Res<Value> {

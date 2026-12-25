@@ -504,7 +504,20 @@ fn the_mix_is_edited_field_by_field() {
         &mut d,
         json!({"op": "set_meter", "rows_per_beat": 6, "rows_per_bar": 18}),
     );
+    let usual = json!({"reverb": 1, "chorus": 1, "style": "hall", "decay": 1.9, "predelay": 14, "tone": 9000});
+    assert_eq!(d.mix()["returns"], usual);
+    let r = ok(
+        &mut d,
+        json!({"op": "set_returns", "reverb": 0.25, "style": "plate"}),
+    );
+    assert_eq!(r["changed"]["mix"], json!(true));
+    ok(&mut d, json!({"op": "set_returns", "decay": 4}));
     let m = d.mix();
+    let set = json!({"reverb": 0.25, "chorus": 1, "style": "plate", "decay": 4, "predelay": 14, "tone": 9000});
+    assert_eq!(m["returns"], set);
+    // It is in the file, and read from it.
+    let file = json_of(&d.song());
+    assert_eq!(file["data"]["studio"]["returns"], set);
     assert_eq!(
         m["tracks"][1],
         json!({"volume": 0.5, "pan": -1, "reverb": 0, "chorus": 0})
@@ -525,6 +538,8 @@ fn the_mix_is_edited_field_by_field() {
         json!({"op": "set_strip", "channel": 1, "volume": 1, "pan": 0}),
     );
     ok(&mut d, json!({"op": "set_output", "off": true}));
+    ok(&mut d, json!({"op": "set_returns", "off": true}));
+    assert_eq!(d.mix()["returns"], usual);
     ok(
         &mut d,
         json!({"op": "set_meter", "rows_per_beat": 4, "rows_per_bar": 16}),
@@ -548,6 +563,10 @@ fn the_mix_is_edited_field_by_field() {
             "volume",
         ),
         (json!({"op": "set_output", "level": 5}), "level"),
+        (json!({"op": "set_returns", "reverb": 2.5}), "reverb"),
+        (json!({"op": "set_returns", "style": "cave"}), "plate"),
+        (json!({"op": "set_returns", "wet": 1}), "wet"),
+        (json!({"op": "set_returns"}), "set_returns needs"),
         (
             json!({"op": "set_meter", "rows_per_beat": 0, "rows_per_bar": 4}),
             "rows_per_beat",

@@ -486,23 +486,6 @@ fn blasts(bank: &mut Bank) {
     sound(
         bank,
         b,
-        122,
-        2,
-        "Thunder",
-        json!({
-            "gain": 1.21, "one_shot": true, "chorus": 0.5, "reverb": 1.5, "dynamics": 0.5,
-            "set": {
-                "Blast": {
-                    "size": 0.6, "blast": 0.35, "blast_ms": 10, "crack": 1, "tear": 0.9, "body": 0.7, "bright": 2800, "fall": 0.3,
-                    "decay": 2.0, "boil": 0.9, "rumble": 0.9, "rumble_hz": 55, "roll": 1, "echoes": 0.8, "drive": 0.3,
-                },
-                "Debris": {"active": false},
-            },
-        }),
-    );
-    sound(
-        bank,
-        b,
         127,
         3,
         "Explosion",

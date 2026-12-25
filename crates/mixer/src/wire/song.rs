@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use cubed_tracker::native::clip::{MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS};
-use cubed_tracker::native::{Meter, Note, Output, Strip};
+use cubed_tracker::native::{Meter, Note, Output, Returns, Strip};
 
 use super::{tag, Reader, WireError, Writer};
 use crate::command::{Command, VoiceId};
@@ -301,6 +301,13 @@ pub(super) fn encode_live(w: &mut Writer, voice: VoiceId, control: &LiveControl)
             w.u8(11);
             w.u32(tracks);
         }
+        LiveControl::Returns(returns) => {
+            w.u8(12);
+            w.u8(returns.style);
+            for value in returns.numbers() {
+                w.f32(value);
+            }
+        }
     }
 }
 
@@ -360,6 +367,14 @@ pub(super) fn decode_live(r: &mut Reader) -> Result<Command, WireError> {
         9 => LiveControl::CountIn { beats: r.u8()? },
         10 => LiveControl::NoteLimit(r.u16()?),
         11 => LiveControl::Hush { tracks: r.u32()? },
+        12 => LiveControl::Returns(Returns {
+            style: r.u8()?,
+            reverb: r.f32()?,
+            chorus: r.f32()?,
+            decay: r.f32()?,
+            predelay: r.f32()?,
+            tone: r.f32()?,
+        }),
         // The tag is known; the kind is from a newer sender.
         _ => return Err(WireError::UnknownTag(tag::SONG_LIVE)),
     };
@@ -598,6 +613,14 @@ mod tests {
                     chorus: 1.0,
                 },
             },
+            LiveControl::Returns(Returns {
+                reverb: 0.5,
+                chorus: 1.5,
+                style: 1,
+                decay: 3.0,
+                predelay: 40.0,
+                tone: 5000.0,
+            }),
             LiveControl::Output(None),
             LiveControl::Output(Some(Output {
                 level: 0.7,

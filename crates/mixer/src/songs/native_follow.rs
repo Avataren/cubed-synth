@@ -163,6 +163,7 @@ impl SongFollow {
                 strip: song.strip(track),
             })
         }));
+        steps.push_back(SongStep::Set(LiveControl::Returns(song.returns())));
         steps.push_back(SongStep::Set(LiveControl::Output(song.output())));
         steps.extend((0..replaced).map(|_| SongStep::Fetch));
         Ok(steps)

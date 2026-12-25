@@ -141,6 +141,9 @@ change no output bit and allocate nothing per block (`tests/voice_bank.rs`, `tes
 reverbs' impulse responses, the velocity node's table) come from a splitmix64 stream of `seed`, so the same
 patch built twice is the same sound (`tests/deterministic_build.rs`); node ids stay random.
 
+A patch with one voice strikes anew with every note, also when the key before it is still down; its notes are tied only when it glides, or
+when its `playing` says `mono` with `legato`.
+
 **Structural changes** (a node or a connection added or removed, an effect moved) build a new
 synth from the edited document where allocating is allowed, and swap it in:
 `SynthSource::from_patch_with(json, rate, &SynthBuild { held, warm_blocks, one_shot })` starts
@@ -203,9 +206,10 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
 | `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load |
-| `blast` | gunshots, explosions, thunder, near and far |
-| `particles` | many small sounds: fire, rain, gravel, bubbles, debris |
-| `rotor` | motors, turbines, propellers, helicopters, jets, wind, a sword's swing |
+| `nature` | a fire, rain, thunder, wind, the sea, a brook: beds whose bands swell each by itself, and snaps, drops, strikes and bubbles out of them |
+| `blast` | gunshots, explosions, near and far |
+| `particles` | many small sounds: gravel, bubbles, debris, sparks |
+| `rotor` | motors, turbines, propellers, helicopters, jets, a sword's swing |
 | `zdf_filter` | a clean filter, a ladder and a comb that stay in tune at any resonance and take a cutoff that moves at audio rate |
 | `formant` | vowels, and the bodies of violins, guitars, horns: resonances that stay where they are while the note moves |
 | `shaper` | clipping, folding and an octave rectifier for one voice, oversampled |
@@ -307,11 +311,11 @@ gate, pitch and velocity, `set_macro_value`, and `process_with_frame_instrument`
 | `footstep_stone` | Weight, Heel, Wet | one-shot | 1.0 |
 | `footstep_snow` | Weight, Frost | one-shot | 0.6 |
 | `footstep_water` | Depth, Splash | one-shot | 0.4 |
-| `campfire` | Size, Crackle, Wet wood | held | 0.9 |
-| `rain` | Intensity, Tin roof, Drops nearby | held | 0.9 |
+| `campfire` | Size, Crackle, Wet wood | held | 0.4 |
+| `rain` | Intensity, Tin roof, Drops nearby | held | 0.5 |
 | `thunder` | Distance, Length | one-shot | 0.8 |
-| `wind` | Strength, Howl, Gusts | held | 0.6 |
-| `sea` | Swell, Distance | held | **1.1** |
+| `wind` | Strength, Howl, Gusts | held | 0.4 |
+| `sea` | Swell, Distance | held | 0.5 |
 | `brook` | Flow, Size | held | 0.5 |
 | `siren` | Speed, Distance | held | 0.7 |
 | `sonar` | Range of the echo, Echo | one-shot | 0.8 |
@@ -882,9 +886,9 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
 * **Clips and automation.** A song may hold, beside the cells, a **clip** of free notes per track and pattern (`tracker::native::clip`: start and length
   in ticks of 1/240 row, velocity, mute) and **lanes** of points that move one thing each: the track's `volume`, `pan` and sends, `pitch`, `macro1` to
   `macro4`, or a parameter of its patch (`slot/node/param`). They are the keys `clip` and `lanes` of a track, `meter` of a pattern, `studio` of the song
-  (meter, faders, output) and `playing` and `kit` of a patch; a file without them is written back byte for byte, and what this version cannot read is kept and not used. The operations beside the
+  (meter, faders, shared effects, output) and `playing` and `kit` of a patch; a file without them is written back byte for byte, and what this version cannot read is kept and not used. The operations beside the
   old ones: `edit_notes`, `transform_notes` (quantise, transpose, legato, ...), `set_clip`, `clear_clip`, `convert_track` (cells to notes and back; `dry`
-  only reports what would be lost), `edit_lane`, `clear_lane`, `set_strip`, `set_output`, `set_meter`, `set_playing`, `set_ui`, `cancel_group`, and for whole
+  only reports what would be lost), `edit_lane`, `clear_lane`, `set_strip`, `set_returns` (the reverb and chorus all tracks share), `set_output`, `set_meter`, `set_playing`, `set_ui`, `cancel_group`, and for whole
   tracks, through every pattern and with all that is theirs, `move_track`, `duplicate_track`, `remove_track` (`Changes::tracks` says where each was). A clip's
   `touch` (0 to 1) is how much of its velocities the patch is told; the rest of them moves the level alone. The reads
   are methods of `NativeDoc` (`edit/reads.rs`, `edit/overview.rs`): flat data with a revision each, so an editor asks only for what changed.

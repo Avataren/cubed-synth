@@ -18,7 +18,7 @@ use cubed_mixer::{SongControl, SongLoop};
 use cubed_rt_check::{allocations_during, trace_allocations, CountingAllocator};
 use cubed_tracker::native::{
     clip::{Lane, Lanes, Note, NoteClip, Point},
-    Meter, NativeEntry, NativePattern, NativeProgram, NativeSong, Output, Strip, Target,
+    Meter, NativeEntry, NativePattern, NativeProgram, NativeSong, Output, Returns, Strip, Target,
 };
 
 #[global_allocator]
@@ -332,6 +332,15 @@ fn control(dice: &mut Dice, wild: bool) -> LiveControl {
             level: a,
             limiter: dice.next(2) == 0,
         })),
+        // (The other half of the meters' share.)
+        2 if dice.next(2) == 0 => LiveControl::Returns(Returns {
+            reverb: a,
+            chorus: b,
+            style: dice.next(7) as u8,
+            decay: c * 10.0,
+            predelay: d * 100.0,
+            tone: 9000.0 * a,
+        }),
         2 => LiveControl::Meter {
             pattern: (dice.next(2) == 0).then_some(dice.next(5) as u16),
             meter,

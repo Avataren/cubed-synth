@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use cubed_tracker::native::{Meter, NativeProgram, Output, Strip};
+use cubed_tracker::native::{Meter, NativeProgram, Output, Returns, Strip};
 
 use super::native_bank::CellEngine;
 use super::native_engine::TrackEngine;
@@ -78,6 +78,8 @@ pub struct SongProgram {
 pub enum LiveControl {
     /// A track's faders.
     Strip { track: u8, strip: Strip },
+    /// The reverb and the chorus all tracks send to.
+    Returns(Returns),
     /// The song's own level and limiter; `None`: it has none.
     Output(Option<Output>),
     /// Rows of a beat and of a bar, of the song or of one pattern (which then has its own).

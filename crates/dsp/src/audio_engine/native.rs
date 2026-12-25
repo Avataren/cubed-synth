@@ -633,6 +633,14 @@ impl AudioEngine {
             .sum()
     }
 
+    /// Whether the pitch slides from note to note: a glide that is on and takes time.
+    pub fn glides(&self) -> bool {
+        let graph = self.voices.first().map(|voice| &voice.graph);
+        let glide = graph.and_then(|graph| graph.get_node(graph.global_glide_node?));
+        let glide = glide.and_then(|node| node.as_any().downcast_ref::<Glide>());
+        glide.is_some_and(Glide::slides)
+    }
+
     /// Whether a voice had more to say when the last block ended: its gate was open,
     /// an envelope was in its release, or it rang on. A host hands a voice that has
     /// not to the next note.

@@ -109,6 +109,31 @@ fn main() {
         println!("{} patches in {}", sounds.len(), folder.display());
         return;
     }
+    if what == "hold" {
+        // hold <folder> [name ...]: 24 seconds of each, its knobs where the patch has them.
+        for (name, json) in &sounds {
+            let note = cubed_dsp::game_sounds::find(name).expect("a sound").note;
+            let mut take = Take {
+                seconds: 25.0,
+                hits: vec![],
+                courses: vec![],
+            };
+            let gap = if *name == "thunder" { 12.5 } else { 30.0 };
+            for i in 0..2 {
+                take.hits.push(player::Hit {
+                    at: 0.01 + i as f32 * gap,
+                    held: 24.0,
+                    velocity: 1.0,
+                    note,
+                });
+            }
+            println!(
+                "{}",
+                play(name, json, &take, &folder.join(format!("{name}.f32")))
+            );
+        }
+        return;
+    }
     if what == "cost" {
         for (name, json) in &sounds {
             let voices = Player::new(json, 1).expect(name).voices();

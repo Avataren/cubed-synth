@@ -195,7 +195,8 @@ fn timpani(bank: &mut Bank) {
 }
 
 /// Seven players on one note: each a little out of tune by an amount of its own that
-/// moves, so that no two moments and no two notes are alike, the hair on the strings,
+/// moves, so that no two moments and no two notes are alike, the hair on the strings
+/// (some 26 dB under them: a held chord hisses when it is at 14),
 /// and the bodies, which are warm and pass little above 3 kHz until the bow digs in.
 /// Gives the node to listen to.
 fn players(p: &mut Patch) -> Node {
@@ -207,7 +208,7 @@ fn players(p: &mut Patch) -> Node {
     let hair = p.add(
         "noise",
         "Hair",
-        json!({"is_enabled": true, "noiseType": "White", "gain": 0.075}),
+        json!({"is_enabled": true, "noiseType": "White", "gain": 0.02}),
     );
     let bodies = p.add(
         "zdf_filter",
@@ -259,7 +260,7 @@ fn section(bank: &mut Bank) {
         ["Players", "unison", 4],
         ["Players", "detune", 14.0],
         ["Players", "width", 0.4],
-        ["Hair", "gain", 0.11],
+        ["Hair", "gain", 0.03],
         ["Bodies", "cutoff", 480.0],
         ["Bodies", "key_track", 0.2],
         ["Amp", "attack", 0.11]

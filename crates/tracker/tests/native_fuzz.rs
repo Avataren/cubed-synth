@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use cubed_dsp::patch_edit::PatchDoc;
 use cubed_tracker::native::edit::{NativeDoc, NewSong, SongEdit};
-use cubed_tracker::native::{read_cmod, to_json, Meter, NativeSong, Output, Strip, WriteMode};
+use cubed_tracker::native::{
+    read_cmod, to_json, Meter, NativeSong, Output, Returns, Strip, WriteMode,
+};
 use serde_json::{json, Value};
 
 struct Rng(u64);
@@ -120,6 +122,7 @@ struct Player {
     clips: BTreeMap<(usize, usize), u64>,
     lanes: BTreeMap<(usize, usize), u64>,
     strips: Vec<Strip>,
+    returns: Returns,
     output: Option<Output>,
     meter: Meter,
 }
@@ -141,6 +144,7 @@ impl Player {
                 .filter_map(|(at, t)| Some((at, t.lanes.as_ref()?.rev)))
                 .collect(),
             strips: (0..32).map(|t| song.strip(t)).collect(),
+            returns: song.returns(),
             output: song.output(),
             meter: song.song_meter(),
         }
@@ -174,6 +178,7 @@ impl Player {
                     lanes.map(|l| l.rev),
                 ),
                 SongEdit::Strip { channel, strip } => self.strips[channel as usize] = strip,
+                SongEdit::Returns(returns) => self.returns = returns,
                 SongEdit::Output(output) => self.output = output,
                 SongEdit::Meter(meter) => self.meter = meter,
             }
@@ -248,6 +253,7 @@ fn base(tracks: usize) -> Value {
         json!({"op": "set_meter", "pattern": 0, "rows_per_beat": 4, "rows_per_bar": 12}),
         json!({"op": "set_strip", "channel": 1, "volume": 0.8, "reverb": 0.3}),
         json!({"op": "set_output", "level": 0.99}),
+        json!({"op": "set_returns", "decay": 3, "style": "plate"}),
         json!({"op": "set_ui", "key": "roll", "value": {"zoom": 1.5}}),
         json!({"op": "set_pattern_rows", "pattern": 0, "rows": 24}),
     ];
@@ -596,6 +602,7 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
         name.as_str(),
         "set_strip"
             | "set_output"
+            | "set_returns"
             | "set_instrument"
             | "remove_instrument"
             | "copy_instrument"

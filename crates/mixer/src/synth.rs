@@ -16,8 +16,10 @@
 //! A patch may carry a `playing` (`cubed_tracker::native::Playing`: what a program of the
 //! General MIDI bank says beside its patch). Its gain, dynamics and transposition are applied
 //! here, by the same [`NoteLaw`] as a song's cells, clips and keys, so a sound is as loud and
-//! as high alone as in a song. Its vibrato and its one voice are not made here, and a patch
-//! without `playing` plays as it is: the velocity goes to the patch alone. (`playing` is read
+//! as high alone as in a song. Its vibrato is not made here, and a patch
+//! without `playing` plays as it is: the velocity goes to the patch alone. A note that takes
+//! the one voice of a patch from a note still held strikes anew, unless the patch glides or
+//! its `playing` ties notes (`mono` with `legato`). (`playing` is read
 //! by the tracker crate, so with the `songs` feature.)
 
 use cubed_dsp::audio_engine::native::AudioEngine;
@@ -66,23 +68,6 @@ impl NoteLaw {
         } else {
             level(velocity)
         }
-    }
-
-    /// The law in a patch's JSON; `None` if the patch has no `playing`, or one that says
-    /// something it cannot.
-    #[cfg(feature = "songs")]
-    pub(crate) fn of_patch(json: &str) -> Option<NoteLaw> {
-        // (Most patches have none, and a patch can be megabytes of samples.)
-        if !json.contains("\"playing\"") {
-            return None;
-        }
-        let info = cubed_tracker::native::PatchInfo::parse(json).ok()?;
-        info.playing.as_ref().map(NoteLaw::of_playing)
-    }
-
-    #[cfg(not(feature = "songs"))]
-    fn of_patch(_: &str) -> Option<NoteLaw> {
-        None
     }
 
     #[cfg(feature = "songs")]
@@ -215,6 +200,8 @@ pub struct SynthSource {
     voices: Vec<VoiceState>,
     /// The patch's `playing`, if it has one.
     law: Option<NoteLaw>,
+    /// That says one note at a time, tied to the one before (`mono` and `legato`).
+    ties: bool,
     notes_started: u64,
     /// The last engine block and how much of it has been handed out.
     left: Vec<f32>,
@@ -235,7 +222,7 @@ impl SynthSource {
         let mut engine = AudioEngine::new_for_patch(sample_rate, 8, ENGINE_BLOCK);
         let voices = engine.init_with_patch(json)?;
         let mut source = SynthSource::new(engine, voices, sample_rate);
-        source.law = NoteLaw::of_patch(json);
+        source.play_as(json);
         Ok(source)
     }
 
@@ -250,7 +237,7 @@ impl SynthSource {
         let voices = engine.init_with_patch(json)?;
         let mut source = SynthSource::idle(engine, voices, sample_rate);
         source.one_shot = build.one_shot;
-        source.law = NoteLaw::of_patch(json);
+        source.play_as(json);
         for held in &build.held {
             source.note_on(held.note, held.velocity, 0);
         }
@@ -300,6 +287,7 @@ impl SynthSource {
             frame,
             voices: vec![AT_REST; voices],
             law: None,
+            ties: false,
             notes_started: 0,
             left: vec![0.0; ENGINE_BLOCK],
             right: vec![0.0; ENGINE_BLOCK],
@@ -310,6 +298,23 @@ impl SynthSource {
             sample_rate: sample_rate.max(1.0),
         }
     }
+
+    /// Takes over what the patch says of how it is played.
+    #[cfg(feature = "songs")]
+    fn play_as(&mut self, json: &str) {
+        // (Most patches say nothing, and a patch can be megabytes of samples.)
+        if !json.contains("\"playing\"") {
+            return;
+        }
+        let info = cubed_tracker::native::PatchInfo::parse(json).ok();
+        if let Some(playing) = info.and_then(|info| info.playing) {
+            self.law = Some(NoteLaw::of_playing(&playing));
+            self.ties = playing.mono && playing.legato;
+        }
+    }
+
+    #[cfg(not(feature = "songs"))]
+    fn play_as(&mut self, _: &str) {}
 
     /// How many frames late the notes of an oversampled patch come out
     /// (`AudioEngine::voice_latency_frames`; 0 without), for a host that lines
@@ -337,11 +342,12 @@ impl SynthSource {
             .min_by_key(|(i, v)| (v.gate, v.gate && !v.is_ending(), sounds(*i), v.started))
             .map_or(0, |(i, _)| i);
         let old = self.voices[slot];
-        // A patch of one voice plays legato: from a note that is held the pitch
-        // moves on (glides, if the patch does) and the envelopes with it. Any other
-        // note a voice is taken from ends first, or the new one would start
-        // wherever its envelopes are, often near silence.
-        let legato = self.voices.len() == 1 && !old.is_ending() && old.note != Some(note);
+        // A patch of one voice that glides plays legato, as it does in a song: from a note
+        // that is held the pitch moves on and the envelopes with it. Any other note a voice
+        // is taken from ends first, or the new one would start wherever its envelopes are,
+        // often near silence.
+        let slides = self.ties || self.engine.glides();
+        let legato = self.voices.len() == 1 && slides && !old.is_ending() && old.note != Some(note);
         let fading = if old.held > 0 && !legato {
             Some(Fading {
                 frequency: old.frequency,

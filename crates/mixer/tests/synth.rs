@@ -237,9 +237,59 @@ fn a_repeated_note_is_struck_again_on_a_patch_of_one_voice() {
         "with one just before"
     );
     rms_of(&mut mixer, 24_000);
-    // Overlapping notes are legato: the envelope goes on (here: stays silent).
     note(&mut mixer, on(65, 0));
-    assert!(rms_of(&mut mixer, 4_800) < 1e-3);
+    assert!(
+        rms_of(&mut mixer, 4_800) > 0.8 * first,
+        "over a note that is held"
+    );
+}
+
+/// A patch of one voice ties its notes when it says so: with a glide that is on, or with
+/// `playing`. The envelope goes on (here: stays silent).
+#[test]
+fn one_voice_that_glides_plays_legato() {
+    let of = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut patch: serde_json::Value = serde_json::from_str(&pluck(1)).unwrap();
+        change(&mut patch);
+        let source = SynthSource::from_patch(&patch.to_string(), RATE).unwrap();
+        let mut mixer = mixer_with(source);
+        note(&mut mixer, on(60, 0));
+        let first = rms_of(&mut mixer, 4_800);
+        rms_of(&mut mixer, 24_000);
+        note(&mut mixer, on(65, 0));
+        rms_of(&mut mixer, 4_800) / first
+    };
+    let glide = |active: bool, time: f64| {
+        of(&|patch| {
+            let glides = patch["synthState"]["glides"].as_object_mut().unwrap();
+            for glide in glides.values_mut() {
+                glide["active"] = active.into();
+                glide["time"] = time.into();
+            }
+        })
+    };
+    assert!(glide(true, 0.05) < 0.01, "a glide");
+    assert!(glide(false, 0.05) > 0.8, "one that is off");
+    assert!(glide(true, 0.0) > 0.8, "one that takes no time");
+}
+
+#[cfg(feature = "songs")]
+#[test]
+fn one_voice_that_says_it_is_tied_plays_legato() {
+    let tied = |mono: bool, legato: bool| {
+        let mut patch: serde_json::Value = serde_json::from_str(&pluck(1)).unwrap();
+        patch["playing"] = serde_json::json!({"mono": mono, "legato": legato});
+        let source = SynthSource::from_patch(&patch.to_string(), RATE).unwrap();
+        let mut mixer = mixer_with(source);
+        note(&mut mixer, on(60, 0));
+        let first = rms_of(&mut mixer, 4_800);
+        rms_of(&mut mixer, 24_000);
+        note(&mut mixer, on(65, 0));
+        rms_of(&mut mixer, 4_800) / first
+    };
+    assert!(tied(true, true) < 0.01);
+    assert!(tied(true, false) > 0.8);
+    assert!(tied(false, true) > 0.8);
 }
 
 #[test]

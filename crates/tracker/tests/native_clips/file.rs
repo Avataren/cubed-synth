@@ -19,6 +19,7 @@ fn full() -> Value {
         json!({"op": "set_meter", "rows_per_beat": 3, "rows_per_bar": 24}),
         json!({"op": "set_strip", "channel": 0, "volume": 0.8, "pan": -0.2, "reverb": 0.3}),
         json!({"op": "set_output", "level": 0.99, "limiter": true}),
+        json!({"op": "set_returns", "style": "vast", "reverb": 0.5, "chorus": 0, "decay": 6.5, "predelay": 30, "tone": 4000}),
         json!({"op": "set_ui", "key": "roll", "value": {"zoom": 1.5, "tools": ["pen"]}}),
         json!({"op": "set_playing", "instrument": 1, "gain": 1.2, "polyphony": 10,
             "vibrato": {"rate": 5.5}}),
@@ -52,6 +53,10 @@ fn the_keys_are_written_as_the_specification_says() {
         r#"{"chorus":0,"pan":-0.2,"reverb":0.3,"volume":0.8}"#
     );
     assert_eq!(studio["output"], json!({"level": 0.99, "limiter": true}));
+    assert_eq!(
+        studio["returns"],
+        json!({"style": "vast", "reverb": 0.5, "chorus": 0, "decay": 6.5, "predelay": 30, "tone": 4000})
+    );
     assert_eq!(studio["ui"]["roll"]["zoom"], json!(1.5));
     assert_eq!(v["version"], json!(5));
 }

@@ -15,6 +15,7 @@ use super::{filter_knobs, gestures, machines, GRAIN_OCTAVE};
 pub(super) const OUT: PortId = AudioOutput0;
 
 pub fn add(bank: &mut Bank) {
+    outdoors(bank);
     airs(bank);
     grains(bank);
     gestures::add(bank);
@@ -87,8 +88,68 @@ pub(super) fn small_keys(p: &mut Patch, name: &str, settings: Value) -> Node {
     luck
 }
 
+/// The sea, rain, thunder, wind and a stream: the `nature` node, a model each. Brighter is
+/// nearer, and so is louder.
+fn outdoors(bank: &mut Bank) {
+    let mut p = Patch::new("fx_outdoors");
+    let nature = p.add("nature", "Nature", json!({"width": 1, "distance": 0.2}));
+    let velocity = p.velocity();
+    p.connect((&velocity, OUT), (&nature, ParamMod4), By::Add, 0.35, 1);
+    p.knob_down(knob::BRIGHTNESS, &nature, ParamMod4, By::Add, 0.2);
+    p.out(&nature, 1.0);
+    p.amp(
+        "Amp",
+        json!({"attack": 0.1, "decay": 0.0, "sustain": 1, "release": 1.0}),
+    );
+    let patch = &bank.patch(p);
+    for (variation, name, entry) in [
+        (
+            0,
+            "",
+            json!({
+                "gain": 1.0, "polyphony": 4, "reverb": 0.8, "chorus": 0.5,
+                "set": {"Nature": {"model": "Sea", "amount": 0.55, "detail": 0.5, "character": 0.3}, "Amp": {"release": 1.6}},
+            }),
+        ),
+        (
+            1,
+            "Rain",
+            json!({
+                "gain": 1.17, "polyphony": 4,
+                "set": {"Nature": {"model": "Rain", "amount": 0.5, "detail": 0.5, "character": 0}},
+            }),
+        ),
+        (
+            2,
+            "Thunder",
+            json!({
+                "gain": 1.78, "one_shot": true, "reverb": 1.2,
+                "set": {"Nature": {"model": "Thunder", "amount": 0.4, "detail": 0.5, "character": 0.7}, "Amp": {"attack": 0.0}},
+            }),
+        ),
+        (
+            3,
+            "Wind",
+            json!({
+                "gain": 1.09, "polyphony": 4,
+                "set": {"Nature": {"model": "Wind", "amount": 0.6, "detail": 0.45, "character": 0.35}, "Amp": {"attack": 0.6, "release": 1.2}},
+            }),
+        ),
+        (
+            4,
+            "Stream",
+            json!({
+                "gain": 0.91, "polyphony": 4,
+                "set": {"Nature": {"model": "Brook", "amount": 0.5, "detail": 0.5, "character": 0.4}, "Amp": {"release": 0.6}},
+            }),
+        ),
+    ] {
+        sound(bank, patch, 122, variation, name, entry);
+    }
+}
+
 /// Two things that spin or rush, driven by one row of stages and shaken by one
-/// wandering: a helicopter and its turbine, two winds, the water of a wave and its foam.
+/// wandering: a helicopter and its turbine, a jet, a siren.
 fn air() -> Patch {
     let mut p = Patch::new("fx_air");
     let drive = p.add(
@@ -127,48 +188,6 @@ fn air() -> Patch {
 
 fn airs(bank: &mut Bank) {
     let a = &bank.patch(air());
-    // A wave breaks at once, runs back, and the next one is on its way.
-    let wave = stages(&[
-        (0.75, 0.55, 0.0),
-        (0.35, 1.3, 1.5),
-        (0.25, 1.6, 0.0),
-        (0.95, 0.9, -2.0),
-        (0.3, 1.9, 1.5),
-    ]);
-    sound(
-        bank,
-        a,
-        122,
-        0,
-        "",
-        json!({
-            "gain": 1.19, "polyphony": 4, "reverb": 0.8, "chorus": 0.5,
-            "set": {
-                "Low": {"load": 1, "tone": 0, "jet": 1, "jet_hz": 1000, "boil": 0.3, "inertia": 0.1, "stop": 4, "width": 1, "gain": 0.5},
-                "High": {"load": 1, "tone": 0, "jet": 1, "jet_hz": 3600, "boil": 0.3, "inertia": 0.2, "stop": 4, "width": 1, "gain": 0.25},
-                "Drive": with(wave, json!({"loop": true, "loop_start": 3, "loop_end": 5})),
-                "Luck": {"depth": 0.15, "rate": 0.5},
-                "Amp": {"attack": 0.15, "release": 1.2},
-            },
-        }),
-    );
-    sound(
-        bank,
-        a,
-        122,
-        3,
-        "Wind",
-        json!({
-            "gain": 0.923, "polyphony": 4, "chorus": 0.5,
-            "set": {
-                "Low": {"load": 0.8, "tone": 0, "jet": 1, "jet_hz": 520, "boil": 0.35, "inertia": 0.3, "stop": 4, "width": 1, "gain": 0.6},
-                "High": {"load": 0.8, "tone": 0, "jet": 1, "jet_hz": 1250, "whistle": 0.55, "boil": 0.3, "inertia": 0.2, "stop": 4, "gain": 0.4},
-                "Drive": {"level1": 0.6},
-                "Luck": {"depth": 0.3, "rate": 0.35},
-                "Amp": {"attack": 0.6, "release": 1.2},
-            },
-        }),
-    );
     // Four blades, eleven of them a second; the tail rotor and the turbine whine over them.
     sound(
         bank,
@@ -257,8 +276,8 @@ fn airs(bank: &mut Bank) {
     );
 }
 
-/// Grains near and far, and the wash that many more of them add up to: rain, a
-/// stream, hands. The grains end with the key; the wash dies away.
+/// Grains near and far, and the wash that many more of them add up to: hands, bubbles,
+/// chimes. The grains end with the key; the wash dies away.
 fn grain() -> Patch {
     let mut p = Patch::new("fx_grains");
     let luck = p.add(
@@ -321,36 +340,6 @@ fn grains(bank: &mut Bank) {
                 "Near": {"density": 40, "cluster": 0.1, "pitch": 850, "spread": 1.2, "ring": 4, "tone": 0.6, "range": 0.6, "gain": 0.4},
                 "Wash": {"cutoff": 700, "resonance": 0.1, "gain": 0.15},
                 "Amp": {"attack": 0.5, "release": 1.2},
-            },
-        }),
-    );
-    sound(
-        bank,
-        g,
-        122,
-        1,
-        "Rain",
-        json!({
-            "gain": 0.75, "polyphony": 4, "dynamics": 0.6, "chorus": 0.5,
-            "set": {
-                "Far": {"density": 300, "cluster": 0.1, "pitch": 2600, "spread": 3, "ring": 3, "tone": 0.3, "range": 0.6, "gain": 0.4},
-                "Near": {"density": 14, "cluster": 0.2, "pitch": 900, "spread": 2.6, "ring": 30, "tone": 0.95, "glide": 0.4, "range": 0.5, "gain": 0.3},
-                "Wash": {"cutoff": 2200, "gain": 0.12},
-            },
-        }),
-    );
-    sound(
-        bank,
-        g,
-        122,
-        4,
-        "Stream",
-        json!({
-            "gain": 0.767, "polyphony": 4, "dynamics": 0.6, "chorus": 0.5,
-            "set": {
-                "Far": {"density": 90, "cluster": 0.4, "pitch": 900, "spread": 3, "ring": 9, "tone": 0.9, "glide": 0.8, "gain": 0.3},
-                "Near": {"density": 45, "cluster": 0.45, "pitch": 420, "spread": 2.6, "ring": 26, "tone": 1, "glide": 1.1, "range": 0.6, "gain": 0.5},
-                "Wash": {"cutoff": 500, "gain": 0.12},
             },
         }),
     );

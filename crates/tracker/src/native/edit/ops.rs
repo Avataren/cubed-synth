@@ -130,6 +130,7 @@ fn default_label(name: &str, op: &Value) -> Option<&'static str> {
         "edit_lane" => "Edit automation",
         "clear_lane" => "Remove automation",
         "set_strip" => "Change mix",
+        "set_returns" => "Change shared effects",
         "set_output" => "Change output",
         "set_meter" => "Change meter",
         _ => "Edit",
@@ -344,7 +345,7 @@ impl NativeDoc {
     /// Clips and lanes (their fields are checked: one they do not know is an
     /// error): `edit_notes`, `set_clip`, `clear_clip`, `transform_notes`,
     /// `convert_track`, `edit_lane`, `clear_lane`. The mix: `set_strip`,
-    /// `set_output`, `set_meter`. How an instrument is played: `set_playing`.
+    /// `set_returns`, `set_output`, `set_meter`. How an instrument is played: `set_playing`.
     /// `set_ui` (`key`, `value`) stores a view's state in the song: no undo
     /// step, no revision.
     ///
@@ -619,6 +620,7 @@ impl NativeDoc {
             "edit_lane" => self.op_edit_lane(op),
             "clear_lane" => self.op_clear_lane(op),
             "set_strip" => self.op_set_strip(op),
+            "set_returns" => self.op_set_returns(op),
             "set_output" => self.op_set_output(op),
             "set_meter" => self.op_set_meter(op),
             "set_playing" => self.op_set_playing(op),

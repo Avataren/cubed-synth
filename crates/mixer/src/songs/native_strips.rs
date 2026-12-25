@@ -20,7 +20,7 @@
 //! ```
 
 use cubed_dsp::patch_edit::PatchDoc;
-use cubed_tracker::native::{NativeProgram, NativeSong, Target, MAX_TRACKS};
+use cubed_tracker::native::{NativeProgram, NativeSong, Returns, Target, MAX_TRACKS};
 
 use super::native_bank::{BLOCK, SLOTS};
 use crate::midi::sends::Send;
@@ -258,6 +258,7 @@ pub struct TrackStrips {
     ruled: Vec<[Lane; MACROS]>,
     keep: f32,
     sends: Option<Box<SongSends>>,
+    returns: Returns,
 }
 
 /// The reverb and the chorus the tracks of a song share. Building them allocates a few hundred
@@ -265,6 +266,8 @@ pub struct TrackStrips {
 pub struct SongSends {
     reverb: Send,
     chorus: Send,
+    /// What they are set to.
+    now: Returns,
 }
 
 impl SongSends {
@@ -272,7 +275,30 @@ impl SongSends {
         Ok(SongSends {
             reverb: Send::new(reverb, rate)?,
             chorus: Send::new(chorus, rate)?,
+            now: Returns::default(),
         })
+    }
+
+    /// Sets what a song says of them. What is as it was is left alone: a song that says nothing
+    /// has the effects of the bank as they are. Allocates nothing.
+    pub fn set(&mut self, to: &Returns) {
+        let was = std::mem::replace(&mut self.now, *to);
+        if to.reverb != was.reverb {
+            self.reverb.set_level(to.reverb);
+        }
+        if to.chorus != was.chorus {
+            self.chorus.set_level(to.chorus);
+        }
+        for (key, new, old) in [
+            ("style", to.style as f32, was.style as f32),
+            ("decay", to.decay, was.decay),
+            ("predelay", to.predelay, was.predelay),
+            ("high_cut", to.tone, was.tone),
+        ] {
+            if new != old {
+                self.reverb.set_param(key, new);
+            }
+        }
     }
 
     /// The two that MIDI files are played with.
@@ -298,12 +324,24 @@ impl TrackStrips {
             ruled: vec![ruled; MAX_TRACKS],
             keep: level_keep(rate),
             sends,
+            returns: Returns::default(),
         })
     }
 
     /// Puts in the effects the tracks send to and gives back those that were there.
     pub fn set_sends(&mut self, sends: Option<Box<SongSends>>) -> Option<Box<SongSends>> {
-        std::mem::replace(&mut self.sends, sends)
+        let old = std::mem::replace(&mut self.sends, sends);
+        self.set_returns(&self.returns.clone());
+        old
+    }
+
+    /// How the effects are set, those that are there and those that come. (What comes over a
+    /// wire may be no number, or far off.)
+    pub fn set_returns(&mut self, returns: &Returns) {
+        self.returns = returns.within_limits();
+        if let Some(sends) = &mut self.sends {
+            sends.set(&self.returns);
+        }
     }
 
     /// Where a track's strip goes from the frame it is written to: in 4 ms, or at once while

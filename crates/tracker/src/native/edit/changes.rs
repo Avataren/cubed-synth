@@ -7,7 +7,9 @@ use std::sync::Arc;
 use cubed_dsp::live::ParamEdit;
 use serde_json::{json, Value};
 
-use crate::native::{Lanes, LiveCell, Meter, NativeSong, NoteClip, Output, Strip, MAX_TRACKS};
+use crate::native::{
+    Lanes, LiveCell, Meter, NativeSong, NoteClip, Output, Returns, Strip, MAX_TRACKS,
+};
 
 /// How many changed cells a [`Changes`] lists.
 pub const MAX_CELLS: usize = 1024;
@@ -361,6 +363,8 @@ pub enum SongEdit {
         channel: u8,
         strip: Strip,
     },
+    /// The effects all tracks send to.
+    Returns(Returns),
     Output(Option<Output>),
     /// The song's meter.
     Meter(Meter),

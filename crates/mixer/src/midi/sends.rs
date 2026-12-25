@@ -18,6 +18,8 @@ use crate::insert::Insert;
 const SILENT_IN: f32 = 1e-7;
 /// So is output below this (-100 dB).
 const SILENT_OUT: f32 = 1e-5;
+/// How much of the way to another level a block goes.
+const GLIDE: f32 = 0.3;
 /// How long an effect may be silent and still have an echo to come.
 const LONGEST_GAP_SECONDS: f32 = 2.5;
 
@@ -143,7 +145,12 @@ impl SendSpec {
 /// A shared effect with its input. It sleeps while there is nothing in it.
 pub(crate) struct Send {
     effect: Box<dyn Insert>,
+    /// Its name, to find its parameters by.
+    name: String,
+    /// The level the bank gives it, the one it has now and the one it goes to.
+    base: f32,
     level: f32,
+    to: f32,
     /// What the channels sent this block; the effect works in place.
     pub(crate) left: [f32; BLOCK],
     pub(crate) right: [f32; BLOCK],
@@ -160,12 +167,34 @@ impl Send {
         let quiet_limit = (LONGEST_GAP_SECONDS * rate / BLOCK as f32) as u32;
         Ok(Send {
             effect,
+            name: spec.effect.clone(),
+            base: spec.level,
             level: spec.level,
+            to: spec.level,
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
             quiet: quiet_limit,
             quiet_limit,
         })
+    }
+
+    /// How loud it comes back, 1 being as the bank has it. It goes there within some 20 ms.
+    /// Allocates nothing.
+    pub(crate) fn set_level(&mut self, by: f32) {
+        self.to = self.base * by;
+        if self.is_silent() {
+            self.level = self.to;
+        }
+    }
+
+    /// Sets a parameter by its key; an effect without one of that name ignores it. Allocates
+    /// nothing.
+    pub(crate) fn set_param(&mut self, key: &str, value: f32) {
+        // (The first parameter switches the module on.)
+        let index = modules::spec_of(&self.name).and_then(|spec| spec.param_index(key));
+        if let Some(index) = index.filter(|i| *i > 0) {
+            self.effect.set_param(index - 1, value);
+        }
     }
 
     /// Whether anything is still in the effect.
@@ -184,7 +213,21 @@ impl Send {
         let back = peak(&self.left, &self.right);
         // A comparison that is false for a NaN as well.
         let sane = back <= 1e6;
-        if sane {
+        if sane && self.level != self.to {
+            let next = self.level + (self.to - self.level) * GLIDE;
+            let next = if (next - self.to).abs() < 1e-4 {
+                self.to
+            } else {
+                next
+            };
+            let step = (next - self.level) / BLOCK as f32;
+            for i in 0..BLOCK {
+                let level = self.level + step * (i + 1) as f32;
+                left[i] += self.left[i] * level;
+                right[i] += self.right[i] * level;
+            }
+            self.level = next;
+        } else if sane {
             for i in 0..BLOCK {
                 left[i] += self.left[i] * self.level;
                 right[i] += self.right[i] * self.level;

@@ -413,6 +413,7 @@ impl NativeDoc {
             });
         }
         if c.mix {
+            out.push(SongEdit::Returns(self.song.returns()));
             out.push(SongEdit::Output(self.song.output()));
             out.push(SongEdit::Meter(self.song.song_meter()));
         }

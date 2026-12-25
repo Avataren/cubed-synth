@@ -349,6 +349,12 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             "burst",
             &[("mode", 1.0), ("build", 0.5), ("time", 0.4)],
         )],
+        "nature" => (1..6)
+            .map(|model| {
+                let name = ["", "rain", "thunder", "wind", "sea", "brook"][model];
+                set(name, &[("model", model as f64)])
+            })
+            .collect(),
         "rotor" => vec![set(
             "geared",
             &[("gear", 0.7), ("start", 0.3), ("stop", 0.3)],

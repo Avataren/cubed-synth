@@ -70,5 +70,9 @@ name = "patch_render"
 harness = false
 
 [[example]]
+name = "game_sounds"
+required-features = ["native-host"]
+
+[[example]]
 name = "native_cost"
 required-features = ["native-host"]

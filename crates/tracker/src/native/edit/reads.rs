@@ -19,6 +19,7 @@ use super::lanes::{as_number, parts, Moved, Part};
 use super::NativeDoc;
 use crate::edit::json::Res;
 use crate::native::clip::Note;
+use crate::native::clip::RETURN_FIELDS;
 use crate::native::{Kit, NativeNote, Output, Playing, Strip, Target, SLOT_COUNT};
 
 /// The most values of a [`lane_curve`](NativeDoc::lane_curve).
@@ -692,7 +693,8 @@ impl NativeDoc {
     }
 
     /// The song's mix: every track's strip, the output stage and the meter: `{"tracks":
-    /// [{"volume", "pan", "reverb", "chorus"}], "output": null | {"level", "limiter"},
+    /// [{"volume", "pan", "reverb", "chorus"}], "returns": {"reverb", "chorus", "style",
+    /// "decay", "predelay", "tone"}, "output": null | {"level", "limiter"},
     /// "rows_per_beat", "rows_per_bar", "problem"?}`.
     pub fn mix(&self) -> Value {
         let strip = |s: Strip| {
@@ -703,9 +705,15 @@ impl NativeDoc {
                 "chorus": lane_number(s.chorus),
             })
         };
+        let back = self.song.returns();
+        let mut returns = json!({"style": back.style_name()});
+        for ((key, ..), value) in RETURN_FIELDS.iter().zip(back.numbers()) {
+            returns[*key] = lane_number(value);
+        }
         let meter = self.song.song_meter();
         let mut v = json!({
             "tracks": (0..self.tracks()).map(|t| strip(self.song.strip(t))).collect::<Vec<_>>(),
+            "returns": returns,
             "output": self.song.output().map(|o: Output| json!({
                 "level": lane_number(o.level),
                 "limiter": o.limiter,
