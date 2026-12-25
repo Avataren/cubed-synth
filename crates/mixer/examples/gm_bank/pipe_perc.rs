@@ -495,12 +495,12 @@ fn struck(bank: &mut Bank) {
     );
     more(bank, 117, 1, "Power Tom", &drums, 0.6, set);
 
-    // The six-sided drums of 1981: a pure tone that falls an octave, and a breath of noise.
+    // The six-sided drums of 1981: a pure tone that falls an octave behind a tick of noise.
     let (mut synth, hit) = stroke(
         "synth_drum",
         json!({"tone_type": "Two modes", "tone_ratio": 1.0, "tone_mix": 0.0, "tone_freq": 146.0,
-            "tone_decay": 0.62, "sweep": 13.5, "sweep_time": 0.085, "click": 0.1, "click_color": 3000.0,
-            "noise_level": 0.13, "noise_color": 1700.0, "noise_decay": 0.31, "drive": 0.27,
+            "tone_decay": 0.85, "sweep": 13.5, "sweep_time": 0.085, "click": 0.3, "click_color": 5000.0,
+            "noise_level": 0.3, "noise_color": 3800.0, "noise_decay": 0.06, "drive": 0.27,
             "keytrack": 0.5}),
     );
     felt(&mut synth, &hit, 13000.0, 0.2);

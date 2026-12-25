@@ -169,13 +169,13 @@ fn strung(name: &str, settings: Value) -> (Patch, Node) {
 
 fn timpani(bank: &mut Bank) {
     let set = skin(
-        "body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.4 position=0.76 decay=2.2
-        damping=0.3 bend=0.4 bend_time=0.08 hardness=0.5 slap=0.22 slap_color=500
-        slap_decay=0.45 click=0.05 click_color=1900 click_decay=0.018 wires=0 drive=0
-        variation=0.15 play=Damped damp_time=1.6 vel_tone=0.7",
+        "body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.45 position=0.76 decay=2.2
+        damping=0.3 bend=0.4 bend_time=0.08 hardness=0.68 slap=0.4 slap_color=700 slap_decay=0.7
+        click=0.08 click_color=1500 click_decay=0.05 wires=0 drive=0 variation=0.15
+        play=Damped damp_time=1.6 vel_tone=1",
     );
     let (mut p, drum) = skins("timpani");
-    // The small ones are heard better: a sixth of the level an octave.
+    // The small ones are heard better: an eighth of the level an octave.
     let key = p.add(
         "performance",
         "Key",
@@ -190,7 +190,7 @@ fn timpani(bank: &mut Bank) {
     );
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 47, "patch": patch, "gain": 0.965, "polyphony": 6,
+        json!({"program": 47, "patch": patch, "gain": 0.766, "polyphony": 6,
         "chorus": 0.0, "set": set}),
     );
 }

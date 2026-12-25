@@ -514,7 +514,9 @@ impl Core {
         self.tune = exp2(chance(0.012));
         self.tint = exp2(chance(0.25) - 1.3 * soft);
         let place = (set[POSITION] + chance(0.4)).abs();
-        let angle = 0.06 + chance(0.12);
+        // (A timpanist hits the same spot: the high modes have many lines to miss.)
+        let kettle = set[BODY] >= 0.5;
+        let angle = (0.06 + chance(0.12)) * if kettle { 0.35 } else { 1.0 };
         // From a felt mallet's 9 ms to the tip of a stick's quarter of one.
         let touch = |hardness: f32| 0.009 * exp2(-5.2 * hardness);
         let usual = touch(set[HARDNESS]) + 0.02 * set[BRUSH];
@@ -527,7 +529,7 @@ impl Core {
         let pitch = self.pitch(knobs, i);
 
         let build = Build {
-            kettle: set[BODY] >= 0.5,
+            kettle,
             other: set[OTHER],
             air: set[AIR],
             uneven: set[UNEVEN],
@@ -549,7 +551,7 @@ impl Core {
         self.heads
             .strike(build, hz, knobs.lane[1][i], level, usual, &blow);
         self.full = 1.6 * level.max(0.05);
-        self.fall = set[BEND] / 12.0 * exp2(1.5 * soft * -1.0) * force.min(1.0).sqrt();
+        self.fall = set[BEND] / 12.0 * exp2(-1.5 * soft) * force.min(1.0).sqrt();
         self.sweep = 0.02 * set[BRUSH];
         self.age = 0.0;
         self.slap = [force * slap, force * click];

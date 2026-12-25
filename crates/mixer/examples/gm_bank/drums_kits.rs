@@ -64,10 +64,10 @@ KICK skins
     damping=0.12 punch=0.75 bend=21 bend_time=0.017 hardness=0.24 slap=0.1 slap_color=1350
     slap_decay=0.05 click=0.58 click_color=3100 click_decay=0.022 wires=0 drive=0.3
     vel_tone=0.7
-35 KICK gain=0.852 reverb=0.25
+35 KICK gain=0.854 reverb=0.25
   Skins pitch=35 air=0.28 overtones=0.44 decay=0.58 bend=23 bend_time=0.023 click=0.15
     click_color=3400 click_decay=0.035
-36 KICK gain=0.901 reverb=0.25
+36 KICK gain=0.902 reverb=0.25
 37 one gain=0.272
   Drum tone_level=0.33 tone_type=Wood tone_freq=946 tone_mix=0.632 tone_decay=0.0845 sweep=0
     click=0.495 click_color=4460 noise_level=0.905 noise_color=1720 noise_decay=0.215
@@ -88,7 +88,7 @@ SNARE_2 skins
     damping=0.4 punch=0.85 bend=0.6 bend_time=0.012 hardness=0.63 slap=0.28 slap_color=1500
     slap_decay=0.025 click=0.62 click_color=5200 click_decay=0.01 wires=0.25 wires_color=3600
     wires_decay=0.5 loose=0.5 drive=0.15 vel_tone=0.85
-40 SNARE_2 gain=0.595
+40 SNARE_2 gain=0.594
 # 42, 44 and 46 cut each other off: that is the group GM gives these keys.
 HAT one
   Drum tone_level=0.275 tone_type=Bell tone_freq=331 tone_mix=0.61 tone_decay=0.4 sweep=0
@@ -300,14 +300,14 @@ TOM skins
     decay=1.6 damping=0.55 punch=0.1 bend=2 bend_time=0.02 hardness=0.55 slap=0.45
     slap_color=3000 slap_decay=0.12 click=0.1 click_color=2500 click_decay=0.006 wires=0
     drive=0.2 vel_tone=0.8
-41 TOM gain=0.479 note=38.8 pan=-0.3
+41 TOM gain=0.48 note=38.8 pan=-0.3
   Skins decay=2.3
 43 TOM gain=0.528 note=42.8 pan=-0.3
   Skins decay=2.0
-45 TOM gain=0.507 note=46.5
-47 TOM gain=0.517 note=49.3
+45 TOM gain=0.508 note=46.5
+47 TOM gain=0.516 note=49.3
   Skins decay=1.3
-48 TOM gain=0.454 note=51.9 pan=0.25
+48 TOM gain=0.455 note=51.9 pan=0.25
   Skins decay=1.1
 50 TOM gain=0.399 note=55.8 pan=0.25
   Skins decay=0.88
@@ -316,26 +316,26 @@ TOM skins
 /// The Standard kit in a room: the shells ring longer, and more of them goes to the
 /// reverb.
 const ROOM: &str = "
-35 KICK gain=0.818 reverb=0.4
+35 KICK gain=0.819 reverb=0.4
   Skins pitch=35 air=0.28 overtones=0.44 decay=0.65 bend=23 bend_time=0.023 click=0.15
     click_color=3400 click_decay=0.035
 36 KICK gain=1.05 reverb=0.4
   Skins decay=0.62
-38 SNARE gain=0.497 reverb=1.6
+38 SNARE gain=0.495 reverb=1.6
   Skins decay=1.15 wires_decay=0.78
-40 SNARE_2 gain=0.573 reverb=1.6
+40 SNARE_2 gain=0.574 reverb=1.6
   Skins decay=1.2 wires_decay=0.58
 41 TOM gain=0.621 note=36.4 pan=-0.3 reverb=1.6
   Skins decay=2.3 slap_decay=0.16
-43 TOM gain=0.549 note=40.5 pan=-0.3 reverb=1.6
+43 TOM gain=0.55 note=40.5 pan=-0.3 reverb=1.6
   Skins decay=2.1 slap_decay=0.16
 45 TOM gain=0.506 note=43.9 reverb=1.6
   Skins decay=1.9 slap_decay=0.16
-47 TOM gain=0.461 note=47.4 reverb=1.6
+47 TOM gain=0.46 note=47.4 reverb=1.6
   Skins decay=1.7 slap_decay=0.16
 48 TOM gain=0.421 note=51.3 pan=0.25 reverb=1.6
   Skins decay=1.5 slap_decay=0.16
-50 TOM gain=0.369 note=55.3 pan=0.25 reverb=1.6
+50 TOM gain=0.368 note=55.3 pan=0.25 reverb=1.6
   Skins decay=1.3 slap_decay=0.16
 ";
 
@@ -346,26 +346,26 @@ POWER_KICK skins
     damping=0.05 punch=0.45 bend=22 bend_time=0.019 hardness=0.38 slap=0.26 slap_color=2600
     slap_decay=0.13 click=0.1 click_color=4700 click_decay=0.01 wires=0
     drive=0.2 vel_tone=0.7
-35 POWER_KICK gain=0.523 reverb=0.25
+35 POWER_KICK gain=0.524 reverb=0.25
   Skins pitch=40 slap=0.18
-36 POWER_KICK gain=0.829 reverb=0.25
+36 POWER_KICK gain=0.83 reverb=0.25
 POWER_SNARE skins
   Skins pitch=174 other_head=1.6 air=0.9 uneven=0.6 overtones=0.48 position=0.45 decay=1.5
     damping=0.15 punch=0.1 bend=1 bend_time=0.012 hardness=0.95 slap=0.42 slap_color=3000
     slap_decay=0.035 click=0.35 click_color=5400 click_decay=0.045 wires=0.48 wires_color=3500
     wires_decay=1.35 loose=0.36 drive=0.12 vel_tone=0.85
 38 POWER_SNARE gain=0.711
-40 SNARE_2 gain=0.509
+40 SNARE_2 gain=0.506
   Skins decay=1.2 wires=0.32 wires_decay=0.7 slap=0.4 drive=0.2
-41 TOM gain=0.537 note=36.4 pan=-0.3
+41 TOM gain=0.538 note=36.4 pan=-0.3
   Skins decay=2.6 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
-43 TOM gain=0.537 note=40.5 pan=-0.3
+43 TOM gain=0.538 note=40.5 pan=-0.3
   Skins decay=2.4 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
-45 TOM gain=0.521 note=43.9
+45 TOM gain=0.522 note=43.9
   Skins decay=2.1 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
-47 TOM gain=0.449 note=47.4
+47 TOM gain=0.45 note=47.4
   Skins decay=1.9 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
-48 TOM gain=0.354 note=51.3 pan=0.25
+48 TOM gain=0.352 note=51.3 pan=0.25
   Skins decay=1.7 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
 50 TOM gain=0.303 note=55.3 pan=0.25
   Skins decay=1.5 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
@@ -378,40 +378,40 @@ ELECTRIC_KICK two
     sweep=22.2 sweep_time=0.0193 noise_level=0.0993 noise_color=117 noise_res=0
     noise_decay=0.0396 click=0 drive=0.0752 vel_tone=0.5 variation=0.12
   Top tone_level=0.273 tone_freq=49.8 tone_mix=0.325 tone_decay=0.113 sweep=6.81
-    sweep_time=0.01 noise_level=0.276 noise_color=1410 noise_res=0 noise_decay=0.25
+    sweep_time=0.01 noise_level=0.276 noise_color=1410 noise_res=0 noise_decay=0.12
     noise_tail=0.101 click=0.0566 click_color=5320 vel_tone=0.8 variation=0.12
   Air cutoff=20500
-35 ELECTRIC_KICK gain=0.493 reverb=0.25
-36 ELECTRIC_KICK gain=0.437 reverb=0.25
+35 ELECTRIC_KICK gain=0.412 reverb=0.25
+36 ELECTRIC_KICK gain=0.858 reverb=0.25
   Drum tone_freq=58.8 tone_decay=0.6
   Top click=0.0808
-38 skins gain=0.597
+38 skins gain=0.606
   Skins pitch=160 other_head=1.28 air=0.62 uneven=0.55 overtones=0.57 position=0.36 decay=0.57
     damping=0.65 punch=0.3 bend=4 bend_time=0.017 hardness=0.62 slap=0.06 slap_color=1500
     slap_decay=0.023 click=0.52 click_color=5000 click_decay=0.049 wires=0.13 wires_color=4400
     wires_decay=0.33 loose=0.3 drive=0.05 vel_tone=0.7
-40 skins gain=0.673
+40 skins gain=0.684
   Skins pitch=216 other_head=1.7 air=0.43 uneven=0.43 overtones=0.47 position=0.26 decay=1.15
     damping=0.88 punch=0.1 bend=1.8 bend_time=0.036 hardness=0.62 slap=0.07 slap_color=3900
     slap_decay=0.035 click=0.7 click_color=5000 click_decay=0.048 wires=0.5 wires_color=3300
     wires_decay=0.8 loose=0.55 drive=0.07 vel_tone=0.7
 ELECTRIC_TOM two
-  Drum tone_type=Two_modes tone_freq=97.9 tone_mix=0.144 tone_decay=3.44 sweep=13.5
-    sweep_time=0.12 noise_level=0.956 noise_color=4520 noise_res=0.05 noise_decay=0.459
-    click=0.268 drive=0.0117 tone_ratio=2.03 keytrack=1 noise_tail=0.803 vel_tone=0.45
-  Top tone_level=0 noise_level=0.384 noise_color=5950 noise_res=0 noise_decay=0.373
+  Drum tone_type=Two_modes tone_freq=97.9 tone_mix=0.144 tone_decay=1.7 sweep=13.5
+    sweep_time=0.12 noise_level=0.6 noise_color=4520 noise_res=0.05 noise_decay=0.05
+    click=0.268 drive=0.0117 tone_ratio=2.03 keytrack=1 noise_tail=0.1 vel_tone=0.45
+  Top tone_level=0 noise_level=0.384 noise_color=5950 noise_res=0 noise_decay=0.06
     click=0.481 click_color=2950 keytrack=1 vel_tone=0.465
   Air cutoff=7830
-41 ELECTRIC_TOM gain=0.332 note=54.2 pan=-0.3
-43 ELECTRIC_TOM gain=0.312 note=55.9 pan=-0.3
-45 ELECTRIC_TOM gain=0.296 note=57
-  Drum tone_decay=2.99
-47 ELECTRIC_TOM gain=0.281 note=58.8
-  Drum tone_decay=2.99
-48 ELECTRIC_TOM gain=0.278 note=62.6 pan=0.25
-  Drum tone_decay=2.54
-50 ELECTRIC_TOM gain=0.278 note=66.7 pan=0.25
-  Drum tone_decay=2.54
+41 ELECTRIC_TOM gain=0.408 note=54.2 pan=-0.3
+43 ELECTRIC_TOM gain=0.44 note=55.9 pan=-0.3
+45 ELECTRIC_TOM gain=0.516 note=57
+  Drum tone_decay=1.5
+47 ELECTRIC_TOM gain=0.465 note=58.8
+  Drum tone_decay=1.5
+48 ELECTRIC_TOM gain=0.443 note=62.6 pan=0.25
+  Drum tone_decay=1.3
+50 ELECTRIC_TOM gain=0.417 note=66.7 pan=0.25
+  Drum tone_decay=1.3
 # It grows for a second and ends at once.
 52 one gain=0.0748 name=Reverse_Cymbal
   Drum tone_level=0 click=0 metal_level=1 metal_freq=420 metal_color=6000 metal_decay=0.22
@@ -567,37 +567,36 @@ JAZZ_KICK skins
     damping=0.05 punch=0.5 bend=14 bend_time=0.018 hardness=0.26 slap=0.13 slap_color=1000
     slap_decay=0.09 click=0.1 click_color=3500 click_decay=0.01 wires=0
     drive=0.25 vel_tone=0.7
-35 JAZZ_KICK gain=0.613 reverb=0.4
+35 JAZZ_KICK gain=0.611 reverb=0.4
   Skins pitch=45 decay=0.85
-36 JAZZ_KICK gain=1.34 reverb=0.4
+36 JAZZ_KICK gain=1.33 reverb=0.4
 38 SNARE_2 gain=0.496
   Skins pitch=170 click=0.45 wires_decay=0.55
-40 SNARE gain=0.425
+40 SNARE gain=0.424
   Skins pitch=190 other_head=1.35 slap=0.3
 ";
 
 /// Brushes: the tap, the slap and the swirl on the snare's skin, with the Jazz kit's
 /// bass drums.
 const BRUSH: &str = "
-35 JAZZ_KICK gain=0.695 reverb=0.4
+35 JAZZ_KICK gain=0.693 reverb=0.4
   Skins pitch=45 decay=0.85
-36 JAZZ_KICK gain=1.34 reverb=0.4
-38 skins gain=0.063 name=Brush_Tap
+36 JAZZ_KICK gain=1.33 reverb=0.4
+38 skins gain=0.0628 name=Brush_Tap
   Skins brush=0.3 pitch=182 other_head=1.38 air=0.7 uneven=0.6 overtones=0.85 position=0.35
     decay=0.56 damping=0.7 punch=0.8 bend=0.7 bend_time=0.019 hardness=0.67 slap=0.4
     slap_color=2000 slap_decay=0.037 click=0.35 click_color=3400 click_decay=0.007 wires=0.28
     wires_color=2300 wires_decay=0.22 loose=0.3 drive=0.05 vel_tone=0.8
-39 two gain=0.173 name=Brush_Slap
-  Drum tone_freq=173 tone_mix=0.783 tone_decay=0.421 tone_level=0.979 sweep=0.725
-    sweep_time=0.0108 noise_level=0.855 noise_color=2460 noise_res=0 noise_decay=0.417
-    noise_tail=0.0923 rattle=0.234 click=0.893 click_color=4340 vel_tone=0.55 drive=0.0783
-  Top tone_level=0 noise_level=0.0702 noise_color=5400 noise_res=0.129 noise_decay=0.0116
-    click=0 vel_tone=0.55
-  Air cutoff=7760
-40 one gain=0.128 name=Brush_Swirl
-  Drum tone_level=0.128 tone_freq=171 tone_mix=0.5 tone_decay=0.0652 sweep=2 click=0
-    noise_level=0.8 noise_color=1000 noise_res=0.00219 noise_decay=0.572 attack=0.013
-    hold=0.0113 density=0.803 grain=3.66 vel_tone=0.65 noise_sweep=-1.59 noise_tail=0.297
+39 skins gain=0.174 name=Brush_Slap
+  Skins brush=0.15 pitch=178 other_head=1.45 air=0.5 uneven=0.7 overtones=0.7 position=0.3
+    decay=0.5 damping=0.5 punch=0.8 bend=1 bend_time=0.015 hardness=0.8 slap=0.55
+    slap_color=2300 slap_decay=0.05 click=0.75 click_color=5000 click_decay=0.03 wires=0.5
+    wires_color=4500 wires_decay=0.28 loose=0.3 drive=0.1 vel_tone=0.8
+# Wires drawn over the skin: it comes up slowly and has no blow in it.
+40 one gain=0.0853 name=Brush_Swirl
+  Drum tone_level=0 click=0 noise_level=1 noise_color=3300 noise_res=0 noise_decay=0.75
+    attack=0.075 hold=0.06 density=0.85 grain=2.4 noise_sweep=1.5 noise_tail=0.2 vel_tone=0.65
+    width=0.3
 ";
 
 /// The orchestra's percussion. The hi-hats have moved down to make room for the
@@ -613,35 +612,35 @@ CONCERT_DRUM skins
     damping=0.35 punch=0.3 bend=2.5 bend_time=0.03 hardness=0.3 slap=0.4 slap_color=480
     slap_decay=0.32 click=0.12 click_color=2000 click_decay=0.03 wires=0
     drive=0.15 vel_tone=0.7
-35 CONCERT_DRUM gain=0.375 name=Concert_Bass_Drum_2
+35 CONCERT_DRUM gain=0.374 name=Concert_Bass_Drum_2
   Skins pitch=41 decay=2.8
-36 CONCERT_DRUM gain=0.6 name=Concert_Bass_Drum_1
+36 CONCERT_DRUM gain=0.608 name=Concert_Bass_Drum_1
 CONCERT_SNARE skins
   Skins pitch=192 other_head=1.3 air=0.7 uneven=0.55 overtones=0.6 position=0.33 decay=0.6
     damping=0.35 punch=0.4 bend=1.2 bend_time=0.03 hardness=0.65 slap=0.2 slap_color=1400
     slap_decay=0.03 click=0.36 click_color=4800 click_decay=0.015 wires=0.27 wires_color=3500
     wires_decay=0.42 loose=0.55 drive=0.1 vel_tone=0.85
-38 CONCERT_SNARE gain=0.735 name=Concert_Snare
+38 CONCERT_SNARE gain=0.729 name=Concert_Snare
 39 CASTANETS gain=0.67 pan=-0.1 name=Castanets
-40 CONCERT_SNARE gain=0.788 name=Concert_Snare_2
+40 CONCERT_SNARE gain=0.78 name=Concert_Snare_2
 TIMPANI skins
-  Skins body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.4 position=0.76 decay=2.2
-    damping=0.3 bend=0.4 bend_time=0.08 hardness=0.5 slap=0.22 slap_color=500 slap_decay=0.45
-    click=0.05 click_color=1900 click_decay=0.018 wires=0 drive=0 variation=0.15
-    vel_tone=0.7
-41 TIMPANI gain=0.527 note=41 group=0 name=Timpani_F
-42 TIMPANI gain=0.554 note=42 group=0 name=Timpani_F_sharp
-43 TIMPANI gain=0.543 note=43 group=0 name=Timpani_G
-44 TIMPANI gain=0.526 note=44 group=0 name=Timpani_G_sharp
-45 TIMPANI gain=0.495 note=45 group=0 name=Timpani_A
-46 TIMPANI gain=0.531 note=46 group=0 name=Timpani_A_sharp
-47 TIMPANI gain=0.465 note=47 group=0 name=Timpani_B
-48 TIMPANI gain=0.444 note=48 group=0 name=Timpani_C
-49 TIMPANI gain=0.42 note=49 group=0 name=Timpani_C_sharp
-50 TIMPANI gain=0.416 note=50 group=0 name=Timpani_D
-51 TIMPANI gain=0.414 note=51 group=0 name=Timpani_D_sharp
-52 TIMPANI gain=0.394 note=52 group=0 name=Timpani_E
-53 TIMPANI gain=0.408 note=53 group=0 name=Timpani_F
+  Skins body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.45 position=0.76 decay=2.2
+    damping=0.3 bend=0.4 bend_time=0.08 hardness=0.68 slap=0.4 slap_color=700 slap_decay=0.7
+    click=0.08 click_color=1500 click_decay=0.05 wires=0 drive=0 variation=0.15
+    vel_tone=1
+41 TIMPANI gain=0.419 note=41 group=0 name=Timpani_F
+42 TIMPANI gain=0.447 note=42 group=0 name=Timpani_F_sharp
+43 TIMPANI gain=0.457 note=43 group=0 name=Timpani_G
+44 TIMPANI gain=0.431 note=44 group=0 name=Timpani_G_sharp
+45 TIMPANI gain=0.441 note=45 group=0 name=Timpani_A
+46 TIMPANI gain=0.4 note=46 group=0 name=Timpani_A_sharp
+47 TIMPANI gain=0.423 note=47 group=0 name=Timpani_B
+48 TIMPANI gain=0.382 note=48 group=0 name=Timpani_C
+49 TIMPANI gain=0.337 note=49 group=0 name=Timpani_C_sharp
+50 TIMPANI gain=0.349 note=50 group=0 name=Timpani_D
+51 TIMPANI gain=0.346 note=51 group=0 name=Timpani_D_sharp
+52 TIMPANI gain=0.346 note=52 group=0 name=Timpani_E
+53 TIMPANI gain=0.332 note=53 group=0 name=Timpani_F
 57 one gain=0.342 reverb=1.2 name=Concert_Cymbal_2
   Drum tone_level=0 metal_level=1 metal_freq=482 metal_color=7350 metal_decay=4.15
     metal_damp=0.375 metal_bloom=0.795 metal_sizzle=0.926 hold=0.08 click=0.328
