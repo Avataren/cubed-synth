@@ -266,11 +266,11 @@ fn necks(bank: &mut Bank) {
     // coin buzzes on the wire.
     let settings = json!({"exciter": "Hammer", "body_type": "Gourd", "body_size": 0.8,
         "hardness": 0.95, "position": 0.22, "damping": 0.12, "decay": 4.0, "decay_key": 0.2,
-        "load": 0.6, "knock": 1.2, "body": 0.95, "noise": 0.5, "angle": 0.9, "stiffness": 0.5,
+        "load": 0.6, "knock": 0.9, "body": 0.95, "noise": 0.5, "angle": 0.9, "stiffness": 0.5,
         "release": 0.6, "tension": 0.25, "buzz": 0.7, "gap": 0.04, "buzz_at": 0.06,
         "width": 0.1});
     let (p, _) = strung("plucked_berimbau", settings);
-    let hand = json!({"gain": 3.8, "polyphony": 4, "vibrato": {"wheel": 0.8}});
+    let hand = json!({"gain": 3.0, "polyphony": 4, "vibrato": {"wheel": 0.8}});
     more(bank, 105, 64, "Berimbau", p, hand);
 }
 

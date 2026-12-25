@@ -1231,7 +1231,7 @@ one MIDI port has sixteen channels here: what plays on a second port moves to ch
 
 ### The bank of the crate
 
-`MidiBank::general_midi()` has all 128 programs, 88 variations (those of GS and GM2, and lutes, harps and zithers that these do not know) and 164 drums in nine kits (Standard, Room, Power, Electronic,
+`MidiBank::general_midi()` has all 128 programs, 88 variations (those of GS and GM2, and lutes, harps and zithers that these do not know) and 166 drums in nine kits (Standard, Room, Power, Electronic,
 Analog, Dance, Jazz, Brush, Orchestra), all synthesised: there is not a sample in it.
 It is written by a program, one module for each group of instruments (`crates/mixer/examples/gm_bank/`), and a test holds the file to it: change
 the source and run
