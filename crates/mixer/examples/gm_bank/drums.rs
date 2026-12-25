@@ -24,8 +24,6 @@ const OPEN: f32 = 0.2;
 /// The filter again, by how hard the drum is struck: open at the hardest, an octave
 /// down for a soft stroke.
 const HARD: f32 = 0.16;
-/// And how far it tilts a struck body.
-const TILT: f32 = 0.4;
 /// And how much harder the stick gets.
 const TOUCH: f32 = 0.3;
 /// How far a hand can move the pitch of a slide, in semitones.
@@ -118,21 +116,6 @@ fn slide() -> Patch {
     p
 }
 
-/// The timpani: the modes of a skin over a kettle, and the felt of the stick.
-fn kettle() -> Patch {
-    let mut p = Patch::new("drum_kettle");
-    let bell = p.add(
-        "modal",
-        "Bell",
-        json!({"model": "Timpani", "vel_level": 0.0}),
-    );
-    p.knob(knob::BRIGHTNESS, &bell, PortId::ParamMod4, By::Add, TILT);
-    p.out(&bell, 1.0);
-    let stick = struck(&mut p, "Stick");
-    p.out(&stick, 1.0);
-    p
-}
-
 /// A drum as the text of its kit has it.
 #[derive(Clone)]
 struct Drum {
@@ -196,10 +179,9 @@ impl Drum {
 /// hardest stroke, is taken off.
 fn setting(node: &str, key: &str, text: &str) -> Value {
     let kind = match node {
-        "Drum" | "Top" | "Stick" => "percussion",
+        "Drum" | "Top" => "percussion",
         "Air" => "zdf_filter",
         "Bend" => "stages",
-        "Bell" => "modal",
         "Skins" => "drum",
         _ => panic!("no drum has a node {node}"),
     };
@@ -220,7 +202,6 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
         "slap_color" | "click_color" | "wires_color" if kind == "drum" => value / half(BRIGHT),
         "hardness" if kind == "drum" => value - 0.5 * TOUCH as f64,
         "cutoff" => value / half(OPEN + 2.0 * HARD),
-        "brightness" => value - 0.5 * TILT as f64,
         _ => value,
     };
     if rest.fract() == 0.0 {
@@ -237,7 +218,6 @@ pub fn add(bank: &mut Bank) {
         two(),
         skins("drum_skins").0,
         slide(),
-        kettle(),
     ] {
         bank.patch(patch);
     }

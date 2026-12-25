@@ -421,27 +421,27 @@ ELECTRIC_TOM two
 /// The TR-808: sines, six squares for metal, and hardly an answer to the velocity.
 const ANALOG: &str = "
 ANALOG_KICK one
-  Drum tone_type=Two_modes tone_freq=47.1 tone_mix=0.399 tone_ratio=2.43 tone_decay=0.45
-    sweep=20 sweep_time=0.0123 click=0.127 click_color=600 drive=0.383 vel_tone=0.27
+  Drum tone_type=Two_modes tone_freq=47.1 tone_mix=0.15 tone_ratio=2.43 tone_decay=0.45
+    sweep=20 sweep_time=0.0123 click=0.2 click_color=1800 drive=0.3 vel_tone=0.27
     hold=0.0135
-35 ANALOG_KICK gain=0.823 reverb=0.2
+35 ANALOG_KICK gain=0.488 reverb=0.2
 # The bass drum rings on; the first is the short one.
-36 ANALOG_KICK gain=0.886 reverb=0.2
+36 ANALOG_KICK gain=0.959 reverb=0.2
   Drum tone_freq=50.1 tone_decay=0.75
 37 one gain=0.868 reverb=0.6
   Drum tone_type=Two_modes tone_ratio=3.66 tone_mix=0.9 tone_freq=455 tone_decay=0.04
     sweep=0 click=0.6 click_color=3000 drive=0.45 vel_tone=0.15 variation=0.05 width=0.1
-38 one gain=0.376
-  Drum tone_type=Two_modes sweep=2.44 tone_freq=156 tone_ratio=1.78 tone_mix=0.551
+38 one gain=0.218
+  Drum tone_type=Two_modes sweep=2.44 tone_freq=236 tone_ratio=1.98 tone_mix=0.4
     tone_decay=0.127 click=0.304 noise_level=0.986 noise_filter=High_pass noise_color=1170
-    noise_decay=0.211 vel_tone=0.15 sweep_time=0.00443 click_color=1850 noise_res=0.175
+    noise_decay=0.17 vel_tone=0.15 sweep_time=0.00443 click_color=1850 noise_res=0.175
     noise_tail=0.0158 drive=0.0398
 39 one gain=0.445
   Drum tone_level=0 click=0.045 noise_level=1 noise_color=1920 noise_res=0.223
     noise_decay=0.132 noise_tail=0.991 strikes=4 strike_gap=8.21 variation=0.1 width=0.5
     vel_tone=0.15 strike_swell=0.146 noise_sweep=-6.78 drive=0.375
-40 one gain=0.377
-  Drum tone_type=Two_modes sweep=4.13 tone_freq=178 tone_ratio=1.8 tone_mix=0.471
+40 one gain=0.26
+  Drum tone_type=Two_modes sweep=4.13 tone_freq=202 tone_ratio=1.8 tone_mix=0.471
     tone_decay=0.102 click=0.254 noise_level=0.894 noise_filter=High_pass noise_color=1490
     noise_decay=0.196 vel_tone=0.18 sweep_time=0.00704 click_color=3740 noise_res=0.293
     noise_tail=0.0319 drive=0.0152
@@ -582,18 +582,18 @@ const BRUSH: &str = "
 35 JAZZ_KICK gain=0.693 reverb=0.4
   Skins pitch=45 decay=0.85
 36 JAZZ_KICK gain=1.33 reverb=0.4
-38 skins gain=0.0628 name=Brush_Tap
-  Skins brush=0.3 pitch=182 other_head=1.38 air=0.7 uneven=0.6 overtones=0.85 position=0.35
-    decay=0.56 damping=0.7 punch=0.8 bend=0.7 bend_time=0.019 hardness=0.67 slap=0.4
-    slap_color=2000 slap_decay=0.037 click=0.35 click_color=3400 click_decay=0.007 wires=0.28
-    wires_color=2300 wires_decay=0.22 loose=0.3 drive=0.05 vel_tone=0.8
+38 skins gain=0.0577 name=Brush_Tap
+  Skins brush=0.3 pitch=205 other_head=1.38 air=0.7 uneven=0.6 overtones=0.4 position=0.35
+    decay=0.4 damping=0.7 punch=0.8 bend=0.7 bend_time=0.019 hardness=0.67 slap=0.75
+    slap_color=2600 slap_decay=0.045 click=0.8 click_color=4500 click_decay=0.02 wires=0.5
+    wires_color=4000 wires_decay=0.2 loose=0.3 drive=0.05 vel_tone=0.8
 39 skins gain=0.174 name=Brush_Slap
   Skins brush=0.15 pitch=178 other_head=1.45 air=0.5 uneven=0.7 overtones=0.7 position=0.3
     decay=0.5 damping=0.5 punch=0.8 bend=1 bend_time=0.015 hardness=0.8 slap=0.55
     slap_color=2300 slap_decay=0.05 click=0.75 click_color=5000 click_decay=0.03 wires=0.5
     wires_color=4500 wires_decay=0.28 loose=0.3 drive=0.1 vel_tone=0.8
 # Wires drawn over the skin: it comes up slowly and has no blow in it.
-40 one gain=0.0853 name=Brush_Swirl
+40 one gain=0.0869 name=Brush_Swirl
   Drum tone_level=0 click=0 noise_level=1 noise_color=3300 noise_res=0 noise_decay=0.75
     attack=0.075 hold=0.06 density=0.85 grain=2.4 noise_sweep=1.5 noise_tail=0.2 vel_tone=0.65
     width=0.3
@@ -633,8 +633,8 @@ TIMPANI skins
 43 TIMPANI gain=0.457 note=43 group=0 name=Timpani_G
 44 TIMPANI gain=0.431 note=44 group=0 name=Timpani_G_sharp
 45 TIMPANI gain=0.441 note=45 group=0 name=Timpani_A
-46 TIMPANI gain=0.4 note=46 group=0 name=Timpani_A_sharp
-47 TIMPANI gain=0.423 note=47 group=0 name=Timpani_B
+46 TIMPANI gain=0.399 note=46 group=0 name=Timpani_A_sharp
+47 TIMPANI gain=0.424 note=47 group=0 name=Timpani_B
 48 TIMPANI gain=0.382 note=48 group=0 name=Timpani_C
 49 TIMPANI gain=0.337 note=49 group=0 name=Timpani_C_sharp
 50 TIMPANI gain=0.349 note=50 group=0 name=Timpani_D
