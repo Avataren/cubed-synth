@@ -110,8 +110,8 @@ pub fn add(bank: &mut Bank) {
         json!({
             "body": "Tongue", "strike": "Finger that plucks", "joined": "Wooden box",
             "joint": 0.4, "joined_follow": 0.0, "joined_decay": 0.4, "balance": 0.47,
-            "place": 0.23, "hardness": 0.95, "noise": 0.4, "brightness": 0.66, "decay": 0.7,
-            "damping": 0.55,
+            "place": 0.27, "hardness": 0.95, "noise": 0.2, "brightness": 0.66, "decay": 0.7,
+            "damping": 0.6,
         }),
         json!({}),
     ));
