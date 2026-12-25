@@ -1,16 +1,15 @@
-//! Sound effects that are one voice and its gesture: squeaks, birds, sirens, throats.
+//! Sound effects that are one voice and its gesture: squeaks, telephones, sirens, rays.
 
 use cubed_dsp::PortId::*;
 use serde_json::json;
 
-use super::super::patch::{knob, By, Patch};
+use super::super::patch::{By, Patch};
 use super::super::Bank;
 use super::filter_knobs;
-use super::sounds::{small_keys, sound, stages, with, OUT};
+use super::sounds::{small_keys, sound, stages, with};
 
 pub fn add(bank: &mut Bank) {
     gestures(bank);
-    voices(bank);
 }
 
 /// A voice that is all movement: one row of stages for its pitch, one for its level.
@@ -108,62 +107,6 @@ fn gestures(bank: &mut Bank) {
                 "Level": with(push, json!({"sustain": 0})),
                 "Air": {"a_amount": 1},
                 "Luck": {"depth": 0.2, "rate": 12},
-            },
-        }),
-    );
-    // Two chirps, an arch and a rest, again and again; no two the same.
-    let beat = [0.012, 0.05, 0.12, 0.08, 0.1, 0.05, 0.05, 0.5];
-    let notes = [0.3, 0.75, 0.0, 0.8, 0.35, 0.9, 0.1, 0.3];
-    let loud = [0.8, 0.0, 0.0, 1.0, 0.6, 0.8, 0.0, 0.0];
-    let row = |levels: [f64; 8], curve: f64| {
-        let all: Vec<_> = (0..8).map(|i| (levels[i], beat[i], curve)).collect();
-        with(
-            stages(&all),
-            json!({"loop": true, "loop_start": 1, "loop_end": 8}),
-        )
-    };
-    sound(
-        bank,
-        g,
-        123,
-        0,
-        "",
-        json!({
-            "gain": 0.653, "reverb": 1.3, "chorus": 0.5,
-            "set": {
-                "Voice": {"detune_oct": 3, "detune_semi": 3, "saw": 0, "triangle": 1, "fm": 0.005},
-                "Tone": {"cutoff": 6000},
-                "Pitch": with(row(notes, 1.0), json!({"gain": 0.25})),
-                "Level": row(loud, 1.5),
-                "Air": {"a_amount": 0.01},
-                "Luck": {"depth": 0.3, "rate": 5},
-            },
-        }),
-    );
-    // Another bird: a trill, and a call that falls.
-    let beat = [0.04, 0.035, 0.035, 0.035, 0.035, 0.035, 0.16, 0.6];
-    let row = |levels: [f64; 8], curve: f64| {
-        let all: Vec<_> = (0..8).map(|i| (levels[i], beat[i], curve)).collect();
-        with(
-            stages(&all),
-            json!({"loop": true, "loop_start": 1, "loop_end": 8}),
-        )
-    };
-    sound(
-        bank,
-        g,
-        123,
-        3,
-        "Bird 2",
-        json!({
-            "gain": 0.668, "reverb": 1.3, "chorus": 0.5,
-            "set": {
-                "Voice": {"detune_oct": 3, "detune_semi": 3, "saw": 0, "triangle": 1},
-                "Tone": {"cutoff": 6000},
-                "Pitch": with(row([0.8, 0.1, 0.8, 0.1, 0.8, 0.9, -0.3, 0.8], 0.0), json!({"gain": 0.2})),
-                "Level": row([1.0, 0.3, 1.0, 0.3, 1.0, 0.8, 0.0, 0.0], 0.0),
-                "Air": {"a_amount": 0.01},
-                "Luck": {"depth": 0.2, "rate": 3},
             },
         }),
     );
@@ -350,152 +293,6 @@ fn gestures_of_machines(bank: &mut Bank, g: &str) {
                 "Tone": {"cutoff": 900, "resonance": 0.2},
                 "Pitch": with(ray, json!({"sustain": 0, "gain": 1})),
                 "Level": with(burn, json!({"sustain": 0})),
-            },
-        }),
-    );
-}
-
-/// A throat: a gesture for the pitch, one for the breath behind it, and a mouth.
-fn voice() -> Patch {
-    let mut p = Patch::new("fx_voice");
-    let cords = p.add(
-        "va_oscillator",
-        "Cords",
-        json!({"velocity": 0, "drift": 0.4, "phase_reset": true, "fm": 0.03, "gain": 0.7}),
-    );
-    let pitch = p.add("stages", "Pitch", json!({"gain": 0.25}));
-    p.wire(&pitch, &cords, DetuneMod, By::Add, 48.0);
-    let luck = small_keys(
-        &mut p,
-        "Luck",
-        json!({"shape": "Random curve", "rate": 6, "depth": 0.1}),
-    );
-    p.wire(&luck, &cords, DetuneMod, By::Add, 12.0);
-    p.connect((&luck, AudioOutput1), (&cords, DetuneMod), By::Add, 1.5, 0);
-    // A smaller head for a higher voice, or its partials would run through the vowel.
-    let mouth = p.add(
-        "formant",
-        "Mouth",
-        json!({"model": "Vowel", "resonance": 1.5, "width": 0.4}),
-    );
-    p.connect(
-        (&luck, AudioOutput2),
-        (&mouth, ParamMod2),
-        By::Add,
-        1.0 / 6.0,
-        0,
-    );
-    let noise = p.add(
-        "noise",
-        "Noise",
-        json!({"is_enabled": true, "noiseType": "White", "gain": 1}),
-    );
-    p.wire(&noise, &cords, AudioInput0, By::Add, 1.0);
-    let breath = p.add("combine", "Breath", json!({"a_amount": 0.2}));
-    p.wire(&noise, &breath, AudioInput0, By::Add, 1.0);
-    // The breath makes most of the highs, and a soft voice has less of it.
-    let velocity = p.velocity();
-    p.wire(&velocity, &breath, AudioInput0, By::Times, 1.0);
-    p.mono(&cords, &mouth, 1.0);
-    p.mono(&breath, &mouth, 1.0);
-    let word = p.add("stages", "Word", json!({}));
-    p.wire(&word, &mouth, ParamMod1, By::Add, 1.0);
-    p.out(&mouth, 1.0);
-    // The cords need more push than the breath does: they start later and stop first.
-    let level = p.add("stages", "Level", json!({}));
-    let mixer = p.mixer();
-    p.wire(&level, &mixer, GainMod, By::Times, 1.0);
-    p.wire(&level, &cords, GainMod, By::Times, 1.0);
-    // And opens its mouth less.
-    p.connect((&velocity, OUT), (&mouth, ParamMod2), By::Add, -0.15, 1);
-    p.knob(knob::BRIGHTNESS, &mouth, ParamMod2, By::Add, 0.1);
-    p
-}
-
-fn voices(bank: &mut Bank) {
-    let v = &bank.patch(voice());
-    // Two barks: the jaw opens and shuts.
-    let bark = |levels: [f64; 5]| {
-        let times = [0.03, 0.05, 0.1, 0.24, 0.03];
-        let all: Vec<_> = (0..5).map(|i| (levels[i], times[i], 0.5)).collect();
-        with(
-            stages(&all),
-            json!({"sustain": 0, "loop": true, "loop_start": 1, "loop_end": 4}),
-        )
-    };
-    sound(
-        bank,
-        v,
-        123,
-        1,
-        "Dog",
-        json!({
-            "gain": 0.684, "chorus": 0.5,
-            "set": {
-                "Cords": {"detune_oct": 0, "saw": 1, "fm": 0.12},
-                "Breath": {"a_amount": 0.35},
-                "Mouth": {"vowel": 2.4, "voice": 0.2, "resonance": 1.3},
-                "Pitch": with(bark([0.3, 0.9, -0.4, 0.0, 0.0]), json!({"gain": 0.25})),
-                "Word": with(bark([0.0, -0.8, 1.0, 0.0, 0.0]), json!({"gain": 0.3})),
-                "Level": bark([0.7, 1.0, 0.0, 0.0, 0.0]),
-            },
-        }),
-    );
-    // Ha ha ha ha: each one falls, and the row of them too; then for breath.
-    let ha = |high: [f64; 4], low: [f64; 4], curve: f64| {
-        let rest = [0.13, 0.13, 0.13, 0.5];
-        let all = (0..8).map(|i| match i % 2 {
-            0 => (high[i / 2], 0.06, 0.0),
-            _ => (low[i / 2], rest[i / 2], curve),
-        });
-        let all: Vec<_> = all.collect();
-        with(
-            stages(&all),
-            json!({"loop": true, "loop_start": 1, "loop_end": 8}),
-        )
-    };
-    sound(
-        bank,
-        v,
-        126,
-        1,
-        "Laughing",
-        json!({
-            "gain": 0.66, "chorus": 0.5,
-            "set": {
-                "Cords": {"detune_oct": 0, "saw": 1, "fm": 0.04},
-                "Breath": {"a_amount": 0.3},
-                "Mouth": {"vowel": 1.9, "voice": 0.5, "resonance": 1.4},
-                "Pitch": with(ha([0.6, 0.5, 0.25, 0.0], [0.1, 0.0, -0.3, -0.6], 1.0), json!({"gain": 0.2})),
-                "Word": {"gain": 0},
-                "Level": ha([1.0, 0.95, 0.8, 0.65], [0.0; 4], 2.5),
-                "Luck": {"depth": 0.2, "rate": 3},
-            },
-        }),
-    );
-    let cry = stages(&[
-        (0.0, 0.001, 0.0),
-        (0.9, 0.25, 2.0),
-        (1.0, 0.5, 0.0),
-        (0.2, 0.7, -1.0),
-    ]);
-    let cry_level = stages(&[(1.0, 0.06, 0.0), (0.9, 0.9, 0.0), (0.0, 0.5, 0.0)]);
-    sound(
-        bank,
-        v,
-        126,
-        2,
-        "Screaming",
-        json!({
-            "gain": 0.861, "chorus": 0.5,
-            "set": {
-                "Cords": {"detune_oct": 1, "detune_semi": 4, "saw": 1, "fm": 0.1},
-                "Breath": {"a_amount": 0.15},
-                "Mouth": {"vowel": 1.7, "voice": 1, "resonance": 1.3},
-                "Pitch": with(cry, json!({"sustain": 0, "gain": 0.2})),
-                "Word": {"gain": 0},
-                "Level": with(cry_level, json!({"sustain": 0})),
-                "Luck": {"depth": 0.12, "rate": 11},
             },
         }),
     );

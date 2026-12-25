@@ -330,12 +330,12 @@ gate, pitch and velocity, `set_macro_value`, and `process_with_frame_instrument`
 | `lion_roar` | Size, Rage, Distance | one-shot | 0.4 |
 | `bear_growl` | Size, Rage | held | 0.4 |
 | `horse_neigh` | Size, Fear | one-shot | 0.4 |
-| `frog_croak` | Size, Wetness | one-shot | 0.2 |
-| `snake_hiss` | Size, Anger | held | 0.8 |
-| `rat_squeak` | Size, Fear | one-shot | 0.6 |
+| `frog_croak` | Size, Wetness | one-shot | 0.1 |
+| `snake_hiss` | Size, Anger | held | 0.5 |
+| `rat_squeak` | Size, Fear | one-shot | 0.4 |
 | `whale_song` | Size, Sorrow to joy, Distance | one-shot | 1.0 |
-| `crow_caw` | Size, Hoarseness, Distance | one-shot | 0.7 |
-| `songbird` | Size, Calm to lively, Distance | held | 0.8 |
+| `crow_caw` | Size, Hoarseness, Distance | one-shot | 0.5 |
+| `songbird` | Size, Calm to lively, Distance | held | 0.5 |
 | `owl_hoot` | Size, Tremble, Distance | one-shot | 0.5 |
 | `seagulls` | Size, Quarrel, Distance | held | 0.9 |
 | `ogre_grunt` | Size, Effort, Pain | one-shot | 0.4 |

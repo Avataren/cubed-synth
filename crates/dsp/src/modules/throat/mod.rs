@@ -85,6 +85,8 @@ const LOUD: f32 = 1.2;
 struct Settings {
     bird: bool,
     track: f32,
+    /// Octaves the note is tuned by: a throat has its size at middle C whatever that sounds.
+    tuned: f32,
     close: f32,
     growl: f32,
     flutter: f32,
@@ -195,6 +197,7 @@ impl VoiceModule for Throat {
             settings: Settings {
                 bird: false,
                 track: 0.0,
+                tuned: 0.0,
                 close: 0.5,
                 growl: 0.0,
                 flutter: 0.0,
@@ -288,7 +291,10 @@ impl VoiceModule for Throat {
             MOOD => self.mood.set(value),
             WHOLE => manner.whole = value >= 0.5,
             CLICKS => settings.clicks = value,
-            TUNE => self.pitch.tune(value),
+            TUNE => {
+                self.pitch.tune(value);
+                settings.tuned = value / 12.0;
+            }
             GAIN => self.gain.set(value),
             _ => {}
         }
@@ -384,7 +390,8 @@ impl Throat {
 
     /// The throat's length at a frame, in cm.
     fn length(&self, at: usize) -> f32 {
-        let up = (self.pitch.at(at).max(1.0) * (1.0 / 261.63)).log2() * self.settings.track;
+        let note = (self.pitch.at(at).max(1.0) * (1.0 / 261.63)).log2() - self.settings.tuned;
+        let up = note * self.settings.track;
         (self.size.at(at) * exp2(-up)).max(1.5).min(1_000.0)
     }
 

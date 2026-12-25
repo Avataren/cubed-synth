@@ -1,5 +1,7 @@
 //! From where jaw, tongue and lips are to how wide the tube is from the folds to the lips.
 
+use std::f32::consts::{FRAC_1_PI, LOG2_E};
+
 use super::super::kit::exp2;
 use super::tube::{Shape, PIECES};
 
@@ -42,7 +44,7 @@ impl Mouth {
             let x = (i as f32 + 0.5) / n as f32;
             let above = ((x - 0.12) * 12.0 + 0.5).max(0.0).min(1.0);
             let far = (x - hump) * (1.0 / 0.25);
-            let hill = exp2(-1.4427 * far * far);
+            let hill = exp2(-LOG2_E * far * far);
             // What the tongue takes in one place it leaves in the other.
             let mut wide =
                 1.75 * (1.0 - 0.87 * self.arch * hill) * (1.0 + 0.42 * self.arch * (1.0 - hill));
@@ -66,7 +68,7 @@ impl Mouth {
     pub fn shape(&self, n: usize, steps: usize, wind: f32) -> Shape {
         let areas = self.areas(n);
         // The lips let out what is short against their width: in a throat of 17 cm.
-        let wide = (areas[n - 1] * (1.0 / 3.1416)).sqrt();
+        let wide = (areas[n - 1] * FRAC_1_PI).sqrt();
         let corner = SOUND / (0.75 * wide);
         let clock = SOUND / 17.0 * steps as f32;
         let turn = corner / clock;
