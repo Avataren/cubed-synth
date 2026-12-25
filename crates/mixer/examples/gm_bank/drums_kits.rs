@@ -18,45 +18,6 @@ pub const KITS: &[(u8, &str, &str)] = &[
 /// floor toms on the left. Three pairs of toms are three engines, the larger ones
 /// ringing longer.
 const STANDARD: &str = "
-27 one gain=0.262
-  Drum tone_type=Two_modes tone_ratio=3 tone_mix=1 tone_freq=90 tone_decay=0.0807 sweep=60
-    sweep_time=0.00602 click=0.659 click_color=832 noise_level=0.496 noise_color=4000
-    noise_decay=0.005 vel_tone=0.2 hold=0.00718 drive=0.124
-28 one gain=0.585
-  Drum tone_level=0.0933 click=0.737 click_color=1000 noise_level=1 noise_color=4190
-    noise_res=0.122 noise_sweep=-5.5 noise_decay=0.482 hold=0.02 strikes=2 strike_gap=8.55
-    strike_swell=0.162 noise_tail=0.0378 strike_rush=0.669 vel_tone=0.55 drive=0.12
-    tone_freq=84.6 tone_decay=0.397 tone_mix=0.726
-# The hand moves the record on and back within the length of a stroke.
-29 slide gain=0.328
-  Drum tone_type=Two_modes tone_ratio=2 tone_mix=0.499 tone_freq=79.3 sweep=0 click=0
-    tone_decay=0.0133 tone_level=0.971 noise_level=0.351 noise_color=316 noise_res=0.179
-    noise_decay=0.0648 attack=0.00275 hold=0.0677 drive=0.465 vel_tone=0.55
-  Bend count=2 level1=-0.517 time1=0.108 curve1=-2 level2=-0.73 time2=0.0244 curve2=-3
-30 slide gain=0.408
-  Drum tone_type=Two_modes tone_ratio=2 tone_mix=0.0803 tone_freq=60 sweep=0 click=0
-    tone_decay=0.0219 tone_level=0.863 noise_level=0.245 noise_color=640 noise_res=0.32
-    noise_decay=0.0931 attack=0.00557 hold=0.0629 drive=0.0528 vel_tone=0.55
-  Bend count=2 level1=0.321 time1=0.0262 curve1=-2 level2=0.506 time2=0.12 curve2=-2
-31 one gain=0.429
-  Drum tone_type=Wood tone_freq=1880 tone_mix=0.748 tone_decay=0.0564 sweep=0 click=0.704
-    click_color=9110 noise_level=0.523 noise_color=4190 noise_res=0.273 noise_decay=0.0527
-    noise_tail=0.269 tone_level=0.717 vel_tone=0.55 drive=0.207 hold=0.00441
-32 one gain=0.667 reverb=0.3
-  Drum tone_level=0.234 tone_type=Two_modes tone_ratio=6.69 tone_mix=0.34 tone_freq=360
-    tone_decay=0.0161 sweep=0 click=0.662 click_color=1600 vel_tone=0.386 noise_level=0.476
-    noise_color=500 noise_decay=0.0359
-33 one gain=0.161 reverb=0.3
-  Drum tone_type=Wood tone_freq=987 tone_mix=1 tone_decay=0.0211 sweep=0 click=0.507
-    click_color=8250 noise_level=0.935 noise_color=6700 noise_decay=0.00611 tone_level=0.874
-    noise_res=0 noise_tail=0.0733 vel_tone=0.408 drive=0.0042 hold=0.0044
-34 two gain=0.489 reverb=0.3
-  Drum tone_type=Two_modes sweep=0 click=0.555 tone_freq=5560 tone_ratio=1.89 tone_mix=0.129
-    tone_decay=0.646 click_color=3260 noise_level=0.303 noise_color=11800 noise_decay=0.0731
-    vel_tone=0.331
-  Top tone_type=Two_modes sweep=0 click=0 tone_level=0.05 tone_freq=2080 tone_ratio=5.85
-    tone_mix=0.658 tone_decay=0.605 vel_tone=0.361
-  Air cutoff=18600
 # A felt beater on a slack skin with a pillow behind it: the pitch falls two octaves in its
 # first 40 ms, and that and the slap are what a small speaker has of it.
 KICK skins
@@ -68,10 +29,6 @@ KICK skins
   Skins pitch=35 air=0.28 overtones=0.44 decay=0.58 bend=23 bend_time=0.023 click=0.15
     click_color=3400 click_decay=0.035
 36 KICK gain=0.902 reverb=0.25
-37 one gain=0.272
-  Drum tone_level=0.33 tone_type=Wood tone_freq=946 tone_mix=0.632 tone_decay=0.0845 sweep=0
-    click=0.495 click_color=4460 noise_level=0.905 noise_color=1720 noise_decay=0.215
-    noise_res=0.014 noise_tail=0.454 vel_tone=0.55 drive=0.247 hold=0.018
 # The crack first, then a cluster of modes, and the wires behind them.
 SNARE skins
   Skins pitch=155 other_head=1.6 air=0.4 uneven=0.62 overtones=0.55 position=0.24 decay=0.95
@@ -79,10 +36,6 @@ SNARE skins
     slap_decay=0.044 click=0.4 click_color=6500 click_decay=0.013 wires=0.2 wires_color=4000
     wires_decay=0.68 loose=0.38 drive=0.15 vel_tone=0.85
 38 SNARE gain=0.5
-39 one gain=0.703
-  Drum tone_level=0 click=0.0877 noise_level=1 noise_color=1890 noise_res=0.0638
-    noise_sweep=-11.2 noise_decay=0.0719 noise_tail=0.914 strikes=4 strike_gap=8.97
-    drive=0.409 width=0.6 strike_swell=0.548 strike_rush=-1 click_color=1300 vel_tone=0.55
 SNARE_2 skins
   Skins pitch=184 other_head=1.32 air=0.58 uneven=0.7 overtones=0.6 position=0.24 decay=1
     damping=0.4 punch=0.85 bend=0.6 bend_time=0.012 hardness=0.63 slap=0.28 slap_color=1500
@@ -122,104 +75,17 @@ RIDE metal
     width=0.2
 57 CRASH gain=0.66 pan=-0.3 reverb=0.8
   Plate size=0.86 decay=2.7
-58 one gain=0.302 pan=-0.2
-  Drum tone_level=0.202 tone_type=Wood tone_freq=1010 tone_mix=0.108 tone_decay=0.463
-    sweep=0 click=0 noise_level=1 noise_color=4920 noise_res=0.224 noise_decay=0.337
-    noise_tail=0.807 strikes=28 strike_gap=31.3 strike_swell=-0.281 strike_rush=-0.405
-    noise_sweep=1.28 vel_tone=0.55 drive=0.0265
 59 RIDE gain=0.246 pan=0.3 reverb=0.8
   Plate size=0.88 decay=3.1 stick_color=10000
-BONGO pair
-  Drum tone_freq=701 tone_mix=0.443 tone_decay=0.396 sweep=0.273 sweep_time=0.0127
-    noise_level=0.542 noise_color=736 noise_res=0.05 noise_decay=0.184 click=0 drive=0.0344
-    width=0.25 noise_tail=0.271 vel_tone=0.55 keytrack=1
-  Top tone_level=0.0258 tone_freq=2680 tone_mix=0.604 tone_decay=0.0911 sweep=2
-    noise_level=0.191 noise_color=3330 noise_res=0 noise_decay=0.00642 click=0.176
-    click_color=4320 width=0.25 vel_tone=0.624 keytrack=1
-60 BONGO gain=0.294 note=60.39 pan=0.2
-61 BONGO gain=0.36 note=53.66 pan=0.2
-62 one gain=0.327 pan=-0.15
-  Drum tone_freq=432 tone_mix=0.491 tone_decay=0.133 sweep=13.4 sweep_time=0.0879
-    click=0.258 click_color=7050 noise_level=0.936 noise_color=675 noise_res=0.257
-    noise_decay=0.12 vel_tone=0.55 drive=0.443 noise_tail=0.297
-CONGA pair
-  Drum tone_freq=271 tone_mix=0.501 tone_decay=0.978 sweep=3.55 sweep_time=0.0157
-    noise_level=0.628 noise_color=293 noise_res=0.05 noise_decay=0.12 click=0.237
-    drive=0.492 width=0.25 vel_tone=0.55 keytrack=1
-  Top tone_level=0 noise_level=0.192 noise_color=937 noise_res=0 noise_decay=0.0876
-    click=0.05 click_color=991 width=0.25 vel_tone=0.55 keytrack=1
-63 CONGA gain=0.377 note=58.1 pan=-0.15
-64 CONGA gain=0.464 note=55.9 pan=-0.15
-TIMBALE pair
-  Drum tone_freq=225 tone_mix=0.189 tone_decay=0.547 sweep=1.14 sweep_time=0.0346
-    noise_level=0.581 noise_color=983 noise_res=0.05 noise_decay=0.386 click=0.135
-    drive=0.123 width=0.25 noise_tail=0.378 vel_tone=0.55 keytrack=1
-  Top tone_type=Bell tone_level=0.363 tone_freq=655 tone_mix=0.886 tone_decay=0.757 sweep=2
-    noise_level=0.285 noise_color=1800 noise_res=0 noise_decay=0.0804 click=0.415
-    click_color=8270 width=0.25 vel_tone=0.55 keytrack=1
-65 TIMBALE gain=0.417 note=59.47 pan=-0.2
-66 TIMBALE gain=0.492 note=54.47 pan=-0.2
 AGOGO metal
   Plate kind=Agogo decay=0.6 stick=0.3 stick_color=5000 vel_tone=0.55 width=0.2
 67 AGOGO gain=0.26 pan=0.2
   Plate size=0.75 decay=0.55
 68 AGOGO gain=0.321 pan=0.2
-69 one gain=0.27 pan=0.2
-  Drum tone_level=0 click=0 noise_level=1 noise_filter=High_pass noise_color=5990
-    noise_res=0.0116 noise_decay=0.0532 attack=0.0161 hold=0.0288 density=0.961 grain=0.561
-    vel_tone=0.55 noise_tail=0.267
-70 one gain=0.228 pan=0.2
-  Drum tone_level=0 click=0 noise_level=1 noise_filter=High_pass noise_color=10400
-    noise_res=0.301 noise_decay=0.0503 attack=0.0148 density=0.806 grain=0.644 hold=0.0408
-    vel_tone=0.55
-# A pea whistle: two stages that go round shake its pitch 80 times a second.
-71 slide gain=0.463 pan=0.1
-  Drum tone_type=Two_modes tone_ratio=2 tone_mix=0.13 tone_freq=3030 sweep=-1
-    sweep_time=0.01 click=0 tone_decay=0.0245 noise_level=0.121 noise_color=9000
-    noise_res=0.2 noise_decay=0.0659 attack=0.00344 hold=0.102 vel_tone=0.1
-  Bend count=2 loop=1 level1=0.0439 level2=-0.03 time1=0.0061 time2=0.0061 curve1=0 curve2=0
-72 slide gain=0.362 pan=0.1
-  Drum tone_type=Two_modes tone_ratio=2 tone_mix=0.0414 tone_freq=2780 sweep=-1
-    sweep_time=0.01 click=0 tone_decay=0.12 noise_level=0.0368 noise_color=6910
-    noise_res=0.2 noise_decay=0.1 attack=0.005 hold=0.3 vel_tone=0.1
-  Bend count=2 loop=1 level1=0.04 level2=-0.04 time1=0.0063 time2=0.0063 curve1=0 curve2=0
-73 one gain=0.674 pan=-0.2
-  Drum tone_level=0 click=0.307 click_color=6870 noise_level=1 noise_color=3320
-    noise_res=0.335 noise_decay=0.0387 strikes=9 strike_gap=3.18 strike_rush=-0.799
-    noise_sweep=-1.11 noise_tail=0.594 strike_swell=0.284 vel_tone=0.55 drive=0.331
-74 one gain=0.174 pan=-0.2
-  Drum tone_level=0 click=0.178 click_color=1600 noise_level=1 noise_color=3170
-    noise_res=0.17 noise_decay=0.103 strikes=32 strike_gap=11.4 strike_swell=-0.329
-    strike_rush=0.152 noise_sweep=-2.91 noise_tail=0.956 vel_tone=0.55 drive=0.504
-75 one gain=0.43 pan=0.1
-  Drum tone_type=Wood tone_freq=2170 tone_mix=0 tone_decay=0.12 sweep=0 click=0.0634
-    click_color=12000 hold=0.00622 noise_level=0.118 noise_color=5120 noise_decay=0.0306
-    tone_level=0.954 noise_res=0.145 noise_tail=0.014 vel_tone=0.55 drive=0.146
-BLOCK pair
-  Drum tone_type=Two_modes sweep=0 tone_freq=650 tone_ratio=1.97 tone_mix=0.558
-    tone_decay=0.247 noise_level=0.572 noise_color=2690 noise_decay=0.15 click=0.1
-    click_color=2640 vel_tone=0.55 drive=0.144 keytrack=1
-  Top tone_type=Two_modes sweep=0 click=0 tone_level=0.257 tone_freq=569 tone_ratio=2.42
-    tone_mix=0.314 tone_decay=0.702 noise_level=0.457 noise_color=2380 noise_decay=0.205
-    vel_tone=0.55 keytrack=1
-76 BLOCK gain=0.33 note=59.55 pan=-0.25
-77 BLOCK gain=0.356 note=54.48 pan=-0.25
-78 one gain=0.737 pan=0.15
-  Drum tone_type=Two_modes tone_ratio=1.98 tone_mix=0.458 sweep=-7.94 sweep_time=0.0193
-    click=0 noise_level=0.067 noise_color=742 noise_decay=0.0212 drive=0.179 vel_tone=0.349
-    tone_freq=616 attack=0.00728 hold=0.11 tone_decay=0.892
-79 one gain=1.05 pan=0.15
-  Drum tone_type=Two_modes tone_ratio=1.95 tone_mix=0.348 sweep=-1.81 sweep_time=0.00823
-    click=0 drive=0.376 vel_tone=0.444 tone_freq=288 attack=0.0128 hold=0.161
-    tone_decay=0.731
 80 metal gain=0.13 pan=-0.2
   Plate kind=Triangle decay=0.35 stick=0.2 stick_color=9000 vel_tone=0.55 width=0.4
 81 80 gain=0.153 pan=-0.2
   Plate decay=2.2 ping=0.3
-82 one gain=0.24 pan=0.2
-  Drum tone_level=0 click=0 noise_level=1 noise_filter=High_pass noise_color=8470
-    noise_res=0.319 noise_decay=0.136 attack=0.0326 hold=0.00802 grain=0.504 vel_tone=0.55
-    noise_tail=0.263
 83 metal gain=0.0893 pan=0.1
   Plate kind=Sleigh_bells decay=0.8 sizzle=1 hold=0.15 grain=0.5 swell=0.04 stick=0 vel_tone=0.55
     width=0.6
@@ -227,22 +93,6 @@ BLOCK pair
   Drum tone_level=0 click=0 metal_level=1 metal_type=Bells metal_freq=3040 metal_spread=0.83
     metal_decay=6 metal_damp=0.00143 strikes=28 strike_gap=20.2 strike_swell=1
     strike_rush=0.528 width=0.6 vel_tone=0.55 attack=0.000532
-CASTANETS one
-  Drum tone_type=Wood tone_freq=1930 tone_mix=0.938 tone_decay=0.015 sweep=0 click=0.665
-    click_color=2480 noise_level=0.142 noise_color=4150 noise_decay=0.0453 strikes=2
-    strike_gap=4.46 strike_swell=0.358 vel_tone=0.608
-85 CASTANETS gain=0.67 pan=-0.1
-86 one gain=0.658
-  Drum tone_type=Two_modes tone_ratio=3.35 tone_mix=0.881 tone_freq=72 tone_decay=0.471
-    sweep=0.605 sweep_time=0.0384 click=0 noise_level=0.42 noise_color=150 noise_decay=0.271
-    hold=0.01 drive=0.342 noise_res=0.377 vel_tone=0.55 noise_tail=0.699
-87 pair gain=0.757 note=57
-  Drum tone_freq=92.2 tone_mix=0 tone_decay=2.07 sweep=1.89 sweep_time=0.0403
-    noise_level=0.0616 noise_color=174 noise_res=0.05 noise_decay=0.349 click=0.151
-    drive=0.0703 width=0.25 noise_tail=0.603 vel_tone=0.55 keytrack=1
-  Top tone_level=0.276 tone_freq=211 tone_mix=0.763 tone_decay=0.8 sweep=2
-    noise_level=0.0359 noise_color=700 noise_res=0 noise_decay=0.00736 click=0.166
-    click_color=8130 width=0.25 vel_tone=0.552 keytrack=1
 TOM skins
   Skins keytrack=1 pitch=220 other_head=1.4 air=0.28 uneven=0.42 overtones=0.4 position=0.14
     decay=1.6 damping=0.55 punch=0.1 bend=2 bend_time=0.02 hardness=0.55 slap=0.45
@@ -379,18 +229,11 @@ ANALOG_KICK one
 # The bass drum rings on; the first is the short one.
 36 ANALOG_KICK gain=0.959 reverb=0.2
   Drum tone_freq=50.1 tone_decay=0.75
-37 one gain=0.868 reverb=0.6
-  Drum tone_type=Two_modes tone_ratio=3.66 tone_mix=0.9 tone_freq=455 tone_decay=0.04
-    sweep=0 click=0.6 click_color=3000 drive=0.45 vel_tone=0.15 variation=0.05 width=0.1
 38 one gain=0.218
   Drum tone_type=Two_modes sweep=2.44 tone_freq=236 tone_ratio=1.98 tone_mix=0.4
     tone_decay=0.127 click=0.304 noise_level=0.986 noise_filter=High_pass noise_color=1170
     noise_decay=0.17 vel_tone=0.15 sweep_time=0.00443 click_color=1850 noise_res=0.175
     noise_tail=0.0158 drive=0.0398
-39 one gain=0.445
-  Drum tone_level=0 click=0.045 noise_level=1 noise_color=1920 noise_res=0.223
-    noise_decay=0.132 noise_tail=0.991 strikes=4 strike_gap=8.21 variation=0.1 width=0.5
-    vel_tone=0.15 strike_swell=0.146 noise_sweep=-6.78 drive=0.375
 40 one gain=0.26
   Drum tone_type=Two_modes sweep=4.13 tone_freq=202 tone_ratio=1.8 tone_mix=0.471
     tone_decay=0.102 click=0.254 noise_level=0.894 noise_filter=High_pass noise_color=1490
@@ -436,20 +279,6 @@ ANALOG_TOM one
   Drum tone_decay=0.433
 50 ANALOG_TOM gain=0.671 note=64.15 pan=0.25
   Drum tone_decay=0.433
-ANALOG_CONGA one
-  Drum tone_type=Two_modes tone_freq=263 tone_mix=0.00149 tone_ratio=1.6 tone_decay=0.335
-    sweep=1.66 sweep_time=0.00401 click=0.0326 click_color=1870 vel_tone=0.15 drive=0.138
-    keytrack=1
-62 ANALOG_CONGA gain=0.415 note=64.68 pan=-0.15
-63 ANALOG_CONGA gain=0.445 note=57 pan=-0.15
-64 ANALOG_CONGA gain=0.607 note=51.24 pan=-0.15
-70 one gain=0.368 pan=0.2
-  Drum tone_level=0 click=0 noise_level=1 noise_filter=High_pass noise_color=7500
-    noise_res=0.15 noise_decay=0.045 attack=0.003 hold=0.004 vel_tone=0.15 variation=0.08
-    width=0.15
-75 one gain=0.221 pan=0.1
-  Drum tone_type=Two_modes sweep=0 tone_freq=2220 tone_mix=0.00181 tone_decay=0.02
-    click=0.362 vel_tone=0.186 click_color=6740 hold=0.0185
 ";
 
 /// The TR-909: a sine that falls into place behind a click, two tones and noise for the
@@ -466,10 +295,6 @@ DANCE_KICK two
 36 DANCE_KICK gain=0.547 reverb=0.2
   Drum tone_freq=49 tone_decay=0.55 sweep=30
   Top click=0.9
-37 one gain=0.936 reverb=0.6
-  Drum tone_type=Two_modes tone_ratio=1.9 tone_mix=0.8 tone_freq=880 tone_decay=0.035
-    sweep=0 click=0.8 click_color=2600 noise_level=0.15 noise_color=3000 noise_decay=0.02
-    drive=0.4 vel_tone=0.3 variation=0.08
 DANCE_SNARE two
   Drum tone_type=Two_modes tone_ratio=1.72 tone_mix=0.75 tone_freq=185 tone_decay=0.22
     sweep=7 click=0.6 click_color=3000 noise_level=0.55 noise_color=5200 noise_decay=0.32
@@ -477,10 +302,6 @@ DANCE_SNARE two
   Top tone_level=0 click=0 noise_level=0.45 noise_color=1700 noise_decay=0.13 vel_tone=0.3
   Air cutoff=14000
 38 DANCE_SNARE gain=0.345
-39 one gain=0.536
-  Drum tone_level=0 click=0 noise_level=1 noise_color=1350 noise_res=0.28 noise_decay=0.1
-    noise_tail=0.8 strikes=4 strike_swell=0.15 drive=0.25 width=0.5 vel_tone=0.3
-    variation=0.12
 40 DANCE_SNARE gain=0.324
   Drum tone_freq=215 tone_decay=0.15 noise_level=0.7 noise_color=6200 noise_decay=0.24
   Top noise_decay=0.09
@@ -570,7 +391,6 @@ CONCERT_SNARE skins
     slap_decay=0.03 click=0.36 click_color=4800 click_decay=0.015 wires=0.27 wires_color=3500
     wires_decay=0.42 loose=0.55 drive=0.1 vel_tone=0.85
 38 CONCERT_SNARE gain=0.729 name=Concert_Snare
-39 CASTANETS gain=0.67 pan=-0.1 name=Castanets
 40 CONCERT_SNARE gain=0.78 name=Concert_Snare_2
 TIMPANI skins
   Skins body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.45 position=0.76 decay=2.2
@@ -594,9 +414,4 @@ TIMPANI skins
   Plate size=1.2 decay=3.2 sizzle=0.6 hold=0.35 grain=0.4 stick=0 width=0.8 ping=0
 59 CRASH gain=0.297 pan=0 reverb=1.2 name=Concert_Cymbal_1
   Plate decay=2 sizzle=0.7 hold=0.2 grain=0.4 stick=0 width=0.8 ping=0
-# Many grains, for as long as the key is held.
-88 one gain=0.456 one_shot=false name=Applause
-  Drum tone_level=0 click=0 noise_level=1 noise_color=1300 noise_res=0.399 noise_decay=1.64
-    attack=0.0167 density=0.874 grain=2.65 variation=0.7 play=Held width=1 vel_tone=0.1
-    noise_tail=0.175
 ";

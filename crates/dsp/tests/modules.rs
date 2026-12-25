@@ -295,6 +295,8 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "blast",
         "particles",
         "nature",
+        "hand_drum",
+        "shaker",
         "engine",
         "rotor",
     ] {

@@ -33,6 +33,8 @@
 
 mod amp;
 mod blast;
+#[cfg(test)]
+mod blow_rig;
 mod blown_bowed;
 mod combine;
 mod drum;
@@ -40,6 +42,7 @@ mod engine;
 mod equalizer;
 mod fm6;
 mod formant;
+mod hand_drum;
 mod harmonic;
 pub mod kit;
 mod lines;
@@ -53,6 +56,7 @@ mod performance;
 mod ring_mod;
 mod rotary;
 mod rotor;
+mod shaker;
 mod shaper;
 mod space;
 mod spectral_pad;
@@ -96,6 +100,8 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<stages::Stages>(),
     Module::voice::<drum::Drum>(),
     Module::voice::<metal::Metal>(),
+    Module::voice::<hand_drum::HandDrum>(),
+    Module::voice::<shaker::Shaker>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

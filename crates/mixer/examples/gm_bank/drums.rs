@@ -13,6 +13,8 @@ use serde_json::{json, Map, Value};
 use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 
+#[path = "drums_hand.rs"]
+mod drums_hand;
 #[path = "drums_kits.rs"]
 mod drums_kits;
 
@@ -28,6 +30,8 @@ const HARD: f32 = 0.16;
 const TOUCH: f32 = 0.3;
 /// And a plate's brightness: half as much again as its own setting goes either way.
 const SHINE: f32 = 0.5;
+/// And how far it tilts what a hand strikes or shakes.
+const TILT: f32 = 0.4;
 /// How far a hand can move the pitch of a slide, in semitones.
 const BEND: f32 = 24.0;
 
@@ -127,6 +131,37 @@ fn metal() -> Patch {
     p
 }
 
+/// A skin under a hand (or a light stick).
+fn hand() -> Patch {
+    let mut p = Patch::new("drum_hand");
+    let skin = p.add("hand_drum", "Skin", json!({"velocity": 0.0, "gain": 1.0}));
+    p.knob(knob::BRIGHTNESS, &skin, PortId::ParamMod2, By::Add, TILT);
+    p.out(&skin, 1.0);
+    p
+}
+
+/// A piece of wood: claves, blocks, the stick across the rim. It rings at its `note`.
+fn wood() -> Patch {
+    let mut p = Patch::new("drum_wood");
+    let wood = p.add(
+        "modal",
+        "Wood",
+        json!({"model": "Wood block", "vel_level": 0.0}),
+    );
+    p.knob(knob::BRIGHTNESS, &wood, PortId::ParamMod4, By::Add, TILT);
+    p.out(&wood, 1.0);
+    p
+}
+
+/// Beads in a gourd, a stick on a comb, hands that clap.
+fn shaken() -> Patch {
+    let mut p = Patch::new("drum_shaken");
+    let beads = p.add("shaker", "Beads", json!({"velocity": 0.0, "gain": 1.0}));
+    p.knob(knob::BRIGHTNESS, &beads, PortId::ParamMod2, By::Add, TILT);
+    p.out(&beads, 1.0);
+    p
+}
+
 /// A drum as the text of its kit has it.
 #[derive(Clone)]
 struct Drum {
@@ -195,6 +230,9 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
         "Air" => "zdf_filter",
         "Bend" => "stages",
         "Skins" => "drum",
+        "Wood" => "modal",
+        "Skin" => "hand_drum",
+        "Beads" => "shaker",
         _ => panic!("no drum has a node {node}"),
     };
     let spec = catalog::node_spec(kind).expect("a type of the catalogue");
@@ -211,6 +249,8 @@ fn setting(node: &str, key: &str, text: &str) -> Value {
     let half = |amount: f32| (0.5 * amount as f64 * octaves).exp2();
     let rest = match key {
         "brightness" if node == "Plate" => value - 0.5 * SHINE as f64,
+        "brightness" => value - 0.5 * TILT as f64,
+        "hardness" if node == "Skin" => value - 0.5 * TILT as f64,
         "noise_color" | "metal_color" => value / half(BRIGHT),
         "slap_color" | "click_color" | "wires_color" if kind == "drum" => value / half(BRIGHT),
         "hardness" if kind == "drum" => value - 0.5 * TOUCH as f64,
@@ -232,6 +272,9 @@ pub fn add(bank: &mut Bank) {
         skins("drum_skins").0,
         slide(),
         metal(),
+        hand(),
+        wood(),
+        shaken(),
     ] {
         bank.patch(patch);
     }
@@ -239,7 +282,9 @@ pub fn add(bank: &mut Bank) {
     for (program, name, text) in drums_kits::KITS {
         let first = drums.len();
         let mut node = "";
-        for line in text.lines() {
+        let hand = drums_hand::KITS.iter().find(|(kit, _)| kit == program);
+        let hand = hand.map_or("", |(_, text)| text);
+        for line in text.lines().chain(hand.lines()) {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
