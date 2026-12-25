@@ -215,7 +215,7 @@ impl VoiceModule for Metal {
         ] {
             if let Some(out) = outputs.get_mut(&port) {
                 for ((out, x), gain) in out.iter_mut().zip(side).zip(gain) {
-                    *out = x * gain;
+                    *out = kit::ceiling(*x, 2.0) * gain;
                 }
             }
         }
@@ -270,6 +270,8 @@ struct Core {
     /// setting says it dies.
     octave: [f32; BANDS],
     sooner: [f32; BANDS],
+    /// The same of the mode in it that rings the longest.
+    latest: [f32; BANDS],
     /// The decay the ringing modes have by themselves.
     ringing: f32,
     held: bool,
@@ -285,9 +287,12 @@ struct Core {
     bend: [[f32; 2]; BANDS],
     blow_keep: f32,
     bend_keep: [f32; BANDS],
-    /// The octaves a swell lets each band grow by in a tick, and its ticks to come.
+    /// The octaves a swell lets each band grow by in a tick, on average, and what makes up
+    /// for its own decay meanwhile; the swell's ticks to come, and one over all of them.
     growth: [f32; BANDS],
+    lost: [f32; BANDS],
     swelling: u32,
+    swell_step: f32,
     /// The octaves each band loses in a tick before a swell begins, and those ticks.
     clear: [f32; BANDS],
     clearing: u32,
@@ -315,6 +320,7 @@ impl Core {
             made: None,
             octave: [0.0; BANDS],
             sooner: [1.0; BANDS],
+            latest: [1.0; BANDS],
             ringing: 1.0,
             held: false,
             age: 0,
@@ -326,7 +332,9 @@ impl Core {
             blow_keep: 0.0,
             bend_keep: [0.0; BANDS],
             growth: [0.0; BANDS],
+            lost: [0.0; BANDS],
             swelling: 0,
+            swell_step: 0.0,
             clear: [0.0; BANDS],
             clearing: 0,
             hold: 0.0,
@@ -400,6 +408,11 @@ impl Core {
                 let ring = models::read(&self.piece.ring, octave).max(1e-3);
                 self.octave[b] = octave;
                 self.sooner[b] = exp2(-2.0 * set[DAMPING] * ring.log2());
+                self.latest[b] = self.sooner[b];
+            }
+            for mode in &self.modes.mode[..self.modes.count] {
+                let latest = &mut self.latest[self.plate.band(mode.hz)];
+                *latest = latest.min(decay / mode.ring.max(1e-3));
             }
         }
         self.ringing = decay;
@@ -434,6 +447,7 @@ impl Core {
         self.blow_keep = exp2(-LOG2_E / ticks(0.0009 + 0.0014 * soft));
         let swell = ticks(swell * (1.0 + 0.1 * vary * self.rng.bipolar()));
         self.swelling = if swell > 1.0 { swell as u32 } else { 0 };
+        self.swell_step = 1.0 / swell.max(1.0);
         let clearing = ticks(CLEAR).max(1.0).ceil();
         self.clearing = if self.swelling > 0 && ringing {
             clearing as u32
@@ -444,10 +458,11 @@ impl Core {
             let up = (0.3 + 0.3 * self.octave[b]).max(0.0).min(1.0);
             if self.swelling > 0 {
                 // A stroke backwards: the blow is a small one, and what rings grows by
-                // 30 dB, faster where the metal dies faster.
+                // 30 dB, more where the metal dies faster.
                 let grown = 5.0 * self.sooner[b].max(0.7).min(2.0);
                 let lost = 9.966 * self.sooner[b] / decay.max(1e-3) / ticks(1.0);
-                self.growth[b] = grown / swell + lost;
+                self.growth[b] = grown / swell;
+                self.lost[b] = lost;
                 self.blow[b] = force * force * exp2(-2.0 * grown);
                 self.bend[b] = [0.0; 2];
                 // What still rings must not grow with it, and dies first.
@@ -549,10 +564,14 @@ impl Core {
         self.drive.dense = exp2(-6.0 * set[GRAIN]);
         for b in 0..self.plate.bands() {
             let ring = self.sooner[b];
-            let lost = more + turned * ring;
+            // (A longer decay takes some of the loss away, and no mode may grow by it.)
+            let turned = turned * if turned < 0.0 { self.latest[b] } else { ring };
+            let lost = more + turned;
             let mut octaves = -9.965_784 * lost * tick;
             if self.swelling > 0 {
-                octaves += self.growth[b];
+                // Quickly at first and slower towards the end, so that it is heard half way.
+                let to_come = 2.0 * self.swelling as f32 * self.swell_step;
+                octaves += self.growth[b] * to_come + self.lost[b];
             }
             self.drive.keep[b] = if octaves == 0.0 { 1.0 } else { exp2(octaves) };
 

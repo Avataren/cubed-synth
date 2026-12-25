@@ -83,6 +83,15 @@ pub fn time_coef(seconds: f32, sample_rate: f32) -> f32 {
     }
 }
 
+/// Leaves what is below `knee` alone and bends the rest under 1.6 times that: a rare pile-up
+/// is louder, not a click.
+#[inline(always)]
+pub fn ceiling(x: f32, knee: f32) -> f32 {
+    let over = (x.abs() - knee).max(0.0);
+    let bent = over / (1.0 + over / (0.6 * knee));
+    (x.abs().min(knee) + bent).copysign(x)
+}
+
 /// Zeroes state that has decayed to nothing (denormals cost a hundred times a
 /// normal number) or that is no number. Call it once a block on what feeds back.
 #[inline]

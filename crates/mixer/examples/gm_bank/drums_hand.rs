@@ -27,7 +27,7 @@ const STANDARD: &str = "
     tone_decay=0.0219 tone_level=0.863 noise_level=0.245 noise_color=640 noise_res=0.32
     noise_decay=0.0931 attack=0.00557 hold=0.0629 drive=0.0528 vel_tone=0.55
   Bend count=2 level1=0.321 time1=0.0262 curve1=-2 level2=0.506 time2=0.12 curve2=-2
-31 wood gain=1.01 note=100
+31 wood gain=0.94 note=100
   Wood hardness=0.32 decay=1.7 damping=0.4 brightness=0.6 noise=0.6 position=0.45
     vel_hardness=1 variation=0.4 width=0.2
 32 one gain=0.4458 reverb=0.3
@@ -45,25 +45,25 @@ const STANDARD: &str = "
   Top tone_type=Two_modes sweep=0 click=0 tone_level=0.05 tone_freq=2080 tone_ratio=5.85
     tone_mix=0.658 tone_decay=0.605 vel_tone=0.361
   Air cutoff=18600
-37 wood gain=0.604 note=54.5
-  Wood model=Cross_stick hardness=0.55 decay=1 damping=0.42 brightness=0.55 noise=0.7
+37 wood gain=0.64 note=54.5
+  Wood model=Cross_stick hardness=0.9 decay=1 damping=0.4 brightness=0.68 noise=0.9
     vel_hardness=1 variation=0.4 width=0.15
 39 shaken gain=0.652
   Beads model=Hands pitch=1000 spread=2 ring=2.5 density=125 grain=2.5 swell=0 hold=0.036
     rest=-3 decay=0.4 brightness=0.45 lows=0.15 vel_tone=0.4 chance=0.5 variation=0.4
     width=0.5
-58 shaken gain=0.567 pan=-0.2
+58 shaken gain=0.53 pan=-0.2
   Beads model=Comb pitch=1000 spread=2.8 ring=12 density=42 grain=0.6 swell=0 hold=1.3
-    rush=-0.4 rest=-26 decay=1.8 brightness=0.53 lows=0.05 vel_tone=0.5 chance=0.45
+    rush=-0.4 rest=-26 decay=1.8 brightness=0.53 lows=0.05 vel_tone=0.4 chance=0.45
 60 hand gain=0.273 pan=0.2
   Skin pitch=420 hardness=0.72 position=0.65 decay=0.45 damping=0.4 slap=0.6 slap_color=2000
     slap_length=25 air=0 bend=0.4 vel_tone=0.6 variation=0.2
 61 hand gain=0.341 pan=0.2
   Skin pitch=315 hardness=0.66 position=0.6 decay=0.5 damping=0.4 slap=0.55 slap_color=1700
     slap_length=28 air=0 bend=0.4 vel_tone=0.6
-62 hand gain=0.114 pan=-0.15
-  Skin pitch=350 hardness=0.8 position=0.85 decay=0.3 damping=0.3 press=0.65 slap=0.7
-    slap_color=1500 slap_length=25 air=0.05 bend=0.4 vel_tone=0.35 variation=0.12
+62 hand gain=0.121 pan=-0.15
+  Skin pitch=350 hardness=1 position=0.85 decay=0.3 damping=0.3 press=0.65 slap=0.55
+    slap_color=3000 slap_length=30 air=0.05 bend=0.4 vel_tone=0.3 variation=0.12
 63 hand gain=0.333 pan=-0.15
   Skin pitch=268 hardness=0.5 position=0.42 decay=0.8 damping=0.5 slap=0.42 slap_color=1500
     slap_length=30 air=0.05 air_pitch=95 bend=0.4 vel_tone=0.6
@@ -79,9 +79,9 @@ const STANDARD: &str = "
 69 shaken gain=0.351 pan=0.2
   Beads pitch=8300 spread=0.55 ring=2.2 density=14000 swell=0.014 hold=0.036 rest=-18
     decay=0.3 brightness=0.48 lows=0.25 vel_tone=0.55 chance=0.5
-70 shaken gain=0.616 pan=0.2
-  Beads pitch=6200 spread=0.75 ring=1.1 density=8000 swell=0.0015 hold=0.007 rest=-14
-    decay=0.2 brightness=0.5 lows=0.12 vel_tone=0.55 chance=0.6
+70 shaken gain=0.465 pan=0.2
+  Beads pitch=6200 spread=0.75 ring=1.1 density=16000 swell=0.0015 hold=0.01 rest=-14
+    decay=0.2 brightness=0.5 lows=0.12 vel_tone=0.55 chance=0.2
 # A pea whistle: two stages that go round shake its pitch 80 times a second.
 71 slide gain=0.1998 pan=0.1
   Drum tone_type=Two_modes tone_ratio=2 tone_mix=0.13 tone_freq=3030 sweep=-1
@@ -93,20 +93,20 @@ const STANDARD: &str = "
     sweep_time=0.01 click=0 tone_decay=0.12 noise_level=0.0368 noise_color=6910
     noise_res=0.2 noise_decay=0.1 attack=0.005 hold=0.3 vel_tone=0.1
   Bend count=2 loop=1 level1=0.04 level2=-0.04 time1=0.0063 time2=0.0063 curve1=0 curve2=0
-73 shaken gain=0.232 pan=-0.2
+73 shaken gain=0.22 pan=-0.2
   Beads model=Comb pitch=1350 spread=2.5 ring=1.8 density=270 grain=0.7 swell=0.015
-    hold=0.05 rush=0.3 rest=-22 decay=0.35 brightness=0.52 lows=0.15 vel_tone=0.5
+    hold=0.05 rush=0.3 rest=-22 decay=0.35 brightness=0.52 lows=0.15 vel_tone=0.35
     chance=0.35
 74 shaken gain=0.161 pan=-0.2
   Beads model=Comb pitch=1500 spread=2.4 ring=1.8 density=95 grain=0.7 swell=0.2 hold=0.17
-    rush=0.7 rest=-22 decay=3 brightness=0.52 lows=0.15 vel_tone=0.5 chance=0.35
+    rush=0.7 rest=-22 decay=3 brightness=0.52 lows=0.15 vel_tone=0.35 chance=0.35
 75 wood gain=0.253 pan=0.1 note=97
   Wood model=Claves hardness=0.3 decay=1 damping=0.4 brightness=0.6 noise=0.4 vel_hardness=1
     variation=0.3 width=0.15
 76 wood gain=0.142 note=80 pan=-0.25
   Wood hardness=0.38 decay=1.1 damping=0.4 brightness=0.6 noise=0.5 position=0.6
     vel_hardness=1 variation=0.35 width=0.2
-77 wood gain=0.154 note=75 pan=-0.25
+77 wood gain=0.165 note=75 pan=-0.25
   Wood hardness=0.4 decay=1.1 damping=0.4 brightness=0.6 noise=0.5 position=0.6
     vel_hardness=1 variation=0.35 width=0.2
 78 one gain=0.2469 pan=0.15

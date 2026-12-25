@@ -280,7 +280,7 @@ impl VoiceModule for HandDrum {
         ] {
             if let Some(out) = outputs.get_mut(&port) {
                 for ((out, x), gain) in out.iter_mut().zip(side.iter()).zip(gain) {
-                    *out = x * gain;
+                    *out = kit::ceiling(*x, 2.0) * gain;
                 }
             }
         }

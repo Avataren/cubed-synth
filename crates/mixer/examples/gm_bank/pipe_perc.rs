@@ -10,7 +10,7 @@ pub fn add(bank: &mut Bank) {
     pipes(bank);
     struck(bank);
     let patch = bank.patch(reverse_cymbal());
-    bank.program(json!({"program": 119, "patch": patch, "gain": 0.32, "polyphony": 6}));
+    bank.program(json!({"program": 119, "patch": patch, "gain": 0.23, "polyphony": 6}));
 }
 
 // ---- Pipes
@@ -484,7 +484,7 @@ fn struck(bank: &mut Bank) {
         slap_color=480 slap_decay=0.32 click=0.12 click_color=2000 click_decay=0.03 wires=0
         drive=0.15 vel_tone=0.7",
     );
-    more(bank, 116, 1, "Concert Bass Drum", &drums, 0.65, set);
+    more(bank, 116, 1, "Concert Bass Drum", &drums, 0.61, set);
 
     let tom = "keytrack=0.5 pitch=152 other_head=1.4 air=0.32 uneven=0.4 overtones=0.36
         position=0.13 decay=1.7 damping=0.8 punch=0.1 bend=1.5 bend_time=0.015 hardness=0.55
@@ -497,7 +497,7 @@ fn struck(bank: &mut Bank) {
         slap_color=3200 slap_decay=0.17 click=0.1 click_color=3300 click_decay=0.006 wires=0
         drive=0.35",
     );
-    more(bank, 117, 1, "Power Tom", &drums, 0.6, set);
+    more(bank, 117, 1, "Power Tom", &drums, 0.51, set);
 
     // The six-sided drums of 1981: a pure tone that falls an octave behind a tick of noise.
     let (mut synth, hit) = stroke(
@@ -572,9 +572,18 @@ fn more(bank: &mut Bank, number: u8, n: u8, name: &str, patch: &str, gain: f32, 
 /// A cymbal played backwards: it grows for a second or more and is cut off at its
 /// loudest, sooner on higher keys, as a tape that runs faster has it.
 fn reverse_cymbal() -> Patch {
-    metal(
-        "reverse_cymbal",
-        json!({"kind": "Crash", "size": 1.0, "swell": 2.0, "decay": 0.2, "stick": 0.0,
-            "play": "Damped", "damp_time": 0.08, "width": 0.6}),
-    )
+    let mut p = Patch::new("reverse_cymbal");
+    let plate = p.add(
+        "metal",
+        "Metal",
+        json!({"kind": "Crash", "size": 1.0, "swell": 1.5, "decay": 0.2, "stick": 0.0,
+            "brightness": 0.68, "play": "Damped", "damp_time": 0.08, "width": 0.6,
+            "keytrack": 0.7, "velocity": 0.0, "vel_tone": 0.55, "gain": 1.0}),
+    );
+    p.knob(knob::BRIGHTNESS, &plate, ParamMod2, By::Add, 0.5);
+    // A low key is a slow tape: longer and duller.
+    let key = p.add("performance", "Key", json!({"human": 0.0}));
+    p.connect((&key, AudioOutput2), (&plate, ParamMod2), By::Add, 0.1, 0);
+    p.out(&plate, 1.0);
+    p
 }

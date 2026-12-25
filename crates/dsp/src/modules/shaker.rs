@@ -205,7 +205,7 @@ impl VoiceModule for Shaker {
         ] {
             if let Some(out) = outputs.get_mut(&port) {
                 for ((out, x), gain) in out.iter_mut().zip(side.iter()).zip(gain) {
-                    *out = ceiling(*x) * gain;
+                    *out = kit::ceiling(*x, 1.0) * gain;
                 }
             }
         }
@@ -219,15 +219,6 @@ impl VoiceModule for Shaker {
     fn keeps_sounding(&self) -> bool {
         self.core.playing
     }
-}
-
-/// Leaves what is below 1 alone and bends the rest under 1.6: a rare pile-up is louder, not
-/// a click.
-#[inline(always)]
-fn ceiling(x: f32) -> f32 {
-    let over = (x.abs() - 1.0).max(0.0);
-    let bent = over / (1.0 + over * (1.0 / 0.6));
-    (x.abs().min(1.0) + bent).copysign(x)
 }
 
 /// The block's control signals.

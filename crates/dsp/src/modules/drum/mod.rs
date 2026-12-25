@@ -519,14 +519,19 @@ impl Core {
         let angle = (0.06 + chance(0.12)) * if kettle { 0.35 } else { 1.0 };
         // From a felt mallet's 9 ms to the tip of a stick's quarter of one.
         let touch = |hardness: f32| 0.009 * exp2(-5.2 * hardness);
-        let usual = touch(set[HARDNESS]) + 0.02 * set[BRUSH];
+        let usual = touch(set[HARDNESS]);
         let contact = touch(knobs.lane[5][i]) * exp2(1.4 * soft + chance(0.5));
-        let contact = contact + 0.02 * set[BRUSH] * exp2(chance(1.0));
+        let rubbed = 0.02 * set[BRUSH] * exp2(chance(1.0));
         let slap = exp2(-soft + chance(0.3));
         let click = exp2(-2.2 * soft + chance(0.3));
         let turned = exp2(chance(0.3));
         let seed = self.rng.next_u32();
         let pitch = self.pitch(knobs, i);
+        let hz = knobs.lane[0][i] * pitch;
+        // (No mallet lies on so long that it stops the note itself.)
+        let longest = 1.5 / hz.max(1.0);
+        let contact = contact.min(longest) + rubbed;
+        let usual = usual.min(longest) + 0.02 * set[BRUSH];
 
         let build = Build {
             kettle,
@@ -547,7 +552,6 @@ impl Core {
         };
         let level = LOUD * set[HEADS];
         let usual = (set[POSITION], usual);
-        let hz = knobs.lane[0][i] * pitch;
         self.heads
             .strike(build, hz, knobs.lane[1][i], level, usual, &blow);
         self.full = 1.6 * level.max(0.05);

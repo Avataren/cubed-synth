@@ -48,8 +48,8 @@ HAT metal
     stick=0.5 stick_color=9000 vel_tone=0.55 width=0.4
 42 HAT gain=0.254 pan=0.3 reverb=0.5
 HAT_FOOT HAT
-  Plate decay=0.2 stick=0 swell=0.03 hold=0.05 sizzle=0.6 strike=0.4
-44 HAT_FOOT gain=0.519 pan=0.3 reverb=0.5
+  Plate decay=0.2 stick=0 swell=0.012 hold=0.05 sizzle=0.6 strike=0.4
+44 HAT_FOOT gain=0.57 pan=0.3 reverb=0.5
 HAT_OPEN HAT
   Plate decay=1.1 sizzle=0.6 hold=0.4 brightness=0.42 damping=0.55
 46 HAT_OPEN gain=0.321 pan=0.3 reverb=0.5
@@ -153,7 +153,7 @@ POWER_SNARE skins
     slap_decay=0.035 click=0.35 click_color=5400 click_decay=0.045 wires=0.48 wires_color=3500
     wires_decay=1.35 loose=0.36 drive=0.12 vel_tone=0.85
 38 POWER_SNARE gain=0.771
-40 SNARE_2 gain=0.548
+40 SNARE_2 gain=0.52
   Skins decay=1.2 wires=0.32 wires_decay=0.7 slap=0.4 drive=0.2
 41 TOM gain=0.538 note=36.4 pan=-0.3
   Skins decay=2.6 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
@@ -161,11 +161,11 @@ POWER_SNARE skins
   Skins decay=2.4 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
 45 TOM gain=0.522 note=43.9
   Skins decay=2.1 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
-47 TOM gain=0.45 note=47.4
+47 TOM gain=0.42 note=47.4
   Skins decay=1.9 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
-48 TOM gain=0.352 note=51.3 pan=0.25
+48 TOM gain=0.38 note=51.3 pan=0.25
   Skins decay=1.7 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
-50 TOM gain=0.303 note=55.3 pan=0.25
+50 TOM gain=0.33 note=55.3 pan=0.25
   Skins decay=1.5 slap=0.5 slap_color=3500 slap_decay=0.17 drive=0.3
 ";
 
@@ -213,9 +213,9 @@ ELECTRIC_TOM two
 # It grows for a second and ends at once.
 42 HAT gain=0.278 pan=0.3 reverb=0.5
   Plate decay=0.13 hold=0.05 brightness=0.6
-44 HAT_FOOT gain=0.573 pan=0.3 reverb=0.5
+44 HAT_FOOT gain=0.82 pan=0.3 reverb=0.5
   Plate decay=0.15 hold=0.03 brightness=0.6
-52 metal gain=0.0126 name=Reverse_Cymbal
+52 metal gain=0.0082 name=Reverse_Cymbal
   Plate kind=Crash strike=1 decay=0.3 bloom=0 swell=1.3 stick=0 vel_tone=0.45 width=0.6
 ";
 
@@ -308,7 +308,7 @@ DANCE_SNARE two
 DANCE_HAT HAT
   Plate decay=0.15 hold=0.06 brightness=0.62 vel_tone=0.3 stick_color=11000 variation=0.15
 42 DANCE_HAT gain=0.261 pan=0.2 reverb=0.5
-44 DANCE_HAT gain=0.579 pan=0.2 reverb=0.5
+44 DANCE_HAT gain=0.625 pan=0.2 reverb=0.5
   Plate decay=0.13 hold=0.03 stick=0 swell=0.015
 46 DANCE_HAT gain=0.314 pan=0.2 reverb=0.5
   Plate decay=0.9 hold=0.4 sizzle=0.6 brightness=0.55
@@ -374,8 +374,8 @@ const BRUSH: &str = "
 /// theirs.
 const ORCHESTRA: &str = "
 27 HAT gain=0.236 pan=0.3 reverb=0.5 group=1 name=Closed_Hi-Hat
-28 HAT_FOOT gain=0.504 pan=0.3 reverb=0.5 group=1 name=Pedal_Hi-Hat
-29 HAT_OPEN gain=0.315 pan=0.3 reverb=0.5 group=1 name=Open_Hi-Hat
+28 HAT_FOOT gain=0.59 pan=0.3 reverb=0.5 group=1 name=Pedal_Hi-Hat
+29 HAT_OPEN gain=0.34 pan=0.3 reverb=0.5 group=1 name=Open_Hi-Hat
 30 RIDE gain=0.2 pan=-0.25 reverb=0.8 group=0 name=Ride_Cymbal
 CONCERT_DRUM skins
   Skins pitch=47 other_head=1.15 air=0.5 uneven=0.45 overtones=0.75 position=0.32 decay=2.4
@@ -405,8 +405,8 @@ TIMPANI skins
 46 TIMPANI gain=0.399 note=46 group=0 name=Timpani_A_sharp
 47 TIMPANI gain=0.424 note=47 group=0 name=Timpani_B
 48 TIMPANI gain=0.382 note=48 group=0 name=Timpani_C
-49 TIMPANI gain=0.337 note=49 group=0 name=Timpani_C_sharp
-50 TIMPANI gain=0.349 note=50 group=0 name=Timpani_D
+49 TIMPANI gain=0.365 note=49 group=0 name=Timpani_C_sharp
+50 TIMPANI gain=0.375 note=50 group=0 name=Timpani_D
 51 TIMPANI gain=0.346 note=51 group=0 name=Timpani_D_sharp
 52 TIMPANI gain=0.346 note=52 group=0 name=Timpani_E
 53 TIMPANI gain=0.332 note=53 group=0 name=Timpani_F
