@@ -13169,6 +13169,544 @@
       "state_shape": "map",
       "title": "Piano",
       "type": "piano"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Pluck position",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Palm mute",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Hardness",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "String height",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 20,
+          "kind": "control",
+          "label": "Feedback",
+          "modulatable": true,
+          "port": "FeedbackMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 23,
+          "kind": "control",
+          "label": "Pickup blend",
+          "modulatable": true,
+          "port": "WetDryMix",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 15,
+          "kind": "control",
+          "label": "Tone",
+          "modulatable": true,
+          "port": "CutoffMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 16,
+          "kind": "control",
+          "label": "Tone peak",
+          "modulatable": true,
+          "port": "ResonanceMod",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.13,
+          "key": "position",
+          "kind": "float",
+          "label": "Pluck position",
+          "max": 0.5,
+          "min": 0.02,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "hardness",
+          "kind": "float",
+          "label": "Hardness",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "strike",
+          "kind": "float",
+          "label": "Slap",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "angle",
+          "kind": "float",
+          "label": "Pluck angle",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.15,
+          "key": "scratch",
+          "kind": "float",
+          "label": "Scratch",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "vel_hardness",
+          "kind": "float",
+          "label": "Velocity to hardness",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.75,
+          "key": "velocity",
+          "kind": "float",
+          "label": "Velocity to level",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 9,
+          "key": "decay",
+          "kind": "float",
+          "label": "Decay",
+          "max": 60,
+          "min": 0.1,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "damping",
+          "kind": "float",
+          "label": "Damping",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "turn",
+          "kind": "float",
+          "label": "Turning",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.45,
+          "key": "stiffness",
+          "kind": "float",
+          "label": "Stiffness",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "tension",
+          "kind": "float",
+          "label": "Pitch drop",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "default": 0,
+          "key": "board",
+          "kind": "enum",
+          "label": "Fingerboard",
+          "options": [
+            "Frets",
+            "Bare wood"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.7,
+          "key": "action",
+          "kind": "float",
+          "label": "String height",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "clatter",
+          "kind": "float",
+          "label": "Clatter",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "mute",
+          "kind": "float",
+          "label": "Palm mute",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "harmonic",
+          "kind": "int",
+          "label": "Harmonic",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.12,
+          "key": "release",
+          "kind": "float",
+          "label": "Release",
+          "max": 20,
+          "min": 0.02,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.22,
+          "key": "pickup",
+          "kind": "float",
+          "label": "Pickup",
+          "max": 0.5,
+          "min": 0.02
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.07,
+          "key": "second",
+          "kind": "float",
+          "label": "Second pickup",
+          "max": 0.5,
+          "min": 0.02
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "blend",
+          "kind": "float",
+          "label": "Pickup blend",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "WetDryMix"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "humbucker",
+          "kind": "float",
+          "label": "Coil width",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "near",
+          "kind": "float",
+          "label": "Pickup closeness",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 4200,
+          "key": "tone",
+          "kind": "float",
+          "label": "Tone",
+          "max": 12000,
+          "min": 200,
+          "modulated_by": "CutoffMod",
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.35,
+          "key": "peak",
+          "kind": "float",
+          "label": "Tone peak",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ResonanceMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "body",
+          "kind": "float",
+          "label": "Body",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 4,
+          "key": "body_size",
+          "kind": "float",
+          "label": "Body size",
+          "max": 6,
+          "min": 0.5,
+          "unit": "x"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "feedback",
+          "kind": "float",
+          "label": "Feedback",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "FeedbackMod"
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "feedback_partial",
+          "kind": "int",
+          "label": "Feedback partial",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "bloom",
+          "kind": "float",
+          "label": "Bloom",
+          "max": 10,
+          "min": 0.03,
+          "unit": "s"
+        },
+        {
+          "default": 0,
+          "key": "course",
+          "kind": "enum",
+          "label": "Strings",
+          "options": [
+            "One",
+            "Two in unison",
+            "Two, an octave apart"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 6,
+          "key": "spread",
+          "kind": "float",
+          "label": "String detune",
+          "max": 30,
+          "min": 0,
+          "unit": "cents"
+        },
+        {
+          "curve": "linear",
+          "default": 40,
+          "key": "lowest",
+          "kind": "int",
+          "label": "Lowest string",
+          "max": 72,
+          "min": 12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Fine tune",
+          "max": 100,
+          "min": -100,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Fretted string",
+      "type": "fretted"
     }
   ],
   "patch": {

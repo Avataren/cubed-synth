@@ -206,6 +206,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
+| `fretted` | an electric guitar or a bass: a string that swings in two directions over frets or bare wood and hits them, a finger, a plectrum or a thumb, a palm, hammer-ons and slides, one or two magnetic pickups, and an amplifier that feeds it back |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
 | `drum` | a drum with skins, as physics: two heads with air between them or one over a kettle, struck by a stick, a beater or a brush; snare wires that the head throws off; slap and click |
 | `metal` | hi-hats, rides, crashes, a china, cowbells, triangles, jingles and small bells: hundreds of modes that each ring for themselves, struck from the bell to the edge |

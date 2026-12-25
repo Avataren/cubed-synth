@@ -1,0 +1,545 @@
+//! One string with the hands on it: how a note starts, goes on in the next one, and ends.
+
+use super::frets::FRETS;
+use super::hand::{Hand, Stroke};
+use super::line::{Line, Two, LOWEST, TICK};
+use super::neck::{along, fret, harmonic, heavy, stiff, stretch, Ears, Losses, Settings, Sound};
+use crate::modules::kit::{exp2, sin_cycle, Rng};
+use crate::modules::wood::{ear, Wood};
+
+/// So that a gain of 0.5 is about as loud as the other generators.
+const LEVEL: f32 = 0.56;
+/// Below this power a string is at rest.
+const SILENT: f32 = 1e-13;
+/// How far a finger bends a string, in octaves: what goes further is a slide.
+const BEND: f32 = 2.3 / 12.0;
+/// The seat of the palm, on an open string.
+const PALM: f32 = 0.035;
+/// The power of a string that is plucked as hard as it can be.
+const FULL: f32 = 0.16;
+
+/// What the moving controls say at one frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Now {
+    pub hz: f32,
+    pub position: f32,
+    pub hardness: f32,
+    pub action: f32,
+    pub mute: f32,
+    pub feed: f32,
+    pub blend: f32,
+    pub tone: f32,
+    pub peak: f32,
+    pub clatter: f32,
+    pub near: f32,
+}
+
+impl Now {
+    pub fn q(&self) -> f32 {
+        0.6 + 5.0 * self.peak * self.peak
+    }
+
+    /// How loud and how quick a stroke of `velocity` is, and its slip in seconds.
+    fn stroke(&self, set: &Settings, hz: f32, velocity: f32) -> (f32, f32) {
+        let v = velocity.max(0.008).min(1.0);
+        let loud = v.powf(2.0 * set.velocity);
+        // Flesh rolls off the string in two or three thousandths of a second, a plectrum is gone
+        // in a tenth of one; harder is quicker, and a thick string slower.
+        let slow = 0.0034 * exp2(-5.2 * self.hardness) * exp2(-1.1 * set.vel_hardness * v.log2());
+        let slip = slow * (110.0 / hz).max(0.1).powf(0.35);
+        (loud, slip.max(5e-5).min(0.45 / hz))
+    }
+}
+
+/// How fast things follow, per tick.
+#[derive(Clone, Copy)]
+pub struct Pace {
+    pub rate: f32,
+    pub pitch: f32,
+    pub hand: f32,
+}
+
+pub struct Str {
+    pub line: Line,
+    pub hand: Hand,
+    /// Where it is on the string.
+    at: f32,
+    pub sounds: bool,
+    /// Its pitch to the note's.
+    pub ratio: f32,
+    /// What makes a note as loud as the next, now and wanted.
+    pub level: f32,
+    pub level_goal: f32,
+    /// The pitch it is at, without what the tension adds, and the partial of it that is the note.
+    period: f32,
+    harmonic: usize,
+    fret: f32,
+    /// Where the pitch was when the note began, in octaves, and the last fret passed since.
+    from: f32,
+    passed: f32,
+    /// What the losses and the stiffness delay, and the period that is for.
+    filters: (f32, f32),
+    /// How much of its way the tension takes off it.
+    tight: f32,
+    /// How far the way changes a frame, if that is too fast for one look a tick.
+    slide: f32,
+    /// How far the hand has let go, now and wanted.
+    letting: f32,
+    pub letting_goal: f32,
+    /// How firmly a finger touches the string for a harmonic, and for how many ticks.
+    finger: f32,
+    ticks: f32,
+    /// The mean square of the swing over the pickup.
+    swing: f32,
+    quiet: usize,
+}
+
+impl Str {
+    pub fn new(rate: f32) -> Str {
+        Str {
+            line: Line::new(rate),
+            hand: Hand::default(),
+            at: 0.2,
+            sounds: false,
+            ratio: 1.0,
+            level: 1.0,
+            level_goal: 1.0,
+            period: 100.0,
+            harmonic: 1,
+            fret: 0.0,
+            from: 0.0,
+            passed: 0.0,
+            filters: (0.0, 0.0),
+            tight: 0.0,
+            slide: 0.0,
+            letting: 0.0,
+            letting_goal: 0.0,
+            finger: 0.0,
+            ticks: 0.0,
+            swing: 0.0,
+            quiet: 0,
+        }
+    }
+
+    /// Whether the note is played on a wound string.
+    pub fn wound(&self, set: &Settings) -> f32 {
+        // (The two highest of six are plain; all four of a bass are wound.)
+        let key = 69.0 + 12.0 * (self.from - 440f32.log2());
+        (1.0 - 0.12 * (key - set.low - 14.0)).max(0.15).min(1.0)
+    }
+
+    /// The string's own pitch for a note.
+    fn own(&self, hz: f32, set: &Settings) -> f32 {
+        let own = hz * self.ratio / self.harmonic as f32;
+        own / stretch(own, self.fret, set.stiffness, self.harmonic)
+    }
+
+    pub fn start(
+        &mut self,
+        now: &Now,
+        set: &Settings,
+        velocity: f32,
+        wood: Option<&Wood>,
+        pace: Pace,
+        rng: &mut Rng,
+    ) {
+        let rate = pace.rate;
+        self.harmonic = harmonic(now.hz, set.harmonic);
+        self.fret = if self.harmonic > 1 {
+            0.0
+        } else {
+            fret(now.hz, set.low)
+        };
+        self.from = now.hz.log2();
+        self.passed = 0.0;
+        let hz = self.own(now.hz, set).max(LOWEST);
+        self.period = rate / hz;
+        let (stages, delay) = stiff(hz, self.fret, set.stiffness, rate);
+        let losses = Losses::at(set, hz, now.mute, 0.0);
+        (self.letting, self.letting_goal) = (0.0, 0.0);
+        (self.quiet, self.slide) = (0, 0.0);
+
+        // No finger lands on quite the same place twice.
+        let place = along(now.position, self.fret) * (1.0 + 0.05 * rng.bipolar());
+        let (loud, slip) = now.stroke(set, hz, velocity);
+        let loud = loud * exp2(0.06 * rng.bipolar());
+        let (up, side) = (
+            sin_cycle(0.25 * set.angle),
+            sin_cycle(0.25 * set.angle + 0.25),
+        );
+        let pulls = loud * (1.0 - set.strike);
+        let slaps = loud * set.strike;
+        let hold: Two = [pulls * up, pulls * side];
+        // Held aside it is as tight as when it is let go.
+        self.tight = tighter(set, place * (1.0 - place) * pulls * pulls);
+        let way = losses.way(set, hz, rate);
+        self.line
+            .string_up(self.period, self.tight, stages, delay, way);
+        self.filters = (self.line.filters(self.period), self.period);
+        (self.line.hand, self.at) = (self.line.place(place), place);
+        self.line.pull(self.line.hand, hold, self.period);
+        self.listen(now, set, true);
+        self.fit(now, set, hz, true);
+        self.line.settle_swing();
+        self.swing = 0.5 * self.line.swing[0] * self.line.swing[0];
+        self.hand.start(
+            &Stroke {
+                hold,
+                blow: [-slaps, 0.2 * slaps],
+                period: self.period,
+                slip,
+                scratch: 0.5 * loud * set.scratch * self.wound(set),
+                turns: 900.0 * exp2(1.6 * now.hardness + 0.5 * velocity),
+            },
+            rate,
+        );
+        // The finger that touches the string leaves it when the other partials are gone.
+        self.finger = if self.harmonic > 1 { 0.4 } else { 0.0 };
+        self.ticks = (0.05 * rate).max(8.0 * self.period) / TICK as f32;
+        self.level_goal = self.wanted(now, set, hz, wood);
+        self.level = self.level_goal;
+        self.sounds = true;
+    }
+
+    /// The gain at which this note is as loud as any other.
+    fn wanted(&self, now: &Now, set: &Settings, hz: f32, wood: Option<&Wood>) -> f32 {
+        // (At a good stroke: that a harder one is louder and brighter is to be heard.)
+        let (_, seconds) = now.stroke(set, hz, 0.75);
+        let sound = Sound {
+            hz,
+            losses: Losses::at(set, hz, 0.0, 0.0),
+            place: along(now.position, self.fret),
+            seconds,
+            strike: set.strike,
+            upright: 1.0,
+        };
+        let level = match wood {
+            Some(wood) => sound.level(|n, f| {
+                let power = if n < 7.0 {
+                    wood.power(f)
+                } else {
+                    wood.power_about(f)
+                };
+                let bridge = f / heavy(set.body_size);
+                1.2 * power * ear(f) / (1.0 + bridge * bridge)
+            }),
+            None => {
+                let ears = Ears {
+                    coils: [
+                        (along(set.pickup, self.fret), 1.0 - now.blend),
+                        (along(set.second, self.fret), now.blend),
+                    ],
+                    wide: wide(set),
+                    tone: (now.tone, now.q()),
+                };
+                sound.level(|n, f| ears.power(n, f))
+            }
+        };
+        let up = sin_cycle(0.25 * set.angle) * (1.0 - set.strike) + set.strike;
+        LEVEL / (level * up.max(0.4)).max(0.05)
+    }
+
+    /// Puts the pickups where the note has them.
+    fn listen(&mut self, now: &Now, set: &Settings, fresh: bool) {
+        let half = 0.5 * wide(set);
+        for (p, x) in [set.pickup, set.second].into_iter().enumerate() {
+            let x = along(x, self.fret);
+            self.line.put_coil(p, 0, x - half.min(0.8 * x), fresh);
+            if half > 0.0 {
+                self.line.put_coil(p, 1, x + half, fresh);
+            }
+        }
+        self.line.twin = half > 0.0;
+        self.line.blend = [1.0 - now.blend, now.blend];
+        // (A swing is counted in rows of the line, and high on the neck the string is shorter.)
+        self.line.near = 5.0 * now.near * now.near * exp2(-self.fret / 12.0) / self.period;
+    }
+
+    /// Puts the frets, the palm and the finger where the note has them.
+    fn fit(&mut self, now: &Now, set: &Settings, hz: f32, fresh: bool) {
+        // As far as a string swings that is pulled with all force, at the least height nothing.
+        let gap = 0.04 * exp2(6.3 * now.action);
+        // From a rubber pad to steel. (Corners in the wave of a very high note are no longer
+        // heard as what they are.)
+        let hold = 0.5 * (exp2(10.0 * (now.clatter - 1.0)) - exp2(-10.0));
+        let hold = hold * (1_500.0 / hz).min(1.0).powi(2);
+        let (hold, back) = if set.wood {
+            (0.3 * hold, 0.6)
+        } else {
+            (hold, 0.95)
+        };
+        let hold = hold * 48_000.0 / self.line.rate;
+        let palm = 4.0 * now.mute * now.mute;
+        let seat = along(PALM * (1.0 + now.mute), self.fret);
+        self.line.touch[0] = (self.line.place(seat), palm / (1.0 + palm));
+        let node = 1.0 - 1.0 / self.harmonic as f32;
+        self.line.touch[1] = (self.line.place(node), self.finger);
+        let last = 0.28 * exp2(self.fret / 12.0);
+        for k in 0..FRETS {
+            let x = if set.wood {
+                [0.975, 0.93, 0.85, 0.72][k]
+            } else {
+                // The next frets, one further on, and the last of all.
+                [0.944, 0.84, 0.63, last][k]
+            };
+            let hold = if x > 0.95 && !set.wood { 0.0 } else { hold };
+            self.line.put_fret(k, x, gap, hold, back, fresh);
+        }
+    }
+
+    /// A finger comes down on the ringing string or leaves it: the next note of a phrase.
+    pub fn stop_at(
+        &mut self,
+        now: &Now,
+        set: &Settings,
+        velocity: f32,
+        wood: Option<&Wood>,
+        pace: Pace,
+    ) {
+        let rate = pace.rate;
+        self.harmonic = 1;
+        self.fret = fret(now.hz, set.low);
+        self.from = now.hz.log2();
+        self.passed = 0.0;
+        self.finger = 0.0;
+        let hz = self.own(now.hz, set).max(LOWEST);
+        let was = std::mem::replace(&mut self.period, rate / hz);
+        let (stages, delay) = stiff(hz, self.fret, set.stiffness, rate);
+        self.line.restage(stages, delay);
+        let losses = Losses::at(set, hz, now.mute, self.letting);
+        self.line.set_losses(losses.way(set, hz, rate), true);
+        self.filters = (self.line.filters(self.period), self.period);
+        self.line.stop_at(self.period - self.filters.0);
+        self.slide = 0.0;
+        let (loud, _) = now.stroke(set, hz, velocity);
+        // The more the string swings already, the less the finger adds.
+        let loud = loud / (1.0 + self.line.power / FULL);
+        let down = self.period < was;
+        let stroke = if down {
+            (self.line.hand, self.at) = (self.line.place(0.96), 0.96);
+            Stroke {
+                hold: [0.0; 2],
+                blow: [-0.9 * loud, 0.2 * loud],
+                period: self.period,
+                slip: 0.0012,
+                scratch: 0.0,
+                turns: 1_500.0,
+            }
+        } else {
+            self.at = was / self.period;
+            self.line.hand = self.line.place(self.at);
+            let hold = [0.2 * loud, 0.3 * loud];
+            self.line.pull(self.line.hand, hold, self.period);
+            Stroke {
+                hold,
+                blow: [0.0; 2],
+                period: self.period,
+                slip: 0.0006,
+                scratch: 0.15 * loud * set.scratch * self.wound(set),
+                turns: 1_500.0,
+            }
+        };
+        self.hand.start(&stroke, rate);
+        self.listen(now, set, true);
+        self.fit(now, set, hz, true);
+        self.level_goal = self.wanted(now, set, hz, wood);
+    }
+
+    /// Where everything goes in the next [`TICK`] frames. `hz` is the note's, `moved` whether
+    /// any control has.
+    pub fn tick(
+        &mut self,
+        now: &Now,
+        set: &Settings,
+        hz: Option<f32>,
+        moved: bool,
+        pace: Pace,
+        rng: &mut Rng,
+    ) {
+        let rate = pace.rate;
+        let frames = TICK as f32;
+        let goal = match hz {
+            Some(hz) => rate / self.own(hz, set).max(LOWEST).min(0.1 * rate),
+            None => self.period,
+        };
+        let far = goal - self.period;
+        let bends = far != 0.0;
+        self.period = if far.abs() < 1e-5 * goal {
+            goal
+        } else {
+            self.period + (far * pace.pitch).max(-0.4 * frames).min(0.4 * frames)
+        };
+        let own = rate / self.period;
+
+        // The hand that leaves the string.
+        let lets = self.letting != self.letting_goal;
+        if lets {
+            self.letting += pace.hand * (self.letting_goal - self.letting);
+            if (self.letting - self.letting_goal).abs() < 0.01 * self.letting_goal {
+                self.letting = self.letting_goal;
+            }
+        }
+        if moved || lets || bends {
+            let losses = Losses::at(set, own, now.mute, self.letting);
+            self.line.set_losses(losses.way(set, own, rate), false);
+            self.filters.1 = 0.0;
+        }
+        if self.filters.1 != self.period {
+            self.filters = (self.line.filters(self.period), self.period);
+        }
+
+        // A string that swings wide is tight, tightest twice in each swing.
+        let swing = self.line.swing[0] * self.line.swing[0];
+        self.swing += 3.0 * frames / self.period.max(3.0 * frames) * 0.1 * (swing - self.swing);
+        let beat = (swing / self.swing.max(1e-9)).min(3.0);
+        if !self.hand.busy() {
+            self.tight = tighter(set, self.line.power) * (0.6 + 0.4 * beat);
+        }
+        let from = self.line.way();
+        let to = self.period * (1.0 - self.tight.min(0.3)) - self.filters.0;
+        let to = to
+            .max(9.0)
+            .max(from - 0.45 * frames)
+            .min(from + 0.45 * frames);
+        let step = to - from;
+        self.slide = if step.abs() > 1.2 { step / frames } else { 0.0 };
+        if self.slide == 0.0 {
+            // (Less than a sixth of a cent waits until it is more.)
+            let to = if step.abs() < 1e-4 * from { from } else { to };
+            if to != from || !self.line.rests() {
+                self.line.aim(from, to, TICK);
+            }
+        }
+        let shifted = self.line.follow();
+        if shifted {
+            self.line.hand = self.line.place(self.at);
+        }
+
+        if self.finger > 0.0 {
+            self.ticks -= 1.0;
+            if self.ticks < 0.0 {
+                self.finger = if self.finger > 0.01 {
+                    0.9 * self.finger
+                } else {
+                    0.0
+                };
+            }
+        }
+        if moved || shifted || self.finger > 0.0 {
+            self.fit(now, set, own, false);
+        }
+        if moved || shifted || self.line.way() != from {
+            self.listen(now, set, false);
+        }
+        if let Some(hz) = hz {
+            self.slid(hz.log2(), set, pace, rng);
+        }
+        self.level += 0.06 * (self.level_goal - self.level);
+        self.held_up(now, set, own, hz.is_some());
+    }
+
+    /// A finger that slides along the neck: the frets go by under it.
+    fn slid(&mut self, octave: f32, set: &Settings, pace: Pace, rng: &mut Rng) {
+        let way = octave - self.from;
+        if way.abs() < BEND || set.scratch <= 0.0 {
+            self.passed = (12.0 * way + 0.5).floor();
+            return;
+        }
+        let fret = (12.0 * way + 0.5).floor();
+        if fret != self.passed {
+            self.passed = fret;
+            let level =
+                0.3 * set.scratch * self.wound(set) * (self.line.power / FULL).min(1.0).sqrt();
+            let turns = 1_300.0 * exp2(0.4 * rng.bipolar());
+            self.hand.scrape(level, 0.012, turns, pace.rate);
+        }
+    }
+
+    /// The amplifier (or the electric bow) that keeps one partial going: it pushes as hard as it
+    /// takes to bring it to its level, and no harder.
+    fn held_up(&mut self, now: &Now, set: &Settings, hz: f32, held: bool) {
+        if now.feed <= 0.0 || !held {
+            self.line.feed.goal = 0.0;
+            return;
+        }
+        let n = (set.feed_partial * self.harmonic).max(1);
+        let f = n as f32 * hz;
+        if f > 0.2 * self.line.rate {
+            self.line.feed.goal = 0.0;
+            return;
+        }
+        self.line.tune_feed(f);
+        let x = along(set.pickup, self.fret);
+        let here = sin_cycle(0.5 * n as f32 * x);
+        let here = (here * here).max(0.04);
+        let losses = Losses::at(set, hz, 0.0, 0.0);
+        let wave = 0.22 * now.feed;
+        let wanted = 2.0 * wave * wave * here;
+        let more = (1.0 - self.line.feed.power / wanted).max(-3.0);
+        let grows = 6.908 * losses.rate(f) + 3.0 / set.bloom * more;
+        self.line.feed.goal = (grows / (4.0 * here * hz)).max(-0.2).min(0.4);
+    }
+
+    pub fn run(
+        &mut self,
+        n: usize,
+        heard: &mut [f32; TICK],
+        bridge: Option<&mut [f32; TICK]>,
+        rng: &mut Rng,
+    ) {
+        let mut push = [[0.0; 2]; TICK];
+        let busy = self.hand.busy();
+        if busy {
+            self.hand.fill(n, &mut push, rng);
+        }
+        let mut own = [0.0f32; TICK];
+        let mut pull = [0.0f32; TICK];
+        let push = busy.then_some(&push);
+        if self.slide == 0.0 {
+            self.line
+                .run(0, n, push, &mut own, bridge.is_some().then_some(&mut pull));
+        } else {
+            // The reading runs along the line too fast for one straight step.
+            let mut done = 0;
+            while done < n {
+                let part = (n - done).min(2);
+                let from = self.line.way();
+                self.line.aim(from, from + self.slide * part as f32, part);
+                self.line.run(
+                    done,
+                    part,
+                    push,
+                    &mut own,
+                    bridge.is_some().then_some(&mut pull),
+                );
+                done += part;
+            }
+        }
+        for (heard, own) in heard[..n].iter_mut().zip(own) {
+            *heard += self.level * own;
+        }
+        if let Some(bridge) = bridge {
+            for (bridge, pull) in bridge[..n].iter_mut().zip(pull) {
+                *bridge += self.level * pull;
+            }
+        }
+        self.quiet = if self.line.loudest > SILENT || self.hand.busy() {
+            0
+        } else {
+            self.quiet + n
+        };
+        if self.quiet as f32 > 2.0 * self.period || !self.line.sane() {
+            self.sounds = false;
+        }
+    }
+}
+
+/// What the tension of a swing of `power` takes off the round trip.
+fn tighter(set: &Settings, power: f32) -> f32 {
+    0.06 * set.tension * set.tension * (power / FULL).min(4.0)
+}
+
+/// How far apart the two coils are, on an open string.
+fn wide(set: &Settings) -> f32 {
+    0.032 * set.humbucker
+}
