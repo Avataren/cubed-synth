@@ -20,14 +20,14 @@ const LOW: usize = 8;
 /// A violin's: Hz, Q and gain of the modes that stand by themselves. The air, the
 /// waist, the two of the whole body, and four of the plates.
 const MODES: [(f32, f32, f32); LOW] = [
-    (275.0, 10.0, 1.1),
-    (405.0, 18.0, -0.7),
-    (462.0, 14.0, 1.2),
-    (548.0, 14.0, -1.3),
-    (700.0, 12.0, 0.9),
-    (850.0, 14.0, -1.0),
-    (1010.0, 14.0, 0.8),
-    (1180.0, 14.0, -0.7),
+    (265.0, 7.0, 1.4),
+    (385.0, 16.0, -0.95),
+    (455.0, 13.0, 1.0),
+    (520.0, 14.0, -0.75),
+    (730.0, 12.0, 1.4),
+    (865.0, 14.0, 1.15),
+    (990.0, 13.0, 0.9),
+    (1240.0, 14.0, -0.55),
 ];
 /// Seconds round each of the network's delays, for a violin. No two have an echo
 /// in common for long.
@@ -38,7 +38,7 @@ const RINGS: f32 = 0.065;
 const CROSS: f32 = 1450.0;
 /// The hill: Hz, Q, dB.
 const HILL: (f32, f32, f32) = (2900.0, 0.9, 5.5);
-const TOP: f32 = 7000.0;
+const TOP: f32 = 9000.0;
 /// The plates against the low modes.
 const PLATES: f32 = 0.7;
 /// What each side hears of the four delays.
@@ -235,7 +235,7 @@ impl Wood {
         // A larger one has a flatter hill, and less above it.
         self.shape[0].high_pass(CROSS / size, rate);
         self.shape[1].hill(HILL.0 * size.powf(-0.75), HILL.1, HILL.2 / size, rate);
-        self.shape[2].low_pass(TOP * size.powf(-1.2), rate);
+        self.shape[2].low_pass(TOP * size.powf(-0.9), rate);
         self.loud = PLATES * size.powf(0.35);
         if self.peak == 0.0 {
             self.lengthen();

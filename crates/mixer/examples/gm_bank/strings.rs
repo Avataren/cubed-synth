@@ -74,9 +74,9 @@ fn solo(bank: &mut Bank) {
     #[rustfmt::skip]
     let solos = [
         Solo { program: 40, gain: 0.86, size: 1.0, position: 0.75, brightness: 0.25, attack: 0.055, release: 0.25, rate: 5.8, depth: 0.5, stroke: 3.0, dynamics: 0.7 },
-        Solo { program: 41, gain: 0.58, size: 1.3, position: 0.7, brightness: 0.2, attack: 0.055, release: 0.28, rate: 5.5, depth: 0.45, stroke: 3.0, dynamics: 0.6 },
-        Solo { program: 42, gain: 0.44, size: 2.4, position: 0.65, brightness: 0.15, attack: 0.06, release: 0.35, rate: 5.3, depth: 0.45, stroke: 3.2, dynamics: 0.5 },
-        Solo { program: 43, gain: 0.58, size: 3.6, position: 0.55, brightness: 0.05, attack: 0.065, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, dynamics: 0.45 },
+        Solo { program: 41, gain: 0.58, size: 1.3, position: 0.7, brightness: 0.17, attack: 0.055, release: 0.28, rate: 5.5, depth: 0.45, stroke: 3.0, dynamics: 0.6 },
+        Solo { program: 42, gain: 0.44, size: 2.4, position: 0.65, brightness: 0.04, attack: 0.06, release: 0.35, rate: 5.3, depth: 0.45, stroke: 3.2, dynamics: 0.5 },
+        Solo { program: 43, gain: 0.58, size: 3.6, position: 0.55, brightness: 0.0, attack: 0.065, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, dynamics: 0.45 },
     ];
     for s in &solos {
         bank.program(solo_program(s, &patch));
@@ -113,10 +113,10 @@ fn variation(mut program: Value, name: &str, gs: u8, gm2: u8) -> Value {
 fn plucked(bank: &mut Bank) {
     // A finger lets go with a snap, the short string dies away by itself (a pizzicato is
     // over before its key is up), and the wood knocks along.
-    let pizzicato = json!({"position": 0.3, "hardness": 0.62, "vel_hardness": 0.8, "vel_level": 0.0,
-        "damping": 0.52, "decay": 1.15, "decay_key": 0.14, "strings": 4, "spread": 7.0, "scatter": 18.0,
-        "stiffness": 0.05, "body": 1.0, "body_type": "Violin", "body_key": 1.0, "knock": 0.2,
-        "noise": 0.8, "release": 3.0, "width": 0.9});
+    let pizzicato = json!({"position": 0.28, "hardness": 0.8, "vel_hardness": 0.8, "vel_level": 0.0,
+        "damping": 0.55, "decay": 1.2, "decay_key": 0.0, "strings": 4, "spread": 5.0, "scatter": 13.0,
+        "stiffness": 0.05, "body": 1.0, "body_type": "Violin", "body_key": 1.0, "knock": 0.4,
+        "noise": 1.0, "release": 3.0, "width": 0.9});
     let (mut p, plucked) = strung("strings_pizzicato", pizzicato);
     // The thick strings of the basses lose their highs first.
     let pitch = (&p.pitch(), PortId::GlobalFrequency);
