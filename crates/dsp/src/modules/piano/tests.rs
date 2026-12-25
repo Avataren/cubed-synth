@@ -315,6 +315,32 @@ fn it_is_whole_in_mono() {
     }
 }
 
+/// The ears hear a string's partials apart, more in the treble than in the bass. All of it
+/// cancels where the sides are added up, and at no width there is none.
+#[test]
+fn the_width_is_beside_the_sound_and_not_in_it() {
+    let alike = |x: &[Vec<f32>; 2]| {
+        let both: f32 = x[0].iter().zip(&x[1]).map(|(l, r)| l * r).sum();
+        both / (x[0].len() as f32 * rms(&x[0]) * rms(&x[1]))
+    };
+    // (Nor is a key heard from its place on the keyboard then.)
+    let still = [(VARIATION, 0.0), (PICKUP, 0.0)];
+    let [mut wide, mut narrow] =
+        [1.0, 0.0].map(|w| Rig::new(RATE, &[still[0], still[1], (WIDTH, w)]));
+    for (key, less) in [(33.0, 0.99), (60.0, 0.95), (84.0, 0.9)] {
+        let [a, b] = [&mut wide, &mut narrow].map(|rig| rig.note(key, 0.7, 0.4));
+        assert!(alike(&a) < less, "{key}: {}", alike(&a));
+        assert!(alike(&b) > 0.9999, "{key}: {}", alike(&b));
+        let (a, b) = (mono(&a), mono(&b));
+        let apart = a.iter().zip(&b).map(|(x, y)| x - y).collect::<Vec<_>>();
+        assert!(
+            rms(&apart) < 1e-3 * rms(&b),
+            "{key}: {}",
+            rms(&apart) / rms(&b)
+        );
+    }
+}
+
 /// A strike in a voice without its gate is heard, and in the end there is nothing.
 #[test]
 fn a_note_ends() {

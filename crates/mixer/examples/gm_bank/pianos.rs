@@ -24,15 +24,16 @@ fn piano() -> Patch {
 pub fn add(bank: &mut Bank) {
     let piano = bank.patch(piano());
     let table = json!([
-        {"program": 0, "patch": piano, "polyphony": 28, "gain": 1.83},
+        {"program": 0, "patch": piano, "polyphony": 28, "gain": 1.91},
         // Harder hammers, struck nearer to the end.
-        {"program": 1, "patch": piano, "polyphony": 28, "gain": 1.94, "set": {
-            "Strings": {"hardness": 0.96, "vel_hardness": 0.3, "position": 0.105, "damping": 0.45},
+        {"program": 1, "patch": piano, "polyphony": 28, "gain": 2.05, "set": {
+            "Strings": {"hardness": 0.9, "vel_hardness": 0.2, "position": 0.115},
         }},
         // Short thick strings, two for a note, over a pickup and no soundboard.
         {"program": 2, "patch": piano, "polyphony": 20, "gain": 1.85, "set": {
-            "Strings": {"hardness": 1.0, "damping": 0.58, "position": 0.1, "strings": 2, "spread": 1.0,
-                "stiffness": 1.8, "pickup": 0.8, "knock": 0.3, "release": 0.4},
+            "Strings": {"hardness": 1.0, "vel_hardness": 0.35, "damping": 0.62, "position": 0.13,
+                "strings": 2, "spread": 1.0, "stiffness": 1.8, "pickup": 0.8, "knock": 0.3,
+                "release": 0.4},
         }},
         // The strings of a note spread over 13 cents, and hammers gone hard: two pianos
         // for the price of one.
@@ -41,10 +42,11 @@ pub fn add(bank: &mut Bank) {
         }},
         // The variations are where the Sound Canvas has them.
         {"program": 0, "bank": 16, "name": "Mellow Piano", "patch": piano, "polyphony": 28,
-            "gain": 1.72, "set": {"Strings": {"hardness": 0.36, "damping": 0.5, "knock": 0.4}}},
+            "gain": 1.8, "set": {"Strings": {"hardness": 0.25, "vel_hardness": 0.4, "damping": 0.55,
+                "knock": 0.4}}},
         // Quills on two choirs of strings and a third an octave up. A quill lets go of its
         // string as it does, however the key is played.
-        {"program": 6, "patch": piano, "polyphony": 20, "gain": 1.87, "dynamics": 0.5, "set": {
+        {"program": 6, "patch": piano, "polyphony": 20, "gain": 1.80, "dynamics": 0.5, "set": {
             "Strings": {"exciter": 1, "position": 0.14, "strings": 2, "octave": 0.7,
                 "spread": 1.2, "decay": 0.7, "knock": 0.08, "growl": 0.0, "body": 0.6,
                 "vel_hardness": 0.1, "release": 0.3, "release_noise": 0.8},

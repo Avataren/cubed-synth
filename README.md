@@ -199,7 +199,8 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 |---|---|
 | `va_oscillator` | an analogue synthesizer's oscillator: saw, pulse, triangle and sub from one phase, hard sync, FM through zero, unison up to 8, drift |
 | `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing |
-| `harmonic` | a tonewheel organ with drawbars, click and percussion, or 64 partials that are shaped as a whole |
+| `tines` | electric pianos: a tine or a reed under a hammer, read by a pickup, so that a hard stroke barks and the bark dies first |
+| `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
@@ -1195,7 +1196,8 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
 * Notes start and end on their sample. A note whose on and off fall together still opens its gate for a millisecond.
 * A note past the program's `polyphony`, or past `SynthOptions::max_voices` (64; 48 in a browser) for the whole synth, takes the voice that is missed least:
   one that was let go, then one only the pedal holds, then the quietest; the lowest key and notes under 30 ms old come last. The taken
-  voice fades out over 2 ms on its own while the new note starts on a spare one. Of one key two notes sound at most: the one struck and the one before it, dying away.
+  voice fades out over 2 ms on its own while the new note starts on a spare one. Of one key two notes sound at most: the one struck and the one before it, dying away. A
+  patch with a `piano` or a `tines` node has one string to a key: the last note gives way at once in the treble, over a quarter of a second in the bass.
 * Volume and expression follow the MMA's curve (`40 log10(value / 127)` dB), pan its equal-power law; all of them, the sends and the macros glide in 4 ms, the pitch wheel in 2 ms.
 * The channels are added up and pass one gentle stage: above half of full scale the level gives way by 4 to 1 (2 ms, back in
   250 ms), and what still peaks is rounded off under 1. A song that stays under that is not touched.

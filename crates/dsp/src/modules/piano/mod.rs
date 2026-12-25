@@ -13,6 +13,8 @@
 //!   and the slow beating between them, different for every partial.
 //! - The soundboard gives some frequencies back better than others, and is itself shaken by
 //!   the blow: the knock of wood without which a high note is a bell.
+//! - Every point of the board is at another place of the swing, so the two ears hear each
+//!   partial out of step with each other: a wide sound, of which mono loses nothing.
 //! - A bass string that swings wide pulls at its ends at the sums of its partials' pitches:
 //!   the growl of the low octaves.
 //!
@@ -121,6 +123,8 @@ struct Core {
     rng: Rng,
     chunks: Box<[Chunk; CHUNKS]>,
     sums: Box<Sums>,
+    /// What the left ear gets of the strings and the right one lacks. In mono it is gone.
+    apart: Box<Sums>,
     /// The hammer, and what the board gets of the blow (or of a damper that lands).
     hammer: Pulse,
     thud: Pulse,
@@ -319,6 +323,7 @@ impl Core {
             rng: Rng::new(ctx.seed),
             chunks: Box::new([Chunk::EMPTY; CHUNKS]),
             sums: Box::new([[Lanes::splat(0.0); GRID]; BUSES]),
+            apart: Box::new([[Lanes::splat(0.0); GRID]; BUSES]),
             hammer: Pulse::default(),
             thud: Pulse::default(),
             haze: Haze::new(ctx.seed ^ 0x4a2e),
@@ -519,7 +524,7 @@ impl Core {
             }
             return;
         }
-        for bus in self.sums.iter_mut() {
+        for bus in self.sums.iter_mut().chain(self.apart.iter_mut()) {
             bus[..n].fill(Lanes::splat(0.0));
         }
         let (mut push, mut shake) = ([0.0; GRID], [0.0; GRID]);
@@ -530,7 +535,8 @@ impl Core {
         for chunk in self.chunks.iter_mut().filter(|c| c.live) {
             let drive = if chunk.bus == BOARD { &shake } else { &push };
             let drive = self.driving.then_some(&drive[..n]);
-            chunk.run(drive, &mut self.sums[chunk.bus][..n]);
+            let bus = chunk.bus;
+            chunk.run(drive, &mut self.sums[bus][..n], &mut self.apart[bus][..n]);
         }
         self.haze.add(&mut self.sums[BOARD][..n]);
         // Where the lanes stand.
@@ -545,7 +551,7 @@ impl Core {
             };
             [to(-1.0), to(1.0)]
         };
-        let near = stand(if self.mirrored { -0.2 } else { 0.2 });
+        let near = stand(if self.mirrored { -0.1 } else { 0.1 });
         let wide = stand(0.8);
         let mut sides = [[0.0f32; GRID]; 2];
         let [mut low, mut high] = self.risen;
@@ -555,8 +561,11 @@ impl Core {
             high = 1.0 - (1.0 - high) * to_high;
             let (a, b, c) = (self.sums[LOW][i], self.sums[HIGH][i], self.sums[BOARD][i]);
             let (a, b) = (a * Lanes::splat(low), b * Lanes::splat(high) + c);
+            let apart = self.apart[LOW][i] * Lanes::splat(low * width)
+                + self.apart[HIGH][i] * Lanes::splat(high * width);
             for (s, side) in sides.iter_mut().enumerate() {
-                let sum = (a * near[s] + b * wide[s]).to_array();
+                let ear = a * near[s] + b * wide[s];
+                let sum = if s == 0 { ear + apart } else { ear - apart }.to_array();
                 side[i] = (sum[0] + sum[2]) + (sum[1] + sum[3]);
             }
         }

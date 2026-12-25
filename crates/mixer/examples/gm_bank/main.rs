@@ -11,6 +11,7 @@ mod bass_world;
 mod brass_reed;
 mod drums;
 mod effects;
+mod electric;
 mod keys;
 mod organ_guitar;
 mod patch;
