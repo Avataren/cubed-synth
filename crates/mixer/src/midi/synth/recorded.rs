@@ -22,7 +22,8 @@ impl MidiSynth {
         let mut sequencer = Sequencer::new(sequence.clone(), self.rate as f64);
         sequencer.play();
         let mut start = 0;
-        while sequencer.is_playing() {
+        let full = |r: &Option<Box<Rehearsal>>| r.as_ref().is_some_and(|r| r.is_full());
+        while sequencer.is_playing() && !full(&self.rehearsal) {
             sequencer.advance_numbered(STRETCH, |frame, number, event| {
                 if let Some(rehearsal) = &mut self.rehearsal {
                     rehearsal.now = start + frame as u64;
@@ -75,6 +76,7 @@ impl MidiSynth {
         let strike = Strike {
             frequency: frequency(note.note + strip.pitch_now()),
             level: part.recorded().loudness(note.velocity),
+            after: part.recorded().after,
         };
         let cue = library.cue(event, key, &strike);
         if !matches!(cue, Cue::Live) {

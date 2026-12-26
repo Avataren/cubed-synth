@@ -2,17 +2,20 @@
 
 use super::plan::{is_near, FOREVER};
 use super::store::{Store, NONE};
-use super::{Library, Strike, Take, BLOCK};
+use super::{After, Library, Strike, Take, BLOCK};
 
-/// How long a note takes to go over from where its key came up to the release of its take.
-const OVER_SECONDS: f32 = 0.008;
+/// How long a note takes to go over from where its key came up to the release of its take, if it
+/// is a quick one and if it is slow: the shorter this is, the more is heard of the cut.
+const OVER_SECONDS: (f32, f32) = (0.008, 0.024);
 /// How long the end of a take takes whose voice was cut short.
 const END_FRAMES: u32 = 288;
 /// Blocks before a place whose peak says how loud it is there: 21 ms, more than a turn of the
 /// lowest note.
 const LEVEL_BLOCKS: usize = 8;
 /// A release is made at most so much louder or quieter to meet the note it ends.
-const FIT: (f32, f32) = (0.125, 4.0);
+const FIT: f32 = 16.0;
+/// Frames by which two places are compared: 8 ms, most of a turn of a bass.
+const ALIKE: usize = 3 * BLOCK;
 /// How fast a take is played at most, when the pitch is moved by hand.
 const FASTEST: usize = 4;
 
@@ -70,6 +73,32 @@ impl Place {
             }
         }
         top
+    }
+
+    /// How alike what comes next is in two places, 0 to 1.
+    fn alike(&self, other: &Place, store: &Store) -> f32 {
+        let read = |place: &Place| {
+            let mut place = *place;
+            let (mut left, mut right) = ([0.0f32; ALIKE], [0.0f32; ALIKE]);
+            let mut at = 0;
+            while at < ALIKE && place.left > 0 {
+                let from = place.frame as usize;
+                let n = (ALIKE - at).min(BLOCK - from).min(place.left as usize);
+                let to = at..at + n;
+                store.read(place.slot, from, &mut left[to.clone()], &mut right[to]);
+                place.step(store, n as u32);
+                at += n;
+            }
+            left
+        };
+        let (a, b) = (read(self), read(other));
+        let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>();
+        let power = (dot(&a, &a) * dot(&b, &b)).sqrt();
+        if power > 0.0 {
+            (dot(&a, &b) / power).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
     }
 
     /// Adds the next frames, as many as there are gains, each times its gain and all times `by`;
@@ -162,6 +191,31 @@ impl Place {
     }
 }
 
+/// The way from where a key came up to the release.
+#[derive(Clone, Copy, Debug)]
+struct Over {
+    from: Place,
+    /// How loud that is played.
+    by: f32,
+    /// Frames gone, and all of them.
+    since: u32,
+    frames: f32,
+    /// How alike the two are, 0 to 1: noises add up to less than equal waves.
+    alike: f32,
+}
+
+impl Over {
+    /// How much of each there is `i` frames from here, so that the sum of both is as loud as they
+    /// are.
+    fn shares(&self, i: usize) -> (f32, f32) {
+        let at = ((self.since + i as u32) as f32 / self.frames).min(1.0);
+        let new = at * at * (3.0 - 2.0 * at);
+        let old = 1.0 - new;
+        let both = (old * old + new * new + 2.0 * self.alike * old * new).sqrt();
+        (old / both, new / both)
+    }
+}
+
 /// Where a voice is in the take it plays.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Head {
@@ -169,9 +223,8 @@ pub(crate) struct Head {
     at: Place,
     /// What it is played louder than it was recorded.
     by: f32,
-    /// The place it comes from while it goes over to the release, how loud that is played, and the
-    /// frames this took.
-    from: Option<(Place, f32, u32)>,
+    /// While it goes over to the release.
+    over: Option<Over>,
     /// Its key has come up.
     closed: bool,
     /// The peak of the last block.
@@ -190,7 +243,7 @@ impl Head {
                 left: take.frames - take.skip,
             },
             by: strike.level / take.strike.level,
-            from: None,
+            over: None,
             closed: false,
             peak: 0.0,
         }
@@ -258,7 +311,7 @@ impl Library {
         let ratio = lanes.ratio.map(|ratio| &ratio[span.clone()]);
         let (left, right) = (&mut left[span.clone()], &mut right[span]);
         let ends = !take.whole && head.at.left < END_FRAMES + n as u32;
-        if head.from.is_none() && !ends {
+        if head.over.is_none() && !ends {
             let top = (head.at).add(&self.store, (gain, head.by), ratio, left, right);
             head.peak = head.peak.max(top);
             return;
@@ -272,18 +325,18 @@ impl Library {
                 *own *= left.min(END_FRAMES) as f32 / END_FRAMES as f32;
             }
         }
-        if let Some((from, by, since)) = &mut head.from {
-            let over = (OVER_SECONDS * self.rate).max(1.0);
+        if let Some(over) = &mut head.over {
             let mut old = [0.0f32; BLOCK];
             for (i, (old, gain)) in old.iter_mut().zip(gain).enumerate() {
-                let share = ((*since + i as u32) as f32 / over).min(1.0);
-                *old = gain * (1.0 - share);
-                own[i] *= share;
+                let shares = over.shares(i);
+                *old = gain * shares.0;
+                own[i] *= shares.1;
             }
-            from.add(&self.store, (&old[..n], *by), ratio, left, right);
-            *since += n as u32;
-            if *since as f32 >= over {
-                head.from = None;
+            let by = over.by;
+            (over.from).add(&self.store, (&old[..n], by), ratio, left, right);
+            over.since += n as u32;
+            if over.since as f32 >= over.frames {
+                head.over = None;
             }
         }
         let top = (head.at).add(&self.store, (own, head.by), ratio, left, right);
@@ -296,6 +349,9 @@ impl Head {
     /// take goes on.
     fn let_go(&mut self, take: &Take, store: &Store, rate: f32) -> bool {
         let here = take.frames - self.at.left;
+        if take.strike.after == After::Rings {
+            return true;
+        }
         if take.gate == FOREVER {
             return self.at.left == 0;
         }
@@ -310,7 +366,11 @@ impl Head {
             left: take.frames - start,
         };
         to.step(store, take.gate - start);
-        let fit = self.at.level(store) / to.level(store).max(1e-9);
+        let there = to.level(store).max(1e-9);
+        let fit = self.at.level(store) / there;
+        let mut later = to;
+        later.step(store, (LEVEL_BLOCKS * BLOCK) as u32);
+        let slow = later.left > 0 && store.peak(later.slot) > there * 0.5;
         // As far from there as brings the turns of the two in step.
         let turn = rate / take.strike.frequency.max(10.0);
         let off = (take.gate - here) as f32 % turn;
@@ -322,9 +382,17 @@ impl Head {
         if to.left == 0 {
             return false;
         }
-        self.from = Some((self.at, self.by, 0));
+        self.over = Some(Over {
+            from: self.at,
+            by: self.by,
+            since: 0,
+            frames: rate * if slow { OVER_SECONDS.1 } else { OVER_SECONDS.0 },
+            alike: self.at.alike(&to, store),
+        });
         self.at = to;
-        self.by *= fit.clamp(FIT.0, FIT.1);
+        if take.strike.after == After::Falls {
+            self.by *= fit.clamp(1.0 / FIT, FIT);
+        }
         true
     }
 }

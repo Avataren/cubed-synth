@@ -151,7 +151,7 @@ pub(crate) struct Voice {
     vibrato_phase: f32,
     /// The key's own aftertouch at both ends of this block, and where it is going.
     pressure: (f32, f32),
-    pressure_target: f32,
+    pub pressure_target: f32,
     /// The macro values in the engine's lanes, where they are the same all along.
     written: [f32; MACROS],
 }

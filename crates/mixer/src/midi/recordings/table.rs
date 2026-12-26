@@ -177,6 +177,20 @@ pub(crate) struct Patch {
     pub rings: bool,
     /// How its own level goes with the velocity ([`loudness`](Self::loudness)).
     pub law: (f32, f32),
+    /// What it does when its key comes up.
+    pub after: After,
+}
+
+/// What the end of a note is like, which decides how a longer recording becomes a shorter note.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum After {
+    /// It dies away from where it was, as a string that is damped or a wind that stops.
+    #[default]
+    Falls,
+    /// It is as loud after a long note as after a short one: the noise of the hand on the string.
+    Same,
+    /// Nothing: a bar of wood rings to its end.
+    Rings,
 }
 
 /// The logarithm of the softest velocity that was measured, 15.
@@ -192,7 +206,7 @@ impl Patch {
     /// Looks at a patch, which the bank calls `name`: its text, and the same read.
     pub(crate) fn of(name: &str, text: &str, doc: &PatchDoc) -> Patch {
         let law = LAWS.binary_search_by_key(&print(text), |law| law.0);
-        let law = law.ok().map(|at| (LAWS[at].1, LAWS[at].2));
+        let law = law.ok().map(|at| LAWS[at]);
         let nodes = doc.nodes();
         let has = |kinds: &[&str]| nodes.iter().any(|n| kinds.contains(&n.type_name.as_str()));
         // An LFO runs on between the notes, one for all of a chord.
@@ -228,7 +242,8 @@ impl Patch {
                 .filter(|route| route.macro_index < 4)
                 .fold(0, |used, route| used | 1 << route.macro_index),
             rings: !has(&HOLDS) || has(&RINGS),
-            law: law.unwrap_or_default(),
+            law: law.map_or((0.0, 0.0), |law| (law.1, law.2)),
+            after: law.map_or(After::Falls, |law| law.3),
         }
     }
 

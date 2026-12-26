@@ -9,8 +9,10 @@ use crate::midi::strip::Strip;
 use crate::midi::voice::{Pace, Source, Stage, Voice};
 use crate::midi::BLOCK;
 
-/// How long a played note takes to go when it is no longer what was recorded, and when its take
+/// How long a played note takes to go when it is no longer what was recorded: beside its patch,
+/// which comes to its sound meanwhile, and if there is no voice free for that. And when its take
 /// does not say how it ends.
+const BESIDE_SECONDS: f32 = 0.06;
 const PATCH_SECONDS: f32 = 0.006;
 const NO_END_SECONDS: f32 = 0.05;
 
@@ -35,7 +37,8 @@ impl Part {
     /// sounds as long as it is held; else the note goes, or rings on if only a macro moved.
     pub(super) fn look_at_recordings(&mut self, library: &mut Library, strip: &Strip, pace: &Pace) {
         let recorded = self.recorded;
-        for voice in &mut self.voices {
+        for v in 0..self.voices.len() {
+            let voice = &mut self.voices[v];
             match voice.source {
                 Source::Live => {}
                 Source::Kept(take, key) => {
@@ -50,14 +53,30 @@ impl Part {
                     let moved = voice.is_pressed() || !key.holds(recorded.macros, strip);
                     let again = voice.is_held() && !voice.is_fading() && !recorded.rings;
                     if again && (edited || moved) {
-                        voice.next.get_or_insert((voice.start, voice.order));
-                    }
-                    if edited || (again && moved) {
+                        self.begin_again(v, strip, pace);
+                    } else if edited {
                         voice.give_up(pace.frames(PATCH_SECONDS));
                     }
                 }
             }
         }
+    }
+
+    /// Plays the note of a voice from the start, on its patch.
+    fn begin_again(&mut self, v: usize, strip: &Strip, pace: &Pace) {
+        let free = self.voices.iter().position(|v| v.stage == Stage::Free);
+        let old = &mut self.voices[v];
+        let (start, order, pressed) = (old.start, old.order, old.pressure_target);
+        let Some(free) = free else {
+            old.next.get_or_insert((start, order));
+            old.give_up(pace.frames(PATCH_SECONDS));
+            return;
+        };
+        old.give_up(pace.frames(BESIDE_SECONDS));
+        self.voices[free].begin(free, 0, start, order, strip, pace, &mut self.lanes);
+        self.voices[free].pressure_target = pressed;
+        self.write(free, BLOCK, strip, pace);
+        self.voices[free].fill_macros(free, strip, &mut self.lanes);
     }
 
     /// Renders the block, whose lanes are written, with the takes that are played in it. The

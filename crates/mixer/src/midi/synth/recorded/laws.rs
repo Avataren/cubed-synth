@@ -1,5 +1,5 @@
-//! Measures how loud the patches of the bank are for each velocity, for the table that says it
-//! (`recordings/laws.rs`), and whether the table is right.
+//! Measures how loud the patches of the bank are for each velocity and what they do when a key
+//! comes up, for the table that says it (`recordings/laws.rs`), and whether the table is right.
 
 use std::f64::consts::LN_10;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use cubed_midi::{Message, MidiFile, Sequence, Sequencer, Track};
 
 use crate::midi::bank::Vibrato;
 use crate::midi::part::{Part, PartBuild};
-use crate::midi::recordings::{Laws, Patch};
+use crate::midi::recordings::{After, Laws, Patch};
 use crate::midi::voice::Pace;
 use crate::midi::{MidiBank, MidiSynth, Sound, SynthOptions, BLOCK};
 
@@ -96,16 +96,16 @@ fn sounds() -> Vec<Asked> {
     all
 }
 
-/// How loud the patch itself is for each velocity: the logarithm of its amplitude, over the first
-/// 0.6 s of a note of half a second. `None` if one of them is silent.
-fn levels(asked: &Asked, key: u8, velocities: &[u8], seed: u64) -> Option<Vec<f64>> {
+/// The energy of each block of a note for every velocity, held for so many milliseconds, as it
+/// leaves the patch. `None` if one of them is silent.
+fn notes(asked: &Asked, key: u8, held: u64, velocities: &[u8], seed: u64) -> Option<Vec<Vec<f64>>> {
     let mut track = Track::new();
     for message in &asked.select {
         track.add(0, *message);
     }
     for (i, velocity) in velocities.iter().enumerate() {
         let key = asked.key.unwrap_or(key);
-        track.note(200 + 1_200 * i as u64, 500, asked.channel, key, *velocity);
+        track.note(200 + 1_200 * i as u64, held, asked.channel, key, *velocity);
     }
     track.end = 200 + 1_200 * velocities.len() as u64;
     let sequence = Arc::new(Sequence::new(&MidiFile::single(QUARTER, track)));
@@ -125,12 +125,54 @@ fn levels(asked: &Asked, key: u8, velocities: &[u8], seed: u64) -> Option<Vec<f6
         });
         synth.render(&mut [0.0; BLOCK], &mut [0.0; BLOCK]);
     }
-    let energies = synth
-        .library
-        .as_ref()?
-        .energies((0.6 * RATE) as usize / BLOCK);
-    (energies.len() == velocities.len() && energies.iter().all(|energy| *energy > 0.0))
-        .then(|| energies.iter().map(|energy| 0.5 * energy.ln()).collect())
+    let energies = synth.library.as_ref()?.energies(400);
+    let heard = |note: &Vec<f64>| note.iter().sum::<f64>() > 0.0;
+    (energies.len() == velocities.len() && energies.iter().all(heard)).then_some(energies)
+}
+
+/// How loud the patch itself is for each velocity: the logarithm of its amplitude, over the first
+/// 0.6 s of a note of half a second.
+fn levels(asked: &Asked, key: u8, velocities: &[u8], seed: u64) -> Option<Vec<f64>> {
+    let notes = notes(asked, key, 500, velocities, seed)?;
+    let level = |note: &Vec<f64>| 0.5 * note[..225].iter().sum::<f64>().ln();
+    Some(notes.iter().map(level).collect())
+}
+
+/// What a patch does when its key comes up: the same notes held for 450 and for
+/// 900 ms.
+fn after(asked: &Asked, keys: &[u8]) -> After {
+    let db = |note: &[f64], blocks: std::ops::Range<usize>| {
+        let mean = note[blocks.clone()].iter().sum::<f64>() / blocks.len() as f64;
+        10.0 * (mean + 1e-12).log10()
+    };
+    // How much quieter the longer note is before its key comes up and after, and how much of the
+    // sound is gone where the shorter one has ended and the longer one has not.
+    let (mut level, mut release, mut gone, mut pairs) = (0.0, 0.0, 0.0, 0.0);
+    for (key, seed) in keys.iter().flat_map(|key| [(*key, 1), (*key, 2)]) {
+        let held = |ms: u64| notes(asked, key, ms, &[60, 80, 100], seed);
+        let (Some(short), Some(long)) = (held(450), held(900)) else {
+            continue;
+        };
+        for (short, long) in short.iter().zip(&long) {
+            // (Not what has all but died away by then.)
+            if db(long, 191..330) < db(long, 0..50) - 45.0 {
+                continue;
+            }
+            pairs += 1.0;
+            // From 60 ms after the first key is up until the second is.
+            gone += db(long, 191..330) - db(short, 191..330);
+            // 20 ms before a key comes up, and from 13 to 60 ms after.
+            level += db(short, 160..168) - db(long, 329..337);
+            release += db(short, 174..191) - db(long, 343..360);
+        }
+    }
+    if gone <= 1.8 * pairs {
+        After::Rings
+    } else if level > 3.0 * pairs && release < 0.35 * level {
+        After::Same
+    } else {
+        After::Falls
+    }
 }
 
 fn along(velocity: u8) -> f64 {
@@ -186,24 +228,28 @@ fn write(sounds: &[Asked]) {
         let runs: Vec<_> = (keys.iter())
             .flat_map(|key| (1..=3).filter_map(|seed| levels(asked, *key, &VELOCITIES, seed)))
             .collect();
-        fit(&runs)
+        let (a, b) = fit(&runs);
+        (a, b, after(asked, keys))
     });
     let mut rows: Vec<_> = (sounds.iter().zip(laws))
-        .map(|(asked, (a, b))| (Laws::print(&asked.text), a, b, &asked.name))
+        .map(|(asked, law)| (Laws::print(&asked.text), law, &asked.name))
         .collect();
     rows.sort_by_key(|row| row.0);
     let mut text = String::from(
-        "//! How loud the patches of the bank are for each velocity.\n\
+        "//! How loud the patches of the bank are for each velocity, and what they do when a key \
+         comes up.\n\
          //!\n\
          //! Written by a test: `LAWS_WRITE=1 cargo test --release -p cubed-mixer --features songs \
          laws`.\n\n\
-         /// A patch's [`print`](super::table::print), and the two numbers of its\n\
-         /// [`loudness`](super::table::Patch::loudness).\n\
+         use super::After;\n\n\
+         /// A patch's [`print`](super::table::print), the two numbers of its\n\
+         /// [`loudness`](super::table::Patch::loudness) and its \
+         what it does [after](After) a note.\n\
          #[rustfmt::skip]\n\
-         pub(super) const LAWS: &[(u32, f32, f32)] = &[\n",
+         pub(super) const LAWS: &[(u32, f32, f32, After)] = &[\n",
     );
-    for (print, a, b, name) in rows {
-        text += &format!("    ({print:#010x}, {a:.2}, {b:.2}), // {name}\n");
+    for (print, (a, b, after), name) in rows {
+        text += &format!("    ({print:#010x}, {a:.2}, {b:.2}, After::{after:?}), // {name}\n");
     }
     text += "];\n";
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/midi/recordings/laws.rs");

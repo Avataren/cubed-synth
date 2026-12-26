@@ -13,12 +13,13 @@
 //!
 //! **What a take can play.** The same key under the same settings ([`Key`]), struck about as
 //! hard, and held no longer than the take was: a note that is let go earlier goes over to the
-//! take's own release within 8 ms. (Not much earlier, if the sound dies away under its key or the
-//! note is over before a held sound has come to its level.) A take whose voice was taken away while it could still be
-//! heard plays only notes that are known to end sooner, by the next stroke on their key or by
-//! their group. So the length a note *will* have is looked up in the plan; when its key comes up
-//! is the live gate's business. If the two disagree (the tempo was changed under a held note, a
-//! loop's seam came), the note ends as the take does.
+//! take's own release within 8 ms, or 24 if that is a slow one ([`After`]: a bar of wood that
+//! rings on has none). (Not much earlier, if the sound dies away under its key or the note is
+//! over before a held sound has come to its level.) A take whose voice was taken away while it
+//! could still be heard plays only notes that are known to end sooner, by the next stroke on
+//! their key or by their group. So the length a note *will* have is looked up in the plan; when
+//! its key comes up is the live gate's business. If the two disagree (the tempo was changed under
+//! a held note, a loop's seam came), the note ends as the take does.
 //!
 //! **Takes in turn.** A sound that varies from note to note has up to four takes and never plays
 //! the last one again. There are two before the first one is played, and another is made each time
@@ -41,7 +42,7 @@ mod tests;
 
 pub(crate) use plan::{Key, PartSound, Rehearsal};
 pub(crate) use play::{Head, Lanes as TakeLanes};
-pub(crate) use table::Patch;
+pub(crate) use table::{After, Patch};
 #[cfg(test)]
 pub(crate) use tests::Laws;
 
@@ -83,13 +84,15 @@ pub(crate) enum Cue {
     Play(Head),
 }
 
-/// What the notes of a [`Key`] still differ in.
+/// What the notes of a [`Key`] still differ in, and what else a take is told of its own.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Strike {
     /// In Hz.
     pub frequency: f32,
     /// How loud the patch is for the note's velocity ([`Patch::loudness`]).
     pub level: f32,
+    /// What the patch does when its key comes up ([`Patch::after`]).
+    pub after: After,
 }
 
 /// One note as it was played once.

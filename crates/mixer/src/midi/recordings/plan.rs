@@ -23,6 +23,9 @@ const MACRO_STEPS: f32 = 50.0;
 /// Notes are kept apart by the octave their length is in, from this one: all of a sound that dies
 /// away under its key, and those that are over before a held one has come to its level.
 const LENGTH_SECONDS: f32 = 0.2;
+/// The notes that are listened to, five times as many as the longest song that was tried has: the
+/// rest of a longer one is made as always.
+const MOST_NOTES: usize = 1 << 16;
 
 /// What a part's notes are to a recording.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,6 +179,11 @@ impl Rehearsal {
         }
     }
 
+    /// There is no need to go on.
+    pub(crate) fn is_full(&self) -> bool {
+        self.notes.len() >= MOST_NOTES
+    }
+
     fn since(&self, note: usize) -> u32 {
         u32::try_from(self.now - self.notes[note].at).unwrap_or(FOREVER)
     }
@@ -198,7 +206,9 @@ impl Rehearsal {
         strip: &Strip,
         (strokes, seconds): (usize, f32),
     ) {
-        let Some(event) = self.event else { return };
+        let Some(event) = self.event.filter(|_| !self.is_full()) else {
+            return;
+        };
         let this = self.notes.len();
         let under = Key::of(part, note, strip);
         self.notes.push(Heard {
@@ -233,7 +243,8 @@ impl Rehearsal {
         let (now, notes) = (self.now, &mut self.notes);
         self.open[channel].retain(|note| {
             let note = &mut notes[*note];
-            if note.one_shot && now - note.at > watched {
+            let since = now - note.at;
+            if since > note.until as u64 || (note.one_shot && since > watched) {
                 return false;
             }
             let moved = (strip.pitch_now() - note.bend).abs() > 0.01;
@@ -327,7 +338,8 @@ impl Rehearsal {
         for (n, note) in self.notes.iter().enumerate() {
             let Some(key) = note.under else { continue };
             let octave = || {
-                let seconds = note.gate as f32 / self.rate;
+                // (Until it is struck again under a pedal, if that is sooner.)
+                let seconds = note.gate.min(note.until) as f32 / self.rate;
                 (seconds.max(0.01) / LENGTH_SECONDS).log2().floor() as i32
             };
             let length = match (note.one_shot, note.part.patch.rings) {

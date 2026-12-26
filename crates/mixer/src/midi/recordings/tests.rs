@@ -6,6 +6,7 @@ const RATE: f32 = 48_000.0;
 const AS_EVER: Strike = Strike {
     frequency: 440.0,
     level: 1.0,
+    after: After::Falls,
 };
 
 fn note(key: u8, one_shot: bool) -> NoteStart {
@@ -34,6 +35,7 @@ fn sound(takes: u8) -> PartSound {
             macros: 0,
             rings: false,
             law: (0.0, 0.0),
+            after: After::Falls,
         },
     }
 }
@@ -76,7 +78,11 @@ fn sing(library: &mut Library, cue: Cue, held: usize) {
 
 fn wave(frame: usize, held: usize) -> f32 {
     let level = if frame < held { 0.5 } else { 0.05 };
-    level * (frame as f32 * 440.0 / RATE * std::f32::consts::TAU).sin()
+    level * sine(frame)
+}
+
+fn sine(frame: usize) -> f32 {
+    (frame as f32 * 440.0 / RATE * std::f32::consts::TAU).sin()
 }
 
 fn hear(library: &mut Library, cue: Cue, held: Option<usize>, ratio: f32) -> Vec<f32> {
@@ -272,6 +278,50 @@ fn what_is_asked_for_more_often_makes_room_for_itself() {
     assert_eq!(library.status().played, before + 1);
 }
 
+/// What is heard of a note of half the length of its take, whose sound does `after` when its key
+/// comes up, from 40 ms after that: the loudest it is.
+fn shorter(after: After) -> f32 {
+    let notes = [(60, 24_000), (60, 12_000)];
+    let mut library = song(&notes, 1, 4);
+    let under = Key::of(&sound(1), &note(60, false), &Strip::new(RATE));
+    let strike = Strike { after, ..AS_EVER };
+    let first = library.cue(0, under, &strike);
+    // It dies away under its key, to a quarter by the time of the second one's end and to a
+    // sixteenth by its own; then there is a tenth of that.
+    let Cue::Keep(take) = first else {
+        panic!("{first:?}")
+    };
+    for block in 0..28_800 / BLOCK {
+        let x: [f32; BLOCK] = std::array::from_fn(|i| {
+            let frame = block * BLOCK + i;
+            let damped = if frame < 24_000 { 1.0 } else { 0.1 };
+            0.25f32.powf(frame as f32 / 12_000.0) * damped * sine(frame)
+        });
+        let closed = (block * BLOCK..(block + 1) * BLOCK).contains(&24_000);
+        let closed = closed.then_some(24_000 % BLOCK);
+        assert!(library.keep(take, &x, &x, 0, closed));
+        library.next_block();
+    }
+    library.kept(take, true);
+    let second = library.cue(1, under, &strike);
+    let heard = hear(&mut library, second, Some(12_000), 1.0);
+    let loudest = |span: &[f32]| span.iter().fold(0.0f32, |top, x| top.max(x.abs()));
+    assert!(loudest(&heard[11_800..11_990]) > 0.24);
+    loudest(&heard[13_920..14_200])
+}
+
+#[test]
+fn the_end_of_a_shorter_note_is_what_its_patch_does() {
+    let near = |x: f32, y: f32| (x / y).ln().abs() < 0.25;
+    // 0.25 at its key up, and 0.77 of what that leaves 40 ms later.
+    let falls = shorter(After::Falls);
+    assert!(near(falls, 0.25 * 0.1 * 0.8), "a tenth of itself: {falls}");
+    let same = shorter(After::Same);
+    assert!(near(same, 0.0625 * 0.1 * 0.8), "as in the take: {same}");
+    let rings = shorter(After::Rings);
+    assert!(near(rings, 0.25 * 0.8), "as if nothing were: {rings}");
+}
+
 #[test]
 fn a_voice_that_was_cut_short_leaves_a_take_for_notes_that_end_sooner() {
     // Struck again after a second each time, so nobody hears more than that.
@@ -304,20 +354,23 @@ fn a_voice_that_was_cut_short_leaves_a_take_for_notes_that_end_sooner() {
 
 impl Library {
     /// The energy of the first blocks of every take, by its number.
-    pub(crate) fn energies(&self, blocks: usize) -> Vec<f64> {
+    pub(crate) fn energies(&self, blocks: usize) -> Vec<Vec<f64>> {
         let takes = self.takes.iter().filter(|take| take.group != NONE);
-        let energy = |take: &Take| {
-            let (mut slot, mut sum) = (take.reel.start(), 0.0);
-            for _ in 0..blocks.min(take.frames as usize / BLOCK) {
+        let energies = |take: &Take| {
+            let mut slot = take.reel.start();
+            let block = |n: usize| {
+                if n >= take.frames as usize / BLOCK {
+                    return 0.0;
+                }
                 let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
                 self.store.read(slot, 0, &mut left, &mut right);
-                let power = |x: &f32| (*x as f64).powi(2);
-                sum += left.iter().chain(&right).map(power).sum::<f64>();
                 slot = self.store.next_block(slot);
-            }
-            sum
+                let power = |x: &f32| (*x as f64).powi(2);
+                left.iter().chain(&right).map(power).sum()
+            };
+            (0..blocks).map(block).collect()
         };
-        takes.map(energy).collect()
+        takes.map(energies).collect()
     }
 }
 
