@@ -37,6 +37,8 @@ struct Instrument {
 /// violin's in Bissinger, "Structural acoustics of good and bad violins" (2008), and Jansson's
 /// admittances (1997, with the hill of the bridge); the bass's in Askenfelt, "Eigenmodes and tone
 /// quality of the double bass" (1982); viola and cello lie between, as their sizes do.
+/// The broad ones (wood, hollow, hill, top) are set by measure, until single notes over the whole
+/// range had about the mean colour of recorded ones.
 const INSTRUMENTS: [Instrument; 4] = [
     Instrument {
         low: [30.0, 0.7],
