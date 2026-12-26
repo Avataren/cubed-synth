@@ -9,7 +9,9 @@ use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
 use super::bank::{Drum, Kit, MidiBank, Playing, Program, Sound, Vibrato, WheelSetting};
 use super::master::Master;
 use super::part::{Claim, Part, PartBuild, CHOKE_SECONDS, STEAL_SECONDS};
-use super::recordings::{Cue, Key, Library, PartSound, Recordings, RecordingsStatus, Rehearsal};
+use super::recordings::{
+    Cue, Key, Library, PartSound, Recordings, RecordingsStatus, Rehearsal, Strike,
+};
 use super::sends::{peak, Send};
 use super::strip::Strip;
 use super::voice::{frequency, NoteStart, Pace, HELD};
@@ -947,7 +949,11 @@ impl MidiSynth {
             return;
         }
         let key = Key::of(&self.sounds[part], &start, strip);
-        let cue = library.cue(event, key, frequency(start.note + strip.pitch_now()));
+        let strike = Strike {
+            frequency: frequency(start.note + strip.pitch_now()),
+            level: self.parts[part].recorded().loudness(start.velocity),
+        };
+        let cue = library.cue(event, key, &strike);
         if !matches!(cue, Cue::Live) {
             self.parts[part].cue(voice, cue, key);
         }

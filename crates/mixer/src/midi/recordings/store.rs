@@ -273,12 +273,13 @@ impl Store {
         }) * FULL
     }
 
-    /// Adds samples of a block from `from` on, each times its gain; returns their peak.
+    /// Adds samples of a block from `from` on, each times its gain and all of them times `by`;
+    /// returns their peak.
     pub(super) fn add(
         &self,
         slot: u32,
         from: usize,
-        gain: &[f32],
+        (gain, by): (&[f32], f32),
         left: &mut [f32],
         right: &mut [f32],
     ) -> f32 {
@@ -286,15 +287,15 @@ impl Store {
         match one.side {
             Side::Left => {
                 let two = &self.slots[self.after(slot) as usize];
-                let a = add(&one.x[from..], one.scale, gain, left);
-                let b = add(&two.x[from..], two.scale, gain, right);
+                let a = add(&one.x[from..], one.scale * by, gain, left);
+                let b = add(&two.x[from..], two.scale * by, gain, right);
                 if a > b {
                     a
                 } else {
                     b
                 }
             }
-            _ => add_both(&one.x[from..], one.scale, gain, left, right),
+            _ => add_both(&one.x[from..], one.scale * by, gain, left, right),
         }
     }
 
@@ -421,7 +422,13 @@ mod tests {
             let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
             store.read(slot, 0, &mut l, &mut r);
             let (mut l2, mut r2) = ([0.0; BLOCK], [0.0; BLOCK]);
-            let top = store.add(slot, 3, &[0.5; BLOCK - 3], &mut l2[3..], &mut r2[3..]);
+            let top = store.add(
+                slot,
+                3,
+                (&[0.25; BLOCK - 3], 2.0),
+                &mut l2[3..],
+                &mut r2[3..],
+            );
             assert!(top <= store.peak(slot) * 0.5001 && top > store.peak(slot) * 0.4);
             for (out, half, x) in [(l, l2, left), (r, r2, right)] {
                 let peak = x.iter().fold(0.0f32, |a, b| a.max(b.abs()));

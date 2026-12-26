@@ -2,7 +2,7 @@
 
 use super::plan::{is_near, FOREVER};
 use super::store::{Store, NONE};
-use super::{Library, Take, BLOCK};
+use super::{Library, Strike, Take, BLOCK};
 
 /// How long a note takes to go over from where its key came up to the release of its take.
 const OVER_SECONDS: f32 = 0.008;
@@ -72,17 +72,18 @@ impl Place {
         top
     }
 
-    /// Adds the next frames, as many as there are gains; returns their peak.
+    /// Adds the next frames, as many as there are gains, each times its gain and all times `by`;
+    /// returns their peak.
     fn add(
         &mut self,
         store: &Store,
-        gain: &[f32],
+        (gain, by): (&[f32], f32),
         ratio: Option<&[f32]>,
         left: &mut [f32],
         right: &mut [f32],
     ) -> f32 {
         if ratio.is_some() || self.part != 0.0 {
-            return self.add_bent(store, gain, ratio, left, right);
+            return self.add_bent(store, (gain, by), ratio, left, right);
         }
         let (mut at, mut top) = (0, 0.0f32);
         while at < gain.len() && self.left > 0 {
@@ -93,7 +94,7 @@ impl Place {
             let peak = store.add(
                 self.slot,
                 self.frame as usize,
-                &gain[to.clone()],
+                (&gain[to.clone()], by),
                 &mut left[to.clone()],
                 &mut right[to],
             );
@@ -108,7 +109,7 @@ impl Place {
     fn add_bent(
         &mut self,
         store: &Store,
-        gain: &[f32],
+        (gain, by): (&[f32], f32),
         ratio: Option<&[f32]>,
         left: &mut [f32],
         right: &mut [f32],
@@ -148,6 +149,7 @@ impl Place {
         for (i, gain) in gain.iter().enumerate() {
             let whole = (at as usize).min(ROOM - 4);
             let part = at - whole as f32;
+            let gain = gain * by;
             let (x, y) = (point(&l, whole, part) * gain, point(&r, whole, part) * gain);
             left[i] += x;
             right[i] += y;
@@ -165,10 +167,11 @@ impl Place {
 pub(crate) struct Head {
     pub take: u32,
     at: Place,
-    /// The place it comes from while it goes over to the release, and the frames that took.
-    from: Option<(Place, u32)>,
-    /// The level of the release against the take's own.
-    fit: f32,
+    /// What it is played louder than it was recorded.
+    by: f32,
+    /// The place it comes from while it goes over to the release, how loud that is played, and the
+    /// frames this took.
+    from: Option<(Place, f32, u32)>,
     /// Its key has come up.
     closed: bool,
     /// The peak of the last block.
@@ -176,7 +179,8 @@ pub(crate) struct Head {
 }
 
 impl Head {
-    pub(super) fn new(number: u32, take: &Take) -> Head {
+    /// For a note that is struck a little otherwise than the take's was.
+    pub(super) fn new(number: u32, take: &Take, strike: &Strike) -> Head {
         Head {
             take: number,
             at: Place {
@@ -185,8 +189,8 @@ impl Head {
                 part: 0.0,
                 left: take.frames - take.skip,
             },
+            by: strike.level / take.strike.level,
             from: None,
-            fit: 1.0,
             closed: false,
             peak: 0.0,
         }
@@ -254,23 +258,21 @@ impl Library {
         let ratio = lanes.ratio.map(|ratio| &ratio[span.clone()]);
         let (left, right) = (&mut left[span.clone()], &mut right[span]);
         let ends = !take.whole && head.at.left < END_FRAMES + n as u32;
-        if head.from.is_none() && head.fit == 1.0 && !ends {
-            let top = head.at.add(&self.store, gain, ratio, left, right);
+        if head.from.is_none() && !ends {
+            let top = (head.at).add(&self.store, (gain, head.by), ratio, left, right);
             head.peak = head.peak.max(top);
             return;
         }
         let mut own = [0.0f32; BLOCK];
         let own = &mut own[..n];
-        for (own, gain) in own.iter_mut().zip(gain) {
-            *own = gain * head.fit;
-        }
+        own.copy_from_slice(gain);
         if ends {
             for (i, own) in own.iter_mut().enumerate() {
                 let left = head.at.left.saturating_sub(i as u32);
                 *own *= left.min(END_FRAMES) as f32 / END_FRAMES as f32;
             }
         }
-        if let Some((from, since)) = &mut head.from {
+        if let Some((from, by, since)) = &mut head.from {
             let over = (OVER_SECONDS * self.rate).max(1.0);
             let mut old = [0.0f32; BLOCK];
             for (i, (old, gain)) in old.iter_mut().zip(gain).enumerate() {
@@ -278,13 +280,13 @@ impl Library {
                 *old = gain * (1.0 - share);
                 own[i] *= share;
             }
-            from.add(&self.store, &old[..n], ratio, left, right);
+            from.add(&self.store, (&old[..n], *by), ratio, left, right);
             *since += n as u32;
             if *since as f32 >= over {
                 head.from = None;
             }
         }
-        let top = head.at.add(&self.store, own, ratio, left, right);
+        let top = (head.at).add(&self.store, (own, head.by), ratio, left, right);
         head.peak = head.peak.max(top);
     }
 }
@@ -310,7 +312,7 @@ impl Head {
         to.step(store, take.gate - start);
         let fit = self.at.level(store) / to.level(store).max(1e-9);
         // As far from there as brings the turns of the two in step.
-        let turn = rate / take.frequency.max(10.0);
+        let turn = rate / take.strike.frequency.max(10.0);
         let off = (take.gate - here) as f32 % turn;
         if off > turn * 0.5 {
             to.step(store, (turn - off).round() as u32);
@@ -320,9 +322,9 @@ impl Head {
         if to.left == 0 {
             return false;
         }
-        self.from = Some((self.at, 0));
+        self.from = Some((self.at, self.by, 0));
         self.at = to;
-        self.fit = fit.clamp(FIT.0, FIT.1);
+        self.by *= fit.clamp(FIT.0, FIT.1);
         true
     }
 }

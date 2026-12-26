@@ -51,3 +51,6 @@ impl MidiSynth {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

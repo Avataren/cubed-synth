@@ -16,7 +16,9 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use cubed_midi::{Event, MidiFile};
-use cubed_mixer::midi::{LiveSounds, MidiBank, MidiSynth, MidiSynthSource, SynthOptions, BLOCK};
+use cubed_mixer::midi::{
+    LiveSounds, MidiBank, MidiSynth, MidiSynthSource, Recordings, SynthOptions, BLOCK,
+};
 use cubed_mixer::songs::{open_midi, SongOptions};
 use cubed_mixer::{wire, Command, SongControl, SongLoop, Source, SourceEvent, VoiceId};
 
@@ -72,9 +74,14 @@ fn dense() -> Vec<u8> {
 }
 
 fn song(bytes: &[u8], looped: bool, stopped: bool) -> Box<dyn Source> {
+    song_with(bytes, looped, stopped, Recordings::Off)
+}
+
+fn song_with(bytes: &[u8], looped: bool, stopped: bool, recordings: Recordings) -> Box<dyn Source> {
     // Few voices, so that they are taken from each other all the time.
     let synth = SynthOptions {
         max_voices: 24,
+        recordings,
         ..SynthOptions::default()
     };
     let options = SongOptions {
@@ -94,7 +101,20 @@ fn song(bytes: &[u8], looped: bool, stopped: bool) -> Box<dyn Source> {
 
 #[test]
 fn a_playing_song_is_driven_without_an_allocation() {
-    let mut song = song(&dense(), true, true);
+    drive(song(&dense(), true, true));
+}
+
+/// Notes that are kept and played from memory: with room for all of them, and with room for so
+/// few that every note throws others out.
+#[test]
+fn a_song_that_keeps_its_notes_allocates_nothing_either() {
+    for megabytes in [64, 1, 0] {
+        let on = Recordings::On { megabytes };
+        drive(song_with(&dense(), true, true, on));
+    }
+}
+
+fn drive(mut song: Box<dyn Source>) {
     let reader = song.song_reader().unwrap();
     let encoded = |control: SongControl| {
         let mut bytes = Vec::new();

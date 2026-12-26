@@ -119,7 +119,15 @@ const CLOSE: [&str; 78] = [
 ];
 
 /// Patches whose sound follows the velocity so closely that a layer is 8 velocities and not 16.
-const FINE: [&str; 3] = ["brass_horn", "brass_trumpet", "struck_steel"];
+const FINE: [&str; 7] = [
+    "brass_horn",
+    "brass_trumpet",
+    "fm_piano",
+    "fx_crystal",
+    "plucked_banjo",
+    "struck_steel",
+    "tine_piano",
+];
 
 /// Nodes that sound for as long as a key is held, so that a short note is a long one let go early.
 const HOLDS: [&str; 9] = [
@@ -134,6 +142,9 @@ const HOLDS: [&str; 9] = [
     "throat",
 ];
 
+/// Nodes that die away under the key, whatever sounds beside them.
+const RINGS: [&str; 2] = ["string", "percussion"];
+
 /// What a patch is to a recording.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Patch {
@@ -145,11 +156,14 @@ pub(crate) struct Patch {
     pub macros: u8,
     /// It dies away while its key is down.
     pub rings: bool,
+    /// How its own level goes with the velocity: the power of it.
+    pub power: f32,
 }
 
 impl Patch {
-    /// Looks at a patch, which the bank calls `name`.
-    pub(crate) fn of(name: &str, doc: &PatchDoc) -> Patch {
+    /// Looks at a patch, which the bank calls `name`. `dynamics` is what the program that plays it
+    /// leaves to the level outside: General MIDI's law for the velocity is what both make together.
+    pub(crate) fn of(name: &str, doc: &PatchDoc, dynamics: f32) -> Patch {
         let nodes = doc.nodes();
         let has = |kinds: &[&str]| nodes.iter().any(|n| kinds.contains(&n.type_name.as_str()));
         // An LFO runs on between the notes, one for all of a chord.
@@ -178,7 +192,13 @@ impl Patch {
             macros: (doc.macro_routes().iter())
                 .filter(|route| route.macro_index < 4)
                 .fold(0, |used, route| used | 1 << route.macro_index),
-            rings: !has(&HOLDS),
+            rings: !has(&HOLDS) || has(&RINGS),
+            power: 2.0 * (1.0 - dynamics).max(0.0),
         }
+    }
+
+    /// How loud it is for a velocity (0 to 1), before the level its program gives it.
+    pub(crate) fn loudness(&self, velocity: f32) -> f32 {
+        velocity.max(0.01).powf(self.power)
     }
 }

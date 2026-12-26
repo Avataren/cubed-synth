@@ -7,7 +7,7 @@
 //! taken at the same moment and the spares run out does a note wait for a fade
 //! to end, a block or so.
 
-use cubed_dsp::audio_engine::native::{AudioEngine, BetweenVoices};
+use cubed_dsp::audio_engine::native::AudioEngine;
 use cubed_dsp::live::ParamEdit;
 use cubed_dsp::patch_edit::{NodeInfo, PatchDoc};
 use cubed_dsp::seed::with_deterministic;
@@ -15,11 +15,13 @@ use cubed_dsp::AutomationFrame;
 
 use super::bank::{Playing, Vibrato, WheelSetting};
 use super::ending;
-use super::recordings::{Cue, Key, Library, Patch, TakeLanes};
+use super::recordings::{Library, Patch};
 use super::sends::peak;
 use super::strip::{Strip, MACROS};
 use super::voice::{NoteStart, Pace, Source, Stage, Voice, HELD};
 use super::BLOCK;
+
+mod tape;
 
 /// Voices past the polyphony, for notes that start while a taken voice fades.
 const SPARE_VOICES: usize = 3;
@@ -34,10 +36,6 @@ const RESTRIKE_SECONDS: f32 = 0.03;
 /// there. A second one beside it, at the same pitch, would come in or out of step with the
 /// first, and equal strokes be 6 dB apart.
 const ONE_TO_A_KEY: [&str; 2] = ["piano", "tines"];
-/// How long a note played from a recording takes to go when its patch is changed under it, and
-/// one whose recording does not say how it ends.
-const PATCH_SECONDS: f32 = 0.006;
-const NO_END_SECONDS: f32 = 0.05;
 /// A block louder than this is a patch that blew up, not music.
 const LOUDEST: f32 = 1e6;
 /// How long an instrument's own effects may be silent and still have an echo to
@@ -120,10 +118,12 @@ impl Part {
         .map_err(|e| format!("patch '{}': {e}", build.name))?;
         let has_effects = !engine.effect_ids().is_empty();
         let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
-        let mut recorded = Patch::of(build.name, &doc);
+        let mut recorded = Patch::of(build.name, &doc, build.playing.dynamics);
         if engine.oversampling() > 1 {
             recorded.takes = 0;
         }
+        // The wheel sways the pitch whatever the patch does with it.
+        recorded.macros |= (build.vibrato.wheel > 0.0) as u8;
         let pan = (build.pan != 0.0).then(|| {
             let angle = (build.pan + 1.0) * std::f32::consts::FRAC_PI_4;
             let (right, left) = angle.sin_cos();
@@ -157,11 +157,6 @@ impl Part {
 
     pub(crate) fn polyphony(&self) -> usize {
         self.polyphony
-    }
-
-    /// What its patch is to a recording.
-    pub(crate) fn recorded(&self) -> &Patch {
-        &self.recorded
     }
 
     pub(crate) fn is_awake(&self) -> bool {
@@ -268,15 +263,6 @@ impl Part {
             voice.give_up(pace.frames(STEAL_SECONDS));
         }
         None
-    }
-
-    /// Tells a voice that began in this block where its sound comes from.
-    pub(crate) fn cue(&mut self, v: usize, cue: Cue, key: Option<Key>) {
-        self.voices[v].source = match (cue, key) {
-            (Cue::Keep(take), Some(key)) => Source::Kept(take, key),
-            (Cue::Play(head), Some(key)) => Source::Played(head, key),
-            _ => Source::Live,
-        };
     }
 
     /// The voice of this part that would be missed least.
@@ -606,31 +592,7 @@ impl Part {
         self.follow_wheel(strip.macros[0].at[BLOCK - 1]);
         let (left, right) = (&mut self.left, &mut self.right);
         if let Some(library) = library.as_deref_mut() {
-            let played = |v: &Voice| v.stage == Stage::Free || v.is_played();
-            let idle = !self.has_effects && self.voices.iter().all(played);
-            let mut host = Tape {
-                voices: &mut self.voices,
-                gains: self.lanes.gain_lanes(),
-                ratios: self.lanes.frequencies(),
-                library,
-                no_end: pace.frames(NO_END_SECONDS),
-            };
-            if idle {
-                // Nothing for the engine to do.
-                left.fill(0.0);
-                right.fill(0.0);
-                host.add(left, right);
-                if self.patch_gain && self.engine.instrument_gain() != 1.0 {
-                    let gain = self.engine.instrument_gain();
-                    for x in left.iter_mut().chain(right) {
-                        *x *= gain;
-                    }
-                }
-            } else {
-                let gain = self.patch_gain;
-                self.engine
-                    .process_with_frame_between(&self.lanes, gain, &mut host, left, right);
-            }
+            self.sound_with(library, pace);
         } else if self.patch_gain {
             self.engine
                 .process_with_frame_instrument(&self.lanes, left, right);
@@ -681,30 +643,6 @@ impl Part {
         self.voices[v].rest(v, &mut self.lanes);
     }
 
-    /// Before a block, its lanes written: ends the recording of a note that is not what it began as, and fades out a
-    /// played one whose patch or macros were moved under its key.
-    fn look_at_recordings(&mut self, library: &mut Library, strip: &Strip, pace: &Pace) {
-        let recorded = self.recorded;
-        for voice in &mut self.voices {
-            match voice.source {
-                Source::Live => {}
-                Source::Kept(take, key) => {
-                    let still = recorded.takes > 0 && voice.holds_still();
-                    if !(still && key.holds(recorded.macros, strip)) {
-                        library.kept(take, false);
-                        voice.source = Source::Live;
-                    }
-                }
-                Source::Played(_, key) => {
-                    let moved = voice.is_open() && !key.holds(recorded.macros, strip);
-                    if recorded.takes == 0 || moved {
-                        voice.give_up(pace.frames(PATCH_SECONDS));
-                    }
-                }
-            }
-        }
-    }
-
     /// What the engine made of a voice in the last block: its peak, and whether it goes on.
     fn sound_of(&self, v: usize) -> (f32, bool) {
         if let Source::Played(head, _) = &self.voices[v].source {
@@ -750,68 +688,6 @@ impl Part {
                 voice.give_up(frames);
             }
             voice.next_block(pace);
-        }
-    }
-}
-
-/// What is between a part's voices and its effects while a song keeps recordings.
-struct Tape<'a> {
-    voices: &'a mut [Voice],
-    gains: &'a [f32],
-    ratios: &'a [f32],
-    library: &'a mut Library,
-    /// How long a note takes to go whose take does not say how it ends.
-    no_end: f32,
-}
-
-impl Voice {
-    /// The frame of this block its note begins at.
-    fn first_frame(&self) -> usize {
-        if self.fresh {
-            BLOCK - (self.age as usize).min(BLOCK)
-        } else {
-            0
-        }
-    }
-}
-
-impl BetweenVoices for Tape<'_> {
-    fn heard(&mut self, voice: usize, left: &[f32], right: &[f32]) {
-        let voice = &mut self.voices[voice];
-        let Source::Kept(take, _) = voice.source else {
-            return;
-        };
-        let (Ok(left), Ok(right)) = (left.try_into(), right.try_into()) else {
-            return;
-        };
-        let from = voice.first_frame();
-        if !(self.library).keep(take, left, right, from, voice.closed_at) {
-            voice.source = Source::Live;
-        }
-    }
-
-    fn add(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let (Ok(left), Ok(right)) = (
-            <&mut [f32; BLOCK]>::try_from(left),
-            <&mut [f32; BLOCK]>::try_from(right),
-        ) else {
-            return;
-        };
-        for (v, voice) in self.voices.iter_mut().enumerate() {
-            if voice.stage == Stage::Free {
-                continue;
-            }
-            let lanes = TakeLanes {
-                from: voice.first_frame(),
-                closed: voice.closed_at,
-                gain: &self.gains[v * BLOCK..(v + 1) * BLOCK],
-                ratio: voice.bent.then(|| &self.ratios[v * BLOCK..(v + 1) * BLOCK]),
-            };
-            if let Source::Played(head, _) = &mut voice.source {
-                if !self.library.play(head, &lanes, left, right) {
-                    voice.give_up(self.no_end);
-                }
-            }
         }
     }
 }

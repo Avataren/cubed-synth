@@ -30,6 +30,8 @@ mod plan;
 mod play;
 mod store;
 mod table;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use plan::{Key, PartSound, Rehearsal};
 pub(crate) use play::{Head, Lanes as TakeLanes};
@@ -71,6 +73,15 @@ pub(crate) enum Cue {
     Play(Head),
 }
 
+/// What the notes of a [`Key`] still differ in.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Strike {
+    /// In Hz.
+    pub frequency: f32,
+    /// How loud the patch is for the note's velocity ([`Patch::loudness`]).
+    pub level: f32,
+}
+
 /// One note as it was played once.
 #[derive(Clone, Copy, Debug)]
 struct Take {
@@ -89,8 +100,7 @@ struct Take {
     /// It was heard to its end.
     whole: bool,
     top: f32,
-    /// How high the note was, in Hz.
-    frequency: f32,
+    strike: Strike,
     /// The block it last sounded in.
     used: u32,
     /// Takes of the same worth, the oldest first.
@@ -186,7 +196,7 @@ impl Library {
             gate_block: (0, NONE),
             whole: false,
             top: 0.0,
-            frequency: 440.0,
+            strike: Strike::default(),
             used: 0,
             worth: 0,
             before: NONE,
@@ -246,8 +256,8 @@ impl Library {
     // ----- a note starts -------------------------------------------------------
 
     /// What a voice is to do with the note that event `number` strikes under `key`.
-    pub(crate) fn cue(&mut self, number: u32, key: Option<Key>, frequency: f32) -> Cue {
-        let cue = self.choose(number, key, frequency);
+    pub(crate) fn cue(&mut self, number: u32, key: Option<Key>, strike: &Strike) -> Cue {
+        let cue = self.choose(number, key, strike);
         *(match cue {
             Cue::Live => &mut self.status.live,
             Cue::Keep(_) => &mut self.status.kept,
@@ -256,7 +266,7 @@ impl Library {
         cue
     }
 
-    fn choose(&mut self, number: u32, key: Option<Key>, frequency: f32) -> Cue {
+    fn choose(&mut self, number: u32, key: Option<Key>, strike: &Strike) -> Cue {
         let Some(note) = self.plan.note(number).copied() else {
             return Cue::Live;
         };
@@ -308,7 +318,7 @@ impl Library {
         let more = group.count < wanted && group.since >= group.count && comes;
         if !enough || more {
             if comes {
-                if let Some(take) = self.make(&note, &need, wanted, frequency) {
+                if let Some(take) = self.make(&note, &need, wanted, strike) {
                     return Cue::Keep(take);
                 }
             }
@@ -320,7 +330,7 @@ impl Library {
         state.since = state.since.saturating_add(1);
         state.last = best;
         self.takes[best as usize].used = self.clock;
-        Cue::Play(Head::new(best, &self.takes[best as usize]))
+        Cue::Play(Head::new(best, &self.takes[best as usize], strike))
     }
 
     fn takes_of(&self, group: u32) -> impl Iterator<Item = u32> {
@@ -329,7 +339,7 @@ impl Library {
     }
 
     /// Finds room for a take of a note.
-    fn make(&mut self, note: &plan::Note, need: &Need, wanted: u8, frequency: f32) -> Option<u32> {
+    fn make(&mut self, note: &plan::Note, need: &Need, wanted: u8, strike: &Strike) -> Option<u32> {
         if self.groups[note.group as usize].count >= wanted {
             // It takes the place of one that can do less.
             let less = self.takes_of(note.group).filter(|take| {
@@ -368,7 +378,7 @@ impl Library {
             gate_block: (0, NONE),
             whole: false,
             top: 0.0,
-            frequency,
+            strike: *strike,
             used: self.clock,
             worth: note.worth,
             before: NONE,
