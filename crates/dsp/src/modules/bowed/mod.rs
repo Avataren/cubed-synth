@@ -68,6 +68,7 @@ pub struct Bowed {
     vel_brightness: f32,
     vel_attack: f32,
     velocity: f32,
+    accent: f32,
     force: Lane,
     place: Lane,
     brightness: Lane,
@@ -189,7 +190,6 @@ impl VoiceModule for Bowed {
                 stroke: default(STROKE),
                 strokes: default(STROKES),
                 bite: default(BITE),
-                accent: default(ACCENT),
             },
             stand: Stand {
                 hz: 440.0,
@@ -207,6 +207,7 @@ impl VoiceModule for Bowed {
             vel_brightness: default(VEL_BRIGHTNESS),
             vel_attack: default(VEL_ATTACK),
             velocity: default(VELOCITY),
+            accent: default(ACCENT),
             force: lane(FORCE),
             place: lane(PLACE),
             brightness: lane(BRIGHTNESS),
@@ -263,7 +264,7 @@ impl VoiceModule for Bowed {
             VELOCITY => self.velocity = value,
             TUNE => self.pitch.tune(value),
             GAIN => self.gain.set(value),
-            ACCENT => manner.accent = value,
+            ACCENT => self.accent = value,
             _ => {}
         }
     }
@@ -363,6 +364,8 @@ impl Bowed {
             // are thin and bear less.
             force: 1.2 * kit::exp2(2.0 * force.max(0.0).min(1.0) * (700.0 / hz).min(1.0)),
             place: 0.18 * kit::exp2(-1.4 * self.place.at(frame)),
+            // (Who plays softly leans in softly.)
+            accent: self.accent * (0.5 + 0.7 * self.struck),
         }
     }
 

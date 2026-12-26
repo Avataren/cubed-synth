@@ -30,6 +30,8 @@ struct Solo {
     /// How it bites into the string, and seconds until it has it.
     bite: f32,
     attack: f32,
+    /// How far the arm leans into the note after that.
+    accent: f32,
     /// How long the string rings when the bow has left it.
     release: f32,
     /// The left hand's vibrato: Hz, and cents to each side.
@@ -59,10 +61,10 @@ fn solo(bank: &mut Bank) {
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.475, instrument: "Violin", size: 1.0, brightness: 0.36, hair: 0.2, bite: 0.5, attack: 0.03, release: 0.14, rate: 5.8, depth: 17.0, stroke: 3.0, dynamics: 1.0 },
-        Solo { program: 41, gain: 0.337, instrument: "Viola", size: 1.0, brightness: 0.36, hair: 0.2, bite: 0.5, attack: 0.035, release: 0.14, rate: 5.5, depth: 15.0, stroke: 3.0, dynamics: 0.95 },
-        Solo { program: 42, gain: 0.298, instrument: "Cello", size: 1.0, brightness: 0.36, hair: 0.3, bite: 0.3, attack: 0.04, release: 0.14, rate: 5.3, depth: 15.0, stroke: 3.2, dynamics: 0.85 },
-        Solo { program: 43, gain: 0.396, instrument: "Bass", size: 0.8, brightness: 0.5, hair: 0.3, bite: 0.3, attack: 0.04, release: 0.14, rate: 4.8, depth: 12.0, stroke: 2.8, dynamics: 0.8 },
+        Solo { program: 40, gain: 0.475, instrument: "Violin", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.035, accent: 0.5, release: 0.14, rate: 5.5, depth: 17.0, stroke: 3.0, dynamics: 1.0 },
+        Solo { program: 41, gain: 0.337, instrument: "Viola", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.038, accent: 0.6, release: 0.14, rate: 5.2, depth: 15.0, stroke: 3.0, dynamics: 0.95 },
+        Solo { program: 42, gain: 0.298, instrument: "Cello", size: 1.0, brightness: 0.36, hair: 0.35, bite: 0.3, attack: 0.03, accent: 0.25, release: 0.16, rate: 5.3, depth: 15.0, stroke: 3.2, dynamics: 0.85 },
+        Solo { program: 43, gain: 0.396, instrument: "Bass", size: 0.8, brightness: 0.5, hair: 0.45, bite: 0.3, attack: 0.028, accent: 0.2, release: 0.16, rate: 4.8, depth: 12.0, stroke: 2.8, dynamics: 0.8 },
     ];
     for s in &solos {
         bank.program(solo_program(s, &patch));
@@ -71,6 +73,7 @@ fn solo(bank: &mut Bank) {
         gain: 0.455,
         attack: 0.3,
         bite: 0.1,
+        accent: 0.15,
         release: 0.25,
         stroke: 4.5,
         ..solos[0]
@@ -82,7 +85,7 @@ fn solo_program(s: &Solo, patch: &str) -> Value {
     json!({"program": s.program, "patch": patch, "gain": s.gain, "dynamics": s.dynamics, "polyphony": 6,
         "vibrato": {"wheel": 0}, "chorus": 0.3, "set": [
         ["Bow", "instrument", s.instrument], ["Bow", "size", s.size],
-        ["Bow", "brightness", s.brightness], ["Bow", "hair", s.hair], ["Bow", "bite", s.bite], ["Bow", "attack", s.attack],
+        ["Bow", "brightness", s.brightness], ["Bow", "hair", s.hair], ["Bow", "bite", s.bite], ["Bow", "attack", s.attack], ["Bow", "accent", s.accent],
         ["Bow", "release", s.release], ["Bow", "vibrato_rate", s.rate], ["Bow", "vibrato", s.depth],
         ["Bow", "stroke", s.stroke]]})
 }
@@ -104,7 +107,7 @@ fn plucked(bank: &mut Bank) {
     // A finger lets go with a snap, the short string dies away by itself (a pizzicato is
     // over before its key is up), and the wood knocks along.
     let pizzicato = json!({"position": 0.22, "hardness": 0.8, "vel_hardness": 0.8, "vel_level": 0.0,
-        "damping": 0.55, "decay": 1.2, "decay_key": 0.0, "strings": 4, "spread": 5.0, "scatter": 13.0,
+        "damping": 0.55, "decay": 1.2, "decay_key": 0.0, "strings": 4, "spread": 5.0, "scatter": 4.5,
         "stiffness": 0.05, "body": 1.0, "body_type": "Violin", "body_key": 1.0, "knock": 0.4,
         "noise": 1.0, "release": 3.0, "width": 0.9});
     let (mut p, plucked) = strung("strings_pizzicato", pizzicato);
@@ -118,6 +121,12 @@ fn plucked(bank: &mut Bank) {
     // And they are plucked with no more force than the thin ones.
     p.connect(pitch, (&plucked, PortId::GainMod), By::Add, 0.00015, 0);
     p.out(&plucked, 1.0);
+    // The bodies of cellos and basses give more under a finger than these do.
+    p.add(
+        "equalizer",
+        "Chest",
+        json!({"mid1_freq": 175.0, "mid1_gain": 3.5, "mid1_q": 1.0}),
+    );
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 45, "patch": patch, "gain": 2.2, "polyphony": 10, "reverb": 1.2,
@@ -206,10 +215,10 @@ fn section(bank: &mut Bank) {
     };
     bank.program(program(48, 0.44, json!([])));
     let slow = json!([
-        ["Players", "attack", 0.43],
-        ["Players", "release", 0.8],
+        ["Players", "attack", 0.7],
+        ["Players", "release", 0.92],
         ["Players", "bite", 0.05],
-        ["Players", "brightness", 0.44],
+        ["Players", "brightness", 0.39],
         ["Players", "settle", 0.12],
         ["Players", "scrape", 0.2],
         ["Players", "stagger", 0.06]
@@ -232,7 +241,7 @@ fn section(bank: &mut Bank) {
 fn tremolo(bank: &mut Bank) {
     let (p, _) = players(
         "strings_tremolo",
-        json!({"players": 12, "attack": 0.04, "release": 0.5, "bite": 0.3, "tremolo": 0.8,
+        json!({"players": 12, "attack": 0.02, "release": 0.53, "bite": 0.15, "tremolo": 0.8,
             "strokes": 11.0, "vibrato": 6.0, "width": 0.45}),
     );
     let patch = bank.patch(p);

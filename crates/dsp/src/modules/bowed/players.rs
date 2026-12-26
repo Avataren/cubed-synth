@@ -28,7 +28,7 @@ const TURN_SECONDS: f32 = 0.075;
 /// How long the scrape of a note's beginning lasts, and how long it is stronger and brighter
 /// than the rest of it, in seconds to a third.
 const SCRAPE_SECONDS: f32 = 0.035;
-const ACCENT_SECONDS: f32 = 0.1;
+const ACCENT_SECONDS: f32 = 0.09;
 /// The scrape by itself: noise that falls from the first corner on, more from the last, with
 /// nothing below the middle one, in Hz.
 const SCRAPE_HZ: [f32; 3] = [700.0, 600.0, 2_000.0];
@@ -53,8 +53,6 @@ pub struct Manner {
     /// How the bow is set on the string: 0 on the wave it is to settle on, 1 on a string at
     /// rest.
     pub bite: f32,
-    /// How far a stroke swells as it begins, before it eases to what the note is held at.
-    pub accent: f32,
 }
 
 /// What may change from tick to tick.
@@ -68,6 +66,8 @@ pub struct Moment {
     /// How hard the bow presses, and how far from the bridge it is, as a part of the string.
     pub force: f32,
     pub place: f32,
+    /// How far a stroke swells as it begins, before it eases to what the note is held at.
+    pub accent: f32,
 }
 
 type All = [f32; PLAYERS];
@@ -419,12 +419,12 @@ impl Players {
         // (As loud at any rate, and against any number of players.)
         let against = 2.0 * self.rows() as f32 / (self.dull[0] * self.playing as f32);
         self.bite = manner.bite * self.arm[1][0] * against.sqrt();
-        // (The arm falls into the string, and then swells: strongest after a tenth of a second,
-        // and over after three.)
+        // (The arm falls into the string, and then swells: strongest after a tenth of a second or
+        // so, and over after three.)
         let swell = (age / ACCENT_SECONDS).min(8.0);
         let swell = swell * exp2((1.0 - swell) * std::f32::consts::LOG2_E);
         let falls = push * manner.bite * exp2(-age / ACCENT_SECONDS);
-        self.accent = (falls + manner.accent * swell * swell) * (1.0 - now.tremolo);
+        self.accent = (falls + now.accent * swell * swell) * (1.0 - now.tremolo);
         // A player is heard as fast as the bow takes hold.
         let lift = 1.0 / (0.7 * now.attack).min(0.05).max(0.002);
         let goal = self.gate as u32 as f32;

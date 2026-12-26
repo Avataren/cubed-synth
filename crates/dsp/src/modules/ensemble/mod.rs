@@ -75,6 +75,8 @@ const LEVEL: f32 = 0.6;
 /// How loud the noise of the hair is at the top of its setting, and that of a scrape.
 const HISS: f32 = 0.033;
 const SCRAPING: f32 = 0.22;
+/// The noise of a bow that runs, by band: low down it is more than the bodies make of it alone.
+const RUNS: [f32; BANDS] = [1.6, 1.5, 1.05, 1.1];
 /// A scrape is a darker noise than the hiss of a bow that runs, by band: on a thin string and
 /// on a thick one.
 const DARK: [[f32; 2]; BANDS] = [[1.6, 1.6], [1.3, 1.0], [0.75, 0.45], [0.3, 0.12]];
@@ -399,7 +401,7 @@ impl VoiceModule for Ensemble {
                     let dark = DARK[band];
                     let open = 1.0 + self.players.open * self.wave.tilt[band];
                     let scrape = all.scrape * (dark[0] + (dark[1] - dark[0]) * thick);
-                    self.wave.hair[band] * (all.hiss * open + scrape)
+                    self.wave.hair[band] * (all.hiss * RUNS[band] * open + scrape)
                 });
             }
             let n = (self.frame - self.done).min(next - at);
