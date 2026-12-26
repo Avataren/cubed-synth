@@ -1286,7 +1286,7 @@ Songs with few long notes that vary gain the most, slow music for a full string 
 * **It is not the same sound twice.** Patches that vary from note to note have two or four recordings of a note, which take turns. Still, the same file, bank and seed give other samples than without
   the option (and the same ones each time). Of 372 channels of these songs, in the first and the second round, 365 are as near to the live ones as two live performances with different seeds are to each other
   (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, strings, basses and low brass, are up to 0.6 dB further away in the spectrum. Nobody has listened to them yet.
-* **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent or get aftertouch, programs that play one note at a time, patches
+* **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent on their way or get aftertouch, programs that play one note at a time, patches
   with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, and a part from the moment its engine is edited. A held note whose patch or
   controllers are moved by hand goes over to its patch in 6 ms, from the start of the note.
 
