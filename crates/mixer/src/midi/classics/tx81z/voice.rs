@@ -70,7 +70,7 @@ pub struct Tx81zVoice {
 
 impl Tx81zVoice {
     /// From the 128 bytes a bank of 32 has for it.
-    fn packed(b: &[u8]) -> Tx81zVoice {
+    fn packed(b: &[u8; PACKED]) -> Tx81zVoice {
         let mut operators = [Operator::default(); 4];
         for (nth, op) in ORDER.into_iter().enumerate() {
             let (b, more) = (&b[10 * nth..], &b[73 + 2 * nth..]);
@@ -452,8 +452,8 @@ pub fn read(file: &[u8]) -> Result<Vec<Voice>, String> {
         };
         match (kind, long) {
             (4, _) if long == VOICES * PACKED => {
-                let voice = |b| Tx81zVoice::packed(b);
-                voices.extend(sized()?.chunks_exact(PACKED).map(voice));
+                let (packed, _) = sized()?.as_chunks::<PACKED>();
+                voices.extend(packed.iter().map(Tx81zVoice::packed));
             }
             (3, VCED) => voices.push(Tx81zVoice::plain(sized()?, more.take())),
             (0x7e, _) if data.starts_with(ACED_IS) && long == ACED_IS.len() + ACED => {

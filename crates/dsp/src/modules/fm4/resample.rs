@@ -152,10 +152,8 @@ fn dot(taps: &[f32; TAPS], more: &[f32; TAPS], part: f32, x: &[f32]) -> f32 {
         return 0.0;
     };
     let mut sums = [0.0f32; 8];
-    for ((x, taps), more) in (x.chunks_exact(8))
-        .zip(taps.chunks_exact(8))
-        .zip(more.chunks_exact(8))
-    {
+    let [x, taps, more] = [x, taps, more].map(|all| all.as_chunks::<8>().0);
+    for ((x, taps), more) in x.iter().zip(taps).zip(more) {
         for i in 0..8 {
             sums[i] += x[i] * (taps[i] + part * more[i]);
         }

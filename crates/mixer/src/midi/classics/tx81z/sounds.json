@@ -13,7 +13,7 @@
       {"detune": 2, "level": 92, "velocity": 2, "envelope": [31, 10, 11, 5, 9]},
       {"wave": 5, "coarse": 10, "level": 74, "velocity": 4, "level_scaling": 25, "rate_scaling": 1, "envelope": [31, 17, 5, 8, 9]}]}},
   {"id": "long-fingers", "name": "Long Fingers", "category": "Bass", "note": 36, "tags": ["bass", "fretless", "mono", "glide"], "db": 0.3,
-    "voice": {"algorithm": 3, "mono": 1, "portamento": 28, "lfo_speed": 30, "lfo_delay": 62, "lfo_pitch": 14, "wheel_pitch": 40, "operators": [
+    "voice": {"algorithm": 3, "mono": 1, "portamento": 12, "lfo_speed": 30, "lfo_delay": 62, "lfo_pitch": 14, "wheel_pitch": 40, "operators": [
       {"level": 99, "velocity": 1, "envelope": [24, 5, 13, 2, 9]},
       {"level": 72, "velocity": 2, "level_scaling": 10, "envelope": [22, 9, 11, 3, 8]},
       {"coarse": 8, "level": 66, "velocity": 3, "level_scaling": 20, "envelope": [26, 14, 7, 5, 8]},
@@ -151,13 +151,13 @@
       {"coarse": 10, "detune": 1, "level": 84, "level_scaling": 15, "envelope": [9, 0, 15, 0, 5]},
       {"coarse": 16, "level": 64, "level_scaling": 30, "envelope": [8, 4, 11, 0, 5]}]}]}},
   {"id": "straight-square", "name": "Straight Square", "category": "Lead", "note": 72, "tags": ["lead", "square", "mono"], "db": -8.9,
-    "voice": {"algorithm": 5, "mono": 1, "portamento": 20, "lfo_speed": 33, "lfo_delay": 55, "lfo_pitch": 12, "wheel_pitch": 50, "operators": [
+    "voice": {"algorithm": 5, "mono": 1, "portamento": 5, "lfo_speed": 33, "lfo_delay": 55, "lfo_pitch": 12, "wheel_pitch": 50, "operators": [
       {"detune": -1, "level": 99, "envelope": [28, 0, 15, 0, 11]},
       {"coarse": 8, "level": 69, "level_scaling": 14, "envelope": [30, 0, 15, 0, 11]},
       {"detune": 1, "level": 95, "envelope": [28, 0, 15, 0, 11]},
       {"coarse": 8, "level": 67, "level_scaling": 14, "envelope": [30, 0, 15, 0, 11]}]}},
   {"id": "torn-saw", "name": "Torn Saw", "category": "Lead", "note": 72, "tags": ["lead", "saw", "mono", "hard"], "db": -3.0,
-    "voice": {"algorithm": 4, "feedback": 7, "mono": 1, "portamento": 16, "lfo_speed": 34, "lfo_delay": 55, "lfo_pitch": 14, "wheel_pitch": 60, "operators": [
+    "voice": {"algorithm": 4, "feedback": 7, "mono": 1, "portamento": 3, "lfo_speed": 34, "lfo_delay": 55, "lfo_pitch": 14, "wheel_pitch": 60, "operators": [
       {"level": 99, "velocity": 1, "envelope": [30, 6, 14, 0, 10]},
       {"detune": 2, "level": 76, "velocity": 2, "level_scaling": 16, "envelope": [31, 8, 13, 0, 10]},
       {"coarse": 8, "level": 68, "velocity": 2, "level_scaling": 20, "envelope": [31, 8, 12, 0, 10]},

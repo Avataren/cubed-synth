@@ -164,7 +164,9 @@ fn bessel(order: i32, x: f64) -> f64 {
 
 /// The level of every 5 ms, in dB.
 fn levels(x: &[f32]) -> Vec<f64> {
-    x.chunks_exact(240)
+    x.as_chunks::<240>()
+        .0
+        .iter()
         .map(|c| db(rms(c) * 2.0f64.sqrt()))
         .collect()
 }
@@ -534,11 +536,18 @@ fn the_lfo_has_the_instruments_speed_and_depth() {
     // The manual: up to 50 Hz.
     assert!((laws::lfo_speed(99.0, false) - 52.9).abs() < 1.0);
     assert!(laws::lfo_speed(0.0, false) < 0.01);
-    for (sense, cents) in [(3.0, 20.0), (5.0, 100.0), (7.0, 700.0f64)] {
+    // By itself or by the wheel.
+    for (depth, sense, cents) in [
+        ("lfo_pitch", 3.0, 20.0),
+        ("lfo_pitch", 5.0, 100.0),
+        ("wheel_pitch", 5.0, 100.0),
+        ("lfo_pitch", 7.0, 700.0f64),
+    ] {
         let mut p = Player::sine();
-        for (key, value) in [("lfo_wave", 1.0), ("lfo_pitch", 99.0), ("lfo_speed", 35.0)] {
+        for (key, value) in [("lfo_wave", 1.0), ("lfo_wheel", 1.0), ("wheel_pitch", 0.0)] {
             p.set(key, value);
         }
+        p.set(depth, 99.0);
         p.set("lfo_pitch_sense", sense);
         p.set("lfo_sync", 1.0);
         let x = p.on(1_000.0, 1.0).play(0.05);
