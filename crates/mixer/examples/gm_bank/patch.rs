@@ -168,6 +168,13 @@ impl Patch {
             .unwrap_or_else(|e| panic!("{}: {:?} to {:?}: {e}", self.name, from.1, to.1));
     }
 
+    /// How many notes the patch plays at once where it is played by itself. (A bank says it for its
+    /// programs.)
+    pub fn voices(&mut self, count: usize) {
+        let set = self.doc.set_voice_count(count);
+        set.expect("a count of voices");
+    }
+
     /// A node's (first) output to an input.
     pub fn wire(&mut self, from: &Node, to: &Node, port: PortId, by: By, amount: f32) {
         self.connect((from, OUT), (to, port), by, amount, 0);
