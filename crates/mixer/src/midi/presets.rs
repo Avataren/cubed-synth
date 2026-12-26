@@ -1,5 +1,5 @@
 //! The sounds that come with the program, for a browser: the General MIDI programs, the
-//! drum kits and their drums, the voices of a DX7, and the game sounds.
+//! drum kits and their drums, the voices of a DX7, the classic synths, and the game sounds.
 //!
 //! A list is made from a small table (`presets_table.rs`), so opening a browser reads no
 //! patch, and [`preset_json`] reads only what the one sound needs. A test holds the table to
@@ -12,12 +12,15 @@
 //! | `kit/25/38` | one drum of it |
 //! | `game/rain` | a game sound |
 //! | `dx7/1a/11` | a voice of a DX7: the cartridge, and its place on it |
+//! | `juno106/<sound>` | a sound of a classic synth (`classics`), each a source of its own |
+//! | `tr808/kit/0`, `tr808/kit/0/36` | a drum kit of one, and a drum of that |
 
 use cubed_dsp::game_sounds::{self, GameSound, GAME_SOUNDS};
 use cubed_midi::gm;
 use serde_json::{json, Value};
 
 use super::bank::macro_names;
+use super::classics::{self, Classic, SoundRow};
 use super::presets_table::{KITS, PROGRAMS};
 use super::{bank_part, dx7};
 
@@ -32,14 +35,27 @@ pub enum PresetSource {
     Game,
     /// `"dx7"`: the voices of the DX7's factory cartridges.
     Dx7,
+    /// `"juno106"`, and so on: the classic synths' own sounds.
+    Juno106,
+    Tr808,
+    Tb303,
+    Cz101,
+    Prophet5,
+    Tx81z,
 }
 
 impl PresetSource {
-    pub const ALL: [PresetSource; 4] = [
+    pub const ALL: [PresetSource; 10] = [
         PresetSource::GeneralMidi,
         PresetSource::Kits,
         PresetSource::Game,
         PresetSource::Dx7,
+        PresetSource::Juno106,
+        PresetSource::Tr808,
+        PresetSource::Tb303,
+        PresetSource::Cz101,
+        PresetSource::Prophet5,
+        PresetSource::Tx81z,
     ];
 
     pub fn name(self) -> &'static str {
@@ -48,7 +64,35 @@ impl PresetSource {
             PresetSource::Kits => "kit",
             PresetSource::Game => "game",
             PresetSource::Dx7 => "dx7",
+            PresetSource::Juno106 => "juno106",
+            PresetSource::Tr808 => "tr808",
+            PresetSource::Tb303 => "tb303",
+            PresetSource::Cz101 => "cz101",
+            PresetSource::Prophet5 => "prophet5",
+            PresetSource::Tx81z => "tx81z",
         }
+    }
+
+    /// As a person reads it.
+    pub fn title(self) -> &'static str {
+        match self {
+            PresetSource::GeneralMidi => "General MIDI",
+            PresetSource::Kits => "Drum kits",
+            PresetSource::Game => "Game sounds",
+            PresetSource::Dx7 => "DX7",
+            PresetSource::Juno106 => "Juno-106",
+            PresetSource::Tr808 => "TR-808",
+            PresetSource::Tb303 => "TB-303",
+            PresetSource::Cz101 => "CZ-101",
+            PresetSource::Prophet5 => "Prophet-5",
+            PresetSource::Tx81z => "TX81Z",
+        }
+    }
+
+    /// Whether its sounds are in the list: those of a synth that is still being made are not,
+    /// though [`preset_json`] knows them.
+    pub fn is_ready(self) -> bool {
+        classics::of(self).is_none_or(|c| c.ready)
     }
 
     pub fn from_name(name: &str) -> Option<PresetSource> {
@@ -73,6 +117,8 @@ pub enum PresetKind {
     Game { seconds: f32 },
     /// A DX7's voice: its cartridge, and its place there from 1.
     Dx7 { cartridge: &'static str, number: u8 },
+    /// A sound of a classic synth. (Its drum kits are kits, and their drums drums.)
+    Classic,
 }
 
 /// A sound of a list.
@@ -138,6 +184,7 @@ impl Preset {
                 v["cartridge"] = json!(cartridge);
                 v["number"] = json!(number);
             }
+            PresetKind::Classic => {}
         }
         v
     }
@@ -145,7 +192,7 @@ impl Preset {
 
 /// The sounds of a source, or all: the programs by number with their variations after them,
 /// each kit followed by the drums that are its own (the others are the Standard Kit's), the
-/// game sounds by group. Reads no patch.
+/// game sounds by group, the classic synths. Reads no patch.
 pub fn presets(source: Option<PresetSource>) -> Vec<Preset> {
     let wanted = |s| source.is_none_or(|w| w == s);
     let mut out = Vec::new();
@@ -153,16 +200,18 @@ pub fn presets(source: Option<PresetSource>) -> Vec<Preset> {
         out.extend(PROGRAMS.iter().map(of_program));
     }
     if wanted(PresetSource::Kits) {
-        for kit in KITS {
-            out.push(of_kit(kit));
-            out.extend(kit.drums.iter().map(|drum| of_drum(kit, drum)));
-        }
+        out.extend(KITS.iter().flat_map(|kit| of_kit(PresetSource::Kits, kit)));
     }
     if wanted(PresetSource::Game) {
         out.extend(GAME_SOUNDS.iter().map(of_game_sound));
     }
     if wanted(PresetSource::Dx7) {
         out.extend(dx7::factory().iter().map(of_dx7_voice));
+    }
+    for classic in classics::ALL {
+        if classic.ready && wanted(classic.source) {
+            out.extend(of_classic(classic));
+        }
     }
     out
 }
@@ -172,6 +221,10 @@ pub fn presets(source: Option<PresetSource>) -> Vec<Preset> {
 /// `editor.macroNames` what its macros are called. A whole kit has its drums in `kit`.
 pub fn preset_json(id: &str) -> Result<String, String> {
     let unknown = || format!("there is no sound '{id}'");
+    let (source, sound) = id.split_once('/').unwrap_or((id, ""));
+    if let Some(classic) = PresetSource::from_name(source).and_then(classics::of) {
+        return classic.patch(sound)?.ok_or_else(unknown);
+    }
     let mut parts = id.split('/');
     let (source, first, second) = (parts.next(), parts.next(), parts.next());
     if parts.next().is_some() {
@@ -277,41 +330,70 @@ fn of_program(row: &GmRow) -> Preset {
     }
 }
 
-fn of_kit(kit: &KitRow) -> Preset {
-    Preset {
-        id: format!("kit/{}", kit.program),
-        source: PresetSource::Kits,
+/// A kit, and after it the drums that are its own. A classic synth's has its source before its
+/// id.
+fn of_kit(source: PresetSource, kit: &KitRow) -> impl Iterator<Item = Preset> + '_ {
+    let classic = classics::of(source);
+    let mut id = format!("kit/{}", kit.program);
+    let mut tags = vec!["drums", "percussion"];
+    if let Some(classic) = classic {
+        id = format!("{}/{id}", source.name());
+        tags.extend(classic.tags);
+    }
+    let whole = Preset {
+        id: id.clone(),
+        source,
         group: kit.name.to_owned(),
         name: kit.name.to_owned(),
         note: 38,
         held: false,
         macros: [""; 4],
-        tags: vec!["drums", "percussion", "kit"],
+        tags: [&tags[..], &["kit"]].concat(),
         kind: PresetKind::Kit {
             program: kit.program,
             keys: kit.keys,
         },
-    }
-}
-
-fn of_drum(kit: &KitRow, drum: &DrumRow) -> Preset {
-    Preset {
-        id: format!("kit/{}/{}", kit.program, drum.key),
-        source: PresetSource::Kits,
+    };
+    let drum = move |drum: &DrumRow| Preset {
+        id: format!("{id}/{}", drum.key),
+        source,
         group: kit.name.to_owned(),
         name: drum.name.to_owned(),
         note: drum.note,
         held: drum.held,
         macros: macro_names(drum.macros),
-        tags: vec![
-            "drums",
-            "percussion",
-            if drum.held { "held" } else { "one-shot" },
-        ],
+        tags: [&tags[..], &[how_long(drum.held)]].concat(),
         kind: PresetKind::Drum {
             kit: kit.program,
             key: drum.key,
         },
+    };
+    std::iter::once(whole).chain(kit.drums.iter().map(drum))
+}
+
+/// The sounds of a classic synth, and then its drum kits.
+fn of_classic(classic: &'static Classic) -> impl Iterator<Item = Preset> {
+    let sound = |row: &SoundRow| Preset {
+        id: format!("{}/{}", classic.source.name(), row.id),
+        source: classic.source,
+        group: row.category.to_owned(),
+        name: row.name.to_owned(),
+        note: row.note,
+        held: row.held,
+        macros: macro_names(row.macros),
+        tags: [classic.tags, row.tags, &[how_long(row.held)]].concat(),
+        kind: PresetKind::Classic,
+    };
+    let kits = classic.kits.iter();
+    let kits = kits.flat_map(|kit| of_kit(classic.source, kit));
+    classic.rows.iter().map(sound).chain(kits)
+}
+
+fn how_long(held: bool) -> &'static str {
+    if held {
+        "held"
+    } else {
+        "one-shot"
     }
 }
 
@@ -413,214 +495,4 @@ fn tags_of_program(program: u8) -> &'static [&'static str] {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::bank::{drum_note, kit_name, Drum, Kit, MidiBank};
-    use super::*;
-    use cubed_dsp::patch_edit::PatchDoc;
-    use std::fmt::Write as _;
-
-    /// The macros a patch names, a bit each.
-    fn named(patch: &str) -> u8 {
-        let patch: Value = serde_json::from_str(patch).unwrap();
-        (0..4).fold(0, |bits, m| {
-            let name = patch["editor"]["macroNames"][m].as_str().unwrap();
-            bits | ((!name.is_empty()) as u8) << m
-        })
-    }
-
-    /// The table as the bank has it.
-    fn table(bank: &MidiBank) -> String {
-        let mut out = String::from(
-            "//! The sounds of `general_midi.json` by name, so that a list of them reads no patch.\n\
-             //!\n\
-             //! Written by a test: `PRESETS_WRITE=1 cargo test -p cubed-mixer --features songs \
-             presets_table`.\n\n\
-             use super::presets::{DrumRow, GmRow, KitRow};\n\n\
-             #[rustfmt::skip]\n\
-             pub(super) const PROGRAMS: &[GmRow] = &[\n",
-        );
-        let mut programs: Vec<_> = bank.programs().iter().collect();
-        programs.sort_by_key(|p| (p.program, p.banks[0]));
-        for p in programs {
-            let _ = writeln!(
-                out,
-                "    GmRow {{ program: {}, bank: {:?}, name: {:?}, held: {}, macros: {:#06b} }},",
-                p.program,
-                p.banks[0],
-                p.name,
-                !p.playing.one_shot,
-                named(&bank.song_patch(p)),
-            );
-        }
-        out.push_str("];\n\n#[rustfmt::skip]\npub(super) const KITS: &[KitRow] = &[\n");
-        let standard = bank.kit(0).unwrap();
-        for kit in bank.kits() {
-            let _ = writeln!(
-                out,
-                "    KitRow {{ program: {}, name: {:?}, keys: {}, drums: &[",
-                kit.program,
-                kit_name(kit),
-                kit.keys().count(),
-            );
-            for (key, drum) in own_drums(kit, standard) {
-                let _ = writeln!(
-                    out,
-                    "        DrumRow {{ key: {key}, name: {:?}, note: {}, held: {}, macros: {:#06b} }},",
-                    drum.name,
-                    drum_note(drum),
-                    !drum.playing.one_shot,
-                    named(&bank.drum_patch(kit, key).unwrap()),
-                );
-            }
-            out.push_str("    ] },\n");
-        }
-        out.push_str("];\n");
-        out
-    }
-
-    fn own_drums<'a>(kit: &'a Kit, standard: &'a Kit) -> impl Iterator<Item = (u8, &'a Drum)> {
-        kit.keys()
-            .filter_map(|key| Some((key, kit.drum(key)?)))
-            .filter(|(key, drum)| kit.program == 0 || standard.drum(*key) != Some(drum))
-    }
-
-    #[test]
-    fn the_presets_table_is_the_banks() {
-        let want = table(MidiBank::general_midi());
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/midi/presets_table.rs");
-        if std::env::var_os("PRESETS_WRITE").is_some() {
-            std::fs::write(path, &want).unwrap();
-            return;
-        }
-        let have = std::fs::read_to_string(path).unwrap();
-        assert!(
-            have == want,
-            "the bank changed: run this test with PRESETS_WRITE=1"
-        );
-    }
-
-    #[test]
-    fn every_preset_is_a_patch_that_says_the_same_as_the_list() {
-        let all = presets(None);
-        let of = |s| all.iter().filter(|p| p.source == s).count();
-        assert_eq!(of(PresetSource::GeneralMidi), 280);
-        assert_eq!(of(PresetSource::Kits), 9 + 166);
-        assert_eq!(of(PresetSource::Game), 110);
-        assert_eq!(of(PresetSource::Dx7), 256);
-        let mut ids: Vec<&str> = all.iter().map(|p| p.id.as_str()).collect();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), all.len(), "an id twice");
-        for preset in &all {
-            let text = preset_json(&preset.id).unwrap();
-            let info = cubed_tracker::native::PatchInfo::parse(&text).unwrap();
-            let id = &preset.id;
-            assert!(info.problems.is_empty(), "{id}: {:?}", info.problems);
-            assert_eq!(info.name, preset.name, "{id}");
-            let playing = info.playing.as_ref().unwrap_or_else(|| panic!("{id}"));
-            if !matches!(preset.kind, PresetKind::Kit { .. }) {
-                assert_eq!(playing.one_shot, !preset.held, "{id}");
-            }
-            let doc = PatchDoc::from_json(&text).unwrap();
-            assert!(doc.validate().is_empty(), "{id}: {:?}", doc.validate());
-            for (m, name) in preset.macros.iter().enumerate() {
-                let in_patch = doc.editor().map(|e| e["macroNames"][m].as_str().unwrap());
-                assert_eq!(in_patch.unwrap_or(""), *name, "{id}");
-            }
-            match preset.kind {
-                PresetKind::Program { program, bank, .. } => {
-                    let gm = playing.gm.unwrap();
-                    assert_eq!((gm.program, gm.bank), (program, bank), "{id}");
-                }
-                PresetKind::Kit { program, keys } => {
-                    let kit = info.kit.as_ref().unwrap();
-                    assert_eq!((kit.program, kit.keys.len()), (program, keys), "{id}");
-                    assert_eq!(kit.name, preset.name);
-                }
-                PresetKind::Drum { .. } | PresetKind::Game { .. } | PresetKind::Dx7 { .. } => {
-                    assert!(info.kit.is_none(), "{id}");
-                    assert!(playing.gm.is_none(), "{id}");
-                }
-            }
-            assert!(preset.note < 128 && !preset.group.is_empty() && !preset.tags.is_empty());
-        }
-    }
-
-    #[test]
-    fn a_kits_patch_has_every_drum_as_the_bank_plays_it() {
-        let bank = MidiBank::general_midi();
-        for kit in bank.kits() {
-            let text = bank.kit_patch(kit);
-            let info = cubed_tracker::native::PatchInfo::parse(&text).unwrap();
-            let read = info.kit.unwrap();
-            assert_eq!(read.keys.len(), kit.keys().count());
-            for key in &read.keys {
-                let drum = kit.drum(key.pitch).unwrap();
-                let manner = super::super::Manner::of_playing(&key.playing, "{}");
-                assert_eq!(manner.playing, drum.playing, "{} {}", read.name, key.pitch);
-                assert_eq!(
-                    (key.note, key.pan, key.group, &key.name),
-                    (drum.note, drum.pan, drum.group, &drum.name)
-                );
-                // The patch with the key's settings is the drum's own, but for the macros.
-                let mut doc = PatchDoc::from_json(read.patch(&key.patch).unwrap()).unwrap();
-                for (node, param, value) in &key.set {
-                    doc.set_param(node, param, value).unwrap();
-                }
-                let own = PatchDoc::from_json(&bank.patch_json(&drum.sound)).unwrap();
-                let nodes = |doc: &PatchDoc| {
-                    let mut v = doc.value()["synthState"].clone();
-                    v["macros"]["values"] = Value::Null;
-                    v
-                };
-                assert_eq!(nodes(&doc), nodes(&own), "{} {}", read.name, key.pitch);
-            }
-        }
-    }
-
-    #[test]
-    fn a_sound_that_is_not_there_says_so() {
-        for id in [
-            "",
-            "gm",
-            "gm/0",
-            "gm/0/128",
-            "gm/9/0",
-            "gm/x/0",
-            "gm/0/0/0",
-            "kit",
-            "kit/1",
-            "kit/0/3",
-            "kit/0/38/1",
-            "game",
-            "game/silence",
-            "game/rain/1",
-            "sf2/0/0",
-        ] {
-            let e = preset_json(id).unwrap_err();
-            assert!(e.contains(&format!("'{id}'")), "{e}");
-        }
-        // Another bank the program is in is as good a name.
-        assert_eq!(preset_json("gm/121.1/24"), preset_json("gm/8/24"));
-        assert_eq!(PresetSource::from_name("kit"), Some(PresetSource::Kits));
-        assert_eq!(PresetSource::from_name("mine"), None);
-        for id in ["dx7/1a/0", "dx7/1a/33", "dx7/5a/1", "dx7/1a"] {
-            assert!(preset_json(id).is_err(), "{id}");
-        }
-    }
-
-    /// Every sound there is, from the table: no patch is read for it.
-    #[test]
-    fn a_list_is_cheap() {
-        let start = std::time::Instant::now();
-        for _ in 0..100 {
-            assert_eq!(
-                std::hint::black_box(presets(None)).len(),
-                280 + 9 + 166 + 110 + 256
-            );
-        }
-        let took = start.elapsed() / 100;
-        println!("{took:?} a list");
-        assert!(took < std::time::Duration::from_millis(5), "{took:?}");
-    }
-}
+pub(super) mod tests;

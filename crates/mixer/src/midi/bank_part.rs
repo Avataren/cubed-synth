@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 use super::bank::MidiBank;
 
-type Text = &'static RawValue;
+pub(super) type Text = &'static RawValue;
 
 /// Where everything is in the bank's text. Nothing of it is read yet.
 struct Entries {
@@ -48,18 +48,30 @@ fn find() -> serde_json::Result<Entries> {
 impl Entries {
     /// A bank of these programs and kits, and the patches they name.
     fn bank(&self, programs: Vec<Value>, kits: Vec<Value>) -> Option<MidiBank> {
-        let drums = kits.iter().filter_map(|k| k["keys"].as_array()).flatten();
-        let mut patches = Map::new();
-        for name in programs.iter().chain(drums) {
-            let name = name["patch"].as_str()?;
-            if !patches.contains_key(name) {
-                let patch = self.patches.get(name)?;
-                patches.insert(name.to_owned(), read(patch)?);
-            }
-        }
-        let bank = json!({"patches": patches, "programs": programs, "kits": kits});
-        MidiBank::read(&bank).ok()
+        with_patches(&self.patches, "", programs, kits).ok()
     }
+}
+
+/// A bank of programs and kits, with those of these patches that they name.
+pub(super) fn with_patches(
+    all: &HashMap<String, Text>,
+    name: &str,
+    programs: Vec<Value>,
+    kits: Vec<Value>,
+) -> Result<MidiBank, String> {
+    let drums = kits.iter().filter_map(|k| k["keys"].as_array()).flatten();
+    let mut patches = Map::new();
+    for user in programs.iter().chain(drums) {
+        // What names no patch, or one that is not there, the bank says.
+        let Some((name, text)) = user["patch"].as_str().and_then(|n| all.get_key_value(n)) else {
+            continue;
+        };
+        if !patches.contains_key(name) {
+            let patch = read(text).ok_or_else(|| format!("patch '{name}' is not JSON"))?;
+            patches.insert(name.clone(), patch);
+        }
+    }
+    MidiBank::read(&json!({"name": name, "patches": patches, "programs": programs, "kits": kits}))
 }
 
 fn read(text: Text) -> Option<Value> {
