@@ -1403,7 +1403,7 @@ The wheel of the organs (16 to 18) is the lever of their rotary speaker. An orga
 `cargo run --release -p cubed-mixer --features songs --example midi_render -- song.mid out.wav [--bank bank.json]` renders a file and
 prints its instruments, levels, voices and cost; `--dense` plays a synthetic song on all sixteen channels. The tests play folders of real files if `CUBED_MIDI_FILES` names one.
 
-`midi::presets(source)` lists the sounds for an editor (programs and variations, kits, their single drums, the game sounds, and the voices of the DX7's factory cartridges; `None` for all) and `midi::preset_json(id)` gives one
+`midi::presets(source)` lists the sounds for an editor (programs and variations, kits, their single drums, the game sounds, the voices of the DX7's factory cartridges, and the classic synths; `None` for all) and `midi::preset_json(id)` gives one
 as a patch document that stands alone, with its `playing`; a kit is one patch with a `kit` in it.
 
 A DX7's sounds are a bank too: `Dx7Voice::read(&file)` reads what the instrument sends (`.syx`: cartridges of 32 voices, single
@@ -1412,6 +1412,28 @@ the first. Next to msfa, the open engine that was measured on the instrument, th
 at the median over 24 bands and all of a note's time, at soft, usual and hard keys, and nine in ten under 2.3 dB. What differs on
 purpose: no sidebands that come back as noise, no constant offset, and a voice whose last level is not silence fades in eight
 seconds and does not sound for ever.
+
+### The classic synths
+
+Other synthesizers are done in the way of the DX7, from the settings of the instrument: each is a source of its own for `midi::presets` (`PresetSource::title` is
+its name for a person, `is_ready` says whether it is in the lists) with original sounds in its style. `midi::voice_bank(name, &file)` reads the voices of a
+file as the instrument sends them, a DX7's too, whichever it is; `midi::classic_bank("juno106")` is a synth's own sounds as a bank, a program each, and
+`midi_render song.mid out.wav --bank juno106` plays a file on them (or on `--bank voices.syx`).
+
+Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes the files. Its patches are written by
+`cargo run --release -p cubed-mixer --features songs --example classics` (a file for each synth), its list by the test `presets_table` with `PRESETS_WRITE=1`.
+
+<!-- cz101 -->
+
+<!-- juno106 -->
+
+<!-- prophet5 -->
+
+<!-- tb303 -->
+
+<!-- tr808 -->
+
+<!-- tx81z -->
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 

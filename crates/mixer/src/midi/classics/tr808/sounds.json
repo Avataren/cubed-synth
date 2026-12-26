@@ -1,0 +1,12 @@
+{
+"sounds": [
+  {"id": "stand-in", "name": "Stand-in", "category": "Stand-ins", "note": 60, "patch": "plain"}
+],
+"kits": [
+  {"program": 0, "name": "Stand-in", "keys": [
+    {"key": 36, "name": "Low", "patch": "plain", "set": [["Level", "sustain", 0]], "note": 36},
+    {"key": 38, "name": "Middle", "patch": "plain", "set": [["Level", "sustain", 0]], "note": 60},
+    {"key": 42, "name": "High", "patch": "plain", "set": [["Level", "sustain", 0]], "note": 84, "group": 1}
+  ]}
+]
+}

@@ -691,6 +691,13 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
         ],
         "stereo_width" => vec![set("wide", &[("width", 1.8), ("bassMono", 150.0)])],
         "rotary" => vec![set("fast", &[("speed", 2.0), ("drive", 12.0)])],
+        // The nodes of the classic synths, each under its synth.
+        // cz101
+        // juno106
+        // prophet5
+        // tb303
+        // tr808
+        // tx81z
         _ => vec![],
     }
 }
