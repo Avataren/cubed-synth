@@ -1592,6 +1592,78 @@
       "state_shape": "map",
       "title": "Sympathetic strings",
       "type": "sympathetic"
+    },
+    {
+      "category": "effect",
+      "deletable": true,
+      "inputs": [],
+      "outputs": [],
+      "params": [
+        {
+          "automation": "step",
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Enabled"
+        },
+        {
+          "default": 0,
+          "key": "mode",
+          "kind": "enum",
+          "label": "Mode",
+          "options": [
+            "I",
+            "II",
+            "I and II",
+            "Off"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "speed",
+          "kind": "float",
+          "label": "Speed",
+          "max": 4,
+          "min": 0.25
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "depth",
+          "kind": "float",
+          "label": "Depth",
+          "max": 1.5,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "wet",
+          "kind": "float",
+          "label": "Copies",
+          "max": 1.5,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "hiss",
+          "kind": "float",
+          "label": "Hiss",
+          "max": 1,
+          "min": 0
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Chorus of a Juno",
+      "type": "bbd_chorus"
     }
   ],
   "modulation_types": [
@@ -18488,6 +18560,399 @@
       "state_shape": "map",
       "title": "Flute",
       "type": "flute"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency mod",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 15,
+          "kind": "control",
+          "label": "Cutoff",
+          "modulatable": true,
+          "port": "CutoffMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 16,
+          "kind": "control",
+          "label": "Resonance",
+          "modulatable": true,
+          "port": "ResonanceMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "LFO to pitch",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Pulse width",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Out",
+          "port": "AudioOutput0"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "curve": "linear",
+          "default": 64,
+          "key": "lfo_rate",
+          "kind": "int",
+          "label": "LFO rate",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "lfo_delay",
+          "kind": "int",
+          "label": "LFO delay",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "pitch_lfo",
+          "kind": "int",
+          "label": "LFO to pitch",
+          "max": 127,
+          "min": 0,
+          "modulated_by": "ParamMod1",
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "width",
+          "kind": "int",
+          "label": "Pulse width",
+          "max": 127,
+          "min": 0,
+          "modulated_by": "ParamMod2",
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "pwm",
+          "kind": "enum",
+          "label": "Pulse width moved by",
+          "options": [
+            "Hand",
+            "LFO"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "range",
+          "kind": "enum",
+          "label": "Range",
+          "options": [
+            "16'",
+            "8'",
+            "4'"
+          ]
+        },
+        {
+          "default": true,
+          "key": "saw",
+          "kind": "bool",
+          "label": "Saw"
+        },
+        {
+          "default": false,
+          "key": "pulse",
+          "kind": "bool",
+          "label": "Pulse"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "sub",
+          "kind": "int",
+          "label": "Sub",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "noise",
+          "kind": "int",
+          "label": "Noise",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 1,
+          "key": "high_pass",
+          "kind": "enum",
+          "label": "High-pass",
+          "options": [
+            "Bass boost",
+            "Off",
+            "226 Hz",
+            "720 Hz"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 80,
+          "key": "cutoff",
+          "kind": "int",
+          "label": "Cutoff",
+          "max": 127,
+          "min": 0,
+          "modulated_by": "CutoffMod",
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "resonance",
+          "kind": "int",
+          "label": "Resonance",
+          "max": 127,
+          "min": 0,
+          "modulated_by": "ResonanceMod",
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "env_sign",
+          "kind": "enum",
+          "label": "Envelope turns filter",
+          "options": [
+            "Up",
+            "Down"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "filter_env",
+          "kind": "int",
+          "label": "Envelope to filter",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "filter_lfo",
+          "kind": "int",
+          "label": "LFO to filter",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 64,
+          "key": "filter_key",
+          "kind": "int",
+          "label": "Key to filter",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "amplifier",
+          "kind": "enum",
+          "label": "Amplifier by",
+          "options": [
+            "Envelope",
+            "Gate"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 64,
+          "key": "level",
+          "kind": "int",
+          "label": "Level",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "attack",
+          "kind": "int",
+          "label": "Attack",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 64,
+          "key": "decay",
+          "kind": "int",
+          "label": "Decay",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 127,
+          "key": "sustain",
+          "kind": "int",
+          "label": "Sustain",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 20,
+          "key": "release",
+          "kind": "int",
+          "label": "Release",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Cents",
+          "max": 100,
+          "min": -100,
+          "step": 1,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "spread",
+          "kind": "float",
+          "label": "Voices differ",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "GainMod"
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "DCO voice (Juno-106)",
+      "type": "dco_voice"
     }
   ],
   "patch": {

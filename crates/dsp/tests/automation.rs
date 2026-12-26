@@ -694,6 +694,17 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
         // The nodes of the classic synths, each under its synth.
         // cz101
         // juno106
+        "dco_voice" => vec![set(
+            "lively",
+            &[
+                ("pulse", 1.0),
+                ("pwm", 1.0),
+                ("width", 80.0),
+                ("sub", 60.0),
+                ("filter_env", 40.0),
+                ("resonance", 60.0),
+            ],
+        )],
         // prophet5
         // tb303
         // tr808

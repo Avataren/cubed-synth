@@ -1,21 +1,31 @@
 //! The patches of the Roland Juno-106.
 
+use cubed_dsp::PortId;
 use serde_json::json;
 
-use super::patch::Patch;
+use super::patch::{knob, By, Patch};
 
 pub fn patches() -> Vec<Patch> {
-    vec![plain()]
+    vec![juno()]
 }
 
-/// A stand-in: a saw and a level.
-fn plain() -> Patch {
-    let mut p = Patch::new("plain");
-    let saw = p.add("va_oscillator", "Saw", json!({}));
-    p.amp(
-        "Level",
-        json!({ "attack": 0.005, "decay": 0.3, "sustain": 0.3, "release": 0.1 }),
+/// The whole instrument: a voice with all its sliders, and the chorus behind the voices. A
+/// sound is what a program sets of it.
+fn juno() -> Patch {
+    let mut p = Patch::new("juno");
+    let voice = p.add("dco_voice", "Juno-106", json!({ "gain": 1 }));
+    // Eight times as loud as a program is heard (`INSIDE` in `classics/juno106/mod.rs`): a voice
+    // ends where it falls below a fixed level, and a long release is heard for longer than that.
+    p.out_mono(&voice, 4.0);
+    // At rest these are at a half: once, then, what the sliders say.
+    p.knob(knob::BRIGHTNESS, &voice, PortId::CutoffMod, By::Times, 2.0);
+    p.knob(
+        knob::RESONANCE,
+        &voice,
+        PortId::ResonanceMod,
+        By::Times,
+        2.0,
     );
-    p.out(&saw, 0.3);
+    p.add("bbd_chorus", "Chorus", json!({}));
     p
 }

@@ -88,6 +88,8 @@ mod zdf_filter;
 // cz101
 
 // juno106
+mod juno106_chorus;
+mod juno106_voice;
 
 // prophet5
 
@@ -148,6 +150,7 @@ pub const VOICE_MODULES: &[Module] = &[
     // The nodes of the classic synths, each under its synth.
     // cz101
     // juno106
+    Module::voice::<juno106_voice::DcoVoice>(),
     // prophet5
     // tb303
     // tr808
@@ -165,6 +168,9 @@ pub const EFFECT_MODULES: &[Module] = &[
     Module::effect::<motion::Motion>(),
     Module::effect::<tape_delay::TapeDelay>(),
     Module::effect::<sympathetic::Sympathetic>(),
+    // The effects of the classic synths.
+    // juno106
+    Module::effect::<juno106_chorus::BbdChorus>(),
 ];
 
 /// The key of the modules' states in `synthState`.
