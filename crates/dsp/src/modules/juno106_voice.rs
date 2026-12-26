@@ -66,6 +66,11 @@ const LOUDNESS: f32 = 0.3;
 /// How far a voice's filter is from its neighbours' at full spread, in octaves either way: a
 /// fourth. (A guess at an instrument that was not trimmed for long.)
 const SPREAD_OCTAVES: f32 = 0.4;
+/// Segments that a voice runs unheard before a note that wakes it, at most as many as the half-band
+/// filter behind it remembers. In the instrument a filter that sings has done so all along; with
+/// an empty half-band filter its song would begin in full 0.3 ms late, when the amplifier is open
+/// by a third already: a click at every strike.
+const UNHEARD: usize = 2;
 /// Below this a filter that does not sing by itself has nothing more to say.
 const SILENT: f32 = 1e-5;
 
@@ -154,6 +159,29 @@ impl DcoVoice {
         laws::cutoff(steps) * trim
     }
 
+    /// Everything stands as if the voice had run behind a closed amplifier up to here.
+    fn wake(&mut self, hz: f32, hands: &Hands, phase: f32, feedback: f32) {
+        let inner = 2.0 * self.rate;
+        self.control.settle(hands, &self.laws, phase);
+        let now = self.control.now;
+        let step = hz * exp2(self.range) / inner;
+        // The oscillator goes back by the time that is run again.
+        self.wave.skip(-(step as f64) * (UNHEARD * INNER) as f64);
+        self.wave.start(now.width, self.mix);
+        let cutoff = self.hz(now.filter);
+        self.ladder
+            .start(cutoff, feedback, inner, self.wave.phase());
+        self.high_pass.clear();
+        self.half = Decimator::new();
+        let mut unheard = [0.0; FRAMES];
+        for i in (1..=UNHEARD).rev() {
+            let clock = self.clock.wrapping_sub((i * FRAMES) as u64);
+            let mut sound = self.wave.render(step, now.width, self.mix, clock);
+            self.ladder.run(&mut sound, cutoff, feedback, inner);
+            self.half.run(&self.taps, &sound, &mut unheard);
+        }
+    }
+
     fn segment(&mut self, hz: f32, hands: &Hands) {
         if self.changed {
             self.laws = Laws::of(&self.sliders);
@@ -164,16 +192,7 @@ impl DcoVoice {
         let phase = self.lfo_phase();
         if self.pressed {
             if self.is_asleep() {
-                self.control.settle(hands, &self.laws, phase);
-                self.wave.start(self.control.now.width, self.mix);
-                self.ladder.start(
-                    self.hz(self.control.now.filter),
-                    feedback,
-                    inner,
-                    self.wave.phase(),
-                );
-                self.high_pass.clear();
-                self.half = Decimator::new();
+                self.wake(hz, hands, phase, feedback);
             }
             self.closed = 0;
             self.control.press();
