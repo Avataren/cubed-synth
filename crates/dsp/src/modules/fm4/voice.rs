@@ -5,6 +5,7 @@
 use super::super::kit;
 use super::envelope::{Envelope, Stage, Way};
 use super::laws;
+use super::line::{add, Grain, Line};
 use super::wobble::Wobble;
 
 pub const OPS: usize = 4;
@@ -16,7 +17,7 @@ pub const INNER: usize = 2 * SEGMENT;
 /// Where silence begins, in octaves below full (120 dB).
 const SILENCE: f32 = 20.0;
 /// The amplitude of one carrier at level 99, as the six-operator node has it.
-const LOUD: f32 = 0.45;
+pub const LOUD: f32 = 0.45;
 /// A level setting of 0 is this far down: 95 dB. Such an operator is not worked out.
 const OFF: f32 = 15.875;
 /// How far a modulator at full level swings its target, in cycles.
@@ -113,17 +114,6 @@ impl Ramps {
     }
 }
 
-/// 0, 1, 2, ...
-const COUNT: [f32; INNER] = {
-    let mut c = [0.0; INNER];
-    let mut i = 0;
-    while i < INNER {
-        c[i] = i as f32;
-        i += 1;
-    }
-    c
-};
-
 pub struct Voice {
     pub wobble: Wobble,
     /// Semitones the modulators are shifted by.
@@ -138,14 +128,17 @@ pub struct Voice {
     duck: f32,
     /// Samples the operators make for each of the chip's: 1, or 2 for a cleaner sound.
     inner: usize,
+    pub grain: Grain,
 
     ways: [Way; OPS],
     reverbs: [usize; OPS],
     /// What each operator loses for good, in octaves, and its detuning in Hz.
     targets: [f32; OPS],
     detunes: [f32; OPS],
-    /// The key that these four are for, and whether a setting moved them since.
+    /// The key that these four are for, and whether a setting moved them since. The levels go
+    /// by the key that was struck, all else by the one the pitch has reached.
     key: f32,
+    struck: f32,
     stale: bool,
 
     velocity: f32,
@@ -185,6 +178,7 @@ impl Voice {
             next: (0, [0; OPS]),
             duck: 1.0,
             inner: 1,
+            grain: Grain::FINE,
             ways: [Way {
                 attack: 0,
                 decay: 0,
@@ -196,6 +190,7 @@ impl Voice {
             targets: [0.0; OPS],
             detunes: [0.0; OPS],
             key: 0.0,
+            struck: 0.0,
             stale: true,
             velocity: 0.0,
             held: false,
@@ -297,8 +292,11 @@ impl Voice {
         self.sides[0].now != self.sides[1].now
     }
 
-    pub fn note_on(&mut self, velocity: f32, note: f32) {
+    /// A key goes down. `struck` is the key that is meant, `note` the pitch it begins with: a
+    /// glide comes from elsewhere.
+    pub fn note_on(&mut self, velocity: f32, struck: f32, note: f32) {
         self.velocity = velocity;
+        self.struck = struck;
         // Below -60 dB a note begins afresh, all operators in step. One that still sounds goes
         // on from where it is.
         let carriers = (0..OPS).filter(|k| self.is_carrier(*k));
@@ -334,7 +332,7 @@ impl Voice {
         self.stale = false;
         let place = laws::place(key);
         for k in 0..OPS {
-            self.targets[k] = self.offset(k, key);
+            self.targets[k] = self.offset(k, self.struck);
             self.detunes[k] = laws::detune(self.ops[k].detune, place);
         }
         for (k, op) in self.ops.iter().enumerate() {
@@ -364,7 +362,7 @@ impl Voice {
 
     /// Works out where everything goes in the next [`SEGMENT`] samples of the chip.
     pub fn begin_segment(&mut self, c: &Controls) {
-        const SECONDS: f32 = (SEGMENT as f64 / laws::CHIP_RATE) as f32;
+        const SECONDS: f32 = laws::SEGMENT_SECONDS;
         /// How much of the way a setting goes in a segment: 63 % in 4 ms.
         const GLIDE: f32 = 0.069;
         // What was ahead is reached.
@@ -389,8 +387,7 @@ impl Voice {
         if self.stale || key != self.key {
             self.find_ways(key);
         }
-        self.wobble.pass(SECONDS);
-        let moved = self.wobble.now(c.wheel);
+        let moved = self.wobble.segment(c.wheel);
         let time = SECONDS / c.time;
         let bend = kit::exp2(moved.pitch);
         let shifted = kit::exp2(self.shift * (1.0 / 12.0));
@@ -423,7 +420,7 @@ impl Voice {
             levels[k] = if ended {
                 0.0
             } else {
-                SILENCE - down - self.offsets[k] - dip
+                SILENCE - self.grain.level(down + self.offsets[k] + dip)
             };
 
             let target = if op.fixed { op.hz } else { op.ratio };
@@ -481,40 +478,61 @@ impl Voice {
         let per_sample = 1.0 / n as f32;
         let algorithm = &ALGORITHMS[self.wires.0];
         let link = (self.links.0, (self.links.1 - self.links.0) * per_sample);
+        let along = |(from, by): (f32, f32), at: usize| (from + by * at as f32, by);
         let mut waves = [[0.0f32; INNER]; OPS];
         for k in (0..OPS).rev() {
             if self.amps.is_zero(k) {
                 continue;
             }
-            let from = algorithm.from[k];
+            let by = algorithm.from[k];
             let mut push = [0.0f32; INNER];
-            for (j, wave) in waves.iter().enumerate().filter(|(j, _)| from >> j & 1 == 1) {
+            for (j, wave) in waves.iter().enumerate().filter(|(j, _)| by >> j & 1 == 1) {
                 if !self.amps.is_zero(j) {
                     add(&mut push[..n], &wave[..n], (1.0, 0.0));
                 }
             }
-            let line = Line {
-                phase: self.phases[k],
-                step: self.steps[k],
-                amp: self.amps.line(k, per_sample),
-            };
-            let out = &mut waves[k][..n];
+            let op = &self.ops[k];
+            let amp = self.amps.line(k, per_sample);
             let fed = k == OPS - 1 && (self.feedback.0 > 0.0 || self.feedback.1 > 0.0);
             let feedback = (
                 self.feedback.0,
                 (self.feedback.1 - self.feedback.0) * per_sample,
             );
-            let (past, lag) = (&self.past, self.inner);
-            macro_rules! with_wave {
-                ($($w:literal)*) => {
-                    match self.wires.1[k] {
-                        $($w if fed => line.looped::<$w>(feedback, past, lag, out),)*
-                        $($w => line.run::<$w>(&push[..n], link, out),)*
-                        _ => {}
-                    }
+            let mut heard = [0.0f32; 4 + INNER];
+            heard[..4].copy_from_slice(&self.past);
+            let mut phase = self.phases[k];
+            let mut from = 0;
+            for run in self.wobble.runs() {
+                let to = from + run.length * self.inner;
+                let bend = if op.fixed { 1.0 } else { run.bend };
+                let left = if op.tremolo { run.left } else { 1.0 };
+                let (level, by) = along(amp, from);
+                let line = Line {
+                    phase,
+                    step: self.steps[k] * bend,
+                    amp: (level * left, by * left),
+                    grain: self.grain,
                 };
+                macro_rules! with_wave {
+                    ($($w:literal)*) => {
+                        match self.wires.1[k] {
+                            $($w if fed => line.looped::<$w>(
+                                along(feedback, from), self.inner, &mut heard[from..to + 4],
+                            ),)*
+                            $($w => line.run::<$w>(
+                                &push[from..to], along(link, from), &mut waves[k][from..to],
+                            ),)*
+                            _ => {}
+                        }
+                    };
+                }
+                with_wave!(0 1 2 3 4 5 6 7);
+                phase += line.step * (to - from) as f32;
+                from = to;
             }
-            with_wave!(0 1 2 3 4 5 6 7);
+            if fed {
+                waves[k][..n].copy_from_slice(&heard[4..4 + n]);
+            }
         }
         // What the feedback remembers, should it be turned up now.
         self.past.copy_from_slice(&waves[OPS - 1][n - 4..n]);
@@ -544,85 +562,21 @@ impl Voice {
     /// Lets a segment's time go by.
     pub fn pass(&mut self) {
         let n = (SEGMENT * self.inner) as f32;
-        for (phase, step) in self.phases.iter_mut().zip(self.steps) {
-            let turned = *phase + step * n;
+        let bent: f32 = self
+            .wobble
+            .runs()
+            .iter()
+            .map(|r| r.length as f32 * r.bend)
+            .sum();
+        for (k, phase) in self.phases.iter_mut().enumerate() {
+            let n = if self.ops[k].fixed {
+                n
+            } else {
+                bent * self.inner as f32
+            };
+            let turned = *phase + self.steps[k] * n;
             *phase = turned - turned as i32 as f32;
         }
-    }
-}
-
-/// One operator through one segment.
-struct Line {
-    phase: f32,
-    step: f32,
-    amp: (f32, f32),
-}
-
-impl Line {
-    /// Its wave `W`, pushed about by the modulators' sum.
-    #[inline(always)]
-    fn run<const W: usize>(&self, push: &[f32], link: (f32, f32), out: &mut [f32]) {
-        for ((x, push), i) in out.iter_mut().zip(push).zip(&COUNT) {
-            let at = self.phase + self.step * i + push * (link.0 + link.1 * i);
-            *x = wave::<W>(at) * (self.amp.0 + self.amp.1 * i);
-        }
-    }
-
-    /// Its wave `W`, pushed about by itself: by the mean of the chip's last two samples, which
-    /// are `lag` of ours apart.
-    #[inline(always)]
-    fn looped<const W: usize>(
-        &self,
-        feedback: (f32, f32),
-        past: &[f32; 4],
-        lag: usize,
-        out: &mut [f32],
-    ) {
-        let mut heard = [0.0f32; 4 + INNER];
-        heard[..4].copy_from_slice(past);
-        let lag = lag.min(2);
-        for (n, (x, i)) in out.iter_mut().zip(&COUNT).enumerate() {
-            let mean = 0.5 * (heard[4 + n - lag] + heard[4 + n - 2 * lag]);
-            let at = self.phase + self.step * i + mean * (feedback.0 + feedback.1 * i);
-            *x = wave::<W>(at) * (self.amp.0 + self.amp.1 * i);
-            heard[4 + n] = *x;
-        }
-    }
-}
-
-/// The eight waves over a phase in cycles, each at full level: a sine, its square with the
-/// sine's sign, the upper half of both with silence for the other, the same two at twice the
-/// speed within the first half, and those with both their halves up.
-#[inline(always)]
-fn wave<const W: usize>(at: f32) -> f32 {
-    let s = kit::sin_cycle(at);
-    let half = s.max(0.0);
-    match W {
-        0 => return s,
-        1 => return s * s.abs(),
-        2 => return half,
-        3 => return half * half,
-        _ => {}
-    }
-    let t = kit::sin_cycle(2.0 * at);
-    let x = match W {
-        4 => t,
-        5 => t * t.abs(),
-        6 => t.abs(),
-        _ => t * t,
-    };
-    if s >= 0.0 {
-        x
-    } else {
-        0.0
-    }
-}
-
-/// Adds a wave to `out`, times a level on its way.
-#[inline(always)]
-fn add(out: &mut [f32], wave: &[f32], gain: (f32, f32)) {
-    for ((o, x), i) in out.iter_mut().zip(wave).zip(&COUNT) {
-        *o += x * (gain.0 + gain.1 * i);
     }
 }
 

@@ -62,6 +62,12 @@ impl Envelope {
     }
 
     /// `left` seconds go by. `reverb` is the rate that has taken over from the others.
+    ///
+    /// Once the key is up it never makes a fall faster: the manual says it has no effect on an
+    /// operator whose release is slower, though in the study of the chip's die it simply takes
+    /// the place of every other rate. While the key is held the sources differ and it is open
+    /// which is right: the manual speaks of the release only, in the die it takes over as soon
+    /// as the first operator has come down. Here it does what it does there.
     pub fn advance(&mut self, mut left: f32, way: &Way, reverb: Option<usize>) {
         // Every turn but the last ends a stage, and there are four.
         for _ in 0..4 {
@@ -104,12 +110,12 @@ impl Envelope {
                     self.stage = Stage::Sustain;
                 }
                 Stage::Sustain | Stage::Release => {
-                    let own = if self.stage == Stage::Release {
-                        way.release
+                    let rate = if self.stage == Stage::Release {
+                        reverb.map_or(way.release, |r| r.min(way.release))
                     } else {
-                        way.sustain
+                        reverb.unwrap_or(way.sustain)
                     };
-                    self.level += RATES[reverb.unwrap_or(own).min(NEVER)].fall * left;
+                    self.level += RATES[rate.min(NEVER)].fall * left;
                     if self.level >= ENDED {
                         self.end();
                     }

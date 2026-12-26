@@ -15,6 +15,8 @@ use super::super::kit;
 
 /// The chip's samples a second: its crystal divided by 64.
 pub const CHIP_RATE: f64 = 3_579_545.0 / 64.0;
+/// How long a segment takes.
+pub const SEGMENT_SECONDS: f32 = (super::voice::SEGMENT as f64 / CHIP_RATE) as f32;
 /// The bottom of an envelope.
 pub const FLOOR: f32 = 16.0;
 /// An envelope that has come down this far has ended (90 dB).

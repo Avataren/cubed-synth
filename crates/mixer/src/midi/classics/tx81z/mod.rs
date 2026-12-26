@@ -124,6 +124,7 @@ mod tests {
                 "width",
                 "gain",
                 "clean",
+                "converter",
                 "lfo_wheel",
             ];
             let left_out = own.contains(&param.key)

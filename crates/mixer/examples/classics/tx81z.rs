@@ -25,9 +25,10 @@ pub fn patches() -> Vec<Patch> {
 }
 
 /// The node, loud inside (`INSIDE` in `src/midi/classics/tx81z/mod.rs`), with the brightness of
-/// a channel on how deep its operators bend each other and the wheel on its LFO.
+/// a channel on how deep its operators bend each other and the wheel on its LFO. It counts as
+/// coarsely as the instrument.
 fn instrument(p: &mut Patch, name: &str) -> Node {
-    let fm = p.add("fm4", name, json!({ "gain": 1.0 }));
+    let fm = p.add("fm4", name, json!({ "gain": 1.0, "converter": true }));
     p.knob(knob::BRIGHTNESS, &fm, PortId::ParamMod1, By::Times, 2.0);
     p.knob(knob::WHEEL, &fm, PortId::ParamMod4, By::Add, 1.0);
     fm

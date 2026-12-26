@@ -16,22 +16,26 @@
 //!
 //! What the numbers mean is in [`laws`], with where it is known from.
 
+mod converter;
 mod envelope;
 mod laws;
+mod line;
 mod resample;
 #[cfg(test)]
 mod tests;
 mod voice;
 mod wobble;
 
+use self::converter::Darken;
+use self::line::Grain;
 use self::resample::Resampler;
-use self::voice::{Controls, Voice, INNER, OPS, SEGMENT};
+use self::voice::{Controls, Voice, INNER, LOUD, OPS, SEGMENT};
 use super::combine::log2;
 use super::fm6::{halfband, Decimator, TAPS};
 use super::kit::{self, DcBlocker, Edge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
-use crate::traits::{Inputs, Outputs, PortId};
+use crate::traits::{Inputs, Note, Outputs, PortId};
 
 const ALGORITHM: usize = 1;
 const FEEDBACK: usize = 2;
@@ -59,6 +63,8 @@ const WHEEL_LEVEL: usize = 24;
 /// The first operator's first parameter.
 const FIRST_OP: usize = 25;
 const PER_OP: usize = 16;
+/// The node's own again, after the last operator's.
+const CONVERTER: usize = FIRST_OP + OPS * PER_OP;
 
 /// The names of the waves say how they look: the manual only numbers them.
 const WAVES: &[&str] = &[
@@ -73,11 +79,11 @@ const WAVES: &[&str] = &[
 ];
 const SHIFTS: &[&str] = &["Off (96 dB)", "48 dB", "24 dB", "12 dB"];
 
-/// The node's own parameters, then the same sixteen for each operator: its number and the
-/// level it starts with.
+/// The node's own parameters, then the same sixteen for each operator (its number and the
+/// level it starts with), and what came later.
 #[rustfmt::skip]
 macro_rules! params {
-    ([$($own:expr,)*] $(($n:literal, $level:literal))*) => {
+    ([$($own:expr,)*] $(($n:literal, $level:literal))* [$($late:expr,)*]) => {
         &[
             $($own,)*
             $(
@@ -130,6 +136,7 @@ macro_rules! params {
                     concat!("op", $n, "_tremolo"), concat!("Op ", $n, " feels the LFO"), false,
                 ),
             )*
+            $($late,)*
         ]
     };
 }
@@ -142,6 +149,8 @@ pub struct Fm4 {
     detune: [f32; 3],
     /// Semitones by which another key is meant than the one that is played.
     transpose: f32,
+    /// The key the host says was struck.
+    key: Option<f32>,
     gate: Gate,
     feedback: Lane,
     depth: Lane,
@@ -153,6 +162,9 @@ pub struct Fm4 {
     taps: [f32; TAPS],
     halves: [Decimator; 2],
     resampler: Resampler,
+    /// It counts as coarsely as the chip and is heard through the instrument's converter.
+    coarse: bool,
+    darken: [Darken; 2],
     /// The two sides run apart (and not one copied to the other).
     wide: bool,
     /// Half the waves have a constant part.
@@ -179,6 +191,7 @@ impl Fm4 {
         if controls.width > 0.0 && !self.wide {
             self.halves[1] = self.halves[0].clone();
             self.blockers[1] = self.blockers[0];
+            self.darken[1] = self.darken[0];
             self.resampler.split();
         }
         self.wide = controls.width > 0.0 || voice.is_spread();
@@ -191,14 +204,21 @@ impl Fm4 {
             return;
         }
         if voice.inner() == 1 {
-            voice.render(left, self.wide.then_some(right));
-            return;
+            voice.render(left, self.wide.then_some(&mut *right));
+        } else {
+            let (mut a, mut b) = ([0.0; INNER], [0.0; INNER]);
+            voice.render(&mut a, self.wide.then_some(&mut b));
+            self.halves[0].run(&self.taps, &a, left);
+            if self.wide {
+                self.halves[1].run(&self.taps, &b, right);
+            }
         }
-        let (mut a, mut b) = ([0.0; INNER], [0.0; INNER]);
-        voice.render(&mut a, self.wide.then_some(&mut b));
-        self.halves[0].run(&self.taps, &a, left);
-        if self.wide {
-            self.halves[1].run(&self.taps, &b, right);
+        if self.coarse {
+            let sides = 1 + self.wide as usize;
+            for (side, darken) in [left, right].into_iter().zip(&mut self.darken).take(sides) {
+                converter::convert(side, LOUD);
+                darken.run(side);
+            }
         }
     }
 
@@ -224,6 +244,7 @@ impl Fm4 {
         self.halves = [Decimator::new(), Decimator::new()];
         self.resampler.clear();
         self.blockers.iter_mut().for_each(DcBlocker::reset);
+        self.darken.iter_mut().for_each(Darken::clear);
     }
 }
 
@@ -280,7 +301,9 @@ impl VoiceModule for Fm4 {
                 .modulated_by(PortId::ParamMod4),
             ParamSpec::int("wheel_pitch", "Wheel to pitch", 0.0, 99.0, 50.0),
             ParamSpec::int("wheel_level", "Wheel to level", 0.0, 99.0, 0.0),
-        ](1, 99.0)(2, 70.0)(3, 0.0)(4, 0.0)),
+        ](1, 99.0)(2, 70.0)(3, 0.0)(4, 0.0)[
+            ParamSpec::boolean("converter", "Coarse like the chip and its converter", false),
+        ]),
     );
 
     fn new(ctx: &Context) -> Self {
@@ -291,6 +314,7 @@ impl VoiceModule for Fm4 {
             tuning: 0.0,
             detune: [0.0; 3],
             transpose: 0.0,
+            key: None,
             gate: Gate::default(),
             feedback: lane(FEEDBACK),
             depth: lane(MOD_DEPTH),
@@ -301,6 +325,8 @@ impl VoiceModule for Fm4 {
             taps: halfband(),
             halves: [Decimator::new(), Decimator::new()],
             resampler: Resampler::new(ctx.sample_rate),
+            coarse: false,
+            darken: [Darken::new(); 2],
             wide: false,
             blockers: [DcBlocker::new(6.0, ctx.sample_rate); 2],
             frame: 1.0 / ctx.sample_rate,
@@ -333,6 +359,14 @@ impl VoiceModule for Fm4 {
             }
             WHEEL => self.wheel.set(value),
             LFO_WAVE..=WHEEL_LEVEL => self.set_lfo(index, value),
+            CONVERTER => {
+                self.coarse = value != 0.0;
+                self.voice.grain = if self.coarse {
+                    Grain::CHIP
+                } else {
+                    Grain::FINE
+                };
+            }
             _ if index >= FIRST_OP => {
                 let (op, field) = ((index - FIRST_OP) / PER_OP, (index - FIRST_OP) % PER_OP);
                 self.voice.set_op(op, field, value);
@@ -347,6 +381,10 @@ impl VoiceModule for Fm4 {
 
     fn rest(&mut self, samples: usize) {
         self.voice.wobble.pass(samples as f32 * self.frame);
+    }
+
+    fn note(&mut self, note: &Note<'_>) {
+        self.key = note.key;
     }
 
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
@@ -373,7 +411,8 @@ impl VoiceModule for Fm4 {
             if let Some((_, turns)) = edge.filter(|(i, _)| *i == at) {
                 match turns {
                     Edge::On => {
-                        self.voice.note_on(kit::velocity(inputs, at), note);
+                        let struck = self.key.map_or(note, |key| key + self.transpose).round();
+                        self.voice.note_on(kit::velocity(inputs, at), struck, note);
                         self.quiet = 0;
                     }
                     Edge::Off => self.voice.note_off(),
@@ -442,4 +481,4 @@ impl VoiceModule for Fm4 {
     }
 }
 
-const _: () = assert!(Fm4::SPEC.params.len() == FIRST_OP + OPS * PER_OP && INNER == 2 * SEGMENT);
+const _: () = assert!(Fm4::SPEC.params.len() == CONVERTER + 1 && INNER == 2 * SEGMENT);

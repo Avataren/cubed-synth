@@ -3,6 +3,8 @@ use super::*;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
 use std::f64::consts::TAU;
 
+mod closer;
+
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
 
