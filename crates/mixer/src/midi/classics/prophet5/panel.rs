@@ -298,7 +298,7 @@ impl Panel {
         if of!(self, "release") == 1 {
             step
         } else {
-            step.min(30)
+            step.min(38)
         }
     }
 }

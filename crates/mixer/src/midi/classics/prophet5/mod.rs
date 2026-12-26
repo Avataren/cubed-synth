@@ -15,7 +15,7 @@ use panel::Panel;
 
 pub(super) const PROPHET5: Classic = Classic {
     source: PresetSource::Prophet5,
-    ready: false,
+    ready: true,
     tags: &["prophet", "sequential", "analog", "synth"],
     patches: include_str!("patches.json"),
     sounds: include_str!("sounds.json"),
@@ -25,9 +25,10 @@ pub(super) const PROPHET5: Classic = Classic {
     read: reader::read,
 };
 
-/// The gain that puts the middle one of the instrument's own programs where the DX7's voices
-/// are.
-const GAIN: f64 = 1.0;
+/// How loud the programs are. The maker's own are far apart: with this gain the middle one of the
+/// forty of 1978 is 3 dB softer than the DX7's voices and the middle one of the 160 of 2020, whose
+/// mixers are turned up further, 4 dB louder.
+const GAIN: f64 = 0.8;
 
 /// A program: an object of settings, or the 24 bytes of the original's memory in hexadecimal.
 fn program(voice: &Value) -> Result<Map<String, Value>, String> {
