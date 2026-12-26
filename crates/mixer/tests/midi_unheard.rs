@@ -8,7 +8,8 @@
 mod midi_bank;
 
 use cubed_midi::Message;
-use cubed_mixer::midi::{LiveSounds, MidiBank, MidiSynth, SynthOptions, BLOCK};
+use cubed_mixer::midi::{LiveSounds, MidiBank, MidiSynth, MidiSynthSource, SynthOptions, BLOCK};
+use cubed_mixer::{Source, SourceEvent};
 use midi_bank::{bank, cc, synth, RATE};
 use serde_json::json;
 
@@ -192,6 +193,47 @@ fn a_channel_turned_down_or_muted_for_a_while_comes_back_with_its_tails() {
     assert_eq!(heard[1].voices.last(), Some(&2));
 }
 
+/// Who plays by hand hears each note die away, whatever the options say.
+#[test]
+fn a_synth_played_by_hand_lets_every_voice_ring() {
+    let bank = loud_and_long();
+    let sounds = LiveSounds::new()
+        .program(0, (0, 0), 0)
+        .program(1, (0, 0), 1);
+    let messages = [
+        (0, [0xB1, 7, 30]),
+        (0, [0x90, 48, 127]),
+        (4800, [0x91, 72, 100]),
+        (9600, [0x81, 72, 64]),
+    ];
+    let played = |unheard_db| {
+        let options = options(unheard_db);
+        let mut source = MidiSynthSource::build(&bank, &sounds, RATE, &options).unwrap();
+        let mut sound = Vec::new();
+        for block in (0..6 * SECOND).step_by(BLOCK) {
+            for (at, message) in messages {
+                if (block..block + BLOCK).contains(&at) {
+                    source.event(SourceEvent::Midi(message));
+                }
+            }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            source.render(&mut left, &mut right);
+            sound.extend(left);
+        }
+        sound
+    };
+    assert!(played(None).iter().any(|x| x.abs() > 0.01));
+    assert!(played(None) == played(Some(66.0)));
+    // In a song the same tail is given up, so this could have been heard.
+    let tail = [
+        (0, cc(1, 7, 30)),
+        (0, on(0, 48, 127)),
+        (4800, on(1, 72, 100)),
+        (9600, off(1, 72)),
+    ];
+    assert!(!is_same(&both(pair, 6 * SECOND, &tail, |_, _| {})));
+}
+
 /// A note, its bank and program on a channel of its own, struck at half a second and let go after
 /// `gate` seconds. No reverb and no chorus.
 fn note(channel: u8, bank: (u8, u8), program: u8, key: u8, gate: f32) -> Vec<(usize, Message)> {
@@ -275,4 +317,55 @@ fn what_is_given_up_of_real_sounds_is_far_under_the_music() {
             );
         }
     }
+}
+
+/// A one-shot that starts softly and swells, by its patch or by its channel, is not over because
+/// its first moments are lost under the music: it would be missing as a whole.
+#[test]
+#[ignore = "fails: the rule does not know what a voice has yet to say"]
+fn a_one_shot_that_has_yet_to_swell_is_not_given_up() {
+    let mut organ = note(0, (0, 0), 16, 36, 9.0);
+    organ.truncate(5);
+    organ.extend([36, 43, 48, 52, 55, 60].map(|key| (0, on(0, key, 110))));
+    let sounds = LiveSounds::new()
+        .kit(9, 0, !0)
+        .kit(9, 24, !0)
+        .program(0, (0, 0), 16)
+        .program(1, (3, 0), 125);
+    let struck = SECOND / 2;
+    let mut scenes = Vec::new();
+    for volume in [127, 110, 90, 80, 64, 50, 40] {
+        for (name, channel, mut scene) in [
+            ("reversed cymbal", 9, note(9, (0, 0), 24, 52, 0.1)),
+            ("car passing", 1, note(1, (3, 0), 125, 60, 0.1)),
+        ] {
+            scene.push((0, cc(channel, 7, volume)));
+            scenes.push((format!("{name}, volume {volume}"), scene));
+        }
+    }
+    for low in [2, 5, 10] {
+        let mut scene = note(9, (0, 0), 0, 49, 0.1);
+        scene.push((0, cc(9, 11, low)));
+        let rise = (1..=16).map(|i| {
+            (
+                struck * 2 + i * 960,
+                cc(9, 11, (low + i as u8 * 8).min(127)),
+            )
+        });
+        scene.extend(rise);
+        scenes.push((format!("crash swelled in from {low}"), scene));
+    }
+    let mut missing = Vec::new();
+    for (name, mut messages) in scenes {
+        messages.extend(organ.iter().copied());
+        let build = |options: &SynthOptions| {
+            MidiSynth::new(MidiBank::general_midi(), sounds.uses(), RATE, options).unwrap()
+        };
+        let (nearest, when) = nearest(&both(build, 4 * SECOND, &messages, |_, _| {}));
+        println!("{name:30} {nearest:7.1} dB at {when:.2} s");
+        if nearest > -50.0 {
+            missing.push(format!("{name}: {nearest:.1} dB of the mix at {when:.2} s"));
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
 }
