@@ -17340,7 +17340,7 @@
           "kind": "float",
           "label": "Scoop",
           "max": 300,
-          "min": 0,
+          "min": -300,
           "unit": "cents"
         },
         {
@@ -17440,6 +17440,26 @@
           "max": 6,
           "min": -6,
           "unit": "dB/oct"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "purer",
+          "kind": "float",
+          "label": "High notes purer",
+          "max": 1,
+          "min": -1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "beside",
+          "kind": "float",
+          "label": "Air beside the pipe",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
