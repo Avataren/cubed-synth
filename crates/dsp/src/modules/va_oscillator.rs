@@ -11,6 +11,7 @@
 //! FM through zero) stays free of aliasing, and the work is per corner, not per
 //! sample.
 
+use cubed_simd::fast::Bounded;
 use std::sync::Arc;
 
 use super::kit::{self, exp2, time_coef, Edge, Gate, Lane, Pitch, Rng, Shared};
@@ -120,7 +121,7 @@ fn build_corners() -> Corners {
             let arg = std::f64::consts::PI * CUTOFF * x;
             let sinc = if x == 0.0 { 1.0 } else { arg.sin() / arg };
             let r = x / LEAD as f64;
-            sinc * bessel(BETA * (1.0 - r * r).max(0.0).sqrt())
+            sinc * bessel(BETA * (1.0 - r * r).at_least(0.0).sqrt())
         })
         .collect();
     let total: f64 = kernel.iter().sum::<f64>() * dx;
@@ -147,7 +148,7 @@ fn build_corners() -> Corners {
         // last place of one tap and the first of the next are the same instant,
         // before the corner for one and after it for the other.
         step: rows(&|i, tap| step[i] - (tap >= LEAD) as u32 as f64),
-        ramp: rows(&|i, _| ramp[i] - excess * i as f64 / n as f64 - at(i).max(0.0)),
+        ramp: rows(&|i, _| ramp[i] - excess * i as f64 / n as f64 - at(i).at_least(0.0)),
     }
 }
 
@@ -252,7 +253,7 @@ impl Voices {
     /// (the sub-oscillator: `None`), `ago` frames before frame `at`.
     #[inline(always)]
     fn corner(&mut self, at: usize, ago: f32, step: f32, ramp: f32, voice: Option<usize>) {
-        let place = ago.max(0.0).min(1.0) * PHASES as f32;
+        let place = ago.at_least(0.0).at_most(1.0) * PHASES as f32;
         let row = (place as usize).min(PHASES - 1);
         let f = place - row as f32;
         let (l, r) = match voice {
@@ -336,7 +337,7 @@ impl Voices {
                 break;
             }
             let (up, down) = (step > 0.0, step < 0.0);
-            let until = |distance: f32, speed: f32| (distance / speed).max(0.0);
+            let until = |distance: f32, speed: f32| (distance / speed).at_least(0.0);
             let never = f32::INFINITY;
 
             let wrap = if up {
@@ -365,7 +366,7 @@ impl Voices {
                 never
             };
 
-            let next = wrap.min(edge).min(bend).min(reset);
+            let next = wrap.at_most(edge).at_most(bend).at_most(reset);
             if next.is_nan() || next > left {
                 break;
             }
@@ -426,9 +427,11 @@ impl Voices {
         }
         let left = 1.0 - now;
         // Just under one: a phase of one would read as the next cycle's.
-        place.phase = (place.phase + step * left).max(0.0).min(0.999_999_9);
+        place.phase = (place.phase + step * left)
+            .at_least(0.0)
+            .at_most(0.999_999_9);
         if SYNC {
-            place.master = (place.master + frame.master_step * left).min(0.999_999_9);
+            place.master = (place.master + frame.master_step * left).at_most(0.999_999_9);
         }
     }
 }
@@ -514,7 +517,11 @@ impl Seam {
     fn start(&mut self, jump: [f32; 2]) {
         let rest = self.rest();
         // Restarts closer together than the way in would add up without end.
-        self.jump = [0, 1].map(|side| (jump[side] + rest * self.jump[side]).max(-4.0).min(4.0));
+        self.jump = [0, 1].map(|side| {
+            (jump[side] + rest * self.jump[side])
+                .at_least(-4.0)
+                .at_most(4.0)
+        });
         self.part = 0.0;
     }
 
@@ -551,7 +558,7 @@ fn sync_offset(multiple: f32, width: f32, saw: f32, pulse: f32, tri: f32) -> f32
     let part = multiple - multiple as i32 as f32;
     let rest = 1.0 - part;
     let of_saw = part * rest;
-    let of_pulse = 2.0 * (part.min(width) - width * part);
+    let of_pulse = 2.0 * (part.at_most(width) - width * part);
     let of_triangle = if part < 0.25 {
         2.0 * part * part
     } else if part < 0.75 {
@@ -600,14 +607,14 @@ impl Voices {
             let mut next_master = [0.0f32; N];
             let mut hits = [0u32; N];
             for k in 0..N {
-                steps[k] = (speed * ratio[k]).max(-MAX_STEP).min(MAX_STEP);
+                steps[k] = (speed * ratio[k]).at_least(-MAX_STEP).at_most(MAX_STEP);
                 next[k] = phase[k] + steps[k];
                 let above = (next[k] < width) as u32 as f32;
                 let mut hit = (next[k] < 0.0) as u32 | (next[k] >= 1.0) as u32;
                 hit |= (above != high[k]) as u32 & pulses as u32;
                 hit |= (is_falling(next[k]) != falling[k]) as u32 & triangles as u32;
                 if SYNC {
-                    master_steps[k] = (step * ratio[k]).min(MAX_STEP);
+                    master_steps[k] = (step * ratio[k]).at_most(MAX_STEP);
                     next_master[k] = master[k] + master_steps[k];
                     hit |= (next_master[k] >= 1.0) as u32;
                 }
@@ -650,7 +657,7 @@ impl Voices {
             let mix = &self.mix;
             let mut base = mix.saw - 2.0 * pulse * width;
             if SYNC {
-                let multiple = block.multiple.at(i, 0).min(MAX_STEP / step);
+                let multiple = block.multiple.at(i, 0).at_most(MAX_STEP / step);
                 base -= sync_offset(multiple, width, mix.saw, pulse, mix.triangle);
             }
             let (saw, pulse) = (2.0 * mix.saw, 2.0 * pulse);
@@ -792,7 +799,7 @@ fn place(k: usize, n: usize) -> (f32, f32) {
     let side = if pair + 1 < pairs {
         -0.9
     } else if pairs > 1 {
-        0.9 * inner.max(0.6).min(1.0)
+        0.9 * inner.at_least(0.6).at_most(1.0)
     } else {
         0.9
     };
@@ -810,7 +817,7 @@ impl VaOscillator {
         // The three waves are in step and add up; the sub-oscillator is an octave
         // off and adds its power. A mix is no louder than one wave alone.
         let wave = saw + pulse + triangle;
-        let norm = 1.0 / (wave * wave + sub * sub).sqrt().max(1.0);
+        let norm = 1.0 / (wave * wave + sub * sub).sqrt().at_least(1.0);
         let mut mix = Mix {
             saw: norm * saw * SAW_LEVEL,
             pulse: norm * pulse * SQUARE_LEVEL,
@@ -959,7 +966,7 @@ impl VaOscillator {
             let modulator = &mut self.modulator[..frames];
             kit::mix_input(inputs, PortId::AudioInput0, modulator);
             for i in 0..frames {
-                let x = modulator[i].max(-8.0).min(8.0);
+                let x = modulator[i].at_least(-8.0).at_most(8.0);
                 speeds[i] *= 1.0 + FM_RANGE * depth[i] * depth[i] * x;
             }
         }

@@ -596,13 +596,14 @@ pub mod num {
                 fn abs(self) -> Self {
                     self.map_lanes(<$t>::abs)
                 }
+                // (One comparison each, as in `fast`: a vector instruction in wasm too.)
                 #[inline(always)]
                 fn simd_max(self, other: Self) -> Self {
-                    self.zip_lanes(other, <$t>::max)
+                    self.zip_lanes(other, |x, bound| if x > bound { x } else { bound })
                 }
                 #[inline(always)]
                 fn simd_min(self, other: Self) -> Self {
-                    self.zip_lanes(other, <$t>::min)
+                    self.zip_lanes(other, |x, bound| if x < bound { x } else { bound })
                 }
                 #[inline(always)]
                 #[track_caller]
@@ -844,6 +845,15 @@ mod tests {
             m.select(f32x4::splat(9.0), v).to_array(),
             [9.0, 9.0, 3.0, 1.0]
         );
+        let nan = f32x4::splat(f32::NAN);
+        assert_eq!(nan.simd_max(v).to_array(), v.to_array());
+        assert_eq!(nan.simd_min(v).to_array(), v.to_array());
+        assert_eq!(
+            nan.simd_clamp(f32x4::splat(0.0), f32x4::splat(1.0))
+                .to_array(),
+            [0.0; 4]
+        );
+        assert!(v.simd_max(nan).to_array().iter().all(|x| x.is_nan()));
         let i = i32x4::from_array([-5, 5, 0, 99]).simd_clamp(i32x4::splat(-1), i32x4::splat(1));
         assert_eq!(i.to_array(), [-1, 1, 0, 1]);
     }

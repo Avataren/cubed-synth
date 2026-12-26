@@ -20,6 +20,7 @@
 //! level it will have, so that a note is as loud at C1 as at C7 and with a soft
 //! finger as with a pick.
 
+use cubed_simd::fast::Bounded;
 use std::f32::consts::{PI, TAU};
 
 use cubed_simd::f32x4;
@@ -306,7 +307,7 @@ impl VoiceModule for Strings {
             kit::mix_input(inputs, PortId::AudioInput0, input);
             for x in input.iter_mut() {
                 // `max` first: a NaN goes too.
-                *x = x.max(-4.0).min(4.0);
+                *x = x.at_least(-4.0).at_most(4.0);
             }
         }
         let now = |i: usize| Now {
@@ -601,7 +602,7 @@ impl Core {
         (self.damper, self.damper_goal) = (0.0, 0.0);
 
         self.string_up(set);
-        let hz = now.hz.max(LOWEST).min(0.2 * self.rate);
+        let hz = now.hz.at_least(LOWEST).at_most(0.2 * self.rate);
         self.period = self.rate / hz;
         self.stages = self.stages_for(hz, set.stiffness);
         self.stage_goal = self.design_stiffness(hz, set.stiffness);
@@ -645,8 +646,10 @@ impl Core {
         let all = std::iter::once(&mut self.exciter).chain(&mut self.others);
         for (player, wait) in all.zip(wait).take(self.strings) {
             let own = Now {
-                position: (now.position * (1.0 + 0.15 * self.rng.bipolar())).min(0.5),
-                hardness: (now.hardness + 0.05 * self.rng.bipolar()).max(0.0).min(1.0),
+                position: (now.position * (1.0 + 0.15 * self.rng.bipolar())).at_most(0.5),
+                hardness: (now.hardness + 0.05 * self.rng.bipolar())
+                    .at_least(0.0)
+                    .at_most(1.0),
                 ..*now
             };
             player.start(&own, set, note, heard, &mut self.rng);
@@ -654,7 +657,7 @@ impl Core {
             // would make one note half as loud as the next.
             let late = (wait - first) * set.scatter * self.rate / self.period;
             let off = 0.05 * self.rng.bipolar();
-            player.wait(((late + 0.5).floor() + off).max(0.0) * self.period);
+            player.wait(((late + 0.5).floor() + off).at_least(0.0) * self.period);
         }
     }
 
@@ -729,8 +732,8 @@ impl Core {
                     let fade = c * c;
                     let [m, s] = &mut tail[done + i];
                     // (Notes a few frames apart would add up without end.)
-                    *m = (*m + mid[i] * fade).max(-4.0).min(4.0);
-                    *s = (*s + side[i] * fade).max(-4.0).min(4.0);
+                    *m = (*m + mid[i] * fade).at_least(-4.0).at_most(4.0);
+                    *s = (*s + side[i] * fade).at_least(-4.0).at_most(4.0);
                 }
                 done += n;
             }
@@ -841,7 +844,7 @@ impl Core {
         }
         let b = inharmonicity(hz, stiffness);
         let stretched = |n: f32| n * hz * ((1.0 + b * n * n) / (1.0 + b)).sqrt();
-        let mut n = (3_000.0 / hz).max(6.0).min(28.0).floor();
+        let mut n = (3_000.0 / hz).at_least(6.0).at_most(28.0).floor();
         while n > 2.0 && stretched(n) > 0.25 * self.rate {
             n -= 1.0;
         }
@@ -853,7 +856,7 @@ impl Core {
         let (t1, tn) = ((0.5 * w1).tan(), (0.5 * wn).tan());
         let gives = |m: f32| stages * 2.0 * ((m * t1).atan() / w1 - (m * tn).atan() / wn);
         // The most that fits: the delay line keeps a few frames.
-        let most = ((period - 8.0) / stages - 1.0).max(1.0).min(200.0);
+        let most = ((period - 8.0) / stages - 1.0).at_least(1.0).at_most(200.0);
         let (mut low, mut high) = (1.0, most);
         for _ in 0..18 {
             let mid = 0.5 * (low + high);
@@ -874,7 +877,7 @@ impl Core {
             return;
         }
         let frames = TICK as f32;
-        let hz = now.hz.max(LOWEST).min(0.2 * self.rate);
+        let hz = now.hz.at_least(LOWEST).at_most(0.2 * self.rate);
 
         // The string is shortened or stretched at most this fast, a frame a
         // frame: a jump becomes a very quick slide, as under a finger.
@@ -882,10 +885,10 @@ impl Core {
         let goal = self.rate / hz;
         let fresh = std::mem::replace(&mut self.fresh, false);
         let glide = (goal - self.period) * self.follow;
-        if fresh || (goal - self.period).abs() < 1e-4 * goal.min(100.0) {
+        if fresh || (goal - self.period).abs() < 1e-4 * goal.at_most(100.0) {
             self.period = goal;
         } else {
-            self.period += glide.max(-FASTEST * frames).min(FASTEST * frames);
+            self.period += glide.at_least(-FASTEST * frames).at_most(FASTEST * frames);
         }
         let hz = self.rate / self.period;
 
@@ -942,7 +945,7 @@ impl Core {
         if changed || fresh || !same || !self.lossy {
             self.losses_at = key;
             let goal = Losses::at(now, hz, set, self.damper);
-            let tight = 0.012 * set.coupling * (220.0 / hz).max(0.1).min(4.0).sqrt();
+            let tight = 0.012 * set.coupling * (220.0 / hz).at_least(0.1).at_most(4.0).sqrt();
             let part = if fresh { 1.0 } else { self.landing };
             let losses = &mut self.losses;
             losses.low += part * (goal.low - losses.low);
@@ -967,7 +970,7 @@ impl Core {
         let toward = self.stage_goal - self.stage_delay;
         if toward != 0.0 {
             let most = 0.05 * self.stage_delay;
-            self.stage_delay += toward.max(-most).min(most);
+            self.stage_delay += toward.at_least(-most).at_most(most);
         }
 
         // The pitch: what is left of the period after the filters is the delay.
@@ -1007,7 +1010,7 @@ impl Core {
 
     fn delays(&mut self, pole: f32, fresh: bool) {
         // A string pulled far is tighter, so it starts sharp.
-        let tight = 1.0 - self.tension * 0.35 * self.energy.min(0.4);
+        let tight = 1.0 - self.tension * 0.35 * self.energy.at_most(0.4);
         // Lying on a bridge a part of the time makes it a little shorter; this
         // makes up for it.
         let period = self.period * tight * self.contact.lengthens();
@@ -1036,10 +1039,10 @@ impl Core {
         self.calm = if moved > 0.004 { 0 } else { self.calm + 1 };
         let calm = self.calm > 40;
         for k in 0..4 {
-            let all = delay[k].max(2.5).min((self.wave.len() - 4) as f32);
+            let all = delay[k].at_least(2.5).at_most((self.wave.len() - 4) as f32);
             let from = self.delay[k];
-            let (least, most) = ((all - 1.7).max(2.0), (all - 0.5).max(2.0));
-            let goal = (all - 0.6).floor().max(2.0);
+            let (least, most) = ((all - 1.7).at_least(2.0), (all - 0.5).at_least(2.0));
+            let goal = (all - 0.6).floor().at_least(2.0);
             let inside = from >= least && from <= most;
             let to = if fresh {
                 goal
@@ -1051,12 +1054,12 @@ impl Core {
                 if (goal - from).abs() <= STEP {
                     goal
                 } else {
-                    from + (goal - from).max(-STEP).min(STEP)
+                    from + (goal - from).at_least(-STEP).at_most(STEP)
                 }
             } else {
                 all - self.rest[k]
             };
-            let to = to.max(least).min(most);
+            let to = to.at_least(least).at_most(most);
             self.rest[k] = all - to;
             let fine = all_pass_for(all - to, w);
             self.delay_step[k] = ramp(&mut self.delay[k], to, fresh);
@@ -1143,7 +1146,7 @@ impl Core {
             let (mut peak, mut power) = (0.0f32, 0.0f32);
             // (Strings that beat may cancel in the middle and still sound.)
             for (x, y) in mid[..n].iter().zip(&side) {
-                peak = peak.max(x.abs() + y.abs());
+                peak = (x.abs() + y.abs()).at_least(peak);
                 power += x * x;
             }
             for side in &mut side[..n] {
@@ -1358,7 +1361,7 @@ fn glide_to(value: &mut f32, goal: f32, jump: bool) -> f32 {
 fn inharmonicity(hz: f32, stiffness: f32) -> f32 {
     let shape = (hz / 220.0).powf(1.4) + 0.4 * (55.0 / hz).powf(1.2);
     let at_a3 = 10f32.powf(-5.5 + 3.0 * stiffness);
-    (at_a3 * shape).min(0.03)
+    (at_a3 * shape).at_most(0.03)
 }
 
 /// The coefficient of an all-pass with a phase delay of `frames` at `w` radians
@@ -1386,7 +1389,7 @@ impl Losses {
         let palm = now.mute * now.mute;
         let (palm_low, palm_high) = (palm * 6.5, palm * 45.0 + 12.0 * now.mute);
         // A damper takes longer to stop a thick string.
-        let felt = damper / (set.release * (220.0 / hz).max(0.2).min(5.0).powf(0.4));
+        let felt = damper / (set.release * (220.0 / hz).at_least(0.2).at_most(5.0).powf(0.4));
         Losses {
             low: low + palm_low + felt,
             high: high + palm_high + 3.0 * felt,
@@ -1402,15 +1405,15 @@ impl Losses {
         // 1 - cos w, without cancellation.
         let bend = |f: f32| 2.0 * (PI * f / rate).sin().powi(2);
         let (u1, uh) = (bend(hz), bend(top));
-        let lost_low = lost(self.low).max(1e-6);
+        let lost_low = lost(self.low).at_least(1e-6);
         // R: how much weaker (as a power) the top comes back than the
         // fundamental; k = (1 - p)^2 / 2p.
-        let more = lost(self.high - self.low).max(1e-6);
+        let more = lost(self.high - self.low).at_least(1e-6);
         let k = ((1.0 - more) * uh - u1) / more;
         // Beyond this the pole alone would take more than the fundamental may
         // lose, and the loop would have to amplify.
         let least = u1 * (1.0 - lost_low) / lost_low;
-        let k = k.max(least).max(1e-6);
+        let k = k.max(least).at_least(1e-6);
         let open = 2.0 * k / ((k * k + 2.0 * k).sqrt() + k); // 1 - p
         let pole = 1.0 - open;
         let through = (open * open + 2.0 * pole * u1).sqrt(); // open / |H(w1)|
@@ -1428,7 +1431,7 @@ impl Losses {
     /// Nepers a second at `f`.
     fn rate_at(&self, f: f32, hz: f32) -> f32 {
         let span = (HIGHS * HIGHS - hz * hz).max(hz * hz);
-        let up = ((f * f - hz * hz) / span).max(0.0);
+        let up = ((f * f - hz * hz) / span).at_least(0.0);
         6.907_755 * (self.low + (self.high - self.low) * up)
     }
 }
@@ -1552,7 +1555,7 @@ impl Exciter {
         self.clock = 0.0;
         self.harmonic = set.harmonic.max(1);
         self.pure = if self.harmonic > 1 { 0.7 } else { 0.0 };
-        let v = note.velocity.max(0.01);
+        let v = note.velocity.at_least(0.01);
         let harder = 3.0 * set.vel_hardness * v.log2(); // in octaves of speed
         let mut spectrum = [0.0f32; PARTIALS];
         let (longest, crest);
@@ -1564,7 +1567,7 @@ impl Exciter {
                 * (0.03f32).powf(now.hardness)
                 * exp2(-0.45 * harder)
                 * (220.0 / note.hz).powf(0.45);
-            let seconds = seconds.max(7e-5).min(0.45 / note.hz);
+            let seconds = seconds.at_least(7e-5).min(0.45 / note.hz);
             self.width = seconds * note.rate;
             for (i, a) in spectrum.iter_mut().enumerate() {
                 let n = (i + 1) as f32;
@@ -1579,7 +1582,7 @@ impl Exciter {
             }
             longest = self.period + self.width;
             // A finger wider than the way to the end and back rounds the peak off.
-            crest = (1.0 - position) * sin_cycle(0.25 * (self.near / self.width).min(1.0));
+            crest = (1.0 - position) * sin_cycle(0.25 * (self.near / self.width).at_most(1.0));
         } else {
             let hammer = Hammer::at(note.hz, now.hardness, harder);
             let step = hammer.strike(note.hz, position, &mut self.pushed);
@@ -1623,7 +1626,7 @@ impl Exciter {
                 stopped = 1.2 * node * node * note.hz;
             }
             if set.pickup > 0.0 {
-                let near = (set.pickup / PICKUP_FADE).min(1.0);
+                let near = (set.pickup / PICKUP_FADE).at_most(1.0);
                 let heard = 2.0 * (PI * n as f32 * set.pickup).sin();
                 a *= 1.0 + near * (heard.abs() - 1.0);
             }
@@ -1633,13 +1636,13 @@ impl Exciter {
             power += part;
             through += part * heard[i];
         }
-        self.heard = through / power.max(1e-9);
-        let level = LEVEL / power.sqrt().max(1e-3);
+        self.heard = through / power.at_least(1e-9);
+        let level = LEVEL / power.sqrt().at_least(1e-3);
         // A stroke that is over at once cannot be as loud as one that rings
         // without a peak to match.
         let peak = level * crest * (1.0 - self.pure * round);
         // A stroke that hardly wakes the string stays a quiet one.
-        let level = level * (1.0 / peak).min(1.0).powf(0.8).min(1.5 / peak);
+        let level = level * (1.0 / peak).at_most(1.0).powf(0.8).min(1.5 / peak);
         let loud = v.powf(2.0 * set.vel_level) * exp2(0.05 * rng.bipolar());
         self.level = loud * level;
         self.expected = LEVEL * loud;
@@ -1685,7 +1688,7 @@ impl Exciter {
             // The corner of a string pulled aside runs both ways: two steps in a
             // period, with no DC.
             let step = |t: f32| {
-                let s = sin_cycle(0.25 * (t / self.width).max(0.0).min(1.0));
+                let s = sin_cycle(0.25 * (t / self.width).at_least(0.0).at_most(1.0));
                 s * s
             };
             let first = step(t);
@@ -1701,13 +1704,13 @@ impl Exciter {
     #[inline(always)]
     fn force(&self, t: f32) -> f32 {
         let pushed = |s: f32| {
-            let s = s.max(0.0).min(TOUCH_STEPS as f32);
+            let s = s.at_least(0.0).min(TOUCH_STEPS as f32);
             let i = (s as usize).min(TOUCH_STEPS - 1);
             let (a, b) = (self.pushed[i], self.pushed[i + 1]);
             a + (s - i as f32) * (b - a)
         };
         let from = t * self.steps_per_frame;
-        let span = self.steps_per_frame.max(1.0);
+        let span = self.steps_per_frame.at_least(1.0);
         (pushed(from + span) - pushed(from)) * self.rate * self.steps_per_frame / span
     }
 }
@@ -1732,7 +1735,7 @@ impl Noise {
             return;
         }
         for out in out.iter_mut() {
-            let t = (self.clock / self.length).max(0.0).min(1.0);
+            let t = (self.clock / self.length).at_least(0.0).at_most(1.0);
             // Up fast, down slowly.
             let shape = 6.75 * t * (1.0 - t) * (1.0 - t);
             self.y[0] += self.coef * (rng.bipolar() - self.y[0]);
@@ -1764,9 +1767,9 @@ impl Hammer {
         // some 200 times stiffer from the bass to the top. Against its string the
         // mass stays the same up to the middle and then falls, so that the hammer
         // is off the string before a high note's first swing is over.
-        let octaves = (hz / 261.6).log2().max(-4.0).min(4.0);
+        let octaves = (hz / 261.6).log2().at_least(-4.0).at_most(4.0);
         Hammer {
-            mass: 0.000_68 * exp2(-0.45 * (octaves - 0.5).max(0.0)),
+            mass: 0.000_68 * exp2(-0.45 * (octaves - 0.5).at_least(0.0)),
             stiffness: 4_100.0 * exp2(0.95 * octaves + 5.0 * (hardness - 0.5)),
             speed: 4.5 * exp2(harder),
         }
@@ -1778,18 +1781,18 @@ impl Hammer {
         let period = 1.0 / hz;
         // How long it stays, roughly: half a swing of the mass on the felt, and
         // the string's own push back after the wave returns.
-        let squeeze = (self.speed * self.mass * self.stiffness).max(1e-3);
+        let squeeze = (self.speed * self.mass * self.stiffness).at_least(1e-3);
         let swing = self.mass * 6.0 * squeeze.powf(-0.72) + 2.2 * self.mass;
         // On a high string a very soft one would lie for so many swings that its
         // table could not tell what is left of the note.
-        let longest = (2.2 * swing).min(0.02).min(20.0 * period);
+        let longest = (2.2 * swing).at_most(0.02).min(20.0 * period);
         let dt = longest / TOUCH_STEPS as f32;
         let (near, far) = (position * period / dt, (1.0 - position) * period / dt);
         // The waves that leave the hammer to both ends come back upside down.
         let mut right = [0.0f32; TOUCH_STEPS];
         let mut left = [0.0f32; TOUCH_STEPS];
         let back = |sent: &[f32], i: usize, delay: f32| {
-            let t = i as f32 - delay.max(1.0);
+            let t = i as f32 - delay.at_least(1.0);
             if t < 0.0 {
                 return 0.0;
             }
@@ -1809,12 +1812,12 @@ impl Hammer {
             // step).
             let free = felt + dt * (speed - from_left - from_right);
             for _ in 0..3 {
-                let x = (free - dt * force).max(0.0) * self.stiffness;
+                let x = (free - dt * force).at_least(0.0) * self.stiffness;
                 let root = x.sqrt();
                 let gives = x * x * root;
                 let slope = 2.5 * self.stiffness * x * root;
-                force =
-                    ((force + dt * slope * force + gives - force) / (1.0 + dt * slope)).max(0.0);
+                force = ((force + dt * slope * force + gives - force) / (1.0 + dt * slope))
+                    .at_least(0.0);
             }
             felt = free - dt * force;
             speed -= dt / self.mass * force;
@@ -1822,7 +1825,7 @@ impl Hammer {
             left[i] = from_right + force;
             // Let the last steps end softly: a hammer that is still there has
             // stopped pushing by then.
-            let end = ((TOUCH_STEPS - i) as f32 / (TOUCH_STEPS / 8) as f32).min(1.0);
+            let end = ((TOUCH_STEPS - i) as f32 / (TOUCH_STEPS / 8) as f32).at_most(1.0);
             total += force * end * scale;
             pushed[i + 1] = total;
         }
@@ -1885,7 +1888,7 @@ impl Touch {
         if harmonic < 2 {
             return;
         }
-        let node = (period / harmonic as f32).max(2.0);
+        let node = (period / harmonic as f32).at_least(2.0);
         let f = node.fract();
         let (up, down, far) = (f + 1.0, f - 1.0, f - 2.0);
         self.offset = node as usize - 1;
@@ -1966,11 +1969,11 @@ impl Contact {
     /// How hard it is at a pitch. The corners it makes in the wave would alias on
     /// the highest notes, which have few harmonics to give it anyway.
     fn wanted(set: &Settings, hz: f32) -> f32 {
-        set.buzz * (900.0 / hz).min(1.0).powi(3)
+        set.buzz * (900.0 / hz).at_most(1.0).powi(3)
     }
 
     fn lengthens(&self) -> f32 {
-        1.0 + 0.003 * self.amount.min(0.5) * 2.0 * (1.0 - 4.0 * self.clearance).max(0.0)
+        1.0 + 0.003 * self.amount.at_most(0.5) * 2.0 * (1.0 - 4.0 * self.clearance).at_least(0.0)
     }
 
     /// The part of the string between the obstacle and the bridge.
@@ -1984,7 +1987,7 @@ impl Contact {
         let on = self.amount > 1e-3;
         if on {
             let mask = wave.len() - 1;
-            let offset = (self.part() * period).round().max(1.0) as usize;
+            let offset = (self.part() * period).round().at_least(1.0) as usize;
             if !self.on {
                 (self.offset, self.height) = (0, f32x4::splat(0.0));
             }
@@ -2065,9 +2068,9 @@ impl Pickup {
     }
 
     fn aim(&mut self, set: &Settings) {
-        self.goal[0] = (set.pickup / PICKUP_FADE).min(1.0);
+        self.goal[0] = (set.pickup / PICKUP_FADE).at_most(1.0);
         if set.pickup > 0.0 {
-            self.goal[1] = set.pickup.max(0.5 * PICKUP_FADE);
+            self.goal[1] = set.pickup.at_least(0.5 * PICKUP_FADE);
         }
     }
 
@@ -2076,7 +2079,7 @@ impl Pickup {
         [self.amount, self.place] = self.goal;
         self.amount_step = 0.0;
         self.period = period;
-        self.delay = (self.place * period).max(1.0);
+        self.delay = (self.place * period).at_least(1.0);
         self.delay_step = 0.0;
     }
 
@@ -2087,7 +2090,7 @@ impl Pickup {
         let absent = self.amount == 0.0;
         let glide = time_coef(0.01, self.rate / TICK as f32);
         self.place += (self.goal[1] - self.place) * if absent { 1.0 } else { glide };
-        let delay = (self.place * period).max(1.0);
+        let delay = (self.place * period).at_least(1.0);
         self.delay_step = ramp(&mut self.delay, delay, absent);
         let ready = !absent || self.filled as f32 > delay + 4.0;
         let goal = if ready { self.goal[0] } else { 0.0 };
@@ -2171,7 +2174,7 @@ impl Wooden {
         }
         // Low notes are for the larger ones: a cello's body is two and a half times a
         // violin's, a double bass's four times.
-        let larger = (440.0 / hz).max(0.85).powf(0.7 * set.body_key);
+        let larger = (440.0 / hz).at_least(0.85).powf(0.7 * set.body_key);
         self.wood.settle(set.body_size * larger);
         std::array::from_fn(|i| {
             let hz = hz * (i + 1) as f32;
@@ -2185,7 +2188,10 @@ impl Wooden {
     }
 
     fn level_out(&mut self, heard: f32) {
-        self.makeup = (1.0 / heard.max(1e-4)).sqrt().max(0.2).min(5.0);
+        self.makeup = (1.0 / heard.at_least(1e-4))
+            .sqrt()
+            .at_least(0.2)
+            .at_most(5.0);
     }
 
     fn sounds(&mut self) -> bool {
@@ -2312,7 +2318,7 @@ impl Body {
         if level > 0.0 {
             self.knock.clock = 0.0;
             // A knuckle, or a stick.
-            self.knock.length = (0.006 * (0.25f32).powf(hardness) * self.rate).max(4.0);
+            self.knock.length = (0.006 * (0.25f32).powf(hardness) * self.rate).at_least(4.0);
             self.knock.level = 0.5 * level;
         }
     }
@@ -2382,7 +2388,7 @@ impl Knock {
         // The whole push adds up to the level, however long it takes.
         let level = 2.0 * self.level / self.length;
         for out in out {
-            let s = sin_cycle(0.5 * (self.clock / self.length).min(1.0));
+            let s = sin_cycle(0.5 * (self.clock / self.length).at_most(1.0));
             *out = level * s * s * (1.0 + 0.6 * self.rng.bipolar());
             self.clock += 1.0;
         }

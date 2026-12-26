@@ -26,6 +26,30 @@ pub fn min(x: f32, bound: f32) -> f32 {
     }
 }
 
+/// [`max`] and [`min`] behind the number they hold, as in `x.at_least(0.0).at_most(1.0)`.
+pub trait Bounded: Copy {
+    /// [`max`]: this, but not under `bound`.
+    fn at_least(self, bound: Self) -> Self;
+    /// [`min`]: this, but not over `bound`.
+    fn at_most(self, bound: Self) -> Self;
+}
+
+macro_rules! bounded {
+    ($($t:ty)*) => {$(
+        impl Bounded for $t {
+            #[inline(always)]
+            fn at_least(self, bound: $t) -> $t {
+                if self > bound { self } else { bound }
+            }
+            #[inline(always)]
+            fn at_most(self, bound: $t) -> $t {
+                if self < bound { self } else { bound }
+            }
+        }
+    )*};
+}
+bounded!(f32 f64);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +78,7 @@ mod tests {
             assert_eq!(min(f32::NAN, bound), bound);
         }
         assert!(max(1.0, f32::NAN).is_nan() && min(1.0, f32::NAN).is_nan());
+        assert_eq!(f32::NAN.at_least(-1.0).at_most(1.0), -1.0);
+        assert_eq!(3.0f64.at_least(-1.0).at_most(1.0), 1.0);
     }
 }
