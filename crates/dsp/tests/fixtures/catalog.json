@@ -18609,6 +18609,33 @@
           "modulatable": true,
           "port": "ParamMod4",
           "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 14,
+          "kind": "control",
+          "label": "Cutoff by hand",
+          "modulatable": true,
+          "port": "ModIndex",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 23,
+          "kind": "control",
+          "label": "Resonance by hand",
+          "modulatable": true,
+          "port": "WetDryMix",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 13,
+          "kind": "control",
+          "label": "Tempo",
+          "modulatable": true,
+          "port": "PhaseMod",
+          "system": false
         }
       ],
       "outputs": [
@@ -18879,6 +18906,7 @@
           "label": "Tempo",
           "max": 300,
           "min": 40,
+          "modulated_by": "PhaseMod",
           "unit": "bpm"
         },
         {
@@ -19310,6 +19338,28 @@
             "Accent and slide",
             "Tie"
           ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "cutoff_hand",
+          "kind": "float",
+          "label": "Cutoff by hand",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ModIndex"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "resonance_hand",
+          "kind": "float",
+          "label": "Resonance by hand",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "WetDryMix"
         }
       ],
       "singleton": false,

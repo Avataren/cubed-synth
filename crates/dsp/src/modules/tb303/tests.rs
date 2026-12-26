@@ -168,6 +168,92 @@ fn a_slide_takes_the_same_time_whatever_the_interval() {
     assert!(rig.node.core.envelope() > 0.8);
 }
 
+/// Where the filter stands with the cutoff's knob and a hand on it.
+fn stands(cutoff: f32, hand: f32) -> f32 {
+    let mut rig = Rig::new(48_000.0, &LONG);
+    rig.set("cutoff", cutoff);
+    rig.set("cutoff_hand", hand);
+    rig.play(0.02, &[(0.0, 9.0, 65.4, 0.5)]);
+    rig.node.core.filter_hz()
+}
+
+/// A hand on the cutoff reaches the ends of the instrument's knob from wherever it is set, and leaves
+/// it there in the middle.
+#[test]
+fn a_hand_turns_the_cutoff_from_end_to_end() {
+    for cutoff in [292.0, 464.0, 1_000.0, 2_580.0] {
+        let near = |hand: f32, end: f32| {
+            let (is, wanted) = (stands(cutoff, hand), stands(end, 0.5));
+            assert!((is / wanted - 1.0).abs() < 0.01, "{cutoff} {hand}: {is}");
+        };
+        near(0.0, 292.0);
+        near(0.5, cutoff);
+        near(1.0, 2_580.0);
+        near(0.75, (cutoff * 2_580.0).sqrt());
+    }
+    // Beyond the instrument it goes no further that way.
+    assert_eq!(stands(4_000.0, 1.0), stands(4_000.0, 0.5));
+    assert_eq!(stands(100.0, 0.0), stands(100.0, 0.5));
+}
+
+/// The same with the resonance: up to the instrument's most and not into singing, unless it is set
+/// there.
+#[test]
+fn a_hand_turns_the_resonance_no_further_than_the_instrument() {
+    let sound = |resonance: f32, hand: f32| {
+        let mut rig = Rig::new(48_000.0, &LONG);
+        rig.set("resonance", resonance);
+        rig.set("resonance_hand", hand);
+        let x = &rig.play(0.4, &[(0.0, 9.0, 65.4, 0.5)])[0];
+        x[9_600..].to_vec()
+    };
+    let same = |a: Vec<f32>, b: Vec<f32>| {
+        let off: Vec<f32> = a.iter().zip(&b).map(|(a, b)| a - b).collect();
+        assert!(rms(&off) < 1e-3 * rms(&b), "{} {}", rms(&off), rms(&b));
+    };
+    for resonance in [0.3, 0.95] {
+        same(sound(resonance, 1.0), sound(1.0, 0.5));
+        same(sound(resonance, 0.0), sound(0.0, 0.5));
+    }
+    same(sound(1.7, 1.0), sound(1.7, 0.5));
+}
+
+/// A note that starts just where a long held one ends: the first is nearly gone, the second does not
+/// jump to its full loudness.
+#[test]
+fn a_note_struck_on_a_held_one_does_not_jump() {
+    let mut rig = Rig::new(48_000.0, &[("cutoff", 120.0), ("resonance", 0.0)]);
+    rig.set("env_mod", 0.0);
+    let gap = 1.0 / 48_000.0;
+    let x = &rig.play(2.0, &[(0.0, 1.5, 65.4, 0.5), (1.5 + gap, 9.0, 65.4, 0.5)])[0];
+    let most = x.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    // What bends sharply from sample to sample is far above a saw through 120 Hz.
+    let bend = |x: &[f32]| {
+        let bends = x.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs());
+        db(bends.fold(0.0, f32::max) / most)
+    };
+    let (first, second) = (bend(&x[..960]), bend(&x[71_900..72_960]));
+    println!("the first start bends by {first} dB, the second by {second}");
+    assert!(second < first + 3.0, "{first} {second}");
+}
+
+/// The drive makes the ladder see steep edges: they may not come back as tones between the partials.
+#[test]
+fn a_driven_high_note_has_nothing_between_its_partials() {
+    let mut rig = Rig::new(48_000.0, &LONG);
+    for (key, value) in [("drive", 1.0), ("cutoff", 8_000.0), ("resonance", 1.0)] {
+        rig.set(key, value);
+    }
+    let x = &rig.play(1.2, &[(0.0, 9.0, 1_050.0, 0.5)])[0];
+    let x = &x[x.len() - 48_000..];
+    let loud = partial(x, 48_000.0, 1_050.0);
+    // 96 kHz less 80 to 95 times 1050 Hz, folded down: 12 kHz to nothing.
+    let aliases = (80..92).map(|n| partial(x, 48_000.0, 96_000.0 - 1_050.0 * n as f32));
+    let worst = db(aliases.fold(0.0f32, f32::max) / loud);
+    println!("the loudest alias is {worst} dB under the note");
+    assert!(worst < -60.0, "{worst}");
+}
+
 /// How far the filter opens on each of eight sixteenths, `accents` of them first with an accent.
 fn sweeps(accents: usize, resonance: f32) -> Vec<f32> {
     let settings = [("accent", 0.9), ("resonance", resonance), ("env_mod", 0.0)];

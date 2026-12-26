@@ -10,7 +10,13 @@
 //! - *Accents*: a note struck at `accent_from` or harder, 110 of 127 if nothing is said. Velocity
 //!   does nothing else here.
 //! - *Patterns*: with `pattern` on, a held key plays up to sixteen steps, each a note, a rest or a
-//!   tie, with accents and slides of its own ([`pattern`]); the key transposes it.
+//!   tie, with accents and slides of its own ([`pattern`]); the key transposes it. The tempo is the
+//!   node's own: it does not know a song's.
+//!
+//! Whoever plays it turns the filter while it runs. `cutoff_hand` and `resonance_hand` are for that:
+//! with one in the middle its knob stands where it is set, and from there it goes to the ends that the
+//! instrument's own knob has, wherever that is. A controller wired to them reaches all of the
+//! instrument and nothing beyond it.
 //!
 //! The sound is the same left and right. Two more outputs tell other nodes of the gate and of the
 //! accents, those of the pattern too.
@@ -61,11 +67,23 @@ const DIVISION: usize = 24;
 const SWING: usize = 25;
 const NOTE: usize = 26;
 const STEP: usize = NOTE + STEPS;
-const PARAMS: usize = STEP + STEPS;
+const CUTOFF_HAND: usize = STEP + STEPS;
+const RESONANCE_HAND: usize = CUTOFF_HAND + 1;
+const PARAMS: usize = RESONANCE_HAND + 1;
 
 /// The parameters with a control input, in the order of [`Heard::lane`].
-const LANES: [usize; 9] = [
-    WAVE, CUTOFF, RESONANCE, ENV_MOD, DECAY, ACCENT, DRIVE, TEMPO, GAIN,
+const LANES: [usize; 11] = [
+    WAVE,
+    CUTOFF,
+    RESONANCE,
+    ENV_MOD,
+    DECAY,
+    ACCENT,
+    DRIVE,
+    TEMPO,
+    GAIN,
+    CUTOFF_HAND,
+    RESONANCE_HAND,
 ];
 const fn note(key: &'static str, label: &'static str) -> ParamSpec {
     ParamSpec::int(key, label, -24.0, 24.0, 0.0).unit("st")
@@ -109,6 +127,9 @@ impl VoiceModule for Acid {
             modulated(PortId::ParamMod2, "Accent"),
             modulated(PortId::ParamMod3, "Wave"),
             modulated(PortId::ParamMod4, "Drive"),
+            modulated(PortId::ModIndex, "Cutoff by hand"),
+            modulated(PortId::WetDryMix, "Resonance by hand"),
+            modulated(PortId::PhaseMod, "Tempo"),
         ],
         &[
             audio_out(PortId::AudioOutput0, "Left"),
@@ -160,7 +181,8 @@ impl VoiceModule for Acid {
             ParamSpec::boolean("pattern", "Play the pattern", false),
             ParamSpec::float("tempo", "Tempo", 40.0, 300.0, 125.0)
                 .unit("bpm")
-                .log(),
+                .log()
+                .modulated_by(PortId::PhaseMod),
             ParamSpec::int("steps", "Steps", 1.0, 16.0, 16.0),
             ParamSpec::enumeration("division", "A step is", &["A sixteenth", "A triplet"], 0),
             ParamSpec::float("swing", "Swing", 0.0, 0.6, 0.0),
@@ -196,6 +218,10 @@ impl VoiceModule for Acid {
             step("step14", "Step 14"),
             step("step15", "Step 15"),
             step("step16", "Step 16"),
+            ParamSpec::float("cutoff_hand", "Cutoff by hand", 0.0, 1.0, 0.5)
+                .modulated_by(PortId::ModIndex),
+            ParamSpec::float("resonance_hand", "Resonance by hand", 0.0, 1.0, 0.5)
+                .modulated_by(PortId::WetDryMix),
         ],
     );
 
@@ -223,6 +249,7 @@ impl VoiceModule for Acid {
                     12.0 * set[DETUNE_OCT] + set[DETUNE_SEMI] + 0.01 * set[DETUNE_CENTS];
                 self.pitch.tune(semitones);
             }
+            CUTOFF => self.core.set_reach(),
             PATTERN_STEPS => self.core.pattern.steps = value as usize,
             SWING => self.core.pattern.swing = f64::from(value),
             NOTE.. => {

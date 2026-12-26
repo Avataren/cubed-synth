@@ -105,8 +105,10 @@ impl Circuit {
         }
     }
 
-    /// A note starts: both envelopes from the top.
+    /// A note starts: both envelopes from the top. If the one before is still open, the loudness goes
+    /// up from where that one has left it: a jump would click.
     pub fn strike(&mut self, accented: bool) {
+        self.open *= self.falls();
         (self.main, self.volume) = (1.0, 1.0);
         self.gate = true;
         self.accented = accented;
@@ -189,12 +191,16 @@ impl Circuit {
                 self.open = fast::max(self.open - down / (0.5 * k.release), 0.0);
             }
         }
-        let volume = fast::max(VOLUME_SPAN * self.volume - (VOLUME_SPAN - 1.0), 0.0);
         // An accent outlives the gate: its way to the amplifier has no switch.
         Says {
             octaves,
-            level: self.open * volume + self.louder,
+            level: self.open * self.falls() + self.louder,
         }
+    }
+
+    /// The volume envelope, 1 to 0.
+    fn falls(&self) -> f32 {
+        fast::max(VOLUME_SPAN * self.volume - (VOLUME_SPAN - 1.0), 0.0)
     }
 
     pub fn is_up(&self) -> bool {

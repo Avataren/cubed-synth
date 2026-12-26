@@ -13,10 +13,15 @@ use crate::modules::kit::{self, exp2, tanh, Oversample2, Rng};
 const TICK: usize = 8;
 /// `slide` is the time the instrument's makers say; 22 ms, its circuit's time, is 60 over this.
 const SLIDE_TIMES: f32 = 2.727;
+/// How much wider the oscillator's jumps are drawn for a drive that makes them so much steeper.
+const SPREAD: f32 = 0.5;
 /// The pitch has to jump by this much for a new note, in octaves: a bend comes in smaller steps.
 const JUMP: f32 = 0.03;
 /// The key at which `tracking` leaves the filter alone (a low C; a choice, the instrument has none).
 const TRACKED_FROM: f32 = 65.406;
+/// The ends of the instrument's cutoff knob, in Hz: what the parts of the service notes make of it,
+/// set to the 500 Hz in the middle that the notes have one adjust.
+const CUTOFF_ENDS: [f32; 2] = [292.0, 2_580.0];
 /// What the amplifier's input takes from the filter and from the resonance knob, in units of 2VT at
 /// the filter's loudest: 5.45 V over 220k and over 100k, into 2.2k. So a filter turned to full
 /// resonance loses little of its loudness, though the ladder behind it lets a fourth through.
@@ -75,6 +80,16 @@ impl Way {
     }
 }
 
+/// What a hand at 0 to 1 does to a knob: nothing in the middle, `ends` at the ends.
+fn by_hand(hand: f32, ends: [f32; 2]) -> f32 {
+    let turn = 2.0 * hand - 1.0;
+    if turn < 0.0 {
+        -turn * ends[0]
+    } else {
+        turn * ends[1]
+    }
+}
+
 pub struct Core {
     rate: f32,
     pub set: [f32; PARAMS],
@@ -98,6 +113,10 @@ pub struct Core {
     ratio: Way,
     tuned: Way,
     level: Way,
+    /// What a hand on the resonance adds to where its knob is set.
+    turned: Way,
+    /// The octaves from the cutoff's setting to either end of the instrument's knob.
+    reach: [f32; 2],
     loudness: f32,
     /// What the capacitors at the amplifier hold.
     thinned: [f32; 3],
@@ -111,7 +130,7 @@ impl Core {
         for (set, param) in set.iter_mut().zip(Acid::SPEC.params) {
             *set = param.default as f32;
         }
-        Core {
+        let mut core = Core {
             rate,
             set,
             pattern: Pattern::new(),
@@ -131,20 +150,45 @@ impl Core {
             ratio: Way { now: 1.0, by: 0.0 },
             tuned: Way::default(),
             level: Way::default(),
+            turned: Way::default(),
+            reach: [0.0; 2],
             loudness: 1.0,
             thinned: [0.0; 3],
             thin: std::array::from_fn(|k| {
                 let rate = if k == 2 { rate } else { 2.0 * rate };
                 1.0 - (-THINNED[k] / rate).exp()
             }),
-        }
+        };
+        core.set_reach();
+        core
+    }
+
+    /// The cutoff was set: how far a hand can turn it from there. One that is set beyond the
+    /// instrument's ends stays where it is.
+    pub fn set_reach(&mut self) {
+        let set = fast::max(self.set[CUTOFF], 1.0);
+        let [low, high] = CUTOFF_ENDS;
+        self.reach = [
+            fast::min((low / set).log2(), 0.0),
+            fast::max((high / set).log2(), 0.0),
+        ];
+    }
+
+    /// What a hand on the resonance adds at a frame: up to the instrument's most, unless it is set
+    /// beyond that, and down to nothing.
+    fn resonance_turned(&self, heard: &Heard<'_>, at: usize) -> f32 {
+        let set = self.set[RESONANCE];
+        by_hand(heard.lane[10][at], [-set, fast::max(1.0 - set, 0.0)])
     }
 
     /// The knobs at a frame.
     fn knobs(&self, heard: &Heard<'_>, at: usize) -> Knobs {
         Knobs {
             depth: heard.lane[3][at],
-            resonance: fast::min(heard.lane[2][at], 1.0),
+            resonance: fast::min(
+                fast::max(heard.lane[2][at] + self.resonance_turned(heard, at), 0.0),
+                1.0,
+            ),
             accent: heard.lane[5][at],
             decay: heard.lane[4][at],
             accent_decay: self.set[ACCENT_DECAY],
@@ -213,6 +257,7 @@ impl Core {
         self.down.reset();
         self.thinned = [0.0; 3];
         self.level.jump(0.0);
+        self.turned.jump(self.resonance_turned(heard, at));
         self.semitones = semitones;
         self.wave.settle(heard.hz[at] * kit::semitones(semitones));
         let says = self.circuit.step(&self.knobs(heard, at), 0.0);
@@ -221,7 +266,7 @@ impl Core {
 
     /// The ladder's coefficient for the cutoff at a frame, `octaves` from where the knob is.
     fn aim(&self, heard: &Heard<'_>, at: usize, octaves: f32) -> f32 {
-        let mut octaves = octaves;
+        let mut octaves = octaves + by_hand(heard.lane[9][at], self.reach);
         if self.set[TRACKING] > 0.0 {
             let key = heard.key(at) * (1.0 / TRACKED_FROM);
             octaves += self.set[TRACKING] * (key.log2() + self.semitones / 12.0);
@@ -237,6 +282,7 @@ impl Core {
         let says = self.circuit.step(&knobs, seconds);
         self.tuned.to(self.aim(heard, at, says.octaves));
         self.level.to(says.level * self.loudness * LEVEL);
+        self.turned.to(self.resonance_turned(heard, at));
         if self.slide != 0.0 {
             let slide = self.set[SLIDE];
             self.slide *= if slide > 0.0 {
@@ -339,7 +385,8 @@ impl Core {
             let i = at + i;
             let hz = fast::min(heard.hz[i] * self.ratio.next(), 0.45 * self.rate);
             let (g, level) = (self.tuned.next(), self.level.next());
-            let (square, knob) = (heard.lane[0][i], heard.lane[2][i]);
+            let (square, knob) = (heard.lane[0][i], heard.lane[2][i] + self.turned.next());
+            let knob = fast::max(knob, 0.0);
             // The wiper of the resonance knob is loaded: half way up it gives two fifths.
             let resonance = if knob < 1.0 {
                 knob / (1.0 + knob * (1.0 - knob))
@@ -350,10 +397,11 @@ impl Core {
             let drive = 1.0 + 15.0 * drive * drive;
             // (Taken back by about what it makes louder.)
             let level = level / (0.5 + 0.5 * drive);
+            let corner = 1.0 + SPREAD * (drive - 1.0);
             let two = std::array::from_fn(|_| {
                 let x = self
                     .ladder
-                    .next(self.wave.next(hz, square) * drive, g, resonance);
+                    .next(self.wave.next(hz, square, corner) * drive, g, resonance);
                 // The filter's sound and that at the resonance knob go to the amplifier side by side.
                 let (a, b) = (x * FROM_FILTER, x * resonance * FROM_KNOB);
                 self.thinned[0] += self.thin[0] * (a - self.thinned[0]);
