@@ -19,7 +19,8 @@ pub(super) const FOREVER: u32 = u32::MAX;
 const WATCHED_SECONDS: f32 = 1.0;
 /// Steps of a macro's way in which a recording is another one.
 const MACRO_STEPS: f32 = 50.0;
-/// Notes of a sound that rings are kept apart by the octave their length is in, from this one.
+/// Notes are kept apart by the octave their length is in, from this one: all of a sound that dies
+/// away under its key, and those that are over before a held one has come to its level.
 const LENGTH_SECONDS: f32 = 0.2;
 
 /// What a part's notes are to a recording.
@@ -310,11 +311,14 @@ impl Rehearsal {
         let mut order = Vec::new();
         for (n, note) in self.notes.iter().enumerate() {
             let Some(key) = note.under else { continue };
-            let length = if note.part.patch.rings && !note.one_shot {
+            let octave = || {
                 let seconds = note.gate as f32 / self.rate;
                 (seconds.max(0.01) / LENGTH_SECONDS).log2().floor() as i32
-            } else {
-                0
+            };
+            let length = match (note.one_shot, note.part.patch.rings) {
+                (true, _) => 0,
+                (_, true) => octave(),
+                (_, false) => octave().min(0),
             };
             let group = groups.entry((key, length)).or_default();
             if group.is_empty() {

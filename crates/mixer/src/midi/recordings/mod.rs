@@ -13,7 +13,8 @@
 //!
 //! **What a take can play.** The same key under the same settings ([`Key`]), struck about as
 //! hard, and held no longer than the take was: a note that is let go earlier goes over to the
-//! take's own release within 8 ms. A take whose voice was taken away while it could still be
+//! take's own release within 8 ms. (Not much earlier, if the sound dies away under its key or the
+//! note is over before a held sound has come to its level.) A take whose voice was taken away while it could still be
 //! heard plays only notes that are known to end sooner, by the next stroke on their key or by
 //! their group. So the length a note *will* have is looked up in the plan; when its key comes up
 //! is the live gate's business. If the two disagree (the tempo was changed under a held note, a

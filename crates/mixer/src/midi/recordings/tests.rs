@@ -162,23 +162,32 @@ fn a_note_that_does_not_come_again_is_not_kept_in_a_song_that_ends() {
 #[test]
 fn a_take_plays_shorter_notes_and_no_longer_ones() {
     // Longer than the first, then as long as the second, then shorter.
-    let notes = [(60, 9_600), (60, 24_000), (60, 24_100), (60, 5_000)];
+    let notes = [(60, 10_000), (60, 24_000), (60, 24_100), (60, 12_000)];
     let mut library = song(&notes, 1, 4);
     let became = play_through(&mut library, &notes[..3]);
     let became: String = became.iter().map(|b| b.0).collect();
     assert_eq!(became, "kkp", "the longer one takes the place");
     let short = cue(&mut library, 3, 60);
-    let heard = hear(&mut library, short, Some(5_000), 1.0);
+    let heard = hear(&mut library, short, Some(12_000), 1.0);
     // The take until its key comes up, then the take's own end, in step.
-    for (i, x) in heard[..5_000].iter().enumerate() {
+    for (i, x) in heard[..12_000].iter().enumerate() {
         assert!((x - wave(i, 24_000)).abs() < 1e-3, "{i}");
     }
-    let end = &heard[5_000 + 400..];
+    let end = &heard[12_000 + 400..];
     assert!(end.iter().fold(0.0f32, |a, x| a.max(x.abs())) < 0.51);
-    assert!((heard.len() as i64 - (5_000 + 4_800)).abs() < 2 * BLOCK as i64);
+    assert!((heard.len() as i64 - (12_000 + 4_800)).abs() < 2 * BLOCK as i64);
     let step = heard.windows(2).map(|w| (w[1] - w[0]).abs());
     let own = 0.5 * 440.0 / RATE * std::f32::consts::TAU;
     assert!(step.fold(0.0, f32::max) < own * 1.1, "no click");
+}
+
+/// A held sound has not come to its level by then: the end of a long note is another one.
+#[test]
+fn a_very_short_note_is_not_cut_from_a_long_one() {
+    let notes = [(60, 24_000), (60, 5_000), (60, 24_000), (60, 5_000)];
+    let became = play_through(&mut song(&notes, 1, 4), &notes);
+    let became: String = became.iter().map(|b| b.0).collect();
+    assert_eq!(became, "kkpp");
 }
 
 #[test]
