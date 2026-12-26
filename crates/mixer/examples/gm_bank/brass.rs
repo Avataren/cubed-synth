@@ -86,10 +86,10 @@ fn patches(bank: &mut Bank) {
     plain(
         bank,
         "brass_section",
-        0.5,
-        json!({"tube": 1.48, "bore": 1.0, "bell": 0.74, "cup": 0.2, "lips": 0.24, "brightness": 0.5,
-            "vel_pressure": 0.55, "breath": 0.12, "attack": 0.022, "tongue": 0.65, "search": 0.4,
-            "release": 0.1, "players": 4, "spread": 0.75, "parts": "Two sizes", "width": 0.8}),
+        0.95,
+        json!({"tube": 1.48, "bore": 0.6, "bell": 0.72, "cup": 0.04, "lips": 0.24, "brightness": 0.28,
+            "vel_pressure": 0.6, "breath": 0.12, "attack": 0.022, "tongue": 0.65, "search": 0.4,
+            "release": 0.1, "players": 4, "spread": 0.55, "parts": "Two sizes", "width": 0.8}),
     );
 }
 
@@ -126,7 +126,7 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 0.373, "dynamics": 0.4}),
+        json!({"program": 61, "patch": "brass_section", "gain": 0.345, "dynamics": 0.08}),
         json!({}),
     );
 }
@@ -159,8 +159,8 @@ fn variations(bank: &mut Bank) {
         json!({"bore": 0.25, "bell": 2.1, "cup": 0.8, "brightness": 0.14, "attack": 0.07,
             "tongue": 0.35}),
     );
-    let mut octaves = other(61, 8, 1, "Brass in Octaves", "brass_section", 0.385, 0.0);
-    octaves["dynamics"] = json!(0.12);
+    let mut octaves = other(61, 8, 1, "Brass in Octaves", "brass_section", 0.38, 0.0);
+    octaves["dynamics"] = json!(0.0);
     program(bank, octaves, json!({"parts": 2, "bell": 0.72}));
     let own = |number: u32, n: u32, name: &str, patch: &str, gain: f64, vibrato: Value| {
         json!({"program": number, "bank": n, "name": name, "patch": patch, "gain": gain,
