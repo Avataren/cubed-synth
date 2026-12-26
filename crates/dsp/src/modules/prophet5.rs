@@ -15,6 +15,7 @@ mod circuit;
 mod envelope;
 mod filter;
 mod oscillators;
+mod rest;
 #[cfg(test)]
 mod tests;
 mod voice;
@@ -496,7 +497,7 @@ impl VoiceModule for Polymod {
                 let hz = self.pitch.at(at) * kit::exp2(self.away);
                 if !asleep {
                     let controls = self.controls(at, hz);
-                    self.begin(controls);
+                    self.begin(controls, hz);
                 }
             }
             let n = self.room.min(end - at);
@@ -548,7 +549,7 @@ impl VoiceModule for Polymod {
 impl Polymod {
     /// A new segment for every voice of the stack, each at its place in the detuning and in the
     /// chord. They add up, as they do in the instrument.
-    fn begin(&mut self, mut controls: Controls) {
+    fn begin(&mut self, mut controls: Controls, hz: f32) {
         let stack = self.sounding;
         let apart = self.set[DETUNE] * (1.0 / 1200.0);
         for (i, voice) in self.voices[..stack].iter_mut().enumerate() {
@@ -562,7 +563,7 @@ impl Polymod {
                 _ => self.set[INTERVALS + i - 1] * (1.0 / 12.0),
             };
             controls.detune = apart * place + above;
-            voice.begin(&controls);
+            voice.begin(&controls, hz);
         }
     }
 }

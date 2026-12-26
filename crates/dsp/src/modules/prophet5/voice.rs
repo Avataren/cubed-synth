@@ -6,6 +6,7 @@ use super::circuit::*;
 use super::envelope::{Envelope, Stages};
 use super::filter::{Kind, Ladder};
 use super::oscillators::{Corners, Course, First, Moves, Second, Shape, INNER, NEVER};
+use super::rest;
 
 /// Frames between two looks at the controls. In between they move in straight lines.
 pub const SEGMENT: usize = INNER / 2;
@@ -219,8 +220,8 @@ impl Voice {
         self.volume_env.note_off();
     }
 
-    /// The controls for the next [`SEGMENT`] frames.
-    pub fn begin(&mut self, controls: &Controls) {
+    /// The controls for the next [`SEGMENT`] frames, and what the key plays.
+    pub fn begin(&mut self, controls: &Controls, hz: f32) {
         let spread = controls.spread;
         let mut target = controls.moving;
         let part = SEGMENT as f32 * self.over as f32 / (self.rate * WANDER_SECONDS);
@@ -249,31 +250,29 @@ impl Voice {
         self.volume_env.set(volume, slower(1), false, host);
         if self.asleep {
             self.now = target;
-            self.wake();
+            self.wake(hz);
         }
         self.step = self.now.towards(&target, 1.0 / SEGMENT as f32);
         self.breath = BREATH * self.rng.bipolar();
     }
 
     /// The oscillators and a filter that sings run on behind a closed volume, so a note finds
-    /// them anywhere.
-    fn wake(&mut self) {
+    /// them anywhere, and a capacitor that has got used to them.
+    fn wake(&mut self, hz: f32) {
         self.asleep = false;
         let (a, b) = (self.rng.unit(), self.rng.unit());
-        self.a.start(a, self.now.width_a);
+        let c = &self.controls;
+        let low = if c.keyed { hz } else { MIDDLE_C } * kit::exp2(self.now.pitch_b);
+        let high = hz * kit::exp2(self.now.pitch_a);
+        let ratio = low / (std::f32::consts::TAU * COUPLING);
+        let volts = |b: f32| (c.bus_osc * b).max(-BUS_MOST).min(BUS_MOST);
+        let (mean, found) = rest::stands(c, &self.now, b, ratio, high / low.max(1e-3), volts);
+        self.mean = mean;
+        self.a.start(found.unwrap_or(a), self.now.width_a);
         self.b.start(b, self.now.width_b);
         let (feedback, kind) = (self.controls.feedback, self.controls.kind);
         self.filter.start(feedback, kind, self.rng.unit());
         (self.lag, self.bus) = (0.0, 0.0);
-        // What has stood still for ever is behind the capacitor.
-        let c = &self.controls;
-        let mean = |shape: Shape, width: f32| {
-            let phases = (0..32).map(|i| (i as f32 + 0.5) / 32.0);
-            phases.map(|p| shape.at(p, p < width)).sum::<f32>() / 32.0
-        };
-        self.mean = MIXED
-            * (c.level_a * mean(c.heard_a, self.now.width_a)
-                + c.level_b * mean(c.heard_b, self.now.width_b));
     }
 
     /// Adds `hz.len()` frames, [`SEGMENT`] at most since [`begin`](Voice::begin), to `out`,
