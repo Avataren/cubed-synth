@@ -108,6 +108,7 @@ fn player(
         max_voices: options.voices,
         seed: options.seed,
         recordings,
+        ..SynthOptions::default()
     };
     let bank = MidiBank::general_midi();
     MidiSongPlayer::new(sequence.clone(), bank, options.rate, &synth)
