@@ -31,6 +31,7 @@ mod tb303;
 mod tests;
 mod tr808;
 mod tx81z;
+mod voice_file;
 
 use std::collections::HashMap;
 
@@ -38,6 +39,8 @@ use serde_json::{json, Map, Value};
 
 use super::presets::{KitRow, PresetSource};
 use super::{bank_part, dx7_bank, Dx7Voice, MidiBank};
+
+pub use voice_file::{FileSound, VoiceFile};
 
 /// What a classic synth has to say of itself.
 pub(super) struct Classic {
@@ -228,22 +231,27 @@ impl Classic {
         }
     }
 
-    /// A patch that a bank made, as one of this synth: under an id of its own, and as no
-    /// program of General MIDI.
+    /// A patch that a bank made, as one of this synth.
     fn own(&self, patch: &str, id: &str) -> Result<String, String> {
-        let mut patch: Value = serde_json::from_str(patch).map_err(|e| e.to_string())?;
-        let own = |id: &str| json!(format!("{}_{id}", self.source.name()));
-        patch["metadata"]["id"] = own(id);
-        if let Some(Value::Object(playing)) = patch.get_mut("playing") {
-            playing.remove("gm");
-        }
-        if let Some(Value::Object(of_a_kit)) = patch.pointer_mut("/kit/patches") {
-            for (name, patch) in of_a_kit {
-                patch["metadata"]["id"] = own(name);
-            }
-        }
-        Ok(patch.to_string())
+        own(self.source, patch, id)
     }
+}
+
+/// A patch that a bank made, as one of a synth's: under an id of its own, and as no program of
+/// General MIDI.
+fn own(source: PresetSource, patch: &str, id: &str) -> Result<String, String> {
+    let mut patch: Value = serde_json::from_str(patch).map_err(|e| e.to_string())?;
+    let own = |id: &str| json!(format!("{}_{id}", source.name()));
+    patch["metadata"]["id"] = own(id);
+    if let Some(Value::Object(playing)) = patch.get_mut("playing") {
+        playing.remove("gm");
+    }
+    if let Some(Value::Object(of_a_kit)) = patch.pointer_mut("/kit/patches") {
+        for (name, patch) in of_a_kit {
+            patch["metadata"]["id"] = own(name);
+        }
+    }
+    Ok(patch.to_string())
 }
 
 // ----- for the synths' readers --------------------------------------------------------------
