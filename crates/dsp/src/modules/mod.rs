@@ -86,6 +86,7 @@ mod zdf_filter;
 // The nodes of the classic synths, each under its synth.
 
 // cz101
+mod cz101;
 
 // juno106
 mod juno106_chorus;
@@ -151,6 +152,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<flute::Flute>(),
     // The nodes of the classic synths, each under its synth.
     // cz101
+    Module::voice::<cz101::PhaseDistortion>(),
     // juno106
     Module::voice::<juno106_voice::DcoVoice>(),
     // prophet5
