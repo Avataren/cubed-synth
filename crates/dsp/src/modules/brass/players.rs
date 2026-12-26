@@ -64,6 +64,20 @@ pub struct Manner {
     pub voice: f32,
     pub spread: f32,
     pub width: f32,
+    /// How much harder and brighter a note is blown at first, and how long until that is gone.
+    pub accent: f32,
+    pub settle: f32,
+}
+
+impl Manner {
+    /// What is left of the accent `age` seconds into the note.
+    pub fn push(&self, age: f32) -> f32 {
+        if self.accent > 0.0 {
+            self.accent * exp2(-PER_E * age / self.settle.max(1e-3))
+        } else {
+            0.0
+        }
+    }
 }
 
 /// What moves while a note sounds.
@@ -247,6 +261,11 @@ impl Players {
         self.gate = false;
     }
 
+    /// How long this note has been held, in seconds.
+    pub fn age(&self) -> f32 {
+        self.age
+    }
+
     pub fn stop(&mut self) {
         self.sounding = false;
         self.gate = false;
@@ -280,7 +299,8 @@ impl Players {
 
         let shutting = self.shut > 0.0;
         self.shut -= dt;
-        let growing = 1.0 - decay((2.2 - 1.1 * m.tongue) / hz);
+        // (Lips that are to come in with a push are set before the breath comes.)
+        let growing = 1.0 - decay((2.2 - 1.1 * m.tongue) * (1.0 - 0.6 * m.accent) / hz);
         let dying = 1.0 - decay(3.0 / hz);
         let rise = 1.0 - decay(0.45 * m.attack * (1.25 - 0.5 * self.velocity));
         let (snap, stop) = (1.0 - decay(0.0022), 1.0 - decay(0.0025));
@@ -351,7 +371,8 @@ impl Players {
 
                 let burst = if goes { 0.9 * m.tongue * p.burst } else { 0.0 };
                 let sway = 1.0 + 0.035 * p.sway.max(-3.0).min(3.0);
-                let force = now.pressure * p.breath * (1.0 + burst) * sway * self.rolled;
+                let push = if goes { 1.0 + m.push(here) } else { 1.0 };
+                let force = now.pressure * p.breath * (1.0 + burst) * sway * self.rolled * push;
                 let force = (force * (1.0 + 0.0012 * shake)).max(0.0).min(1.5);
                 // Louder is more pressure and a wider slit, and lips that hardly touch when
                 // it is soft stay shut for a while.

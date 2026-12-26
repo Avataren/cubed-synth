@@ -83,14 +83,14 @@ fn patches(bank: &mut Bank) {
             "breath": 0.12, "attack": 0.03, "tongue": 0.7, "search": 0.3, "release": 0.09,
             "mute": "Harmon", "gain": 1.0}),
     );
-    plain(
-        bank,
-        "brass_section",
-        0.95,
-        json!({"tube": 1.48, "bore": 0.6, "bell": 0.72, "cup": 0.04, "lips": 0.24, "brightness": 0.28,
-            "vel_pressure": 0.6, "breath": 0.12, "attack": 0.022, "tongue": 0.65, "search": 0.4,
-            "release": 0.1, "players": 4, "spread": 0.55, "parts": "Two sizes", "width": 0.8}),
-    );
+    let section = json!({"tube": 1.48, "bore": 0.6, "bell": 0.72, "cup": 0.04, "lips": 0.24,
+        "brightness": 0.28, "vel_pressure": 0.6, "breath": 0.12, "attack": 0.022, "tongue": 0.65,
+        "search": 0.4, "release": 0.1, "players": 4, "spread": 0.55, "parts": "Two sizes",
+        "width": 0.8});
+    plain(bank, "brass_section", 0.95, section.clone());
+    // The section that songs are written for: it is bright when it comes in, however softly,
+    // rather than when it is told to be loud.
+    plain(bank, "brass_tutti", 0.46, section);
 }
 
 fn programs(bank: &mut Bank) {
@@ -126,8 +126,13 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 0.345, "dynamics": 0.08}),
-        json!({}),
+        json!({"program": 61, "patch": "brass_tutti", "gain": 1.54, "dynamics": 0.67}),
+        // They come in together with a push, bright at once, and settle. The low ones have
+        // larger instruments, so a chord is as loud at the bottom as at the top.
+        json!({"pressure": 0.46, "vel_pressure": 0.56, "bore": 0.8, "bell": 0.38, "cup": 0.89,
+            "lips": 0.73, "brightness": 0.13, "breath": 0.14, "attack": 0.0045, "tongue": 0.16,
+            "search": 0.039, "spread": 0.95, "accent": 0.38, "settle": 0.2, "release": 0.024,
+            "key_level": -2.1}),
     );
 }
 

@@ -375,6 +375,18 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("squeezed", &[("reed", 2.0), ("ranks", 3.0)]),
             set("mouth organ", &[("reed", 2.0), ("tube", 0.8), ("air", 0.6)]),
         ],
+        "flute" => vec![
+            set("stopped", &[("pipe", 1.0), ("aim", 0.05), ("chiff", 1.0)]),
+            set(
+                "rolled",
+                &[
+                    ("flutter", 0.6),
+                    ("vibrato", 0.6),
+                    ("focus", 1.0),
+                    ("key_level", 3.0),
+                ],
+            ),
+        ],
         "section" => vec![
             set("tremolo", &[("tremolo", 1.0), ("rosin", 0.8)]),
             set("octaves", &[("parts", 2.0), ("players", 7.0)]),
@@ -395,6 +407,10 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("muted", &[("mute", 5.0), ("closed", 0.6)]),
             set("four", &[("players", 4.0), ("parts", 2.0)]),
             set("shaken", &[("vibrato", 60.0), ("vibrato_delay", 0.1)]),
+            set(
+                "pushed",
+                &[("accent", 0.8), ("settle", 1.0), ("key_level", -3.0)],
+            ),
         ],
         "plucked" => vec![
             set("pairs", &[("strings", 2.0), ("tremolo", 9.0)]),

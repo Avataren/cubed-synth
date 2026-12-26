@@ -349,3 +349,44 @@ fn no_setting_makes_it_run_away() {
         }
     }
 }
+
+/// With an accent a note begins harder than it goes on, and brighter; without one it is what
+/// it always was.
+#[test]
+fn an_accent_is_a_push_that_settles() {
+    let start = |accent: f32| {
+        let set = of(TROMBONE, &[(ACCENT, accent), (SETTLE, 0.08), (WIDTH, 0.0)]);
+        let [x, _] = Rig::new(RATE, 3, &set).note(55.0, 0.7, 0.8, 0.0);
+        let in_db = |of: fn(&[f32]) -> f32| {
+            let part = |from: f32, to: f32| of(&x[(from * RATE) as usize..(to * RATE) as usize]);
+            10.0 * (part(0.03, 0.09) / part(0.6, 0.8)).log10()
+        };
+        // Its power, and by that the power of how fast it changes.
+        let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32;
+        let edge = |x: &[f32]| {
+            let (mut own, mut steps) = (0.0, 0.0);
+            for x in x.windows(2) {
+                own += x[0] * x[0];
+                steps += (x[1] - x[0]) * (x[1] - x[0]);
+            }
+            steps / own
+        };
+        (in_db(power), in_db(edge))
+    };
+    let (none, much) = (start(0.0), start(0.6));
+    assert!(much.0 > none.0 + 2.0, "{none:?} {much:?}");
+    assert!(much.1 > none.1 + 2.0, "{none:?} {much:?}");
+}
+
+#[test]
+fn the_level_by_key_is_so_many_decibels_an_octave() {
+    let level = |key: f32, by_key: f32| {
+        let set = of(TROMBONE, &[(KEY_LEVEL, by_key)]);
+        let [x, _] = Rig::new(RATE, 3, &set).note(key, 0.7, 0.5, 0.0);
+        10.0 * x.iter().map(|x| x * x).sum::<f32>().log10()
+    };
+    for (key, turned) in [(36.0, 6.0), (60.0, 0.0), (72.0, -3.0)] {
+        let got = level(key, -3.0) - level(key, 0.0);
+        assert!((got - turned).abs() < 0.05, "{key}: {got} dB");
+    }
+}

@@ -11,6 +11,8 @@ pub struct Rig<M: VoiceModule> {
     node: VoiceNode<M>,
     rate: f32,
     velocity: f32,
+    /// The note that is played.
+    pub hz: f32,
 }
 
 impl<M: VoiceModule> Rig<M> {
@@ -24,6 +26,7 @@ impl<M: VoiceModule> Rig<M> {
             node: VoiceNode::new(&ctx),
             rate,
             velocity: 1.0,
+            hz: 220.0,
         };
         for (key, value) in settings {
             rig.set(key, *value);
@@ -40,7 +43,7 @@ impl<M: VoiceModule> Rig<M> {
     fn play(&mut self, gate: f32, seconds: f32) -> Vec<f32> {
         let mut out = Vec::new();
         while out.len() < (seconds * self.rate) as usize {
-            let (hz, gate, velocity) = ([220.0; BLOCK], [gate; BLOCK], [self.velocity; BLOCK]);
+            let (hz, gate, velocity) = ([self.hz; BLOCK], [gate; BLOCK], [self.velocity; BLOCK]);
             let source = |buffer| {
                 [ModulationSource {
                     buffer,
@@ -68,6 +71,11 @@ impl<M: VoiceModule> Rig<M> {
             out.extend_from_slice(&left);
         }
         out
+    }
+
+    /// The next `seconds` with the key still down.
+    pub fn hold(&mut self, seconds: f32) -> Vec<f32> {
+        self.play(1.0, seconds)
     }
 
     /// What is still heard with the key up.

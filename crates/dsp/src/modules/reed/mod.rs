@@ -15,11 +15,11 @@
 //! A free reed ([`free`]) minds no tube. There may be up to four of them to a key, and a tube
 //! may be set behind them.
 
-mod bore;
+pub(super) mod bore;
 mod free;
-mod level;
+pub(super) mod level;
 mod pipe;
-mod player;
+pub(super) mod player;
 #[cfg(test)]
 mod tests;
 
