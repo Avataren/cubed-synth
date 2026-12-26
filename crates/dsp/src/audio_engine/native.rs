@@ -2137,6 +2137,13 @@ impl AudioEngine {
         lanes
     }
 
+    /// Tells the voices which keys their notes were struck with.
+    fn take_keys(&mut self, frame: &AutomationFrame) {
+        for (voice, key) in self.voices.iter_mut().zip(frame.keys()) {
+            voice.current_key = *key;
+        }
+    }
+
     pub fn process_with_frame(
         &mut self,
         frame: &AutomationFrame,
@@ -2144,6 +2151,7 @@ impl AudioEngine {
         output_left: &mut [f32],
         output_right: &mut [f32],
     ) {
+        self.take_keys(frame);
         self.process_audio_internal(
             frame.gates(),
             frame.frequencies(),
@@ -2170,6 +2178,7 @@ impl AudioEngine {
         output_left: &mut [f32],
         output_right: &mut [f32],
     ) {
+        self.take_keys(frame);
         self.process_audio_internal(
             frame.gates(),
             frame.frequencies(),

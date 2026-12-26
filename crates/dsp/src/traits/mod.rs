@@ -172,6 +172,9 @@ pub struct Note<'a> {
     /// The host's pitch in Hz, per frame or one value for the block: before
     /// glide, detune and vibrato.
     pub frequency: &'a [f32],
+    /// The key the note was struck with (a MIDI note number), if the host says so. A glide or
+    /// a bend leaves it alone.
+    pub key: Option<f32>,
 }
 
 pub trait AudioNode: Any {
