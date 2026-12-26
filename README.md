@@ -226,6 +226,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `particles` | many small sounds: gravel, bubbles, debris, sparks |
 | `rotor` | motors, turbines, propellers, helicopters, jets, a sword's swing |
 | `zdf_filter` | a clean filter, a ladder and a comb that stay in tune at any resonance and take a cutoff that moves at audio rate |
+| `dco_voice` | one whole voice of a Juno-106 by its own sliders, 0 to 127: saw, pulse, sub and noise from a steady oscillator, the high-pass switch, a four-pole filter that sings, one envelope, one LFO for all voices |
 | `throat` | the voice of a person, a beast or a bird: folds or a syrinx under pressure, a tube of any length with tongue, jaw, lips and nose, and what is done with it: a howl, a bark, a roar, a whinny, a caw, a bird's song, a croak, a snore, a laugh, a scream, babble that says nothing; another sound can go through its mouth |
 | `singers` | one voice, a few or a choir of twelve: men and women with cords, breath and a throat of their own, who sing ee, eh, ah, oh, oo or hum |
 | `formant` | vowels, and the bodies of violins, guitars, horns: resonances that stay where they are while the note moves |
@@ -239,6 +240,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 |---|---|
 | `space` | rooms, chambers, plates, halls and larger, with modulated lines, shimmer and freeze |
 | `motion` | chorus, string ensemble, dimension, flanger, phaser; the dry sound is not touched |
+| `bbd_chorus` | the chorus of a Juno-106 from its circuit diagram: I, II, both; its hiss is a knob, at nothing |
 | `tape_delay` | an echo on tape, with its wow, its saturation and its pitch as the time changes, or a digital one |
 | `rotary` | a rotary speaker: horn and drum at their own speeds, amplifier, microphones |
 | `sympathetic` | up to sixteen free strings that ring with what is played, tuned to a chord, a scale, a guitar's open strings or a sitar's taraf, with a buzz if one likes |
@@ -1426,6 +1428,30 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 <!-- cz101 -->
 
 <!-- juno106 -->
+#### Juno-106
+
+A voice is the 18 bytes the instrument stores and sends for a patch: sixteen sliders and two bytes of switches. `midi::voice_bank` reads its dumps (`F0 41 30 ..`, one patch each, any number
+in a file, and `F0 41 31 ..`, the panel), calls them by their places (A11 to B88: the format has no names) and plays them on the patch `juno`: a `dco_voice`, whose parameters are those sliders,
+and a `bbd_chorus` behind the voices. There are 34 sounds of our own, in the same form. The factory's patches are not here: they are Roland's.
+
+The laws from slider to hertz and seconds are in `crates/dsp/src/modules/juno106_voice/laws.rs`, each with where it is from: Roland's Service Notes (July 1984: specification, adjustments, circuit
+diagrams); how the voice processor's program goes about it, by the unofficial listing in [ErroneousBosh/j106roms](https://github.com/ErroneousBosh/j106roms) (fits of our own to what comes out of it;
+the program is Roland's and nothing of it is here); figures that the notes of the [KR-106](https://github.com/kayrockscreenprinting/ultramaster_kr106) (GPL-3.0, no code taken) have measured on an instrument;
+and measurements of our own on [SynthMania](https://www.synthmania.com)'s public recordings of factory patches. For the chorus there are the measured Juno-60s of
+[pendragon-andyh/Juno60](https://github.com/pendragon-andyh/Juno60) and [jpcima/rc-effect-playground](https://github.com/jpcima/rc-effect-playground) too.
+
+The filter sings within 2 cents of the adjustment's 248 and 992 Hz, its open slope is within 0.4 dB of four equal poles, the high-pass and the bass boost within 0.1 dB of the diagram's parts, and what
+is not in tune with a note is 72 dB and more under it. Against the recordings, some of which also set it: of fifteen notes of nine patches the middle one has its harmonics within 1.3 dB (rms), a few
+at full resonance miss by 5 to 14; the chorus's copies rise and fall by the same 0.42 and 0.71 % as the recorded ones; the noise is between 4.5 dB too loud and 9 too soft in the four patches it was
+read from; a filter that sings under a loud sub does so at the recorded pitch within 0.6 semitones, but still 8 dB too loud against the sub. Six voices, as the instrument has, and no more unless a
+program says so.
+
+What differs on purpose: the velocity goes to the level by half of General MIDI's law (the instrument ignores it; `dynamics` of a program); the wheel is the bank's vibrato and not the LFO's; the
+LFO's delay starts with every note and not only with the first after a rest; a key is heard at once and not up to 4 ms later. The chorus's hiss is there and turned off. A filter that sings above hearing
+stops at 25 kHz.
+
+A voice costs 24 million instructions and 19 million cycles for a second of sound (15 and 7 million without resonance), against 8 and 2 of a DX7's with six operators: each sample of a filter that feeds back
+waits for the one before, and here each of its stages bends. The chorus costs 18 million instructions and 6 million cycles for each part that has one.
 
 <!-- prophet5 -->
 
