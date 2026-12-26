@@ -138,6 +138,9 @@ pub struct Voice {
     /// The slow amplifier on the poly mod's way to the filter.
     lag: f32,
     lag_part: f32,
+    /// The poly mod on its way to the pitch of A.
+    bend: f32,
+    bend_part: f32,
     /// The poly mod's bus at the sample before, in volts.
     bus: f32,
     breath: f32,
@@ -177,6 +180,8 @@ impl Voice {
             settle: kit::one_pole(COUPLING, rate),
             lag: 0.0,
             lag_part: kit::one_pole(BUS_LAG, rate),
+            bend: 0.0,
+            bend_part: kit::one_pole(BUS_SLOW, rate),
             bus: 0.0,
             breath: 0.0,
             asleep: true,
@@ -230,7 +235,8 @@ impl Voice {
         let host = self.rate / self.over as f32;
         let flat = controls.kind == Kind::Second;
         let (filter, volume) = (&controls.filter_env, &controls.volume_env);
-        self.filter_env.set(filter, slower(0), flat, host);
+        self.filter_env
+            .set(filter, slower(0) * FILTER_SLOWER, flat, host);
         self.volume_env.set(volume, slower(1), false, host);
         if self.asleep {
             self.now = target;
@@ -333,37 +339,46 @@ impl Voice {
         // Oscillator A.
         let mut heard_a = [0.0; INNER];
         if c.level_a > 0.0 {
-            let speed = |i: usize, volts: f32| {
-                let octaves = from.pitch_a + step.pitch_a * along(i) + volts * c.to_pitch;
-                (note[i] * kit::exp2(octaves) * cycles).min(FASTEST)
-            };
+            let mut slow = [0.0; INNER];
+            if c.to_pitch > 0.0 {
+                let mut last = first;
+                for i in 0..n {
+                    // The mean of the bus over the sample, B's jump and all.
+                    let mut mean = 0.5 * (last + bus[i]);
+                    if moves.jumps[i] <= 1.0 {
+                        let (before, after) = moves.sides[i];
+                        let (before, after) = (volts(before, sweep[i]), volts(after, sweep[i]));
+                        let at = moves.jumps[i];
+                        mean = 0.5 * (at * (last + before) + (1.0 - at) * (after + bus[i]));
+                    }
+                    self.bend += self.bend_part * (mean - self.bend);
+                    slow[i] = self.bend;
+                    last = bus[i];
+                }
+            }
             let width =
                 |i: usize, volts: f32| from.width_a + step.width_a * along(i) + volts * c.to_width;
             let mut course = Course {
                 steps: std::array::from_fn(|i| {
-                    let last = if i > 0 { bus[i - 1] } else { first };
-                    speed(i, 0.5 * (last + bus[i]))
+                    let octaves = from.pitch_a + step.pitch_a * along(i) + slow[i] * c.to_pitch;
+                    (note[i] * kit::exp2(octaves) * cycles).min(FASTEST)
                 }),
                 widths: std::array::from_fn(|i| width(i, bus[i])),
-                after: [0.0; INNER],
                 sides: [(0.0, 0.0); INNER],
             };
-            // Where B jumps, A does what it did up to there and something else from there on.
-            let mut last = first;
+            // Where B jumps, A may start anew, and its pulse width may jump with it.
+            let split = c.sync || (modulates && c.to_width != 0.0);
             for i in 0..n {
                 if moves.jumps[i] <= 1.0 {
-                    if !(modulates || c.sync) {
+                    if !split {
                         moves.jumps[i] = NEVER;
                         continue;
                     }
                     let before = volts(moves.sides[i].0, sweep[i]);
                     let after = volts(moves.sides[i].1, sweep[i]);
-                    course.steps[i] = speed(i, 0.5 * (last + before));
-                    course.after[i] = speed(i, 0.5 * (after + bus[i]));
                     course.sides[i] = (width(i, before), width(i, after));
                     moves.wraps[i] &= c.sync;
                 }
-                last = bus[i];
             }
             let (corners, shape) = (self.corners, c.heard_a);
             let splits = (&moves.jumps, &moves.wraps);

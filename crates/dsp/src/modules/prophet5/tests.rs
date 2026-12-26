@@ -452,13 +452,13 @@ fn nothing_makes_it_run_away() {
 
 #[test]
 fn the_poly_mod_reaches_as_far_as_the_circuit_lets_it() {
-    // The envelope alone, full, on the pitch of A: the amplifier stops at 13 V, 4.3 octaves.
+    // The envelope alone, full, on the pitch of A: 2.7 octaves.
     let mut player = Player::new();
     player
         .with(&OPEN)
         .with(&[("pm_env", 10.0), ("pm_pitch", 1.0)]);
     let out = player.on(55.0).play(0.5);
-    let want = 55.0 * 2f64.powf(BUS_MOST as f64 / 3.01);
+    let want = 55.0 * 2f64.powf(BUS_ENVELOPE as f64 / 3.01);
     let (hz, _) = loudest(&out[4_800..], want * 0.95, want * 1.05);
     assert!(cents(hz, want).abs() < 3.0, "{hz} Hz, not {want}");
 }

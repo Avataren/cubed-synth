@@ -408,13 +408,11 @@ impl Second {
     }
 }
 
-/// How fast oscillator A runs and how wide its pulse is, for each sample; and in one that a
-/// jump of B's splits, for the part after it.
+/// How fast oscillator A runs and how wide its pulse is, for each sample.
 pub struct Course {
     pub steps: [f32; INNER],
     pub widths: [f32; INNER],
-    pub after: [f32; INNER],
-    /// The widths on both sides of the jump.
+    /// The widths on both sides of a jump of B's.
     pub sides: [(f32, f32); INNER],
 }
 
@@ -477,7 +475,6 @@ impl First {
                     }
                     leg = Leg {
                         from: jump,
-                        step: course.after[i],
                         width: (after, width),
                         ..leg
                     };

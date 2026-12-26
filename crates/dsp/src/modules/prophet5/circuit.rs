@@ -38,12 +38,21 @@ pub const PEAK: f32 = 5.0;
 /// Where it is headed.
 pub const ATTACK_TO: f32 = 6.5;
 
-/// The time constant of an envelope's stage, in seconds: 24.3 kilohms and 39 nF, times ten for
-/// 60 mV at the chip, behind the panel's divider. 1.5 ms at 1, 0.15 s at 5, 0.5 s at 6 and 50 s
-/// at 10; an attack lasts 1.47 of them, a fall is all but over after four.
+/// The time constant of an envelope's stage, in seconds: 0.2 ms at 0, 67 ms at 5, 0.2 s at 6 and
+/// 22 s at 10. An attack lasts 1.47 of them, a fall is all but over after four.
+///
+/// Times ten for 60 mV at the chip behind the panel's divider, so the slope is the drawing's. The
+/// drawing's 24.3 kilohms and 39 nF make 0.45 ms of the start; nine attacks, decays and releases
+/// of the volume in recordings of a revision 3 say 0.2 ms, within a third or so. With that an
+/// attack at 10 takes the 30 s of the owner's manual.
 pub fn envelope_seconds(knob: f32) -> f32 {
-    0.000_445 * kit::exp2(knob * (0.5047 * std::f32::consts::LOG2_10))
+    0.000_2 * kit::exp2(knob * (0.5047 * std::f32::consts::LOG2_10))
 }
+
+/// The same recordings have the filter's envelope this much slower than the volume's at the same
+/// knob, as the best of a fit over eleven notes. By the drawing the two are alike; it may be that
+/// one instrument's chips, which may differ by more than that.
+pub const FILTER_SLOWER: f32 = 1.4;
 
 /// Hz of a filter with every control at 0.
 pub const CUTOFF_AT_0: f32 = 8.175_8;
@@ -54,8 +63,11 @@ pub const LOWEST_HZ: f32 = 65.406_39;
 pub const CUTOFF_RANGE: (f32, f32) = (-1.2, 12.7);
 /// The most a stage of the filter makes, in Hz.
 pub const CUTOFF_TOP: f32 = 32_000.0;
-/// Octaves the filter's envelope opens the filter at its peak with the amount at 10.
-pub const ENVELOPE_OCTAVES: f32 = 15.0;
+/// Octaves the filter's envelope opens the filter at its peak with the amount at 10. (The
+/// currents of the drawing give twice that, here and in [`BUS_ENVELOPE`], if the formula of the
+/// CA3280's data sheet is taken at its word. Measured in a recording of a revision 3, the
+/// maker's program 32: half of it, both times.)
+pub const ENVELOPE_OCTAVES: f32 = 7.5;
 
 /// The gain round the filter's loop; it sings from 4 on. The service test lets the filters of
 /// an instrument begin anywhere from 7 to 9.5 on the dial, the owner's manual says 7.
@@ -82,9 +94,15 @@ pub fn bent(x: f32) -> f32 {
 }
 
 /// Volts on the bus of the poly mod: the envelope of the filter at its peak, and oscillator B
-/// times [`bent`], each with its knob at 10.
-pub const BUS_ENVELOPE: f32 = 16.4;
-pub const BUS_B: f32 = 9.27;
+/// times [`bent`], each with its knob at 10. Both are measured: a synchronised sweep gives the
+/// envelope's, the pitches of two bells oscillator B's (within 2 cents and 0.6 semitones; the
+/// drawing gives 9.3 for it).
+pub const BUS_ENVELOPE: f32 = 8.2;
+pub const BUS_B: f32 = 6.6;
+/// The way from the bus to the pitch of A is slow, in Hz. Not in the drawing: the bells and an
+/// electric piano of the recordings have fewer and weaker lines than a fast one makes, and fit
+/// anything from 250 to 500.
+pub const BUS_SLOW: f32 = 500.0;
 /// More than this the amplifier behind it does not make.
 pub const BUS_MOST: f32 = 13.0;
 /// What a volt of the bus does: octaves of oscillator A, cycles of its pulse width (against the
@@ -130,11 +148,10 @@ mod tests {
 
     #[test]
     fn the_curves_meet_the_figures_of_the_manuals() {
-        // Owner's manual: 1 ms to 30 s, half a second at 5. Service manual: about a second at
-        // 6 for each stage, more than 20 s for a release at 10.
+        // Owner's manual: 1 ms to 30 s. Service manual: more than 20 s for a release at 10.
         let attack = |knob| envelope_seconds(knob) * (ATTACK_TO / (ATTACK_TO - PEAK)).ln();
-        assert!((0.0005..0.0012).contains(&attack(0.0)));
-        assert!((0.5..0.9).contains(&attack(6.0)), "{}", attack(6.0));
+        assert!(attack(0.0) < 0.001);
+        assert!((25.0..40.0).contains(&attack(10.0)), "{}", attack(10.0));
         assert!(envelope_seconds(10.0) > 20.0);
         // Owner's manual: 0.04 to 20 Hz. The maker's sheet for a brass: 92 of 120 is "about 5
         // cycles a second".
