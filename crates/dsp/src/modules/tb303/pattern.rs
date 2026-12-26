@@ -82,7 +82,7 @@ impl Pattern {
 
     /// How long this step is: with swing the first of a pair is longer.
     fn length(&self) -> f64 {
-        if self.now % 2 == 0 {
+        if self.now.is_multiple_of(2) {
             1.0 + self.swing
         } else {
             1.0 - self.swing

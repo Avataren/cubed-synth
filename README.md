@@ -232,6 +232,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `shaper` | clipping, folding and an octave rectifier for one voice, oversampled |
 | `ring_mod` | one sound times another |
 | `stages` | an envelope with up to eight corners that may loop, or a row of steps |
+| `acid` | the one voice of a TB-303: a saw or its hollow square, a ladder of diodes solved as a whole, an envelope that only falls, accents that pile up in a capacitor, slides, and a pattern of sixteen steps while a key is held |
 | `performance` | what a player adds: a vibrato that waits and is never quite even, a value of the note's own, the key, slow drift |
 | `combine` | arithmetic for signals: two made one, curves, thresholds, steps on a scale, sample and hold, slew |
 
@@ -1430,6 +1431,25 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 <!-- prophet5 -->
 
 <!-- tb303 -->
+#### TB-303
+
+The instrument stores no sounds, only patterns, and has no way to send them. So a voice here is its panel, the knobs from 0 to 10, and a pattern as a line of text:
+
+```json
+{"wave": "square", "cutoff": 3, "resonance": 8, "env_mod": 6, "decay": 4, "accent": 7, "tempo": 128, "pattern": "0 0! 12~ - = 3!~"}
+```
+
+A step is a note in semitones from the key that is held, `!` an accent, `~` a slide into the next, `=` a tie, `-` a rest. Without a pattern the keys play it, one at a time: a key struck at velocity 110 or
+harder is an accent (`accent_from`; softer ones are all alike, as the instrument knows an accent or none), and a key pressed before the last is let go is reached by a slide of 60 ms, whatever the interval, with no new start of the envelopes.
+An accent is louder, its envelope is short, and it charges a capacitor that opens the filter: the second and third in a row open it further, and the plain note after them is still bright.
+For that a part of the MIDI player keeps the one voice from note to note where the patch has an `acid` node.
+
+There are 32 sounds of our own: by keys, with a pedal, an amplifier or an echo behind them, and twelve patterns. The brightness controller (74) turns the cutoff an octave each way, 71 the resonance, the wheel the envelope's depth, breath the drive.
+`midi::voice_bank` reads patterns for a close copy of the instrument (Behringer's TD-3), as system exclusive messages and as `.seq` files, with the knobs in the middle.
+
+The parts are those of Roland's service notes of 1982. The filter was held against a simulation of its circuit, transistor by transistor (the partials of a saw within 50 dB of the loudest are 0.1 to 0.8 dB apart in the root mean square, 2.3 at worst, near the resonance), and the square and
+the accents' voltages against the same. What is a choice: the resonance stops just short of singing (beyond 1 it sings), and the instrument's delay of 4 ms before each note is left out.
+A voice costs 51 million instructions for a second of sound, five times an `fm6`, nearly all of it in the filter, which runs at twice the rate; a whole sound costs about what General MIDI's synth leads do.
 
 <!-- tr808 -->
 

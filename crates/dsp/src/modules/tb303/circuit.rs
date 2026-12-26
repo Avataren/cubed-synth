@@ -124,7 +124,7 @@ impl Circuit {
 
     /// `seconds` further.
     pub fn step(&mut self, k: &Knobs, seconds: f32) -> Says {
-        const TENTH: f32 = 3.321_928; // log2(10): the decays are times to a tenth
+        const TENTH: f32 = std::f32::consts::LOG2_10; // the decays are times to a tenth
         const E: f32 = std::f32::consts::LOG2_E;
         let decay = if self.accented {
             k.accent_decay

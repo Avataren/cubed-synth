@@ -53,7 +53,8 @@ fn play(panel: serde_json::Value, keys: &[(f32, f32, u8, u8)], steps: usize) -> 
         out.extend(left);
         assert!(synth.voices() <= 1, "two voices of an instrument with one");
     }
-    out.chunks_exact(STEP).map(<[f32]>::to_vec).collect()
+    let steps = out.as_chunks::<STEP>().0;
+    steps.iter().map(|step| step.to_vec()).collect()
 }
 
 fn db(x: &[f32]) -> f32 {

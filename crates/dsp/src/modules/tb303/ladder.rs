@@ -24,7 +24,7 @@
 //!
 //! The figures are from Roland's service notes for the TB-303 (1982), where not otherwise said.
 
-use cubed_simd::{f32x4, fast};
+use cubed_simd::{f32x4, fast, num::SimdFloat};
 
 use super::super::kit::{flush, sin_cycle, tanh};
 
@@ -52,13 +52,8 @@ const COUPLED: [f32; 3] = [20.0, 10.0, 82.0];
 #[inline(always)]
 fn bend(x: f32x4) -> f32x4 {
     let one = |v: f32| f32x4::splat(v);
-    let mut size = [0.0f32; 4];
-    let mut held = [0.0f32; 4];
-    for (k, x) in x.to_array().into_iter().enumerate() {
-        size[k] = fast::max(x.abs(), 1e-6);
-        held[k] = fast::min(size[k], 4.97);
-    }
-    let (size, held) = (f32x4::from_array(size), f32x4::from_array(held));
+    let size = x.simd_max(-x).simd_max(one(1e-6));
+    let held = size.simd_min(one(4.97));
     let x2 = held * held;
     let num = one(135_135.0) + x2 * (one(17_325.0) + x2 * (one(378.0) + x2));
     let den = one(135_135.0) + x2 * (one(62_370.0) + x2 * (one(3_150.0) + x2 * one(28.0)));
@@ -125,26 +120,36 @@ impl Ladder {
         .to_array();
         let out = bend(f32x4::from_array([x[3], x[3] - h, 0.0, 0.0])).to_array();
         let l = self.drawn[0] + self.drawn[1] * out[1];
-        // From the top down, each stage as a line over the one below it.
-        let d4 = 1.0 / (1.0 + g * (r[3] + out[0]) + l);
-        let (a4, b4) = ((s[3] + l * h) * d4, g * r[3] * d4);
-        let d3 = 1.0 / (1.0 + g * (r[2] + r[3] * (1.0 - b4)));
-        let (a3, b3) = ((s[2] + g * r[3] * a4) * d3, g * r[2] * d3);
-        let d2 = 1.0 / (1.0 + g * (r[1] + r[2] * (1.0 - b3)));
-        let (a2, b2) = ((s[1] + g * r[2] * a3) * d2, g * r[1] * d2);
+        let (u1, u2, u3) = (g * r[1], g * r[2], g * r[3]);
+        let (e2, e3, e4) = (s[1], s[2], s[3] + l * h);
+        // Each stage hears the one below it and the one above, and the lowest the highest by the way
+        // back. Solved without a division for each stage, which would have to wait for the one before:
+        // the determinants of the upper one, two and three stages, and what each is with the lowest at
+        // nothing, times its determinant.
+        let (a2, a3) = (1.0 + u1 + u2, 1.0 + u2 + u3);
+        let q4 = 1.0 + u3 + g * out[0] + l;
+        let q3 = a3 * q4 - u3 * u3;
+        let q2 = a2 * q3 - u2 * u2 * q4;
+        let n3 = e3 * q4 + u3 * e4;
+        let n2 = e2 * q3 + u2 * n3;
+        let top = e4 * (a3 * a2 - u2 * u2) + u3 * (e3 * a2 + u2 * e2);
         // The way back closes over the lowest.
-        let (top, slope) = (a4 + b4 * (a3 + b3 * a2), b4 * b3 * b2);
         let turn = around * out[1];
-        let ground = input - turn * (top - h) + back;
-        let d1 = 1.0 / (1.0 + g1 * (r[0] * turn * slope + r[1] * (1.0 - b2)));
-        let x1 = (s[0] + g1 * (r[0] * ground + r[1] * a2)) * d1;
-        let x2 = a2 + b2 * x1;
-        let x3 = a3 + b3 * x2;
-        let x = [x1, x2, x3, a4 + b4 * x3];
+        let slope = u1 * u2 * u3;
+        let (from, up) = (g1 * r[0], g1 * r[1]);
+        let d = q2 * (1.0 + up) - up * u1 * q3 + from * turn * slope;
+        let input = input + turn * h + back;
+        let n1 = q2 * (s[0] + from * input) - from * turn * top + up * n2;
+        let one = f32x4::splat(1.0) / f32x4::from_array([d, q2, q3, q4]);
+        let [d, i2, i3, i4] = one.to_array();
+        let x1 = n1 * d;
+        let x2 = (n2 + u1 * q3 * x1) * i2;
+        let x3 = (n3 + u2 * q4 * x2) * i3;
+        let x = [x1, x2, x3, (e4 + u3 * x3) * i4];
         for k in 0..4 {
             self.s[k] = 2.0 * x[k] - s[k];
         }
-        (self.x, self.into) = (x, ground - turn * slope * x1);
+        (self.x, self.into) = (x, input - turn * x[3]);
         // The amplifier, and the capacitors after it one behind the other.
         let over = x[3] - h;
         let mut wave = tanh(over);

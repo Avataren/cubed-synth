@@ -66,12 +66,13 @@ impl Rig {
             inputs.insert(PortId::GlobalVelocity, &velocity);
             inputs.insert(PortId::CombinedGate, &gate);
             let mut blocks = [[0.0f32; BLOCK]; 4];
-            let mut outputs = Outputs::new();
-            for (block, port) in blocks.iter_mut().zip(Acid::SPEC.outputs) {
-                outputs.insert(port.port, block);
+            {
+                let mut outputs = Outputs::new();
+                for (block, port) in blocks.iter_mut().zip(Acid::SPEC.outputs) {
+                    outputs.insert(port.port, block);
+                }
+                self.node.render(&inputs, &mut outputs, BLOCK);
             }
-            self.node.render(&inputs, &mut outputs, BLOCK);
-            drop(outputs);
             for (out, block) in out.iter_mut().zip(&blocks[1..]) {
                 out.extend_from_slice(block);
             }
