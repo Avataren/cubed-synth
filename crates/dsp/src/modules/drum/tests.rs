@@ -227,6 +227,32 @@ fn a_kettle_has_a_note() {
     assert!(note > 0.85 * spectrum.band(20.0, 2_000.0));
 }
 
+/// The fifth over the note must neither be louder nor outlast it: it would be heard as the
+/// melody, and the drum as out of tune.
+#[test]
+fn a_kettle_keeps_its_note_to_the_end() {
+    let settings = format!("{BARE} body=1 pitch=104 decay=1.6 position=0.76 damping=0.3");
+    let x = Take {
+        settings: &settings,
+        seconds: 2.0,
+        ..TAKE
+    }
+    .left();
+    for (from, to) in [(0.05, 0.35), (0.6, 0.9), (1.0, 1.3), (1.5, 1.8)] {
+        let spectrum = Spectrum::of(cut(&x, from, to), RATE);
+        let level = |ratio: f32| {
+            let hz = 104.0 * ratio;
+            db(spectrum.band(hz - 5.0, hz + 5.0).sqrt())
+        };
+        let (note, fifth, octave) = (level(1.0), level(1.504), level(1.983));
+        assert!(note - fifth > 2.0, "at {from} s: {note}, its fifth {fifth}");
+        assert!(
+            note - octave > 8.0,
+            "at {from} s: {note}, its octave {octave}"
+        );
+    }
+}
+
 #[test]
 fn it_rings_as_long_as_it_says() {
     for decay in [0.3f32, 1.0, 3.0] {

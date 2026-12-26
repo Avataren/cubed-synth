@@ -70,18 +70,19 @@ const TABLE: [(usize, f64, bool, Head); MODES] = {
 
 /// The same of a kettledrum: `(m, n)`, the zero, the second half of a pair, its pitch by
 /// the note's, how loud it is and how long it rings by the note. The halves of a pair ring
-/// for different times: the note drops quickly at first and then hangs on.
+/// for different times: the note drops quickly at first and then hangs on. No other mode
+/// rings longer than the note's own, or the ear takes the fifth above it for the melody.
 const KETTLE: [(usize, f64, bool, f32, f32, f32); MODES] = [
     (1, 3.8317, false, 1.0, 1.0, 1.2),
     (1, 3.8317, true, 1.0, 1.0, 0.7),
-    (2, 5.1356, false, 1.504, 0.6, 1.5),
-    (2, 5.1356, true, 1.504, 0.6, 1.0),
-    (3, 6.3802, false, 1.983, 0.2, 1.7),
-    (3, 6.3802, true, 1.983, 0.2, 1.2),
+    (2, 5.1356, false, 1.504, 0.42, 1.0),
+    (2, 5.1356, true, 1.504, 0.42, 0.6),
+    (3, 6.3802, false, 1.983, 0.16, 0.9),
+    (3, 6.3802, true, 1.983, 0.16, 0.6),
     (4, 7.5883, false, 2.44, 0.2, 0.8),
     (4, 7.5883, true, 2.44, 0.2, 0.6),
-    (5, 8.7715, false, 2.894, 0.35, 0.7),
-    (6, 9.9361, false, 3.35, 0.3, 0.65),
+    (5, 8.7715, false, 2.894, 0.22, 0.6),
+    (6, 9.9361, false, 3.35, 0.24, 0.6),
     (7, 11.0864, false, 3.79, 0.27, 0.6),
     (8, 12.2251, false, 4.23, 0.27, 0.6),
     (0, 2.4048, false, 0.85, 0.7, 0.07),

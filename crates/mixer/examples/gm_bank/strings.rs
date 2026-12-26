@@ -167,7 +167,7 @@ fn strung(name: &str, settings: Value) -> (Patch, Node) {
 fn timpani(bank: &mut Bank) {
     let set = skin(
         "body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.45 position=0.76 decay=2.2
-        damping=0.3 bend=0.4 bend_time=0.08 hardness=0.68 slap=0.4 slap_color=700 slap_decay=0.7
+        damping=0.3 bend=0.2 bend_time=0.08 hardness=0.68 slap=0.4 slap_color=700 slap_decay=0.7
         click=0.08 click_color=1500 click_decay=0.05 wires=0 drive=0 variation=0.15
         play=Damped damp_time=1.6 vel_tone=1",
     );

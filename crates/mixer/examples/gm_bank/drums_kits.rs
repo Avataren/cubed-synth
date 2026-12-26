@@ -394,7 +394,7 @@ CONCERT_SNARE skins
 40 CONCERT_SNARE gain=0.78 name=Concert_Snare_2
 TIMPANI skins
   Skins body=Kettle keytrack=1 pitch=220 uneven=0.35 overtones=0.45 position=0.76 decay=2.2
-    damping=0.3 bend=0.4 bend_time=0.08 hardness=0.68 slap=0.4 slap_color=700 slap_decay=0.7
+    damping=0.3 bend=0.2 bend_time=0.08 hardness=0.68 slap=0.4 slap_color=700 slap_decay=0.7
     click=0.08 click_color=1500 click_decay=0.05 wires=0 drive=0 variation=0.15
     vel_tone=1
 41 TIMPANI gain=0.419 note=41 group=0 name=Timpani_F
