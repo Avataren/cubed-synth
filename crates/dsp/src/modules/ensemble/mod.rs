@@ -309,15 +309,20 @@ impl VoiceModule for Ensemble {
                         self.level = LEVEL * soft;
                         self.heavy = (440.0 / hz[i]).powf(0.25);
                         let fresh = self.rests;
+                        let mut late = 0;
                         if fresh {
                             self.wave
                                 .bodies
                                 .seat(hz[i], self.kind, self.size, self.depth);
                             self.middle = [1.0; 2];
-                            self.done = self.frame;
+                            // Somewhere in the next five milliseconds: a chord whose notes
+                            // were all drawn at once would cost one block what the next
+                            // could share, for as long as it is held.
+                            late = self.players.rng().next_u32() as usize % self.frame;
+                            self.done = self.frame - late;
                             self.rests = false;
                         }
-                        self.players.start(&self.manner, fresh);
+                        self.players.start(&self.manner, fresh, late as f32 * beat);
                     }
                     Edge::Off => self.players.release(&self.manner),
                 }

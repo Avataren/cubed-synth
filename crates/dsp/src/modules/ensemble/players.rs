@@ -164,7 +164,8 @@ impl Players {
 
     /// The conductor's hand comes down. A note tied to the last one (`fresh` is false) keeps
     /// its bows on the strings: the hands move, and the arms only lean in again.
-    pub fn start(&mut self, manner: &Manner, fresh: bool) {
+    /// `late` is how many seconds the first step comes after it, which nobody waits twice.
+    pub fn start(&mut self, manner: &Manner, fresh: bool, late: f32) {
         self.gate = true;
         self.age = 0.0;
         self.since = 0.0;
@@ -176,13 +177,13 @@ impl Players {
         let rng = &mut self.rng;
         let hop = if n.is_multiple_of(7) { 5 } else { 7 };
         let alone = (n == 1) as u32 as f32;
-        for k in 0..PLAYERS {
+        for k in 0..n.max(self.playing) {
             // Evenly over the spread, each a little off its place, so that no two notes beat
             // alike and none has a hole in the middle.
             let seat = ((k * hop) % n) as f32 + 0.5 + 0.7 * rng.bipolar();
             self.tune[k] = (1.0 - alone) * 1.7 * (2.0 * seat / n as f32 - 1.0);
             self.quick[k] = exp2(0.3 * rng.bipolar() * (1.0 - 0.7 * alone));
-            self.wait[k] = manner.stagger * rng.unit();
+            self.wait[k] = (manner.stagger * rng.unit() - late).max(0.0);
             self.miss[k] = SCOOP * (1.0 - 0.6 * alone) * (0.7 * rng.bipolar() - 0.3 * rng.unit());
             self.hand[k] = rng.unit() * (1.0 - alone);
             self.hand_rate[k] = 1.0 + 0.12 * rng.bipolar();
