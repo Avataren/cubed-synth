@@ -217,6 +217,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `fretted` | an electric guitar or a bass: a string that swings in two directions over frets or bare wood and hits them, a finger, a plectrum or a thumb, a palm, hammer-ons and slides, harmonics under a finger that rests firmly or lightly on the string, one or two magnetic pickups, a drive for each note alone (a chord keeps its notes), and an amplifier that feeds it back; a note can fall fast at first and slowly behind it, deeper the harder it is played |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
 | `drum` | a drum with skins, as physics: two heads with air between them or one over a kettle, struck by a stick, a beater or a brush; snare wires that the head throws off; slap and click |
+| `tr808` | the sixteen sounds of the Roland TR-808 as its circuits, in volts, ohms and farads: resonators that a pulse strikes, noise and six square waves through transistors that chop them; tone, decay, snappy and tuning as on the machine, the accent as the height of the pulse, and a bass drum that plays in tune |
 | `metal` | hi-hats, rides, crashes, a china, cowbells, triangles, jingles and small bells: hundreds of modes that each ring for themselves, struck from the bell to the edge |
 | `hand_drum` | a skin under a hand: conga, bongo, surdo, timbale, with the place, the hardness, the slap and the palm that stays on it |
 | `shaker` | many small blows on one hollow thing: beads in a gourd, a stick over a comb, hands that clap |
@@ -1432,6 +1433,19 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 <!-- tb303 -->
 
 <!-- tr808 -->
+
+**TR-808.** Roland's drum machine of 1980 has no recordings in it and no presets: a pulse strikes a few resonators or opens a few
+transistors, and that is each sound. So the node `tr808` works out the circuits, from the values in Roland's service notes: bass drum, snare,
+three toms, three congas, rim shot, claves, clap, maracas, cowbell, cymbal and two hats. `crates/dsp/src/modules/tr808/net.rs` turns a list of
+resistors, capacitors and amplifiers into a filter; the transistors and diodes between them are solved for each sample. The velocity is the accent, a trigger
+of 4 to 14 volts, and what it does to a sound follows from that: a tom starts up to 16 % higher, the maracas swell for longer. Beside recordings of one real
+machine half of the third-octave bands are within 1.2 dB and nine in ten within 4.5; a dozen values that no document gives were fitted to the same recordings. The metal runs at twice the rate.
+
+`midi::classic_bank("tr808")` has 32 sounds and three kits for the drum channel (`tr808/kit/0` and up): 0 is the machine with its knobs near the middle, 1 has long
+drums that are driven, 2 is a machine of the first year with parts of its own. The three hats cut each other. Each kit answers 39 keys between 35 and 82;
+where General MIDI asks for what the machine does not have (a splash, bongos, wood blocks) one of its circuits is tuned to stand in.
+"Boom Bass" and "Cowbell Keys" play melodies. Controllers 74 and 71 turn the tone and the decay of whatever a channel plays.
+The kit "Analog" of General MIDI (program 25) is another, older one, and stays what it was.
 
 <!-- tx81z -->
 

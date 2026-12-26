@@ -2,7 +2,7 @@
 
 use super::net::{step_at, uf, Net, Part};
 use super::parts::{exp, keep, ln, Noise, Spike, Trigger, DIODE, VT};
-use super::tee::{loss, slide, LEVEL_OHMS};
+use super::tee::{loss, slide, strike, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
 
@@ -189,7 +189,7 @@ impl Tom {
 
     pub fn hit(&mut self, volts: f32) {
         self.trigger.fire(volts, self.rate);
-        self.spike.kick(volts * self.share);
+        self.spike.kick(volts * self.share * strike(self.tune));
         self.held = self.held.max(volts - DIODE);
     }
 
@@ -198,9 +198,10 @@ impl Tom {
         self.trigger.next();
         let u = [self.spike.next()];
         let [open] = self.net.open(&u);
-        // A swing of the foot opens the diodes.
-        let ohms = self.series - self.net.ohms(0, 0);
-        let current = self.bend * diodes(open, ohms);
+        // A swing of the foot opens the diodes. The foot of a drum tuned higher swings less, by as
+        // much as its pitch is higher; the diodes are given what it would be untuned.
+        let (ohms, tune) = (self.series - self.net.ohms(0, 0), self.tune);
+        let current = self.bend * tune * diodes(open * tune, ohms * tune * tune);
         let ring = self.net.step(&u, &[current])[0];
         // The noise: a transistor that conducts as much as the envelope's capacitor gives its
         // base through 2.2 megohms, into 4.7 kilohms.

@@ -2,7 +2,7 @@
 
 use super::net::{uf, Net, Part};
 use super::parts::{Load, Spike, Swing, Trigger, DIODE};
-use super::tee::{fall, slide, Tee, TeeNet, LEVEL_OHMS};
+use super::tee::{fall, slide, strike, Tee, TeeNet, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
 
@@ -96,7 +96,7 @@ impl Rim {
 
     pub fn hit(&mut self, volts: f32) {
         self.trigger.fire(volts, self.rate);
-        let volts = (volts - DIODE).max(0.0);
+        let volts = (volts - DIODE).max(0.0) * strike(self.tune);
         self.spikes[0].kick(volts * (10.0 / 43.0));
         self.spikes[1].kick(volts * (10.0 / 57.0));
     }

@@ -26,6 +26,7 @@ pub struct Bass {
     /// machine's.
     tuned: f32,
     tune: f32,
+    strike: f32,
     ringing: bool,
 }
 
@@ -44,6 +45,7 @@ impl Bass {
             bend: 1.0,
             tuned: 1.0,
             tune: 1.0,
+            strike: 1.0,
             ringing: false,
         }
     }
@@ -52,6 +54,7 @@ impl Bass {
         self.bend = s.bend;
         slide(&mut self.net, self.tune, s.tune);
         (self.tune, self.tuned) = (s.tune, s.tune * s.tune);
+        self.strike = strike(s.tune);
         // The pitch by the foot: all that goes from it to the ground.
         let by = 1.0 / f64::from(s.tune * s.tune);
         let foot = f64::from(FOOT + SHORTED);
@@ -140,21 +143,23 @@ impl Bass {
         } else {
             self.second += kick * t / 0.033;
         }
-        let u = [u, kick];
+        let u = [u * self.strike, kick * self.strike];
         let [foot] = self.net.open(&u);
         // The short: as much of it as the transistor's base gets, a volt being enough.
         let on = ((collector - 0.65) * 2.0).max(0.0).min(1.0);
         let short = on * self.bend * self.tuned * (1.0 / FOOT - 1.0 / (FOOT + SHORTED));
         let ohms = -self.net.ohms(0, 0);
         let foot = foot / (1.0 + ohms * short);
+        // (Untuned, the foot would swing by as much more as the pitch is higher.)
+        let swing = foot * self.tune;
         // The leak (Werner, Abel and Smith, "A physically-informed, circuit-bendable, digital
         // model of the Roland TR-808 bass drum circuit", DAFx 2014, equation 8 and its fit).
         const SLOPE: f32 = 40e-6;
         const SHARP: f32 = 14.315;
         const KNEE: f32 = -0.556;
-        let x = -SHARP * (foot - KNEE);
+        let x = -SHARP * (swing - KNEE);
         let soft = if x > 12.0 { x } else { ln(1.0 + exp(x)) };
-        let leak = -self.bend * self.tuned * SLOPE / SHARP * soft * (SHORTED / (FOOT + SHORTED));
+        let leak = -self.bend * self.tune * SLOPE / SHARP * soft * (SHORTED / (FOOT + SHORTED));
         self.net.step(&u, &[foot * short + leak])[0]
     }
 
@@ -166,6 +171,18 @@ impl Bass {
         };
         self.ringing
     }
+}
+
+/// How hard the drum is to be struck at `tune` times its own pitch to be as loud: the
+/// measured answer of the circuit above to the machine's pulses, in half octaves. The pulse is
+/// short beside a cycle of the drum itself and long beside one three octaves up.
+fn strike(tune: f32) -> f32 {
+    const BY: [f32; 11] = [
+        2.0, 2.24, 2.59, 1.8, 1.0, 0.44, 0.196, 0.098, 0.066, 0.057, 0.029,
+    ];
+    let at = (2.0 * tune.log2() + 4.0).clamp(0.0, 9.999);
+    let (k, part) = (at as usize, at.fract());
+    BY[k] + (BY[k + 1] - BY[k]) * part
 }
 
 /// The bass drum's tone knob, 10 kilohms beside 10: open, 7 kHz go through, closed, 300 Hz.

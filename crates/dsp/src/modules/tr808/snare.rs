@@ -12,6 +12,9 @@ use Part::{Amp, Gain, C, R};
 pub struct Snare {
     rate: f32,
     tune: f32,
+    /// How hard the two drums are struck, so that a tuned snare is as loud. (The pulse is as
+    /// long as their cycles and heard itself: they need less of a hand than the toms.)
+    strike: f32,
     trigger: Trigger,
     low: TeeNet,
     high: TeeNet,
@@ -32,6 +35,7 @@ impl Snare {
         Snare {
             rate,
             tune: 1.0,
+            strike: 1.0,
             trigger: Trigger::default(),
             low: Net::default(),
             high: Net::default(),
@@ -71,6 +75,7 @@ impl Snare {
         slide(&mut self.low, self.tune, s.tune);
         slide(&mut self.high, self.tune, s.tune);
         self.tune = s.tune;
+        self.strike = 1.0 / s.tune.max(s.tune.sqrt());
         low.wire(&mut self.low, rate);
         high.wire(&mut self.high, rate);
         self.share = [(680.0 / 100_680.0), (220.0 / (r191 + 220.0)) as f32];
@@ -129,7 +134,8 @@ impl Snare {
             self.spike.kick(-self.trigger.volts);
         }
         let volts = if up { self.trigger.volts } else { 0.0 };
-        let edge = self.spike.next();
+        let edge = self.spike.next() * self.strike;
+        let volts = volts * self.strike;
         let low = self.low.step(&[volts * self.share[0] + edge], &[0.0])[0];
         let high = self.high.step(&[volts * self.share[1]], &[0.0])[0];
         let most = self.load.most(self.snap.open(&[]));

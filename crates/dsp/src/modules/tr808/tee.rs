@@ -63,6 +63,14 @@ impl Tee {
     }
 }
 
+/// How hard a bridged T that is tuned to `tune` times its own pitch is to be struck to ring as
+/// loud: the same pulse makes one an octave higher four times louder, which is right for the
+/// few semitones of a tuning knob and not for a tune on the keys.
+#[inline(always)]
+pub fn strike(tune: f32) -> f32 {
+    1.0 / (tune * tune)
+}
+
 /// Carries the ring of a bridged T over to another tuning, `from` and `to` times its own. Its
 /// first capacitor lies over the foot, where the swing goes with the root of the ohms, and
 /// the two together are the output. In a circuit a foot that is changed at once makes

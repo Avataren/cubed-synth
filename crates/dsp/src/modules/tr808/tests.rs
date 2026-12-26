@@ -298,7 +298,7 @@ fn a_knob_turns_what_it_is_said_to_turn() {
 fn it_plays_a_bass_line() {
     for note in [41.2f32, 55.0, 82.41, 110.0] {
         let x = Take {
-            settings: "keytrack=1 detune_oct=2 detune_semi=2 detune_cents=-15 decay=1",
+            settings: "keytrack=1 detune_oct=2 detune_semi=2 detune_cents=-20 decay=1",
             note,
             seconds: 2.5,
             ..TAKE
@@ -306,6 +306,41 @@ fn it_plays_a_bass_line() {
         .sound();
         let cents = 1_200.0 * (hz(&x, 1.0, 2.0) / note).log2();
         assert!(cents.abs() < 12.0, "{note} Hz is {cents} cents off");
+    }
+}
+
+/// The circuit's own answer to an unchanged pulse is 12 dB an octave.
+#[test]
+fn a_tuned_drum_is_as_loud_and_its_pitch_falls_as_far() {
+    for instrument in [0, 1, 2, 4, 6, 9] {
+        let of = |tune: f32| {
+            let settings = format!("tune={tune} decay=0.6");
+            let x = Take {
+                instrument,
+                settings: &settings,
+                ..TAKE
+            }
+            .sound();
+            // The second cycle beside the ninth.
+            let up: Vec<f32> = (1..x.len())
+                .filter(|i| x[i - 1] < 0.0 && x[*i] >= 0.0)
+                .map(|i| i as f32 - x[i] / (x[i] - x[i - 1]))
+                .collect();
+            (peak(&x), (up[9] - up[8]) / (up[2] - up[1]))
+        };
+        let (loud, fall) = of(0.0);
+        for tune in [-9.0, 7.0, 12.0] {
+            let (at, falls) = of(tune);
+            let db = 20.0 * (at / loud).log10();
+            let name = INSTRUMENTS[instrument];
+            assert!(db.abs() < 3.5, "{name} at {tune}: {db} dB");
+            if (2..8).contains(&instrument) {
+                assert!(
+                    (falls / fall - 1.0).abs() < 0.05,
+                    "{name} at {tune}: {falls}, {fall}"
+                );
+            }
+        }
     }
 }
 
@@ -366,7 +401,7 @@ fn a_net_is_the_circuit_it_was_wired_as() {
     // A bridged T rings at the frequency that is written beside it, also near the top.
     let mut tee: Net<2, 1, 1, 1> = Net::default();
     let (foot, bridge, c) = (1_000.0, 820e3, uf(0.0022));
-    let f = 1.0 / (std::f64::consts::TAU * c * (foot * bridge as f64).sqrt());
+    let f = 1.0 / (std::f64::consts::TAU * c * (foot * bridge).sqrt());
     let parts = [
         C(2, 3, c),
         C(3, 4, c),

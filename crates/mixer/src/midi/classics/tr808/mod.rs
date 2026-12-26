@@ -7,7 +7,7 @@ use super::{no_voices, reads_none, Classic};
 
 pub(super) const TR808: Classic = Classic {
     source: PresetSource::Tr808,
-    ready: false,
+    ready: true,
     tags: &["808", "roland", "analog", "drum machine"],
     patches: include_str!("patches.json"),
     sounds: include_str!("sounds.json"),
