@@ -12,7 +12,8 @@
 //!
 //! An envelope there is a list of its steps, a rate and a level each, the last of which goes to
 //! nothing. What the object leaves out is off, or a level that is on while the key is down. With
-//! a `tone` in it (the bytes again) the settings go over the tone's.
+//! a `tone` in it (the bytes again) the settings go over the tone's. The level follows the
+//! velocity as it does for every program, unless the object has a `vel_level`.
 
 mod table;
 mod tone;
@@ -67,6 +68,10 @@ fn program(voice: &Value) -> Result<Map<String, Value>, String> {
     entry.insert("set".into(), set.collect());
     entry.insert("gain".into(), json!(1.0 / INSIDE));
     entry.insert("polyphony".into(), json!(12));
+    if voice.get("vel_level").is_some() {
+        // The node does it, and not the player around it.
+        entry.insert("dynamics".into(), json!(0));
+    }
     Ok(entry)
 }
 
@@ -150,6 +155,9 @@ mod tests {
         ] {
             assert!(set.contains(&has), "{has}");
         }
+        assert!(!program.contains_key("dynamics"));
+        let own = super::program(&json!({"vel_level": 0.5})).unwrap();
+        assert_eq!(own["dynamics"], 0);
         for wrong in [
             json!({"l1_wave": []}),
             json!({"l1_wave": [[1]]}),

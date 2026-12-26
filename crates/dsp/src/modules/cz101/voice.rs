@@ -13,7 +13,8 @@ pub struct Controls {
     pub key: f32,
     pub second_cents: f32,
     pub mod_depth: f32,
-    pub depth: f32,
+    /// Octaves by which the waves are brighter than their envelopes have them.
+    pub bright: f32,
     pub time: f32,
     pub width: f32,
 }
@@ -47,16 +48,22 @@ impl Part {
 }
 
 /// Where the bend's pivot is and how often a resonance turns, for the wave envelope's number (0 to
-/// 1016 of 1024) and a `depth`, which is 1 for the instrument's own sound.
+/// 1016 of 1024) and how many `times` brighter it is to be, 1 for the instrument's own sound.
+///
+/// A resonance goes through the cosine once for every 64 of the depth and 8 more, but no further
+/// than the limit: 979 / 64 = 15.30 times on the A at 221 Hz, which is what recordings of a CZ-1
+/// have (one turn more, as MAME has it, is 1.2 dB off them). The 8 is inferred: the least that the
+/// instrument's program lets a resonance fall to is 56, which has to be about one whole turn. (In
+/// a recording it stops at 0.9, between 56 / 64 and 1, and at -60 dB.)
 ///
 /// The highest partials of a bent wave are as many as its long part is times its short one, so
-/// that is what the depth multiplies, as it does a resonance's turns: either way it moves the top
-/// of the spectrum as a filter's cutoff would, a wave of all levels as far. A cosine stays one.
-fn bent(wave: f32, depth: f32, limit: f32) -> (f32, f32) {
+/// that is what is multiplied, as are a resonance's turns: either way it moves the top of the
+/// spectrum as a filter's cutoff would, a wave of all levels as far. A cosine stays one.
+fn bent(wave: f32, times: f32, limit: f32) -> (f32, f32) {
     let within = wave.min(limit);
-    let long = within * depth;
+    let long = within * times;
     let deep = 1024.0 * long / (1024.0 - within + long).max(1.0);
-    let turns = ((wave + 8.0) * depth).min(limit) * (1.0 / 64.0);
+    let turns = ((wave + 8.0).min(limit) * times).min(limit) * (1.0 / 64.0);
     (1.0 - deep.min(limit) * (1.0 / 1024.0), turns.max(1.0))
 }
 
@@ -84,7 +91,8 @@ pub struct Voice {
     held: bool,
     /// The pitch of the note that is damped.
     last: (f32, f32),
-    /// These move a little with each span.
+    /// What the velocity does: times the level, and octaves of brightness. These move a little with
+    /// each span.
     touch: [f32; 2],
     ringing: f32,
     first_heard: f32,
@@ -109,6 +117,8 @@ const COUNT: Span = {
 /// Semitones the noise jumps by, and those the first line at full level moves the second.
 const NOISE: f32 = 32.0;
 const MOVED: f32 = 16.0;
+/// Octaves of brightness between the softest note and the hardest, at a full `vel_wave`.
+const TOUCH: f32 = 4.0;
 
 impl Voice {
     pub fn new(seed: u64) -> Voice {
@@ -131,7 +141,7 @@ impl Voice {
             next: None,
             held: false,
             last: (440.0, 62.0),
-            touch: [1.0; 2],
+            touch: [1.0, 0.0],
             ringing: 0.0,
             first_heard: 1.0,
             sides: [1.0; 2],
@@ -251,15 +261,20 @@ impl Voice {
         let glide = if fresh { 1.0 } else { self.glide };
         // At 1 a soft note is as much softer as General MIDI has it.
         let soft = kit::exp2(2.0 * self.vel_level * self.velocity.max(1e-3).log2());
-        let shallow = 1.0 - self.vel_wave * (1.0 - self.velocity);
+        let duller = TOUCH * self.vel_wave * (self.velocity - 1.0);
         self.touch[0] += (soft - self.touch[0]) * glide;
-        self.touch[1] += (shallow - self.touch[1]) * glide;
-        let depth = c.depth * self.touch[1];
+        self.touch[1] += (duller - self.touch[1]) * glide;
+        let brighter = c.bright + self.touch[1];
+        let times = if brighter == 0.0 {
+            1.0
+        } else {
+            kit::exp2(brighter)
+        };
 
         let n = self.span();
         let each = 1.0 / n as f32;
         let bend = self.vibrato.next(STEP as f32, self.grainy);
-        let first = self.part(0, &c, bend, depth, None);
+        let first = self.part(0, &c, bend, times, None);
         let two = self.panel_of(1).is_some();
         let second = if two {
             let moved = match self.pitch_mod {
@@ -267,7 +282,7 @@ impl Voice {
                 2 => MOVED * first[0],
                 _ => 0.0,
             };
-            self.part(1, &c, bend, depth, Some(moved * c.mod_depth))
+            self.part(1, &c, bend, times, Some(moved * c.mod_depth))
         } else {
             [0.0; SPAN]
         };
@@ -309,7 +324,7 @@ impl Voice {
     }
 
     /// A line's next span. The second line has what moves its pitch besides, in semitones.
-    fn part(&mut self, i: usize, c: &Controls, bend: f32, depth: f32, second: Option<f32>) -> Span {
+    fn part(&mut self, i: usize, c: &Controls, bend: f32, times: f32, second: Option<f32>) -> Span {
         let Some(panel) = self.panel_of(i) else {
             return [0.0; SPAN];
         };
@@ -351,7 +366,7 @@ impl Voice {
 
         // The chip bends no further than that a flank takes four of its samples.
         let limit = (1024.0 - hz * (4.0 * 2048.0 / CHIP)).max(0.0);
-        let (pivot, turns) = bent(wave, depth, limit);
+        let (pivot, turns) = bent(wave, times, limit);
         let from = [part.pivot, part.turns];
         let slope = [(pivot - from[0]) * each, (turns - from[1]) * each];
         (part.pivot, part.turns) = (pivot, turns);
@@ -382,7 +397,7 @@ mod tests {
     use super::bent;
 
     #[test]
-    fn the_depth_moves_every_wave_as_far() {
+    fn an_octave_brighter_is_as_far_for_every_wave() {
         let ratio = |pivot: f32| (1.0 - pivot) / pivot;
         for wave in [100.0, 500.0, 900.0, 950.0] {
             // As it is: the chip's own numbers.

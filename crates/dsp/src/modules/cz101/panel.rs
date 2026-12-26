@@ -12,7 +12,7 @@ pub const RING: usize = 4;
 pub const PITCH_MOD: usize = 5;
 pub const FIRST_SILENT: usize = 6;
 pub const MOD_DEPTH: usize = 7;
-pub const DEPTH: usize = 8;
+pub const BRIGHT: usize = 8;
 pub const TIME: usize = 9;
 pub const VEL_LEVEL: usize = 10;
 pub const VEL_WAVE: usize = 11;
@@ -117,7 +117,9 @@ const OWN: [ParamSpec; FIRST_LINE] = [
     ParamSpec::boolean("l1_silent", "First line only modulates", false),
     ParamSpec::float("mod_depth", "Modulation depth", 0.0, 2.0, 1.0)
         .modulated_by(PortId::ParamMod4),
-    ParamSpec::float("depth", "Wave depth", 0.0, 2.0, 1.0).modulated_by(PortId::ParamMod1),
+    ParamSpec::float("bright", "Brightness", -8.0, 8.0, 0.0)
+        .unit("oct")
+        .modulated_by(PortId::ParamMod1),
     ParamSpec::float("env_time", "Envelope time", 0.25, 4.0, 1.0)
         .log()
         .modulated_by(PortId::ParamMod3),

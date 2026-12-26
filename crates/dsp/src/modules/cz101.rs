@@ -44,7 +44,7 @@ pub struct PhaseDistortion {
     gate: Gate,
     second_cents: Lane,
     mod_depth: Lane,
-    depth: Lane,
+    bright: Lane,
     time: Lane,
     width: Lane,
     gain: Lane,
@@ -74,7 +74,7 @@ impl VoiceModule for PhaseDistortion {
             modulated(PortId::FrequencyMod, "Frequency mod"),
             modulated(PortId::DetuneMod, "Detune"),
             modulated(PortId::GainMod, "Gain"),
-            modulated(PortId::ParamMod1, "Wave depth"),
+            modulated(PortId::ParamMod1, "Brightness"),
             modulated(PortId::ParamMod2, "Second line cents"),
             modulated(PortId::ParamMod3, "Envelope time"),
             modulated(PortId::ParamMod4, "Modulation depth"),
@@ -97,7 +97,7 @@ impl VoiceModule for PhaseDistortion {
             gate: Gate::default(),
             second_cents: lane(SECOND_CENTS),
             mod_depth: lane(MOD_DEPTH),
-            depth: lane(DEPTH),
+            bright: lane(BRIGHT),
             time: lane(TIME),
             width: lane(WIDTH),
             gain: lane(GAIN),
@@ -118,7 +118,7 @@ impl VoiceModule for PhaseDistortion {
             PITCH_MOD => voice.pitch_mod = value as usize,
             FIRST_SILENT => voice.first_silent = on,
             MOD_DEPTH => self.mod_depth.set(value),
-            DEPTH => self.depth.set(value),
+            BRIGHT => self.bright.set(value),
             TIME => self.time.set(value),
             VEL_LEVEL => voice.vel_level = value,
             VEL_WAVE => voice.vel_wave = value,
@@ -160,7 +160,7 @@ impl VoiceModule for PhaseDistortion {
         let (left, right) = (&mut left[..frames], &mut right[..frames]);
         let second_cents = self.second_cents.fill(inputs, frames);
         let mod_depth = self.mod_depth.fill(inputs, frames);
-        let depth = self.depth.fill(inputs, frames);
+        let bright = self.bright.fill(inputs, frames);
         let time = self.time.fill(inputs, frames);
         let width = self.width.fill(inputs, frames);
         let gain = self.gain.fill(inputs, frames);
@@ -196,7 +196,7 @@ impl VoiceModule for PhaseDistortion {
                     key: key - steps::FIRST_KEY,
                     second_cents: second_cents[i],
                     mod_depth: mod_depth[i],
-                    depth: depth[i],
+                    bright: bright[i],
                     time: time[i],
                     width: width[i],
                 });
@@ -234,7 +234,7 @@ impl VoiceModule for PhaseDistortion {
         for lane in [
             &mut self.second_cents,
             &mut self.mod_depth,
-            &mut self.depth,
+            &mut self.bright,
             &mut self.time,
             &mut self.width,
             &mut self.gain,

@@ -19,6 +19,12 @@
 //! silent), the two key follows (the panel's number and the depth it stands for), and three
 //! envelopes of a last step and eight times a rate and a level. The top bit of a rate says that
 //! the level falls, which the levels say too; that of a level that it is held.
+//!
+//! A CZ-1 feels how hard a key is struck, and keeps in the upper half of an envelope's last step
+//! how much that does to it, 0 to 15. The numbers for the level and the wave become the settings
+//! `vel_level` and `vel_wave` of the node, a fifteenth each: what the instrument makes of them is
+//! not known. Those for the pitch, and how loud each line is as a whole (the upper half of the
+//! level's key follow), are left out.
 
 use serde_json::{json, Map, Value};
 
@@ -65,12 +71,32 @@ pub fn read(file: &[u8]) -> Result<Vec<Voice>, String> {
             name
         };
         settings(&bytes[..TONE])?;
-        voices.push(Voice {
-            name,
-            voice: hexadecimal(&bytes[..TONE]),
-        });
+        let tone = hexadecimal(&bytes[..TONE]);
+        let voice = match touch(&bytes) {
+            Some([level, wave]) => json!({"tone": tone, "vel_level": level, "vel_wave": wave}),
+            None => tone,
+        };
+        voices.push(Voice { name, voice });
     }
     Ok(voices)
+}
+
+/// How much the velocity does to the level and to the wave of a CZ-1's tone, 0 to 1, the mean of
+/// the lines that play. None for another instrument's, and for one in which it does nothing: a
+/// CZ-101's tone that somebody turned into a CZ-1's looks so.
+fn touch(tone: &[u8]) -> Option<[f64; 2]> {
+    let lines = tone.get(14..TONE + NAME)?.as_chunks::<57>().0;
+    let played = match tone[0] & 3 {
+        1 => &lines[1..2],
+        3 => &lines[..2],
+        _ => &lines[..1],
+    };
+    let mean = |at: usize| {
+        let sum: u32 = played.iter().map(|line| (line[at] >> 4) as u32).sum();
+        (sum as f64 / (15 * played.len()) as f64 * 100.0).round() / 100.0
+    };
+    let touch = [mean(6), mean(23)];
+    touch.iter().any(|t| *t > 0.0).then_some(touch)
 }
 
 fn name(letters: &[u8]) -> String {
@@ -133,8 +159,8 @@ pub fn settings(tone: &[u8]) -> Result<Map<String, Value>, String> {
         };
         put("second", json!(second));
         put("window", json!(((waves >> 6) & 7).min(5)));
-        put("level_key", json!(bytes[2].min(9)));
-        put("wave_key", json!(bytes[4].min(9)));
+        put("level_key", json!((bytes[2] & 15).min(9)));
+        put("wave_key", json!((bytes[4] & 15).min(9)));
         for (which, envelope) in ["level", "wave", "pitch"]
             .iter()
             .zip(bytes[6..].as_chunks::<17>().0)
@@ -155,7 +181,6 @@ pub fn settings(tone: &[u8]) -> Result<Map<String, Value>, String> {
                 put(&format!("r{}", i + 1), json!(rate));
                 put(&format!("l{}", i + 1), json!(level.min(99)));
             }
-            // (A CZ-1 keeps what the velocity does in the upper half.)
             put("end", json!((envelope[0] & 7) + 1));
             put("sustain", json!(held));
         }
@@ -257,6 +282,25 @@ mod tests {
         let names: Vec<&str> = voices.iter().map(|v| v.name.as_str()).collect();
         assert_eq!(names, ["Tone 1", "Tone 2", "GLASS WIRE"]);
         assert!(voices.iter().all(|v| v.voice == hexadecimal(&tone)));
+    }
+
+    #[test]
+    fn a_cz_1_says_what_the_velocity_does() {
+        let mut long = made();
+        long.extend(b"TOUCH           ");
+        // Line 1: the level 9 of 15, the wave 15, and the line itself softer; line 2 the wave 6.
+        for (at, upper) in [(20, 9), (37, 15), (54, 3), (16, 5), (94, 6)] {
+            long[at] |= upper << 4;
+        }
+        let voices = read(&message(&long, &[0x21, 0])).unwrap();
+        let voice = &voices[0].voice;
+        assert_eq!(voice["tone"], hexadecimal(&long[..TONE]));
+        assert_eq!([&voice["vel_level"], &voice["vel_wave"]], [0.3, 0.7]);
+        // The rest is as without.
+        assert_eq!(settings(&long[..TONE]), settings(&made()));
+        // A CZ-101 has nothing there to be read.
+        let short = read(&message(&long[..TONE], &[0x20, 0x60])).unwrap();
+        assert!(short[0].voice.is_string());
     }
 
     #[test]
