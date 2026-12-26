@@ -1,10 +1,10 @@
 //! What is blown over an edge, programs 72 to 79: piccolo, flute, recorder, pan pipes, a
 //! bottle, a shakuhachi, somebody who whistles and an ocarina.
 //!
-//! All but the whistle are the `flute` node, a jet of air on a pipe, and differ in what a
-//! maker and a player decide: whether the pipe is stopped at the far end, how far the lips are
-//! from the edge and how thin they make the jet, from what pitch on the holes let the sound
-//! out, and how much air goes before the tone.
+//! All but the recorder and the whistle are the `flute` node, a jet of air on a pipe, and
+//! differ in what a maker and a player decide: whether the pipe is stopped at the far end, how
+//! far the lips are from the edge and how thin they make the jet, from what pitch on the holes
+//! let the sound out, and how much air goes before the tone.
 //!
 //! The numbers were found by laying what the node makes beside notes of a Roland SC-55 and
 //! recordings of the instruments over their compass, from the first breath on.
@@ -49,18 +49,6 @@ pub fn add(bank: &mut Bank) {
             "settle": 0.04, "scoop": -5, "waver": 0.25, "vibrato": 0.3, "vibrato_delay": 0.35,
             "release": 0.25}),
     );
-    // A windway makes the jet, and always the same one: it speaks at once, with a chirp, and
-    // has hardly any vibrato. Its high notes are thinner than its low ones.
-    program(
-        74,
-        (0.830, 0.78),
-        json!({"lowest": 60, "breath": 0.7, "velocity": 0.5, "gap": 0.87, "focus": 0.8,
-            "aim": 0.079, "purer": 0.24, "holes": 270, "ring": 0.77, "lows": 0.89,
-            "brightness": 0.92, "air": 0.2, "hiss": 3450, "chiff": 0.48, "chiff_time": 0.029,
-            "attack": 0.023, "tongue": 0.3, "accent": 0.095, "settle": 0.062, "scoop": 27,
-            "waver": 0.2, "vibrato": 0.1, "vibrato_delay": 0.5, "release": 0.02,
-            "key_level": -1.3}),
-    );
     // Stopped at the end: odd partials. (Its air stays under the tone: more of it is a hiss
     // that a melody does not get rid of.)
     program(
@@ -104,6 +92,7 @@ pub fn add(bank: &mut Bank) {
             "chiff_time": 0.024, "attack": 0.01, "tongue": 0.5, "accent": 0.31, "settle": 0.041,
             "scoop": 14, "waver": 0.25, "vibrato": 0.12, "vibrato_delay": 0.35, "release": 0.04}),
     );
+    recorder(bank);
     let whistle = bank.patch(whistle());
     bank.program(
         json!({"program": 78, "patch": whistle, "gain": 0.3925, "dynamics": 1.0, "polyphony": 8,
@@ -127,21 +116,89 @@ fn blown() -> Patch {
     p
 }
 
-/// How far the whistler's vibrato goes, in semitones at full depth.
-const VIBRATO_PITCH: f32 = 0.35;
+/// The recorder stays the jet of `blown_bowed`: a windway leaves a player little to decide, and
+/// the `flute` node came no nearer to it in songs. It is tongued, with a chirp and hardly any
+/// vibrato, and an equalizer takes the edge off its middle.
+fn recorder(bank: &mut Bank) {
+    let pipe = bank.patch(pipe());
+    bank.program(
+        json!({"program": 74, "patch": pipe, "gain": 0.3353, "dynamics": 0.6, "polyphony": 8,
+        "reverb": 1.2, "vibrato": {"wheel": 0}, "set": [
+            ["Jet", "position", 0.055],
+            ["Jet", "attack", 0.035],
+            ["Jet", "release", 0.02],
+            ["Jet", "noise", 0.05],
+            ["Jet", "body", 0.02],
+            ["Jet", "size", 1.2],
+            ["Jet", "pressure", 1.0],
+            ["Jet", "brightness", 0.86],
+            ["Jet", "bite", 0.3],
+            ["Jet", "gain", 0.5317],
+            ["Puff", "gain", 0.0],
+            ["Puff", "time2", 0.05],
+            ["Puff", "time_scale", 0.3985],
+            ["Player", "depth", 0.12],
+            ["Player", "delay", 0.5],
+            ["Player", "key_amount", 0.18],
+            ["Equalizer", "low_freq", 350.0],
+            ["Equalizer", "low_gain", 2.0],
+            ["Equalizer", "mid1_freq", 2200.0],
+            ["Equalizer", "mid1_gain", -5.5],
+            ["Equalizer", "mid1_q", 0.85],
+            ["Equalizer", "high_freq", 6000.0],
+            ["Equalizer", "high_gain", 5.5],
+        ]}),
+    );
+}
 
-/// A vibrato that comes in late, and that the wheel widens.
-fn player(p: &mut Patch) -> Node {
+/// How the player's vibrato is shared out: semitones and pressure at full depth.
+const VIBRATO_PITCH: f32 = 0.35;
+const VIBRATO_PRESSURE: f32 = 0.3;
+
+/// Who blows: a vibrato that comes in late, on the pitch and (as the caller wires it) the
+/// breath. The wheel widens it.
+fn player(p: &mut Patch, settings: Value) -> Node {
     let player = p.add(
         "performance",
         "Player",
-        json!({"rate": 5.6, "depth": 0.28, "delay": 0.12, "fade": 0.35, "human": 0.3,
-            "key_centre": 72, "key_amount": 0.0}),
+        json!({"key_centre": 72, "key_amount": 0.0}),
     );
+    p.set(&player, settings);
     let pitch = p.pitch();
     p.wire(&player, &pitch, DetuneMod, By::Add, VIBRATO_PITCH);
     p.knob(knob::WHEEL, &player, ParamMod1, By::Add, 1.0);
     player
+}
+
+/// An air jet over an edge. Its noise goes through the bore and has the note's pitch;
+/// `Puff` is the burst of it when the tongue lets go.
+fn pipe() -> Patch {
+    let mut p = Patch::new("pipe");
+    let player = player(
+        &mut p,
+        json!({"rate": 5.2, "depth": 0.3, "delay": 0.35, "fade": 0.6, "human": 0.4}),
+    );
+    let jet = p.add(
+        "blown_bowed",
+        "Jet",
+        json!({"model": "Flute", "gain": 1.0, "release": 0.25, "vel_pressure": 0.8}),
+    );
+    p.wire(&player, &jet, ParamMod1, By::Add, VIBRATO_PRESSURE);
+    // The second partial is strong in the low notes and gone in the high ones.
+    p.connect((&player, AudioOutput2), (&jet, ParamMod4), By::Add, 0.2, 0);
+    let puff = p.add(
+        "stages",
+        "Puff",
+        json!({"count": 2, "sustain": 0, "level1": 1.0, "time1": 0.004, "level2": 0.0,
+            "time2": 0.1, "velocity": 0.6, "gain": 0.3}),
+    );
+    p.wire(&puff, &jet, ParamMod3, By::Add, 1.0);
+    p.knob(knob::BRIGHTNESS, &jet, ParamMod2, By::Times, 2.0);
+    p.knob(knob::BREATH, &jet, ParamMod1, By::Add, 0.25);
+    p.out_mono(&jet, 1.0);
+    // The hiss at the lips is not what is heard some steps away.
+    p.add("equalizer", "", json!({"high_cut": 7500.0}));
+    p
 }
 
 /// Air in a cavity with one small hole, which has one resonance and no others: a mouth
@@ -150,7 +207,10 @@ fn player(p: &mut Patch) -> Node {
 /// the note and, darker than the tone, at the lips.
 fn whistle() -> Patch {
     let mut p = Patch::new("whistle");
-    let player = player(&mut p);
+    let player = player(
+        &mut p,
+        json!({"rate": 5.6, "depth": 0.28, "delay": 0.12, "fade": 0.35, "human": 0.3}),
+    );
     let velocity = p.velocity();
     let scoop = p.add(
         "stages",
