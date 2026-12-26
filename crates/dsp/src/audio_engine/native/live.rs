@@ -164,6 +164,8 @@ impl Shadow {
                 "delay" => Some(Field::F32(&mut s.delay)),
                 "fade" => Some(Field::F32(&mut s.fade)),
                 "phaseSpread" => Some(Field::F32(&mut s.phase_spread)),
+                "tempo_sync" => Some(Field::Bool(&mut s.tempo_sync)),
+                "division" => Some(Field::Usize(&mut s.division)),
                 _ => None,
             },
             Shadow::Filter(s) => match key {

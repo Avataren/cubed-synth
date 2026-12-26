@@ -258,6 +258,17 @@ impl Patch {
         for map in maps.filter_map(|s| s.state_map) {
             if let Some(states) = synth.get_mut(map).and_then(Value::as_object_mut) {
                 states.retain(|id, _| kinds.contains_key(id));
+                // (These write down all they have; of the song's tempo only what they do with it.)
+                for (id, state) in states.iter_mut() {
+                    let spec = catalog::node_spec(&kinds[id]).expect("a type of the catalogue");
+                    let state = state.as_object_mut().expect("a state");
+                    for key in ["tempo_sync", "division"] {
+                        let absent = spec.param(key).map(|p| p.default_value());
+                        if state.get(key) == absent.as_ref() {
+                            state.remove(key);
+                        }
+                    }
+                }
                 if states.is_empty() {
                     synth.remove(map);
                 }

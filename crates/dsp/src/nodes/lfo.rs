@@ -9,11 +9,16 @@ use rustc_hash::FxHashMap;
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use self::in_time::InTime;
 use super::analog_oscillator::wrap01;
 use crate::graph::ModulationProcessor;
 use crate::nodes::gate_mixer::read_gate;
-use crate::traits::{AudioNode, PortId};
+use crate::traits::{AudioNode, Note, PortId};
 use serde::{Deserialize, Serialize};
+
+mod in_time;
+#[cfg(test)]
+mod in_time_tests;
 
 // --- Enums, LfoTables, Constants remain the same ---
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -227,6 +232,8 @@ pub struct Lfo {
     depth: f32,
     // NEW state: Tracks if the initial run from 0.0 up to loop_end has completed
     has_reached_loop_end_once: bool,
+    /// Where it is while it keeps time with the song.
+    time: InTime,
 
     // === Scratch Buffers ===
     gate_buffer: Vec<f32>,
@@ -274,6 +281,7 @@ impl Lfo {
             since_gate: u32::MAX,
             depth: 1.0,
             has_reached_loop_end_once: false, // Start before the loop point is hit
+            time: InTime::new(),
             // Initialize scratch buffers
             gate_buffer: vec![0.0; initial_capacity],
             scratch_freq_add: vec![0.0; initial_capacity],
@@ -448,6 +456,7 @@ impl Lfo {
         self.lost = 0.0;
         self.direction = 1.0; // Always start going forwards
         self.has_reached_loop_end_once = false; // Reset the loop detection flag
+        self.time.start(self.cycle);
         self.is_running = match self.retrigger_mode {
             LfoRetriggerMode::FreeRunning => true, // Always running
             LfoRetriggerMode::Retrigger | LfoRetriggerMode::OneShot => should_run_now, // Run only if triggered now
@@ -463,6 +472,38 @@ impl Lfo {
 
         // NOTE: For OneShot, the held value is calculated *when it stops* inside internal_advance_phase.
         // This setup ensures `is_running` is correct initially.
+    }
+
+    /// The gate opens.
+    #[inline(always)]
+    fn strike(&mut self) {
+        match self.retrigger_mode {
+            // Modes that reset on rising edge:
+            LfoRetriggerMode::Retrigger | LfoRetriggerMode::StartOnGate
+                if self.waveform == LfoWaveform::SmoothRandom =>
+            {
+                // It has no start to go back to: it goes on from where it is.
+                self.is_running = true;
+            }
+            LfoRetriggerMode::Retrigger
+            | LfoRetriggerMode::OneShot
+            | LfoRetriggerMode::StartOnGate => {
+                // Reset state: phase 0.0, clear loop flag, set running=true
+                self.reset_state_for_mode(true);
+            }
+            LfoRetriggerMode::FreeRunning => {} // No action on gate
+        }
+    }
+
+    /// Whether it moves on at a sample.
+    #[inline(always)]
+    fn goes_on(&self, is_gate_high: bool) -> bool {
+        match self.retrigger_mode {
+            LfoRetriggerMode::FreeRunning => true, // Always advances if active
+            LfoRetriggerMode::Retrigger => is_gate_high, // Advances only when gate is high
+            LfoRetriggerMode::OneShot => self.is_running, // Advances only if the one-shot cycle hasn't completed
+            LfoRetriggerMode::StartOnGate => self.is_running, // Advances if it has been triggered at least once
+        }
     }
 
     #[inline(always)]
@@ -796,6 +837,9 @@ impl Lfo {
     /// Public method to advance phase for a buffer when inactive (FreeRunning only).
     /// NOTE: Approximation accuracy for the new "start at 0" logic is limited.
     pub fn advance_phase_for_buffer(&mut self, buffer_size: usize) {
+        if self.time.cycle.is_some() {
+            return self.rest_in_time();
+        }
         if self.retrigger_mode != LfoRetriggerMode::FreeRunning || !self.is_running {
             return;
         }
@@ -1031,6 +1075,12 @@ impl AudioNode for Lfo {
         let gain_before = self.last_gain.replace(self.base_gain);
         let gain_before = gain_before.unwrap_or(self.base_gain);
 
+        if let Some(cycle) = self.time.cycle {
+            self.run_in_time(cycle, out, gain_modulated, gain_before);
+            self.apply_onset(out, gate_was_high);
+            return;
+        }
+
         // --- 2) Nothing starts or stops in the block: just the waveform ---
         let runs_on = match self.retrigger_mode {
             LfoRetriggerMode::FreeRunning => true,
@@ -1054,32 +1104,11 @@ impl AudioNode for Lfo {
             let rising_edge = is_gate_high && self.last_gate <= 0.0;
 
             if rising_edge {
-                match self.retrigger_mode {
-                    // Modes that reset on rising edge:
-                    LfoRetriggerMode::Retrigger | LfoRetriggerMode::StartOnGate
-                        if self.waveform == LfoWaveform::SmoothRandom =>
-                    {
-                        // It has no start to go back to: it goes on from where it is.
-                        self.is_running = true;
-                    }
-                    LfoRetriggerMode::Retrigger
-                    | LfoRetriggerMode::OneShot
-                    | LfoRetriggerMode::StartOnGate => {
-                        // Reset state: phase 0.0, clear loop flag, set running=true
-                        self.reset_state_for_mode(true);
-                    }
-                    LfoRetriggerMode::FreeRunning => {} // No action on gate
-                }
+                self.strike();
             }
 
             // --- Determine if LFO should run *this sample* ---
-            // This now depends more complexly on the mode and potentially the gate.
-            let should_advance_phase = match self.retrigger_mode {
-                LfoRetriggerMode::FreeRunning => true, // Always advances if active
-                LfoRetriggerMode::Retrigger => is_gate_high, // Advances only when gate is high
-                LfoRetriggerMode::OneShot => self.is_running, // Advances only if the one-shot cycle hasn't completed
-                LfoRetriggerMode::StartOnGate => self.is_running, // Advances if it has been triggered at least once
-            };
+            let should_advance_phase = self.goes_on(is_gate_high);
 
             // --- Update internal `is_running` state specifically for modes that can stop ---
             // Retrigger stops when gate goes low.
@@ -1150,6 +1179,10 @@ impl AudioNode for Lfo {
         true
     }
 
+    fn note(&mut self, note: &Note<'_>) {
+        self.time.hear(note.beat);
+    }
+
     fn reset(&mut self) {
         // Reset state based on mode, assume gate is low initially
         self.reset_state_for_mode(false); // Pass false, requires trigger if not FreeRunning
@@ -1157,6 +1190,7 @@ impl AudioNode for Lfo {
         self.since_gate = u32::MAX;
         self.depth = 1.0;
         self.last_gain = None;
+        self.rest_in_time();
     }
 
     fn runs_on(&self) -> bool {

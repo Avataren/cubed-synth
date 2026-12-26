@@ -229,7 +229,7 @@ impl Beat {
     pub fn to_words(&self) -> [f64; BEAT_WORDS] {
         let of = |s: &Stretch| [s.bpm, s.place, s.runs as u8 as f64];
         let [bpm, place, runs] = of(&self.now);
-        let (at, turn) = self.turn.map_or((0, self.now), |turn| turn);
+        let (at, turn) = self.turn.unwrap_or((0, self.now));
         let [then, there, goes] = of(&turn);
         [bpm, place, runs, at as f64, then, there, goes]
     }

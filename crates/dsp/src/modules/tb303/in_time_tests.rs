@@ -51,11 +51,12 @@ fn play(
         inputs.insert(PortId::GlobalVelocity, &velocity);
         inputs.insert(PortId::CombinedGate, &gate);
         let (mut left, mut up) = (vec![0.0; n], vec![0.0; n]);
-        let mut outputs = Outputs::new();
-        outputs.insert(PortId::AudioOutput0, &mut left);
-        outputs.insert(PortId::AudioOutput2, &mut up);
-        node.render(&inputs, &mut outputs, n);
-        drop(outputs);
+        {
+            let mut outputs = Outputs::new();
+            outputs.insert(PortId::AudioOutput0, &mut left);
+            outputs.insert(PortId::AudioOutput2, &mut up);
+            node.render(&inputs, &mut outputs, n);
+        }
         for (i, x) in up.iter().enumerate() {
             if was < 0.5 && *x >= 0.5 {
                 rises.push(at + i);

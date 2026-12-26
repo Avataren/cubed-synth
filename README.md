@@ -284,6 +284,7 @@ plain, dotted and as a triplet. Entries are only added at its end.
 |---|---|
 | `stages`, its row of steps | a step lasts a `division` (a sixteenth), in the place of `rate`. With `restart` the row begins with the key; without, it stands on the song's beat: the first step is where the song begins, and all voices are at the same one |
 | `acid`, its pattern | the song's tempo in the place of `tempo`, for steps of a sixteenth or a triplet: from the key on, or on the song's beat, the pattern as it would be had it begun with the song |
+| `lfo` | a cycle lasts a `division` (a bar), in the place of `frequency`, and what modulates the frequency does nothing. The start modes keep their meaning: one that begins with the key does so, one that keeps going stands on the song's beat, so that all voices and a seek agree. Off in a new one too: an LFO is as often a vibrato |
 
 A stored patch that says nothing of it sounds as it did; a node that `PatchDoc` or an editor adds starts with it on, where that is what one
 expects of it (the catalogue's `fresh`).

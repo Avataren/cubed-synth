@@ -17,6 +17,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::beat::{NOTE_VALUES, WHOLE};
 use crate::modules::{Module, EFFECT_MODULES, VOICE_MODULES};
 use crate::traits::PortId;
 
@@ -826,6 +827,8 @@ const LFO_PARAMS: &[ParamSpec] = &[
     ParamSpec::float("delay", "Delay", 0.0, 5.0, 0.0).unit("s"),
     ParamSpec::float("fade", "Fade in", 0.0, 5.0, 0.0).unit("s"),
     ParamSpec::float("phaseSpread", "Voice spread", 0.0, 1.0, 0.0),
+    ParamSpec::boolean("tempo_sync", "Sync to the tempo", false),
+    ParamSpec::enumeration("division", "A cycle is", NOTE_VALUES, WHOLE),
 ];
 
 /// [`FilterResponse`](crate::nodes::FilterResponse).

@@ -945,6 +945,7 @@ impl AudioEngine {
                 lfo.set_voice(voice.id, lfo_id.0.as_u128());
                 lfo.set_onset(state.delay, state.fade);
                 lfo.set_phase_spread(state.phase_spread);
+                lfo.set_division(state.note_value());
             }
         }
     }

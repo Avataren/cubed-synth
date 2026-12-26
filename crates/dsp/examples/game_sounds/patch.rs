@@ -335,6 +335,11 @@ fn is_absence(kind: &str, key: &str, value: &Value) -> bool {
     if let Some(spec) = modules::spec_of(kind) {
         return spec.param(key).is_some_and(|p| *value == p.default_value());
     }
+    if ["tempo_sync", "division"].contains(&key) {
+        let spec = catalog::node_spec(kind);
+        let param = spec.and_then(|spec| spec.param(key));
+        return param.is_some_and(|p| *value == p.default_value());
+    }
     let late = match kind {
         "envelope" => ["delay", "hold", "shape", "retrigger"].contains(&key),
         "lfo" => ["delay", "fade", "phaseSpread"].contains(&key),

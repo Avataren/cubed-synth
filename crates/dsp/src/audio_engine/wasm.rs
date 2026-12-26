@@ -408,6 +408,7 @@ impl AudioEngine {
     fn set_oversampling(&mut self, requested: usize) {
         let factor = oversample::factor_at(requested, self.sample_rate);
         self.oversampler = Oversampler::new(factor, self.block_size);
+        let voice_rate = self.sample_rate * factor as f32;
         if voice_rate != self.voice_rate {
             self.voice_rate = voice_rate;
             self.wavetable_banks = crate::nodes::basic_banks(voice_rate);
@@ -2963,6 +2964,7 @@ impl AudioEngine {
             self.with_nodes(&state.lfo_id, |lfo: &mut Lfo| {
                 lfo.set_onset(state.delay, state.fade);
                 lfo.set_phase_spread(state.phase_spread);
+                lfo.set_division(state.note_value());
             });
         }
 

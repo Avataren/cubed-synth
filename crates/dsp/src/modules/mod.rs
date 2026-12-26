@@ -73,7 +73,7 @@ mod singers;
 mod space;
 mod spectral_pad;
 mod stages;
-mod steps;
+pub(crate) mod steps;
 mod stereo_width;
 mod string;
 mod sympathetic;

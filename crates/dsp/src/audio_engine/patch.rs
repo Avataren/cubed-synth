@@ -251,6 +251,23 @@ pub struct LfoState {
     /// How far apart the voices' phases are, 0 to 1 of a cycle.
     #[serde(default, rename = "phaseSpread")]
     pub phase_spread: f32,
+    /// A cycle lasts a note value ([`NOTE_VALUES`](crate::beat::NOTE_VALUES)) of the song, in the
+    /// place of the frequency.
+    #[serde(default)]
+    pub tempo_sync: bool,
+    #[serde(default = "a_whole_note")]
+    pub division: usize,
+}
+
+fn a_whole_note() -> usize {
+    crate::beat::WHOLE
+}
+
+impl LfoState {
+    /// The note value of a cycle, if it has one.
+    pub fn note_value(&self) -> Option<usize> {
+        self.tempo_sync.then_some(self.division)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
