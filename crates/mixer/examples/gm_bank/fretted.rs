@@ -126,9 +126,9 @@ fn guitars(bank: &mut Bank) {
     // (A part of it goes past the amplifier into the desk, as is done for a tighter bottom.)
     let own = json!({
         "position": 0.067, "hardness": 0.49, "pickup": 0.05, "humbucker": 0.79, "tone": 3550,
-        "peak": 0.43, "scratch": 0.009, "decay": 9.3, "damping": 0.0, "release": 0.023,
-        "turn": 0.12, "near": 0.4, "angle": 0.59, "stiffness": 0.32, "velocity": 0.5,
-        "gain": 0.66, "drive": 0.59,
+        "peak": 0.43, "scratch": 0.009, "decay": 60.0, "damping": 0.05, "release": 0.023,
+        "turn": 0.12, "near": 0.4, "angle": 0.59, "stiffness": 0.32, "velocity": 0.35,
+        "gain": 0.66, "drive": 0.46,
     });
     let amp = json!({
         "character": "Lead", "drive": 0.21, "tight": 60, "bass": 8, "middle": -2.3,
@@ -156,23 +156,24 @@ fn guitars(bank: &mut Bank) {
     // Old wound strings under a palm that all but rests on them: the highs are gone at once, the
     // note itself stays.
     let muted = json!({
-        "position": 0.147, "hardness": 0.455, "pickup": 0.09, "humbucker": 0.38, "tone": 2350,
-        "peak": 0.41, "scratch": 0.065, "decay": 28.4, "damping": 0.55, "release": 0.168,
-        "turn": 0.0, "tension": 0.0, "near": 0.35, "angle": 0.2, "action": 0.79, "clatter": 0.48,
-        "prompt": 0.235, "stiffness": 0.195, "vel_hardness": 1.0, "velocity": 0.8,
+        "position": 0.148, "hardness": 0.462, "mute": 0.098, "pickup": 0.103,
+        "humbucker": 0.383, "tone": 2150, "peak": 0.47, "scratch": 0.069, "decay": 38.6,
+        "damping": 0.54, "release": 0.224, "turn": 0.0, "tension": 0.0, "near": 0.307,
+        "angle": 0.247, "action": 0.88, "clatter": 0.31, "prompt": 0.067, "stiffness": 0.041,
+        "vel_hardness": 0.6, "velocity": 0.8,
     });
-    on(28, &direct, 0.256, 0, muted);
-    on(29, &overdrive, 0.58, 1, json!({}));
-    on(30, &distortion, 0.95, 1, json!({}));
-    // A finger laid on a quarter of the open string: two octaves above it, and hardly anything
-    // else. Plucked at an eighth, so that the next one of its partials stays out.
+    on(28, &direct, 0.241, 0, muted);
+    on(29, &overdrive, 0.556, 1, json!({}));
+    on(30, &distortion, 0.995, 1, json!({}));
+    // A finger laid lightly on a quarter of the open string: two octaves above it, and behind
+    // that what the finger lets through of the string itself, for its first moments.
     let harmonics = json!({
-        "harmonic": 4, "detune_semi": 24, "position": 0.124, "hardness": 0.715, "pickup": 0.06,
-        "humbucker": 0.0, "tone": 2060, "peak": 0.3, "scratch": 0.0, "decay": 60.0,
-        "damping": 0.0, "release": 0.177, "turn": 0.0, "tension": 0.057, "near": 0.22,
-        "angle": 0.2, "action": 0.74, "clatter": 0.56, "stiffness": 0.32,
+        "harmonic": 4, "detune_semi": 24, "touch": 0.43, "position": 0.225, "hardness": 0.67,
+        "pickup": 0.1165, "humbucker": 0.1, "tone": 2320, "peak": 0.22, "scratch": 0.0,
+        "decay": 53.0, "damping": 0.028, "release": 0.124, "turn": 0.056, "tension": 0.078,
+        "near": 0.0, "angle": 0.277, "action": 1.0, "clatter": 0.415, "stiffness": 0.46,
     });
-    on(31, &direct, 0.586, 0, harmonics);
+    on(31, &direct, 0.653, 0, harmonics);
 
     // Variations of GS and GM2.
     let funk = json!({
@@ -234,28 +235,30 @@ fn basses(bank: &mut Bank) {
     // Two fingertips near the bridge, a coil that sings: a hard stroke falls deep in its first
     // moments, as the neck takes the swing into it.
     let fingers = json!({
-        "position": 0.061, "hardness": 0.33, "mute": 0.02, "pickup": 0.26, "humbucker": 0.3,
-        "tone": 1050, "peak": 0.8, "scratch": 0.011, "decay": 60.0, "damping": 0.44,
-        "release": 0.087, "turn": 0.42, "tension": 0.25, "near": 0.54, "angle": 0.2,
-        "action": 0.55, "clatter": 0.31, "prompt": 0.2, "stiffness": 0.35,
+        "position": 0.062, "hardness": 0.31, "vel_hardness": 0.4, "mute": 0.018,
+        "pickup": 0.256, "humbucker": 0.456, "tone": 1150, "peak": 0.645, "scratch": 0.07,
+        "decay": 60.0, "damping": 0.48, "release": 0.115, "turn": 0.308, "tension": 0.363,
+        "near": 0.475, "angle": 0.325, "action": 0.56, "clatter": 0.288, "prompt": 0.188,
+        "stiffness": 0.38,
     });
-    bank.program(bass_entry(33, &electric, 0.633, fingers));
+    bank.program(bass_entry(33, &electric, 0.659, fingers));
     let pick = json!({
         "position": 0.093, "hardness": 1.0, "vel_hardness": 1.0, "pickup": 0.13,
         "humbucker": 0.7, "tone": 780, "peak": 0.39, "scratch": 0.015, "decay": 60.0,
         "damping": 0.0, "release": 0.051, "turn": 0.0, "tension": 0.33, "near": 0.41,
         "angle": 0.2, "action": 0.65, "clatter": 0.49, "stiffness": 0.0,
     });
-    bank.program(bass_entry(34, &electric, 0.564, pick));
+    bank.program(bass_entry(34, &electric, 0.551, pick));
 
     // The fingerboard is so near that the string sings against it (the "mwah").
     let fretless = json!({
-        "board": "Bare wood", "position": 0.101, "hardness": 0.23, "pickup": 0.2,
-        "humbucker": 1.0, "tone": 640, "peak": 0.59, "scratch": 0.0, "decay": 45.0,
-        "damping": 0.0, "release": 0.02, "turn": 0.0, "tension": 0.127, "near": 0.16,
-        "angle": 0.2, "action": 0.6, "clatter": 0.26, "prompt": 0.15, "stiffness": 0.195,
+        "board": "Bare wood", "position": 0.1145, "hardness": 0.2, "vel_hardness": 0.3,
+        "mute": 0.007, "pickup": 0.23, "humbucker": 0.86, "tone": 700, "peak": 0.56,
+        "scratch": 0.0, "decay": 60.0, "damping": 0.275, "release": 0.022, "turn": 0.0,
+        "tension": 0.103, "near": 0.256, "angle": 0.253, "action": 0.66, "clatter": 0.23,
+        "prompt": 0.111, "stiffness": 0.28,
     });
-    let mut entry = bass_entry(35, &electric, 0.745, fretless);
+    let mut entry = bass_entry(35, &electric, 0.728, fretless);
     entry["vibrato"] = json!({"rate": 4.8, "depth": 7, "delay": 0.45});
     entry["chorus"] = json!(1.0);
     bank.program(entry);

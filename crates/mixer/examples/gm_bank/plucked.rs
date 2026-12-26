@@ -74,20 +74,22 @@ fn guitars(bank: &mut Bank) {
     // few tenths of a second, the swing along it rings on: a note stands out and then stays.
     let fingers = strung(
         "plucked_fingers",
-        json!({"body_type": "Guitar", "hardness": 0.39, "position": 0.24, "damping": 0.26,
-            "decay": 16.5, "decay_key": 0.95, "load": 0.115, "knock": 0.52, "body": 0.3,
-            "body_size": 0.79, "noise": 0.36, "angle": 0.15, "stiffness": 0.41, "release": 0.052,
-            "release_noise": 0.04, "tension": 0.0, "prompt": 0.17}),
+        json!({"body_type": "Guitar", "hardness": 0.38, "position": 0.249, "damping": 0.183,
+            "decay": 11.5, "decay_key": 0.9, "load": 0.095, "knock": 0.74, "body": 0.3,
+            "body_size": 1.0, "noise": 0.48, "angle": 0.15, "stiffness": 0.41, "release": 0.032,
+            "release_noise": 0.07, "tension": 0.047, "prompt": 0.13, "low_cut": 118.0,
+            "wound": 0.15, "vel_hardness": 0.31}),
     );
     let fingers = bank.patch(fingers.0);
     // A plectrum on steel, which pulls harder at the top: brighter, with a click, and a fall
     // that is deep at first.
     let pick = strung(
         "plucked_pick",
-        json!({"body_type": "Flat-top", "hardness": 0.85, "position": 0.225, "damping": 0.18,
-            "decay": 14.9, "decay_key": 0.0, "load": 0.106, "knock": 1.39, "body": 1.0,
-            "body_size": 0.82, "noise": 0.6, "angle": 0.26, "stiffness": 0.37, "release": 0.2,
-            "release_noise": 0.12, "tension": 0.157, "prompt": 0.66}),
+        json!({"body_type": "Flat-top", "hardness": 0.774, "position": 0.22, "damping": 0.203,
+            "decay": 12.1, "decay_key": 0.177, "load": 0.051, "knock": 1.19, "body": 0.99,
+            "body_size": 0.67, "noise": 0.48, "angle": 0.427, "stiffness": 0.6,
+            "release": 0.138, "release_noise": 0.26, "tension": 0.094, "prompt": 0.555,
+            "wound": 0.05, "vel_hardness": 0.38}),
     );
     let pick = bank.patch(pick.0);
     // What the variations are made of: the same, on tops that hold a note evenly.
@@ -110,8 +112,8 @@ fn guitars(bank: &mut Bank) {
         json!({"program": program, "patch": patch, "gain": gain, "polyphony": 8,
             "vibrato": {"wheel": 0.6}})
     };
-    bank.program(guitar(24, &fingers, 1.25));
-    bank.program(guitar(25, &pick, 1.74));
+    bank.program(guitar(24, &fingers, 1.32));
+    bank.program(guitar(25, &pick, 1.68));
     let other = |program: Value, gs: u8, gm2: u8, name: &str, set: Value| {
         with(
             program,
@@ -217,14 +219,16 @@ fn world(bank: &mut Bank) {
     let shamisen = bank.patch(p);
     bank.program(on(106, &shamisen, json!({"gain": 2.2})));
 
-    // Ivory picks near the bridge, long strings over a hollow plank that nobody damps.
+    // Ivory picks near the bridge, long strings over a hollow plank that nobody damps. The plank
+    // is too narrow to carry the lowest of them: those are heard by their overtones.
     let settings = json!({"body_type": "Plank", "hardness": 0.985, "position": 0.11,
         "damping": 0.385, "decay": 30.0, "decay_key": 0.83, "load": 0.11, "knock": 0.19,
         "body": 1.0, "body_size": 1.23, "noise": 0.063, "angle": 0.15, "stiffness": 0.105,
-        "release": 7.3, "release_noise": 0.03, "tension": 0.15, "width": 0.37, "prompt": 0.2});
+        "release": 7.3, "release_noise": 0.03, "tension": 0.15, "width": 0.37, "prompt": 0.2,
+        "low_cut": 250.0, "wound": 0.5});
     let (p, _) = strung("plucked_koto", settings);
     let koto = bank.patch(p);
-    bank.program(on(107, &koto, json!({"gain": 1.65})));
+    bank.program(on(107, &koto, json!({"gain": 1.765})));
 }
 
 /// Adds a patch as a variation: its bank in Roland's GS, or 64 and up where that has none.
@@ -347,13 +351,14 @@ fn drones(bank: &mut Bank) {
 /// to ring. A sampled one that is nearly a sine is no example for its attack: a tune on that
 /// sounds muffled. How a note falls is that of a real one, fast and then slowly.
 fn harp(bank: &mut Bank) {
-    let settings = json!({"body_type": "Harp", "hardness": 0.54, "position": 0.274,
-        "damping": 0.39, "decay": 21.3, "decay_key": 0.0, "load": 0.126, "knock": 0.75,
-        "body": 0.3, "body_size": 0.88, "noise": 0.19, "angle": 0.15, "stiffness": 0.39,
-        "release": 3.0, "release_noise": 0.06, "tension": 0.08, "width": 0.85, "prompt": 0.47});
+    let settings = json!({"body_type": "Harp", "hardness": 0.435, "position": 0.222,
+        "damping": 0.336, "decay": 13.0, "decay_key": 0.064, "load": 0.083, "knock": 0.8,
+        "body": 0.34, "body_size": 0.82, "noise": 0.325, "angle": 0.195, "stiffness": 0.32,
+        "release": 5.1, "release_noise": 0.073, "tension": 0.039, "width": 0.76, "prompt": 0.15,
+        "wound": 0.28, "quick": 0.26, "vel_hardness": 0.43});
     let patch = bank.patch(strung("plucked_gut", settings).0);
     bank.program(
-        json!({"program": 46, "patch": patch, "gain": 1.7, "polyphony": 16, "reverb": 1.2,
+        json!({"program": 46, "patch": patch, "gain": 1.74, "polyphony": 16, "reverb": 1.2,
         "chorus": 0.5}),
     );
 }

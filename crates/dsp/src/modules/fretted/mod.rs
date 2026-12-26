@@ -84,6 +84,7 @@ const CENTS: usize = 35;
 const GAIN: usize = 36;
 const PROMPT: usize = 37;
 const DRIVE: usize = 38;
+const TOUCH: usize = 39;
 
 pub struct Fretted {
     pitch: Pitch,
@@ -204,6 +205,7 @@ impl VoiceModule for Fretted {
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
             ParamSpec::float("prompt", "Falls at first", 0.0, 1.0, 0.0),
             ParamSpec::float("drive", "Drive of its own", 0.0, 1.0, 0.0),
+            ParamSpec::float("touch", "Finger on the node", 0.0, 1.0, 1.0),
         ],
     );
 
@@ -250,6 +252,7 @@ impl VoiceModule for Fretted {
             SPREAD => set.spread = value,
             PROMPT => set.prompt = value,
             DRIVE => set.drive = value,
+            TOUCH => set.touch = value,
             LOW => set.low = value,
             SEMI => {
                 self.semi = value;

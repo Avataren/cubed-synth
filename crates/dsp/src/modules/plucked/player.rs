@@ -49,6 +49,9 @@ pub struct Settings {
     pub knock: f32,
     pub variation: f32,
     pub prompt: f32,
+    pub low_cut: f32,
+    pub wound: f32,
+    pub quick: f32,
 }
 
 /// The controls over a block, a value per frame.
@@ -196,6 +199,9 @@ impl Core {
             edge: set.buzz > 0.0,
             variation: set.variation,
             prompt: set.prompt,
+            low_cut: set.low_cut,
+            wound: set.wound,
+            quick: set.quick,
             rate: self.rate,
         }
     }

@@ -226,7 +226,7 @@ impl Str {
         let more = (0.5 / (hold * hold).max(0.1)).max(1.0);
         self.trips = FINGER.1 * more.sqrt();
         self.finger = if self.harmonic > 1 {
-            (FINGER.0 * more).min(0.8)
+            (FINGER.0 * more).min(0.8) * set.touch
         } else {
             0.0
         };

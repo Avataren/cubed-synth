@@ -456,7 +456,7 @@ fn the_edge_never_gives_more_than_it_takes() {
     }
 }
 
-/// A string on a curved bridge: its highs last, and it stays in tune and as loud.
+/// Wood that gives way at every pitch: a deep fall at first, and the string goes on along the top.
 #[test]
 fn a_bridge_that_gives_way_takes_the_first_sound_and_leaves_the_second() {
     // The fall of a note in dB, in its first quarter of a second and in one much later.
@@ -485,6 +485,67 @@ fn a_bridge_that_gives_way_takes_the_first_sound_and_leaves_the_second() {
     }
 }
 
+/// A body too small for the lows gives less of them, in the string and in the knock, and leaves
+/// what is far above as it was.
+#[test]
+fn a_small_body_leaves_the_lows_out() {
+    let play = |low_cut: f32| {
+        let set = [(LOW_CUT, low_cut), (VARIATION, 0.0), (NOISE, 0.0)];
+        mono(&Rig::new(RATE, &set).note(45.0, 0.7, 1.0))
+    };
+    let (whole, small) = (play(0.0), play(250.0));
+    let partial = |x: &[f32], n: f32| at(&x[4_800..9_600], n * hz(45.0), RATE);
+    let less = |n: f32| db(partial(&small, n) / partial(&whole, n));
+    assert!(less(1.0) < less(8.0) - 10.0, "{} {}", less(1.0), less(8.0));
+    assert!(less(2.0) < less(8.0) - 4.0, "{} {}", less(2.0), less(8.0));
+    let above = less(8.0) - less(12.0);
+    assert!(above.abs() < 1.5, "{above}");
+    // The strokes stay about as loud.
+    assert!(db(heard(&small) / heard(&whole)).abs() < 4.0);
+}
+
+/// The winding takes the highs of the low strings, and what is above them stays as it was.
+#[test]
+fn wound_strings_lose_their_highs_and_plain_ones_do_not() {
+    let late = |wound: f32, key: f32| {
+        let set = [(WOUND, wound), (DAMPING, 0.2), (VARIATION, 0.0)];
+        let x = mono(&Rig::new(RATE, &set).note(key, 0.7, 1.0));
+        brightness(&x[12_000..36_000], RATE)
+    };
+    let (wound, plain) = (late(0.6, 40.0), late(0.0, 40.0));
+    assert!(wound < plain - 0.2, "{wound} {plain}");
+    assert!((late(0.6, 64.0) - late(0.0, 64.0)).abs() < 1e-3);
+}
+
+/// Highs that fall at first: a twentieth of a second after the stroke the high partials are
+/// further down than the first one, which stays the note it was.
+#[test]
+fn highs_that_fall_at_first_leave_the_note_as_it_was() {
+    let play = |quick: f32| {
+        let set = [
+            (QUICK, quick),
+            (DAMPING, 0.1),
+            (VARIATION, 0.0),
+            (NOISE, 0.0),
+        ];
+        mono(&Rig::new(RATE, &set).note(64.0, 0.7, 2.0))
+    };
+    let (even, quick) = (play(0.0), play(1.0));
+    // How much less there is of a partial. (Stiff strings have them sharp.)
+    let less = |from: usize, n: f32| {
+        let of = |x: &[f32]| {
+            let (x, near) = (&x[from..from + 12_000], n * hz(64.0));
+            at(x, near * (off(x, near, 60.0, RATE) / 1200.0).exp2(), RATE)
+        };
+        db(of(&even) / of(&quick))
+    };
+    let first = less(2_400, 1.0);
+    let highs = (6..12).map(|n| less(2_400, n as f32)).sum::<f32>() / 6.0;
+    assert!(first < 2.0 && highs > first + 2.0, "{first} {highs}");
+    assert!(less(60_000, 1.0) < 8.0);
+}
+
+/// A string on a curved bridge: its highs last, and it stays in tune and as loud.
 #[test]
 fn a_curved_bridge_makes_it_buzz() {
     let settings = [

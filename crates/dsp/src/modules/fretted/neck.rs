@@ -35,6 +35,9 @@ pub struct Settings {
     pub low: f32,
     pub prompt: f32,
     pub drive: f32,
+    /// How firmly the finger lies on the node of a harmonic: a light one leaves some of the open
+    /// string under it.
+    pub touch: f32,
 }
 
 /// How many semitones up the neck a note is: the lowest is an open string, those of the lowest
