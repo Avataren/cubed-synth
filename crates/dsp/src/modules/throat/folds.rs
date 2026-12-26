@@ -39,7 +39,7 @@ pub struct Air {
     /// The noise of the air in the slit, already scaled to the step, and its low-pass.
     pub breath: f32,
     pub soft: f32,
-    /// How sharp the edges are when they meet: the low-pass of the flow.
+    /// How sharp the edges are when they meet: the low-pass of the gap.
     pub keen: f32,
 }
 
@@ -96,7 +96,9 @@ pub struct Folds {
     loose: f32,
     area: [f32; VALVES],
     noise: [f32; 2],
-    flow: [f32; 2],
+    /// The gap between the folds and the sound from elsewhere, rounded.
+    gap: [f32; 2],
+    other: [f32; 2],
     rng: Rng,
 }
 
@@ -113,7 +115,8 @@ impl Folds {
             loose: 0.0,
             area: [0.0; VALVES],
             noise: [0.0; 2],
-            flow: [0.0; 2],
+            gap: [0.0; 2],
+            other: [0.0; 2],
             rng,
         }
     }
@@ -126,7 +129,8 @@ impl Folds {
         self.pace = [1.0; VALVES];
         self.mean = [0.0; VALVES];
         self.noise = [0.0; 2];
-        self.flow = [0.0; 2];
+        self.gap = [0.0; 2];
+        self.other = [0.0; 2];
     }
 
     /// The next note is on its way: folds that were still begin to swing at `hard`, 0 a
@@ -215,18 +219,29 @@ impl Folds {
             let shut = shut * shut;
             gap *= 1.0 - air.flutter * shut * shut;
         }
-        let drop = air.push - 2.0 * back;
-        let flow = 2.0 * drop * gap / (gap + (gap * gap + 4.0 * drop.abs()).sqrt() + 1e-9);
-        let [round, rounder] = &mut self.flow;
-        *round += air.keen * (flow + other - *round);
-        *rounder += air.keen * (*round - *rounder);
+        // Flesh is soft: the gap has no corners. (To round the flow instead would bring the
+        // answer to the wave in the tube too late, and folds that stand open would feed the
+        // tube with its own echo until it whistled by itself.)
+        for (rounds, to) in [(&mut self.gap, gap), (&mut self.other, other)] {
+            rounds[0] += air.keen * (to - rounds[0]);
+            rounds[1] += air.keen * (rounds[0] - rounds[1]);
+        }
+        let through = flow(air.push - 2.0 * back, self.gap[1]);
         let [first, second] = &mut self.noise;
         *first += air.soft * (noise - *first);
         *second += air.soft * (*first - *second);
         // The wind breaks up with the square of its speed, until it cannot any more.
-        let wild = flow * flow / (1.0 + 0.5 * flow * flow);
-        0.985 * back + *rounder + *second * air.breath * wild
+        let wild = through * through / (1.0 + 0.5 * through * through);
+        0.985 * back + through + self.other[1] + *second * air.breath * wild
     }
+}
+
+/// The flow through a gap with so much pressure over it, against what it sends into the tube.
+/// (More pressure is more flow, by no more than it is itself: so what comes back up the tube
+/// is swallowed or turned, never made larger.)
+#[inline(always)]
+fn flow(drop: f32, gap: f32) -> f32 {
+    2.0 * drop * gap / (gap + (gap * gap + 4.0 * drop.abs()).sqrt() + 1e-9)
 }
 
 /// The mean of what is above 0 on the straight line from `a` to `b`.

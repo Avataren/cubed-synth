@@ -293,6 +293,27 @@ fn nothing_makes_it_run_away() {
     }
 }
 
+/// Folds that stand open swallow what comes back to them: no throat goes on by itself.
+#[test]
+fn it_does_not_whistle_after_the_note() {
+    for size in [9.0, 17.0, 40.0, 90.0] {
+        for walls in [0.8, 1.0] {
+            for close in [0.0, 0.5, 1.0] {
+                for kind in [0.0, 1.0] {
+                    let set = [(KIND, kind), (SIZE, size), (WALLS, walls), (CLOSE, close)];
+                    let sound = Rig::new(RATE, 1, &set).note(60.0, 0.9, 0.3, 1.0);
+                    let (note, after) = (&sound[4_800..14_400], &sound[57_600..]);
+                    let falls = level(note) - level(after);
+                    assert!(
+                        falls > 50.0,
+                        "{size} cm, {walls}, {close}, {kind}: {falls:.0}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The tube by itself, with everything moving: what is in it only gets less.
 #[test]
 fn a_tube_that_moves_gives_back_no_more_than_it_got() {

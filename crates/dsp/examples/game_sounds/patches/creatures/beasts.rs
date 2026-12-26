@@ -200,7 +200,7 @@ fn whale_song(p: &mut Patch) {
         0.4,
         &[(&whale, port::MOOD, 0.7), (&whale, port::TONGUE, 0.25)],
     );
-    afar(p, 2, &[(&whale, 0.38, 0.38)], 350.0, 0.65);
+    afar(p, 2, &[(&whale, 0.6, 0.6)], 350.0, 0.65);
     // The sea carries it round.
     let sea = json!({"style": "Hall", "decay": 4, "high_decay": 0.3, "low_cut": 60, "mix": 0.3});
     p.add("space", "", sea);

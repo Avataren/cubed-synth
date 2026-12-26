@@ -140,6 +140,9 @@ enum Shape {
     Plate(usize, usize),
     /// A vessel between its foot and its lip, with so many circles that stand still.
     Rim(usize),
+    /// A thin vessel from its foot to its lip: the more parts its lip swings in, the less of
+    /// that goes down the wall. (Against the first, which a hand can get hold of anywhere.)
+    Lip(usize),
     /// Moves alike everywhere.
     Whole,
 }
@@ -179,6 +182,7 @@ impl Shape {
                 .sin()
                 .abs()
                 .max(0.05),
+            Shape::Lip(n) => (0.4 + 0.6 * place).powi(n as i32),
             Shape::Whole => 1.0,
         }
     }
@@ -367,10 +371,12 @@ fn build() -> Vec<Body> {
         &[1.0, 1.0, 1.1, 1.2, 1.2, 1.2],
     );
     let marimba = twists(marimba, [5.3, 11.9]);
+    // (The cord that a vibraphone's bars hang on holds the two modes that are in tune where
+    // they stand still, and the others where they do not.)
     let vibraphone = filed(
         &[1.0, 4.0, 10.0, 17.7, 24.2, 33.6],
         &[1.0, 0.7, 0.6, 0.45, 0.35, 0.3],
-        &[1.0, 1.0, 1.1, 1.2, 1.2, 1.2],
+        &[1.0, 1.1, 4.5, 5.0, 5.0, 5.0],
     );
     let xylophone = filed(
         &[1.0, 3.0, 6.2, 11.4, 17.1, 23.4],
@@ -439,7 +445,8 @@ fn build() -> Vec<Body> {
     // A thick bowl of bronze, and a thin glass, whose lips swing in four parts, six, eight.
     let rims = |modes: &[(f32, f32)]| -> Vec<Mode> {
         let rims = modes.iter();
-        rims.map(|&(ratio, level)| mode(ratio, level, 1.0, Rim(0)))
+        rims.enumerate()
+            .map(|(n, &(ratio, level))| mode(ratio, level, 1.0, Lip(n)))
             .collect()
     };
     let bowl = rims(&[
@@ -496,6 +503,15 @@ fn build() -> Vec<Body> {
         mode(7.45, 0.05, 2.2, Skin(4, 1)),
         mode(10.4, 0.05, 2.3, Skin(5, 1)),
         mode(12.2, 0.05, 2.4, Skin(3, 2)),
+        // (What sizzles in the stroke is steel that belongs to no note.)
+        mode(14.3, 0.09, 2.2, Skin(1, 3)),
+        mode(16.9, 0.08, 2.2, Skin(2, 3)),
+        mode(19.4, 0.08, 2.0, Skin(4, 2)),
+        mode(22.7, 0.07, 2.0, Skin(0, 3)),
+        mode(26.1, 0.07, 1.8, Skin(3, 3)),
+        mode(30.8, 0.06, 1.8, Skin(5, 2)),
+        mode(35.5, 0.05, 1.6, Skin(1, 4)),
+        mode(41.2, 0.05, 1.6, Skin(6, 1)),
     ];
     // A box: the air in it breathes through its hole, then the top and the back, then a crowd.
     let wooden = [
@@ -558,10 +574,10 @@ fn build() -> Vec<Body> {
             .touched(0.55, 0.3, 0.16)
             .swings(0.6, 0.5),
         Body::new(&bowl, Loss(0.1, 0.3, 0.45))
-            .touched(1.0, 1.0, 0.56)
+            .touched(0.75, 0.75, 0.56)
             .round(),
         Body::new(&glass, Loss(0.5, 0.8, 0.35))
-            .touched(1.0, 1.0, 0.14)
+            .touched(0.75, 0.75, 0.14)
             .round(),
         Body::new(&gong, Loss(0.16, 0.5, 0.7))
             .touched(0.75, 0.3, 1.2)

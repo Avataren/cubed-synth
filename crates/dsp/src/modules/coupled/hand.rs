@@ -103,6 +103,9 @@ impl Voice {
     pub fn hand(&mut self, knobs: &Knobs) -> bool {
         let on = self.held && knobs.rub > 0.0;
         let hand = &mut self.hand;
+        if !(hand.rub.own + hand.load[0] + hand.load[1]).is_finite() {
+            (hand.rub, hand.load) = (Rub::default(), [0.0; 2]);
+        }
         let time = if on { 0.03 } else { 0.015 };
         let step = kit::time_coef(time, self.rate / GRID as f32);
         hand.on += step * (on as u8 as f32 - hand.on);
@@ -222,7 +225,7 @@ impl Voice {
         rub.falls = falls * speed;
         rub.speed = speed;
         rub.spring = 0.0;
-        rub.light = 0.0;
+        let was_light = std::mem::take(&mut rub.light);
         if set.rub_with == HINGE {
             // A heavy thing on a spring: it is held until the spring is stronger, jumps and is
             // held again. The harder it is pressed the longer that takes, and the more it moves.
@@ -231,6 +234,9 @@ impl Voice {
                 45.0 * exp2(1.5 - 4.0 * knobs.rub) * exp2(0.8 * pace) * (0.4 + self.velocity);
             grip = jumps * (1.0 + 0.5 * press).max(0.3) * self.hand.on;
             rub.light = 0.5 * gives;
+            // Gets it hold of more or less, the spring goes on as fast as it went: or each change
+            // would wind it up further, and a place that moves for ever without end.
+            rub.pull *= was_light / rub.light.max(1e-9);
             let slide = std::f32::consts::TAU * 170.0 / self.rate;
             rub.spring = slide * slide / rub.light;
             rub.speed = 2.0 * grip * (1.0 - sliding) * rate / (rub.spring * self.rate);

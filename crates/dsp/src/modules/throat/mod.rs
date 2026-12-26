@@ -627,8 +627,9 @@ impl Throat {
     /// What lungs and folds do in a pose.
     fn air(&self, pose: &Pose, at: usize, clock: f32, size: f32) -> Air {
         let set = &self.settings;
-        // As much noise in a formant's width at every clock and size.
-        let fine = (clock * size * (1.0 / 550_000.0)).sqrt();
+        // As much noise in a formant's width at every clock and size. (A syrinx never shuts, and
+        // what blows through it all the time is to stay a breath beside the note.)
+        let fine = (clock * size * (1.0 / 550_000.0)).sqrt() * if set.bird { 0.35 } else { 1.0 };
         let hard = 0.45 + 0.55 * self.velocity;
         let blow = 2.0 * self.slow[1] * hard * pose[PUSH].max(0.0);
         let push = (blow * blow).min(9.0);
@@ -673,7 +674,7 @@ impl Throat {
             loose: set.flutter_rate / clock,
             breath: 1.2 * breath * breath * fine,
             soft: (220_000.0 / (size * clock)).min(1.0),
-            keen: ((150_000.0 + 220_000.0 * snap) * (1.0 + 3.0 * tight * tight) / (size * clock))
+            keen: ((130_000.0 + 235_000.0 * snap) * (1.0 + 3.0 * tight * tight) / (size * clock))
                 .min(1.0),
         }
     }

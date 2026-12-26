@@ -409,6 +409,38 @@ fn plucked(bank: &mut Bank) {
     bank.program(on(105, &banjo, json!({"gain": 1.35})));
     bank.program(on(106, &shamisen, json!({"gain": 1.45})));
     bank.program(on(107, &koto, json!({"gain": 1.4})));
+
+    let mut p = Patch::new("kalimba");
+    let tongue = p.add(
+        "modal",
+        "Tongue",
+        json!({"model": "Kalimba", "vel_level": 0.0, "gain": 1.0, "stretch": 0.4, "decay": 0.42, "damping": 0.4, "hardness": 0.6, "brightness": 0.27, "noise": 0.4}),
+    );
+    let velocity = p.velocity();
+    p.wire(&velocity, &tongue, PortId::ParamMod4, By::Add, 0.45);
+    p.knob(knob::BRIGHTNESS, &tongue, PortId::ParamMod4, By::Times, 2.0);
+    // The box under the thumbs: the same knock whichever tongue is plucked, so its
+    // pitch undoes the key's.
+    let knock = p.add(
+        "modal",
+        "Box",
+        json!({
+            "model": "Plate", "material": "Wood", "vel_level": 0.0, "decay": 1.0, "width": 0.6,
+            "brightness": 0.7, "detune_semi": 4,
+        }),
+    );
+    let key = p.add("performance", "Key", json!({}));
+    p.connect(
+        (&key, PortId::AudioOutput2),
+        (&knock, DetuneMod),
+        By::Add,
+        -12.0,
+        0,
+    );
+    p.out(&tongue, 1.0);
+    p.out(&knock, 0.45);
+    let kalimba = bank.patch(p);
+    bank.program(on(108, &kalimba, json!({"gain": 0.8})));
 }
 
 // ---------------------------------------------------------------------------

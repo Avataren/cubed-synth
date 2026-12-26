@@ -164,7 +164,7 @@ pub(super) const PROGRAMS: &[GmRow] = &[
     GmRow { program: 105, bank: (0, 0), name: "Banjo", held: true, macros: 0b0011 },
     GmRow { program: 106, bank: (0, 0), name: "Shamisen", held: true, macros: 0b0011 },
     GmRow { program: 107, bank: (0, 0), name: "Koto", held: true, macros: 0b0011 },
-    GmRow { program: 108, bank: (0, 0), name: "Kalimba", held: true, macros: 0b0111 },
+    GmRow { program: 108, bank: (0, 0), name: "Kalimba", held: true, macros: 0b0011 },
     GmRow { program: 109, bank: (0, 0), name: "Bag pipe", held: true, macros: 0b1011 },
     GmRow { program: 110, bank: (0, 0), name: "Fiddle", held: true, macros: 0b1011 },
     GmRow { program: 111, bank: (0, 0), name: "Shanai", held: true, macros: 0b1011 },

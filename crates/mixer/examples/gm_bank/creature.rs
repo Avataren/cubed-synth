@@ -22,19 +22,23 @@ fn throat(name: &str, settings: Value) -> (Patch, Node) {
 }
 
 fn beasts(bank: &mut Bank) {
-    let (mut p, beast) = throat(
-        "creature",
-        json!({"size": 17, "push": 0.6, "breath": 0.25, "chance": 0.4, "close": 0.6}),
-    );
+    let body = json!({"size": 17, "push": 0.6, "breath": 0.25, "chance": 0.4, "close": 0.6});
+    let (mut p, beast) = throat("creature", body.clone());
     p.knob(knob::WHEEL, &beast, ParamMod3, By::Add, 0.4);
-    let patch = bank.patch(p);
+    let key = p.add("performance", "Key", json!({}));
+    softer(&mut p, &key, &beast, 0.14);
+    let beast = bank.patch(p);
+    let (mut p, human) = throat("person", body);
+    p.knob(knob::WHEEL, &human, ParamMod3, By::Add, 0.4);
+    let person = bank.patch(p);
     let mut sound = |number: u8, at: Option<(u8, &str)>, gain: f64, set: Value| {
         let set = set.as_object().expect("settings").iter();
         let set: Vec<_> = set
             .map(|(key, value)| json!(["Throat", key, value]))
             .collect();
+        let patch = if number == 126 { &person } else { &beast };
         let mut entry = json!({"program": number, "patch": patch, "gain": gain, "polyphony": 3,
-            "chorus": 0.5, "set": set});
+            "dynamics": 0.6, "chorus": 0.5, "set": set});
         if let Some((bank, name)) = at {
             entry["bank"] = json!(bank);
             entry["name"] = json!(name);
@@ -46,30 +50,35 @@ fn beasts(bank: &mut Bank) {
     let bird = json!({"kind": "Syrinx", "call": "Bird song", "size": 4, "track": 0.5,
         "repeats": 0, "chance": 0.55, "mood": 0.6, "tune": 38,
         "push": 0.5, "breath": 0.08, "falsetto": 0.35});
-    sound(123, None, 1.8, bird);
+    sound(123, None, 0.78, bird);
     // One bark a key.
     let dog = json!({"call": "Bark", "size": 9, "track": 0.7, "whole": true, "push": 0.72,
         "rasp": 0.45, "breath": 0.35, "mouth": 0.9, "lips": 0.8, "tongue": 0.35, "ring": 0.5,
         "tune": 7, "chance": 0.35});
-    sound(123, Some((1, "Dog")), 0.9, dog);
+    sound(123, Some((1, "Dog")), 0.37, dog);
     // Another kind: long notes with a second voice of its own beside them.
     let other = json!({"kind": "Syrinx", "call": "Bird song", "size": 4, "track": 0.5,
         "repeats": 0, "chance": 0.7, "mood": 0.3, "second": 0.5, "interval": -5, "tune": 34,
         "push": 0.55, "breath": 0.1, "falsetto": 0.2, "pace": 0.7, "reach": 1.5});
-    sound(123, Some((3, "Bird 2")), 1.85, other);
+    sound(123, Some((3, "Bird 2")), 0.97, other);
     let laugh = json!({"call": "Laugh", "size": 12.7, "track": 0.35, "tune": 5, "repeats": 0, "push": 0.7,
         "breath": 0.3, "mouth": 0.7, "tongue": 0.3, "ring": 0.5, "mood": 0.6, "chance": 0.45});
-    sound(126, Some((1, "Laughing")), 8.0, laugh);
+    sound(126, Some((1, "Laughing")), 4.2, laugh);
     let scream = json!({"call": "Scream", "size": 7.9, "track": 0.35, "push": 0.6, "breath": 0.2,
         "ring": 0.2, "falsetto": 0.35, "tune": 24, "mouth": 0.75, "tongue": 0.35, "lips": 0.6,
         "chance": 0.4, "mood": 0.55});
-    sound(126, Some((2, "Screaming")), 5.4, scream);
+    sound(126, Some((2, "Screaming")), 2.7, scream);
 }
 
 fn vibrato(p: &mut Patch, to: &Node, port: PortId, settings: Value) -> Node {
     let hand = p.add("performance", "Vibrato", settings);
     p.wire(&hand, to, port, By::Add, 1.0);
     hand
+}
+
+/// High notes carry farther: softer by so much for every octave up. `hand` knows the key.
+fn softer(p: &mut Patch, hand: &Node, to: &Node, much: f32) {
+    p.connect((hand, AudioOutput2), (to, GainMod), By::Swing, -much, 0);
 }
 
 /// For the keyboard. Where there is no number for such a thing in GS or General MIDI 2 the
@@ -95,17 +104,18 @@ fn played(bank: &mut Bank) {
     p.out_mono(&whistle, 0.6);
     p.knob(knob::WHEEL, &whistle, CutoffMod, By::Add, 0.1143);
     p.knob(knob::WHEEL, &monk, ParamMod2, By::Add, 0.45);
-    vibrato(
+    let hand = vibrato(
         &mut p,
         &monk,
         DetuneMod,
         json!({"rate": 5.1, "depth": 0.1, "delay": 0.8, "fade": 1.2,
         "human": 0.5}),
     );
+    softer(&mut p, &hand, &monk, 0.25);
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 52, "bank": 66, "name": "Overtone Monk", "patch": patch,
-        "gain": 0.62, "polyphony": 6, "vibrato": {"wheel": 0}, "reverb": 1.2}),
+        "gain": 0.55, "dynamics": 0.8, "polyphony": 6, "vibrato": {"wheel": 0}, "reverb": 1.2}),
     );
 
     // A saw blown into a mouth through a hose: the wheel says wah, and each note says a
@@ -131,17 +141,18 @@ fn played(bank: &mut Bank) {
         p.wire(&word, &mouth, port, By::Add, much);
         p.knob(knob::WHEEL, &mouth, port, By::Add, 0.5);
     }
-    vibrato(
+    let hand = vibrato(
         &mut p,
         &saw,
         DetuneMod,
         json!({"rate": 5.6, "depth": 0.18, "delay": 0.35, "fade": 0.5,
         "human": 0.3}),
     );
+    softer(&mut p, &hand, &mouth, 0.2);
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 85, "bank": 66, "name": "Talking Lead", "patch": patch,
-        "gain": 1.25, "polyphony": 6, "vibrato": {"wheel": 0}}),
+        "gain": 0.88, "dynamics": 0.7, "polyphony": 6, "vibrato": {"wheel": 0}}),
     );
 
     // Somebody who mumbles along: a syllable or more a note, on the note.
@@ -155,7 +166,7 @@ fn played(bank: &mut Bank) {
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 85, "bank": 67, "name": "Mumbling Voice", "patch": patch,
-        "gain": 0.85, "polyphony": 6, "vibrato": {"wheel": 0}}),
+        "gain": 0.85, "dynamics": 0.7, "polyphony": 6, "vibrato": {"wheel": 0}}),
     );
 
     // A bird that has learned the keys: a whistle with a flick at its start; the wheel trills.
@@ -179,10 +190,11 @@ fn played(bank: &mut Bank) {
         json!({"rate": 13, "depth": 0, "human": 0.4}),
     );
     p.knob(knob::WHEEL, &trill, ParamMod1, By::Add, 1.0);
+    softer(&mut p, &trill, &bird, 0.15);
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 123, "bank": 66, "name": "Bird on the Keys", "patch": patch,
-        "gain": 3.8, "polyphony": 6, "vibrato": {"wheel": 0}}),
+        "gain": 2.8, "dynamics": 0.65, "polyphony": 6, "vibrato": {"wheel": 0}}),
     );
 
     // One key a wolf, a chord a pack.
@@ -195,6 +207,6 @@ fn played(bank: &mut Bank) {
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 123, "bank": 67, "name": "Wolves", "patch": patch,
-        "gain": 1.4, "polyphony": 6, "vibrato": {"wheel": 0}, "reverb": 1.3}),
+        "gain": 1.15, "dynamics": 0.65, "polyphony": 6, "vibrato": {"wheel": 0}, "reverb": 1.3}),
     );
 }

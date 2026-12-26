@@ -40,7 +40,8 @@ impl Loose {
             if meet > 0.0 {
                 let bounce = if meet > 4.0 * self.falls { 1.35 } else { 1.0 };
                 push = -bounce * meet / (1.0 + self.light);
-                self.speed -= self.light * push;
+                // (Nothing throws it higher than a full stroke could.)
+                self.speed = (self.speed - self.light * push).min(0.6 * self.most);
             }
         }
         let tick = -push - self.falls;
@@ -71,16 +72,18 @@ impl Voice {
                 .map_or(0.05, |[wide, ..]| wide.max(0.05));
             speed = self.full * wide * self.both.far.joint[j].abs().max(0.2);
         }
-        let angle = std::f32::consts::TAU * self.both.near.hz[main] / self.rate;
-        self.loose.falls = speed * angle * exp2(-0.5 - 3.0 * self.set.buzz);
-        self.loose.light = 25.0;
+        // (Under the lowest strings it would fly for seconds, and land when all is still.)
+        let angle = std::f32::consts::TAU * self.both.near.hz[main].max(60.0) / self.rate;
+        self.loose.falls = speed * angle * exp2(-1.9 - 2.8 * self.set.buzz);
+        // (What hardly buzzes weighs hardly anything.)
+        self.loose.light = 25.0 / (3.0 * self.set.buzz).min(1.0);
         let turn = (2_300.0 / self.rate).min(0.3);
         let keep = 1.0 - kit::time_coef(0.000_35, self.rate);
         self.loose.cos = keep * sin_cycle(turn + 0.25);
         self.loose.sin = keep * sin_cycle(turn);
-        self.loose.most = 4.0 * speed;
+        self.loose.most = 2.0 * speed;
         // (A note that nothing can carry has no buzz either.)
         let some = (speed > 1e-5) as u8 as f32;
-        self.loose.loud = some * 8.0 * LEVEL * self.set.buzz / speed.max(1e-9);
+        self.loose.loud = some * 13.0 * LEVEL * self.set.buzz / speed.max(1e-9);
     }
 }

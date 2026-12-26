@@ -363,8 +363,12 @@ impl Voice {
     fn balance(&mut self, knobs: &Knobs) {
         let set = self.set;
         let tilt = (knobs.brightness - 0.5) * 3.0;
-        let (near, far) = (2.0 - 2.0 * knobs.balance, 2.0 * knobs.balance);
         let (body, joined) = (self.body(), self.joined());
+        let (near, far) = match joined {
+            Some(_) => (2.0 - 2.0 * knobs.balance, 2.0 * knobs.balance),
+            // Alone it is all there is to hear.
+            None => (1.0, 0.0),
+        };
         let (rate, width) = (self.rate, set.width);
         ears(
             &mut self.both.near,
@@ -415,7 +419,8 @@ impl Voice {
                 *shape *= exp2(-log);
             }
         }
-        let share = if body.round { 0.35 } else { 0.785 };
+        // Twins are never struck quite alike, or they would beat down to nothing.
+        let share = if body.round { 0.35 } else { 0.6 };
         self.hold = self.spread(&shape, |_| [f32::cos(share), f32::sin(share)]);
         self.held_at = Some(setting);
     }
@@ -498,7 +503,7 @@ impl Voice {
             * 1e-3
             * exp2((0.5 - hardness) * 6.0)
             * exp2(-0.2 * velocity.max(0.01).log2())
-            * exp2(-0.35 * (knobs.hz / 220.0).log2());
+            * exp2(-0.6 * (knobs.hz / 220.0).log2());
         // (A mallet as soft as a pillow would wake nothing at all.)
         let seconds = seconds.max(0.000_05);
         let seconds = (seconds / (1.0 + 0.5 * seconds * knobs.hz)).min(0.03);

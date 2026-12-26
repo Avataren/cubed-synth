@@ -42,6 +42,12 @@ pub fn add(bank: &mut Bank) {
     let wood = bank.patch(p);
     let (p, _) = bodies("struck_steel", 0.12, 0.0);
     let steel = bank.patch(p);
+    // Felt hammers, the smaller the higher the note, so that every plate is as bright.
+    let (mut p, plate) = bodies("struck_felt", 0.06, 0.0);
+    let hz = p.pitch();
+    let from = (&hz, PortId::GlobalFrequency);
+    p.connect(from, (&plate, PortId::ParamMod1), By::Add, 0.35e-3, 0);
+    let felt = bank.patch(p);
     // A nail that pulls a tongue further lets go with more of a snap.
     let (mut p, tongue) = bodies("struck_plucked", 0.0, 0.0);
     let velocity = p.velocity();
@@ -54,14 +60,14 @@ pub fn add(bank: &mut Bank) {
 
     // Steel plates over boxes of air, under a small felt hammer; a damper falls on them.
     bank.program(on(
-        &struck,
+        &felt,
         8,
         1.38,
         json!({
             "body": "Tongue", "material": "Steel", "stretch": 0.73,
             "joined": "Air in a vessel", "joint": 0.3, "joined_decay": 0.5, "balance": 0.42,
-            "place": 0.7, "hardness": 0.6, "vel_hardness": 0.6, "noise": 0.2,
-            "brightness": 0.58, "decay": 0.28, "damping": 0.05, "release": 2.0,
+            "place": 0.7, "hardness": 0.38, "vel_hardness": 0.6, "noise": 0.2,
+            "brightness": 0.58, "decay": 0.25, "damping": 0.1, "release": 2.0,
         }),
         json!({"reverb": 1.2}),
     ));
@@ -69,12 +75,12 @@ pub fn add(bank: &mut Bank) {
     bank.program(on(
         &plucked,
         10,
-        0.72,
+        1.14,
         json!({
             "body": "Tooth of a comb", "strike": "Finger that plucks",
             "joined": "Wooden box", "joint": 0.2, "joined_follow": 0.0, "joined_decay": 0.4,
-            "balance": 0.4, "place": 0.54, "hardness": 0.9, "noise": 0.1, "brightness": 0.62,
-            "decay": 0.6, "damping": 0.3,
+            "balance": 0.4, "place": 0.54, "hardness": 0.9, "noise": 0.1, "brightness": 0.68,
+            "decay": 0.6, "damping": 0.15,
         }),
         json!({"reverb": 1.2}),
     ));
@@ -85,7 +91,7 @@ pub fn add(bank: &mut Bank) {
         1.04,
         json!({
             "body": "Vibraphone bar", "joined": "Closed tube", "joint": 0.13,
-            "joined_decay": 1.2, "balance": 0.74, "place": 0.5, "hardness": 0.78,
+            "joined_decay": 1.2, "balance": 0.74, "place": 0.5, "hardness": 0.7,
             "noise": 0.2, "brightness": 0.62, "decay": 1.25, "damping": 0.36, "release": 0.7,
         }),
         json!({"vibrato": {"wheel": 0}}),
@@ -94,35 +100,23 @@ pub fn add(bank: &mut Bank) {
     bank.program(on(
         &wood,
         12,
-        1.65,
+        1.82,
         json!({
             "body": "Marimba bar", "joined": "Closed tube", "joint": 0.36, "joined_decay": 1.3,
             "balance": 0.58, "place": 0.12, "hardness": 0.95, "vel_hardness": 0.6,
             "noise": 0.45, "brightness": 0.62, "decay": 0.75, "damping": 0.48,
         }),
-        json!({"dynamics": 1.1}),
-    ));
-    // Tongues of steel over a small box, under a thumb nail.
-    bank.program(on(
-        &plucked,
-        108,
-        1.12,
-        json!({
-            "body": "Tongue", "strike": "Finger that plucks", "joined": "Wooden box",
-            "joint": 0.4, "joined_follow": 0.0, "joined_decay": 0.4, "balance": 0.47,
-            "place": 0.27, "hardness": 0.95, "noise": 0.2, "brightness": 0.66, "decay": 0.7,
-            "damping": 0.6,
-        }),
-        json!({}),
+        json!({"dynamics": 1.2}),
     ));
     // A field of a pan among its neighbours, its octave and twelfth swelling in.
     bank.program(on(
         &steel,
         114,
-        1.1,
+        1.03,
         json!({
             "body": "Steel pan", "joined": "Row of notes", "joint": 0.06, "joined_decay": 0.52,
-            "balance": 0.3, "swing": 0.8, "place": 0.61, "hardness": 1.0, "noise": 0.02,
+            "balance": 0.3, "swing": 0.35, "place": 0.61, "hardness": 0.85, "vel_hardness": 1.0,
+            "noise": 0.02,
             "brightness": 0.75, "decay": 0.7, "damping": 0.0,
         }),
         json!({"one_shot": true}),
@@ -174,7 +168,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         8,
         64,
         "Toy Piano",
-        0.75,
+        1.05,
         json!({
             "body": "Tooth of a comb", "joined": "Wooden box", "joint": 0.35, "joined_follow": 0.0,
             "joined_tune": 5.0, "joined_decay": 0.5, "balance": 0.55, "place": 0.35,
@@ -190,7 +184,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         "Crotales",
         1.0,
         json!({
-            "body": "Bowl", "material": "Bronze", "joined": "Nothing", "place": 0.5,
+            "body": "Bowl", "material": "Bronze", "joined": "Nothing", "place": 1.0,
             "hardness": 0.95, "noise": 0.15, "brightness": 0.6, "decay": 1.4, "damping": 0.2,
             "stretch": 0.1, "uneven": 0.6, "width": 0.6,
         }),
@@ -201,7 +195,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         11,
         64,
         "Bowed Vibraphone",
-        0.9,
+        1.2,
         json!({
             "body": "Vibraphone bar", "joined": "Closed tube", "joint": 0.13, "joined_decay": 1.2,
             "balance": 0.6, "strike": "Nothing", "rub_with": "Bow", "rub": 0.5, "place": 1.0,
@@ -214,11 +208,11 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         12,
         8,
         "Balafon",
-        1.3,
+        2.4,
         json!({
             "body": "Free bar", "material": "Wood", "joined": "Air in a vessel", "joint": 0.36,
-            "joined_decay": 0.8, "balance": 0.6, "buzz": 0.8, "place": 0.2, "hardness": 0.8,
-            "noise": 0.4, "brightness": 0.6, "decay": 0.7, "damping": 0.6,
+            "joined_decay": 0.8, "balance": 0.6, "buzz": 0.45, "place": 0.2, "hardness": 0.85,
+            "noise": 0.4, "brightness": 0.68, "decay": 0.38, "damping": 0.6,
         }),
         json!({}),
     );
@@ -227,12 +221,11 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         12,
         16,
         "Log Drum",
-        1.0,
+        1.6,
         json!({
-            "body": "Tongue", "material": "Wood", "joined": "Air in a vessel", "joint": 0.5,
-            "joined_follow": 0.5, "joined_tune": -5.0, "joined_decay": 0.6, "balance": 0.5,
-            "place": 0.9, "hardness": 0.5, "noise": 0.3, "brightness": 0.6, "decay": 0.45,
-            "damping": 0.6,
+            "body": "Tongue", "material": "Wood", "joined": "Tongue", "joined_material": "Wood",
+            "joint": 1.0, "joined_tune": 9.0, "joined_decay": 0.15, "balance": 0.8, "place": 0.6,
+            "hardness": 0.8, "noise": 0.45, "brightness": 0.6, "decay": 0.22, "damping": 0.6,
         }),
         json!({}),
     );
@@ -254,7 +247,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         12,
         65,
         "Boomwhackers",
-        1.8,
+        2.2,
         json!({
             "body": "Open tube", "joined": "Nothing", "place": 0.9, "hardness": 0.6, "noise": 0.6,
             "brightness": 0.5, "decay": 1.3, "damping": 0.5,
@@ -279,11 +272,11 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         92,
         64,
         "Glass Harmonica",
-        1.0,
+        0.8,
         json!({
             "body": "Glass", "joined": "Nothing", "strike": "Nothing", "rub_with": "Wet finger",
-            "rub": 0.45, "noise": 0.1, "brightness": 0.6, "decay": 0.5, "damping": 0.4, "release": 1.5,
-            "width": 0.5,
+            "rub": 0.45, "place": 1.0, "noise": 0.1, "brightness": 0.6, "decay": 0.5, "damping": 0.4,
+            "release": 1.5, "width": 0.5,
         }),
         json!({"polyphony": 8}),
     );
@@ -292,10 +285,10 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         98,
         64,
         "Bell of Ice",
-        0.65,
+        0.95,
         json!({
             "body": "Bowl", "material": "Ice", "joined": "Plate", "joined_material": "Ice",
-            "joint": 0.5, "joined_tune": 7.0, "balance": 0.4, "place": 0.5, "hardness": 0.95,
+            "joint": 0.5, "joint_place": 1.0, "joined_tune": 7.0, "balance": 0.4, "place": 1.0, "hardness": 0.95,
             "noise": 0.4, "brightness": 0.7, "decay": 2.5, "damping": 0.2, "uneven": 1.5,
             "width": 0.8,
         }),
@@ -321,7 +314,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         112,
         9,
         "Gender",
-        0.2,
+        0.27,
         json!({
             "body": "Vibraphone bar", "material": "Bronze", "joined": "Closed tube", "joint": 0.3,
             "joined_decay": 1.2, "balance": 0.6, "uneven": 6.5, "place": 0.35, "hardness": 0.6,
@@ -335,11 +328,11 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         112,
         10,
         "Gong Ageng",
-        0.25,
+        0.3,
         json!({
-            "body": "Gong", "material": "Bronze", "joined": "Nothing", "uneven": 1.4, "swing": 0.1,
-            "place": 0.12, "hardness": 0.35, "noise": 0.2, "brightness": 0.38, "decay": 0.55,
-            "damping": 0.75, "width": 0.7, "detune_oct": -1,
+            "body": "Gong", "material": "Bronze", "joined": "Nothing", "uneven": 1.4, "swing": 0.3,
+            "place": 0.12, "hardness": 0.7, "noise": 0.2, "brightness": 0.52, "decay": 0.55,
+            "damping": 0.55, "width": 0.7, "detune_oct": -1,
         }),
         rings(),
     );
@@ -348,10 +341,10 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         112,
         64,
         "Singing Bowl",
-        0.27,
+        0.34,
         json!({
             "body": "Bowl", "material": "Bronze", "joined": "Nothing", "rub_with": "Stick",
-            "rub": 0.3, "place": 0.5, "hardness": 0.5, "noise": 0.06, "brightness": 0.5,
+            "rub": 0.3, "place": 1.0, "hardness": 0.5, "noise": 0.06, "brightness": 0.5,
             "decay": 1.6, "damping": 0.4, "uneven": 0.7, "width": 0.8, "detune_oct": -1,
         }),
         json!({"polyphony": 6}),
@@ -365,7 +358,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         json!({
             "body": "Steel pan", "joined": "Row of notes", "joint": 0.2, "joined_decay": 1.0,
             "balance": 0.45, "swing": 0.5, "place": 0.3, "hardness": 0.55, "noise": 0.35,
-            "brightness": 0.32, "decay": 1.6, "damping": 0.2, "width": 0.8,
+            "brightness": 0.4, "decay": 1.15, "damping": 0.2, "width": 0.8,
         }),
         rings(),
     );
@@ -374,7 +367,7 @@ fn own(bank: &mut Bank, [struck, wood]: [&str; 2]) {
         114,
         65,
         "Tongue Drum",
-        0.6,
+        0.75,
         json!({
             "body": "Tongue", "material": "Steel", "joined": "Air in a vessel", "joint": 0.35,
             "joined_follow": 0.3, "joined_tune": -7.0, "joined_decay": 1.0, "balance": 0.5,

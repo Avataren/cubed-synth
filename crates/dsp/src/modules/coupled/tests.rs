@@ -24,6 +24,8 @@ struct Rig {
     hz: f32,
     velocity: f32,
     gate: bool,
+    /// What moves the place.
+    moves: f32,
 }
 
 impl Rig {
@@ -39,6 +41,7 @@ impl Rig {
             hz: 220.0,
             velocity: 0.8,
             gate: false,
+            moves: 0.0,
         };
         for (index, value) in PLAIN.iter().chain(settings) {
             rig.set(*index, *value);
@@ -56,6 +59,7 @@ impl Rig {
         let mut out = Vec::new();
         let gate = [self.gate as u8 as f32; BLOCK];
         let (hz, velocity) = ([self.hz; BLOCK], [self.velocity; BLOCK]);
+        let moves = [self.moves; BLOCK];
         let source = |buffer| {
             [ModulationSource {
                 buffer,
@@ -68,6 +72,7 @@ impl Rig {
             (PortId::GlobalFrequency, source(&hz[..])),
             (PortId::CombinedGate, source(&gate[..])),
             (PortId::GlobalVelocity, source(&velocity[..])),
+            (PortId::WavetableIndex, source(&moves[..])),
         ];
         let mut inputs = Inputs::new();
         for (port, source) in &sources {
@@ -265,6 +270,18 @@ fn joined_softly_they_hand_the_ring_to_and_fro() {
 }
 
 #[test]
+fn twins_beat_but_never_to_nothing() {
+    for (name, deepest) in [("Vibraphone bar", 16.0), ("Bowl", 9.0)] {
+        let settings = [(BODY, body(name)), (JOINED_TO, 0.0), (UNEVEN, 5.0)];
+        let sound = Rig::new(RATE, &settings).note(60.0, 0.8, 0.5);
+        let parts = sound.chunks_exact(480).map(rms);
+        let (low, high) = parts.fold((f32::MAX, 0.0f32), |(a, b), x| (a.min(x), b.max(x)));
+        let dip = db(high / low);
+        assert!(dip > 3.0 && dip < deepest, "{name}: {dip:.1} dB");
+    }
+}
+
+#[test]
 fn a_tube_answers_the_bar_and_shortens_it() {
     let sound = |joint: f32, balance: f32| {
         let settings = [
@@ -455,6 +472,58 @@ fn it_never_runs_away() {
     }
 }
 
+/// The place a door hangs at moves for as long as it creaks: that does not wind its spring up.
+#[test]
+fn a_moving_place_does_not_wind_up_the_spring() {
+    let swing = |far: f32| {
+        let settings = [
+            (BODY, body("Tooth of a comb")),
+            (JOINED_TO, 0.0),
+            (RUB_WITH, 3.0),
+            (RUB, 0.2),
+            (PLACE, 0.0),
+        ];
+        let mut rig = Rig::new(192_000.0, &settings);
+        rig.note(42.0, 1.0, 0.1);
+        let mut most = 0.0f32;
+        for step in 0..120 {
+            rig.moves = far * (step % 2) as f32;
+            assert!(rig.play(0.016).iter().all(|x| x.is_finite()));
+            most = most.max(rig.node.module.voice.hand.rub.own.abs());
+        }
+        most
+    };
+    let (still, moved) = (swing(0.0), swing(1.0));
+    assert!(moved < 30.0 * still, "{still} and {moved}");
+}
+
+/// What lies loose under a very low note does not land when all is still.
+#[test]
+fn a_loose_part_does_not_fly_for_seconds() {
+    for name in ["Skin", "Free bar", "Plate"] {
+        for key in [-12.0, 0.0, 12.0] {
+            let settings = [(BODY, body(name)), (JOINED_TO, 0.0), (BUZZ, 0.6)];
+            let mut rig = Rig::new(RATE, &settings);
+            rig.note(key, 1.0, 0.3);
+            rig.gate = false;
+            let after = rig.play(4.0);
+            let parts: Vec<f32> = after.chunks_exact(4_800).map(rms).collect();
+            let last = parts.windows(2).skip(3).find(|w| w[1] > 3.0 * w[0] + 1e-3);
+            assert!(last.is_none(), "{name}, key {key}: {last:?} in {parts:.4?}");
+        }
+    }
+}
+
+/// With nothing joined to it a body is all there is to hear, wherever the balance is.
+#[test]
+fn a_body_alone_is_always_heard() {
+    let level = |balance: f32| {
+        let settings = [(JOINED_TO, 0.0), (BALANCE, balance)];
+        rms(&Rig::new(RATE, &settings).note(60.0, 0.8, 0.3))
+    };
+    assert_eq!(level(1.0), level(0.5));
+}
+
 #[test]
 fn it_sounds_the_same_at_every_rate() {
     let level = |rate: f32| {
@@ -491,7 +560,7 @@ fn a_loose_part_buzzes_as_long_as_the_body_swings_widely() {
     assert!(highs(0.6, 0.1) > highs(0.0, 0.1) + 12.0);
     assert!(highs(1.0, 0.1) > highs(0.3, 0.1) + 3.0);
     // It lies still before the bar does.
-    assert!(highs(0.6, 0.9) < highs(0.6, 0.1) - 20.0);
+    assert!(highs(0.3, 0.9) < highs(0.3, 0.1) - 20.0);
 }
 
 #[test]

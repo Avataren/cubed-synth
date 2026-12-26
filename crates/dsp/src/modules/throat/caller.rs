@@ -191,7 +191,11 @@ impl Caller {
                 self.from = pose;
                 self.from[PUSH] = 0.0;
             }
-            self.time = 0.006;
+            // What is over soon starts at once; what swells sets out softly, or the first
+            // breath of it would thump.
+            let next = call.keys.get(1).map_or(0.0, |key| key.time);
+            let soft = if manner.call == 0 { 0.0 } else { 0.2 * next };
+            self.time = soft.max(0.006).min(0.04);
         }
         // (What the last one was too long by.)
         self.left = self.time + self.left.max(-0.005).min(0.0);
