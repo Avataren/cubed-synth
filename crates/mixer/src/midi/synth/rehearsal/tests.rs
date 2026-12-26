@@ -72,8 +72,8 @@ fn a_synth_is_as_new_after_the_song_was_gone_through() {
     assert_eq!(peak(&round.render(1)[..0]), 0.0);
 }
 
-/// One edit, and nothing that was kept is heard again on that part: what sounds is gone within
-/// the block after, and the next note is made.
+/// One edit, and nothing that was kept is heard again on that part: the note that sounds goes over
+/// to its patch, and the next ones are made.
 #[test]
 fn an_edit_drops_the_recordings_of_its_part() {
     let mut round = Round::new();
@@ -85,12 +85,35 @@ fn an_edit_drops_the_recordings_of_its_part() {
     let before = peak(&round.render(4));
     let engine = round.synth.parts[0].engine();
     let _ = engine.edit_param(ParamEdit::gain(0.5));
-    let after = round.render(20);
-    assert!(before > 1e-3);
-    assert!(peak(&after[4 * BLOCK..]) < before * 0.3, "{before}");
+    round.render(8);
+    let after = peak(&round.render(12));
+    assert!((after / before - 0.5).abs() < 0.1, "{before} {after}");
     round.render(1_500);
     assert_eq!(round.played(), played, "from now on it is live");
     assert!(peak(&round.render(190)) > before * 0.3);
+}
+
+/// A controller moved by hand: the held note follows it, and is as recorded when it is back.
+#[test]
+fn a_recorded_note_goes_over_to_its_patch_when_a_controller_is_moved() {
+    let mut round = Round::new();
+    round.render(750 + 40);
+    let played = round.played();
+    let before = peak(&round.render(4));
+    let bright = |value| Message::ControlChange {
+        channel: 0,
+        controller: 74,
+        value,
+    };
+    round.synth.message(0, bright(127));
+    round.render(8);
+    let after = peak(&round.render(12));
+    assert!(after > before * 0.5, "{before} {after}");
+    round.render(750);
+    assert_eq!(round.played(), played, "live while it is moved");
+    round.synth.message(0, bright(64));
+    round.render(750);
+    assert_eq!(round.played(), played + 4);
 }
 
 /// The wheel moved by hand while a note of the song sounds from memory: it goes there too.

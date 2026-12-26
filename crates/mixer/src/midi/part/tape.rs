@@ -9,7 +9,7 @@ use crate::midi::strip::Strip;
 use crate::midi::voice::{Pace, Source, Stage, Voice};
 use crate::midi::BLOCK;
 
-/// How long a played note takes to go when its patch is changed under it, and one whose take
+/// How long a played note takes to go when it is no longer what was recorded, and when its take
 /// does not say how it ends.
 const PATCH_SECONDS: f32 = 0.006;
 const NO_END_SECONDS: f32 = 0.05;
@@ -30,7 +30,9 @@ impl Part {
     }
 
     /// Before a block, its lanes written: ends the recording of a note that is not what it began
-    /// as, and fades out a played one whose patch or macros were moved under its key.
+    /// as, and the playing of one whose patch was changed, or whose macros were moved under its
+    /// key by hand. Its patch takes over there from the start of the note, if that is one that
+    /// sounds as long as it is held; else the note goes, or rings on if only a macro moved.
     pub(super) fn look_at_recordings(&mut self, library: &mut Library, strip: &Strip, pace: &Pace) {
         let recorded = self.recorded;
         for voice in &mut self.voices {
@@ -44,8 +46,13 @@ impl Part {
                     }
                 }
                 Source::Played(_, key) => {
-                    let moved = voice.is_open() && !key.holds(recorded.macros, strip);
-                    if recorded.takes == 0 || moved {
+                    let edited = recorded.takes == 0;
+                    let moved = voice.is_pressed() || !key.holds(recorded.macros, strip);
+                    let again = voice.is_held() && !voice.is_fading() && !recorded.rings;
+                    if again && (edited || moved) {
+                        voice.next.get_or_insert((voice.start, voice.order));
+                    }
+                    if edited || (again && moved) {
                         voice.give_up(pace.frames(PATCH_SECONDS));
                     }
                 }

@@ -243,10 +243,12 @@ impl Voice {
     /// Whether its patch still does what it did when the note began: no glide, no bend, no
     /// aftertouch.
     pub(crate) fn holds_still(&self) -> bool {
-        self.glide == 0.0
-            && (self.base, self.bend) == self.first
-            && self.pressure == (0.0, 0.0)
-            && self.pressure_target == 0.0
+        self.glide == 0.0 && (self.base, self.bend) == self.first && !self.is_pressed()
+    }
+
+    /// Whether aftertouch of its key does something.
+    pub(crate) fn is_pressed(&self) -> bool {
+        self.pressure != (0.0, 0.0) || self.pressure_target != 0.0
     }
 
     /// Starts a note on a voice at rest.
