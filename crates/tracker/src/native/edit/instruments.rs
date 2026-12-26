@@ -35,6 +35,8 @@ pub(crate) struct PatchWork {
     pub dirty: bool,
     /// The document written out (valid until the next edit).
     pub frozen: Option<Arc<str>>,
+    /// How it is played, once an edit of this document changed that.
+    pub sound: Option<Arc<Sound>>,
     /// The change in the open step's log that puts the patch back to what it was
     /// before this document was changed, if one was recorded for it.
     pub cover: Option<Cover>,
@@ -309,6 +311,7 @@ impl NativeDoc {
                 doc,
                 dirty: false,
                 frozen: None,
+                sound: None,
                 cover: None,
             },
         );
@@ -1318,12 +1321,17 @@ impl NativeDoc {
         if let Some(o) = op.as_object_mut() {
             o.remove("group");
         }
+        let plays = matches!(name, "set_dynamics" | "set_voices").then(|| self.sound(index));
         let (result, new_name) = {
             let mut work = self.work.borrow_mut();
             let w = work.get_mut(&index).ok_or("the patch is not open")?;
             let result = w.doc.apply(&op)?;
             w.dirty = true;
             w.frozen = None;
+            if let Some(before) = plays {
+                let before = before.unwrap_or_default();
+                w.sound = Some(Arc::new(before.played_as(&w.doc.value()["playing"])));
+            }
             (result, (name == "set_name").then(|| w.doc.name()))
         };
         self.summaries.borrow_mut().remove(&index);

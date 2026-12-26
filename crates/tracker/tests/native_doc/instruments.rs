@@ -535,6 +535,37 @@ fn patch_op_set_param_is_a_live_edit_and_nests_its_operation_as_patch_edit() {
 }
 
 #[test]
+fn how_loud_a_hard_note_is_goes_through_the_patch_and_back() {
+    let mut d = doc();
+    ok(&mut d, json!({"op": "add_instrument", "name": "Touch"}));
+    let before = text_of(&d, 1);
+    let none = d.play_settings(1).unwrap().to_json();
+    assert_eq!(
+        (&none["own"], &none["dynamics"]),
+        (&json!(false), &json!(0.5))
+    );
+    let patch = |edit: Value| json!({"op": "patch_op", "instrument": 1, "group": "knob", "patch_edit": edit});
+    ok(&mut d, patch(json!({"op": "set_voices", "count": 6})));
+    ok(&mut d, patch(json!({"op": "set_dynamics", "value": 1.25})));
+    let own = d.play_settings(1).unwrap().to_json();
+    assert_eq!(
+        (&own["own"], &own["dynamics"]),
+        (&json!(true), &json!(1.25))
+    );
+    // Nothing else is played another way for it, and the voices are still the patch's.
+    for (key, value) in none.as_object().unwrap() {
+        if !matches!(key.as_str(), "own" | "dynamics" | "polyphony") {
+            assert_eq!(&own[key], value, "{key}");
+        }
+    }
+    assert_eq!(own["polyphony"], 6);
+    ok(&mut d, patch(json!({"op": "set_voices", "count": 1})));
+    assert_eq!(d.play_settings(1).unwrap().to_json()["polyphony"], 1);
+    ok(&mut d, json!({"op": "undo"}));
+    assert_eq!(text_of(&d, 1), before);
+}
+
+#[test]
 fn a_drag_in_one_group_is_one_undo_step_and_undo_restores_the_text_to_the_byte() {
     let mut d = doc();
     ok(

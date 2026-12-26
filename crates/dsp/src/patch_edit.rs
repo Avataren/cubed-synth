@@ -44,8 +44,8 @@ mod wavetables;
 
 use crate::audio_engine::oversample;
 use crate::catalog::{
-    self, effect_spec, node_spec, number, NodeSpec, StateShape, DEFAULT_CHAIN, EFFECT_ID_BASE,
-    INSTRUMENT_GAIN, MACRO_COUNT, MACRO_VALUE, OVERSAMPLING,
+    self, effect_spec, node_spec, number, NodeSpec, ParamSpec, StateShape, DEFAULT_CHAIN,
+    EFFECT_ID_BASE, INSTRUMENT_GAIN, MACRO_COUNT, MACRO_VALUE, OVERSAMPLING,
 };
 use crate::graph::NodeId;
 use crate::live::{node_key, ParamEdit};
@@ -53,6 +53,9 @@ use crate::traits::PortId;
 
 /// The most voices a patch may ask for.
 pub const MAX_VOICES: usize = 16;
+
+/// How much of the velocity goes to the level (see [`PatchDoc::dynamics`]).
+const DYNAMICS: ParamSpec = ParamSpec::float("dynamics", "Velocity to loudness", 0.0, 2.0, 1.0);
 
 /// A node as the document lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -795,6 +798,31 @@ impl PatchDoc {
         })
     }
 
+    /// How much of a note's velocity goes to its level, whatever the nodes make of it: the
+    /// `dynamics` of the patch's `playing`. 1 is General MIDI's curve, 0.5 a straight line, 0
+    /// none of it. `None` when the patch says nothing of how it is played.
+    pub fn dynamics(&self) -> Option<f32> {
+        let playing = self.root["playing"].as_object()?;
+        let said = playing.get("dynamics").and_then(Value::as_f64);
+        Some(said.unwrap_or(DYNAMICS.default) as f32)
+    }
+
+    /// Sets it, and returns what is stored. A patch's first `playing` says of the rest what it
+    /// means to have none (`cubed_tracker`'s `Playing::absent`): the patch's own voices, and no
+    /// vibrato from the wheel. No running synth can take it: build a new one.
+    pub fn set_dynamics(&mut self, dynamics: f64) -> Res<SetParam> {
+        let stored = DYNAMICS.check(&json!(dynamics))?;
+        if !self.root["playing"].is_object() {
+            self.root["playing"] =
+                json!({"polyphony": self.voice_count(), "vibrato": {"wheel": 0}});
+        }
+        self.root["playing"][DYNAMICS.key] = stored.clone();
+        Ok(SetParam {
+            edit: None,
+            value: stored,
+        })
+    }
+
     /// How many voices play (the canonical voice is cloned this many times).
     pub fn voice_count(&self) -> usize {
         self.root["synthState"]["layout"]["voiceCount"]
@@ -805,6 +833,10 @@ impl PatchDoc {
     pub fn set_voice_count(&mut self, count: usize) -> Res<()> {
         if count == 0 || count > MAX_VOICES {
             return Err(format!("a patch has 1 to {MAX_VOICES} voices, not {count}"));
+        }
+        // A song goes by the `playing` of a patch that has one.
+        if let Some(playing) = self.root.get_mut("playing").and_then(Value::as_object_mut) {
+            playing.insert("polyphony".into(), json!(count));
         }
         self.root["synthState"]["layout"]["voiceCount"] = json!(count);
         Ok(())
@@ -1256,6 +1288,8 @@ impl PatchDoc {
     ///   "modulation_type": .., "transform": ..}` / `{"op": "remove_macro_route", ..}`
     /// - `{"op": "set_instrument_gain", "value": 1}`, `{"op": "set_voices", "count": 8}`
     /// - `{"op": "set_oversampling", "value": 2}` -> `{"value": 2}` (1, 2 or 4)
+    /// - `{"op": "set_dynamics", "value": 1}` -> `{"value": 1}` (0 to 2: how much of the
+    ///   velocity goes to the level)
     /// - `{"op": "move_effect", "from": 0, "to": 2}`
     /// - `{"op": "set_editor", "editor": {..}}`, `{"op": "set_name", "name": ..}`
     ///
@@ -1374,6 +1408,10 @@ impl PatchDoc {
             "set_oversampling" => {
                 let value = number_field(op, "value")?.ok_or("set_oversampling needs a 'value'")?;
                 Ok(set_param_json(&self.set_oversampling(value)?))
+            }
+            "set_dynamics" => {
+                let value = number_field(op, "value")?.ok_or("set_dynamics needs a 'value'")?;
+                Ok(set_param_json(&self.set_dynamics(value)?))
             }
             "set_voices" => {
                 self.set_voice_count(usize_field(op, "count")?)?;
