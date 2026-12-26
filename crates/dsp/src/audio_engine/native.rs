@@ -195,6 +195,19 @@ fn mix_voice(
     }
 }
 
+/// The most a gate is at in a block. In four lanes, as a fold over all samples is no vector loop.
+fn highest(gate: &[f32]) -> f32 {
+    let higher = |a: f32, b: f32| if b > a { b } else { a };
+    let mut most = [0.0f32; 4];
+    let (fours, rest) = gate.as_chunks::<4>();
+    for four in fours {
+        for (most, x) in most.iter_mut().zip(four) {
+            *most = higher(*most, *x);
+        }
+    }
+    most.iter().chain(rest).copied().fold(0.0, higher)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WasmNoiseType {
     White,
@@ -1872,7 +1885,7 @@ impl AudioEngine {
             let gate = if gate_slice.is_empty() {
                 gates.get(i).copied().unwrap_or(0.0)
             } else {
-                gate_slice.iter().copied().fold(0.0_f32, f32::max)
+                highest(gate_slice)
             };
             let frequency_slice = if frequency_buffer_len > 0 && i < param_voice_count {
                 let start = i.saturating_mul(frequency_buffer_len);
@@ -1893,6 +1906,15 @@ impl AudioEngine {
             voice.current_frequency = frequency;
             voice.current_velocity = velocity;
 
+            // Closed and rung out: only a free-running LFO has anything to do.
+            if gate <= 0.0 && !voice.is_active() {
+                voice.rest(oversampler.as_deref().map_or(1, Oversampler::factor));
+                if let Some(taps) = taps.as_deref_mut() {
+                    taps.rest(i, block_len);
+                }
+                continue;
+            }
+
             if macro_buffer_len > 0 && oversampler.is_none() {
                 for macro_idx in 0..MACRO_COUNT {
                     let macro_start = i * voice_macro_stride + macro_idx * macro_buffer_len;
@@ -1901,14 +1923,6 @@ impl AudioEngine {
                         let _ = voice.update_macro(macro_idx, values);
                     }
                 }
-            }
-            // Closed and rung out: only a free-running LFO has anything to do.
-            if gate <= 0.0 && !voice.is_active() {
-                voice.rest(oversampler.as_deref().map_or(1, Oversampler::factor));
-                if let Some(taps) = taps.as_deref_mut() {
-                    taps.rest(i, block_len);
-                }
-                continue;
             }
 
             let lane = gain_lanes.get(i * block_len..(i + 1) * block_len);
