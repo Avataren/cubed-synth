@@ -8,8 +8,11 @@
 //! `Simd<T, N>` here is an array with lane-wise operations that the compiler
 //! vectorizes (SSE on x86-64, simd128 on wasm32 with `+simd128`). The results
 //! are std's, lane for lane: integer arithmetic and shifts wrap, float
-//! reductions add in lane order from -0.0, `simd_max`/`simd_min` are
-//! `f32::max`/`f32::min`, and `mul_add` is fused.
+//! reductions add in lane order from -0.0, and `mul_add` is fused. One case
+//! differs: `simd_max` and `simd_min` of floats are one comparison ([`fast`]),
+//! so where the second vector, the bound, is NaN the result is NaN and not the
+//! first vector's number. A NaN in the first gives the bound, as in std, and so
+//! `simd_clamp` makes the lower bound of it (std's leaves it NaN).
 
 #![cfg_attr(feature = "nightly", feature(portable_simd))]
 

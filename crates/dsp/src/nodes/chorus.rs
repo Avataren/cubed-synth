@@ -1,4 +1,5 @@
 use crate::traits::{Inputs, Outputs};
+use cubed_simd::fast::Bounded;
 use rustc_hash::FxHashMap;
 use std::any::Any;
 use std::f32::consts::{PI, TAU};
@@ -435,9 +436,10 @@ impl Chorus {
         let max_delay_samples = required_samples_for_delay + INTERPOLATION_MARGIN;
         let max_safe_read_delay = (max_delay_samples - INTERPOLATION_MARGIN) as f32;
 
-        let initial_base_delay_samples = (base_delay_ms / 1000.0 * internal_sample_rate).max(0.0);
+        let initial_base_delay_samples =
+            (base_delay_ms / 1000.0 * internal_sample_rate).at_least(0.0);
         let initial_depth_samples = (depth_ms / 1000.0 * internal_sample_rate * 0.5).abs();
-        let initial_lfo_rate_hz = lfo_rate_hz.max(0.0);
+        let initial_lfo_rate_hz = lfo_rate_hz.at_least(0.0);
         let initial_lfo_phase_increment = TAU * initial_lfo_rate_hz * inv_internal_sample_rate;
         let initial_feedback = feedback.clamp(MIN_FEEDBACK, MAX_FEEDBACK);
         let initial_mix = mix.clamp(MIN_MIX, MAX_MIX);
@@ -578,7 +580,7 @@ impl Chorus {
     pub fn set_base_delay_ms(&mut self, delay_ms: f32) {
         if delay_ms.is_finite() {
             self.target_base_delay_samples =
-                (delay_ms * 0.001 * self.internal_sample_rate).max(0.0);
+                (delay_ms * 0.001 * self.internal_sample_rate).at_least(0.0);
             self.update_clean();
         }
     }
@@ -590,7 +592,7 @@ impl Chorus {
     }
     pub fn set_rate_hz(&mut self, rate_hz: f32) {
         if rate_hz.is_finite() {
-            self.target_lfo_rate_hz = rate_hz.max(0.0);
+            self.target_lfo_rate_hz = rate_hz.at_least(0.0);
             self.update_clean();
         }
     }
@@ -995,8 +997,8 @@ impl Chorus {
                 let lfo_val_right = lfo_phase_right.sin();
                 let target_delay_l = effective_base_delay + lfo_val_left * depth;
                 let target_delay_r = effective_base_delay + lfo_val_right * depth;
-                let delay_smpls_left = target_delay_l.min(max_safe_read_delay).max(0.0);
-                let delay_smpls_right = target_delay_r.min(max_safe_read_delay).max(0.0);
+                let delay_smpls_left = target_delay_l.at_most(max_safe_read_delay).at_least(0.0);
+                let delay_smpls_right = target_delay_r.at_most(max_safe_read_delay).at_least(0.0);
                 // Read the delayed values
                 let delayed_left = Self::read_cubic_interpolated(
                     delay_buf_l,
@@ -1118,7 +1120,7 @@ impl StereoEffect for Chorus {
             return Some(line);
         }
         // It goes round on although it is not heard, until it has died away.
-        let feedback = self.target_feedback.abs().max(1e-9);
+        let feedback = self.target_feedback.abs().at_least(1e-9);
         let rounds = (HIDDEN * 1e-6).ln() / feedback.ln();
         Some((rounds.ceil() as usize + 1) * line)
     }

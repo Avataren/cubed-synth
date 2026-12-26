@@ -39,10 +39,14 @@
 //!
 //! Only `cw_process` runs in the render callback, and it never allocates;
 //! the others run in the port's message handler.
+//!
+//! A song can also be played by a worker of the page, ahead of the sound, with this same module: the
+//! audio thread then has a queue of its chunks as a source of the mixer (`ahead`).
 
 use std::cell::UnsafeCell;
 use std::sync::Arc;
 
+pub mod ahead;
 #[cfg(feature = "songs")]
 mod follow;
 mod swap;
@@ -126,6 +130,8 @@ struct State {
     scope_channels: Vec<u32>,
     scope_written: Vec<f64>,
     scope_data: Vec<f32>,
+    /// The songs a worker plays ahead of the sound.
+    ahead: ahead::Streams,
 }
 
 /// A module song the page follows.
@@ -214,6 +220,7 @@ pub extern "C" fn cw_init(
         scope_channels: Vec::with_capacity(sources),
         scope_written: Vec::new(),
         scope_data: Vec::new(),
+        ahead: ahead::Streams::default(),
     };
     // SAFETY: see `state`.
     unsafe { *STATE.0.get() = Some(state) };

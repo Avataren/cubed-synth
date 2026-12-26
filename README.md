@@ -668,7 +668,9 @@ busy_ns, late}`; two readings give the share of its time it was busy between the
 than the audio they rendered. The worklet's telemetry carries the same as `load` (the last quarter of a
 second, messages included) and `dropouts`: a browser may render what it missed afterwards, all at once, so a
 dropout there is a wait between two bursts of quanta that is clearly longer than usual while something
-sounds (`node crates/worklet/test/load.mjs`).
+sounds (`node crates/worklet/test/load.mjs`). That `load` is not what a benchmark says: a benchmark renders block after block, and an audio callback wakes
+every 2.7 ms to cold caches and a slower clock, which makes the same block cost half as much again or more. Compare it with `PACED=4 cargo run
+--release -p cubed-worklet --example native_cost -- song.mid`, which waits as a sound card does, and with nothing else.
 
 **Spectrum** (`cubed_mixer::Spectrum`). `Spectrum::new(2048)` (a radix-2 FFT of its own, nothing
 to depend on); `log_bins(&mut self, left, right, rate, bins: &mut [f32], min_hz, max_hz,
@@ -770,7 +772,7 @@ under control (`format` 0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 a native 
 with `'commands'`. A native song (format 6) also takes wire tag 33 and is **built in the message handler, on the audio thread**: one
 synth engine per instrument the song plays, which is a stall of the render callback as long as the build (2 to 8 ms an engine in wasm
 for a plain patch, 0.2 to 0.4 s for a song with big wavetable patches: see "On the web" under "Native synth tracker"), so send it before
-it is needed and not while something that matters plays. It builds with `NativeBuild::default()`: the instruments the cells use, It builds with `NativeBuild::default()`: the instruments the song plays, equal (the DAW's old pitch model, `daw_pitch`, is not reachable from the message), plus the message's `extraSlots` (an array of 1-based
+it is needed and not while something that matters plays. It builds with `NativeBuild::default()`: the instruments the song plays (the DAW's old pitch model, `daw_pitch`, is not reachable from the message), plus the message's `extraSlots` (an array of 1-based
 instrument slots, 1 to 130): an engine for each instrument no cell names, so a note of it can be previewed (`cw_prepare_extra_slot(slot)`, called once
 for each slot before `cw_prepare_module` / `cw_prepare_song`, which takes the list: it is for that one build). The worklet posts, about 60 times a second (init's `songHz`) and only for the followed
 songs that moved:
@@ -799,6 +801,74 @@ callback's thread: allocation-free) with `cw_song_sources`, `cw_song_status`, `c
 `cw_song_scope_*` pointers, `cw_song_count`, and the size getters `cw_song_status_words`,
 `cw_song_level_slots`, `cw_song_scope_frames`. As everywhere in the processor, every pointer is
 taken before a view of `memory.buffer` is built.
+
+**A song made ahead of the sound, by a worker.** A page's sound is made in one thread, in blocks of 2.7 ms, and a block that takes longer is
+heard as a crack. A song need not be made there: with `ahead: seconds` in its `'song'` message a worker renders it that much before it is heard,
+with the same wasm and the same processor, and the audio thread only mixes what comes. Nothing changes for a page that does not ask.
+
+```js
+import { connectAhead } from './ahead-page.js';
+await context.audioWorklet.addModule('cubed-worklet.js');
+await context.audioWorklet.addModule('ahead-worklet.js');
+const node = new AudioWorkletNode(context, 'cubed-mixer', { numberOfInputs: 0, outputChannelCount: [2] });
+const ahead = connectAhead(node, wasm);          // before 'init' transfers the bytes away; ahead.close() ends the workers
+node.port.postMessage({ type: 'init', wasm }, [wasm]);
+node.port.postMessage({ type: 'song', source, format: 7, bytes, stopped: true, ahead: 0.683 }, [bytes]);
+```
+
+- *What a host must do.* Serve `cubed-worklet.js`, `ahead-worklet.js`, `ahead-worker.js` and `ahead-page.js` of `crates/worklet/js` in one folder (a build
+  script that copies only the first must copy all four), start the workers as above (or without `ahead-page.js`: make them, send each `{type: 'init', wasm,
+  port}` and the processor `{type: 'worker', port}` with the other end) and put `ahead` into the message. No shared memory is used, so no cross-origin
+  headers are needed. The rest is as for any song: `PlaySource`, the bus, inserts, ducking, meters, taps, the `SongControl` commands, `'songpos'`,
+  `'songscope'`.
+- *Wait for the reply* before `PlaySource`. Its `ahead` is what the song got: 0 when it plays in the audio thread after all, because there is no worker, the
+  context is offline or it is format 8, a synth played by hand; also when the workers turn out not to run (one of the files is not served, say), of which
+  `failed(error)` tells. `ok` is false if a worker that ran has gone before the song was built, or a voice waited already: asked for once more, the song plays
+  in the audio thread.
+- *How far.* 0.683 s for a song that is listened to, 0.171 s where somebody works its mutes and levels by hand and the computer has little else to do: see the
+  measurement below. A longer lead does not make a start or a seek slower. Under 0.064 and over 4 s the song is refused.
+- *What acts at once*: everything the mixer does (gain, pan, bus, inserts, ducking, fades), Stop, Play and Seek. **Seek** and a first Play wait
+  for three chunks (5 to 35 ms in a browser), and for up to half of the queue, 0.171 s at most, while the worker needs more than half of its time for them.
+- *What sounds different.* **Stop** fades out in 40 ms and keeps what is made, so Play goes on from the very frame; a song in the audio thread lets its notes and its
+  reverb ring on after a Stop (one with much reverb was 20 dB down after 0.6 s and 60 dB after 2.4 s). After a **Seek** what sounded fades out in 20 ms, and
+  beneath the new place rings what the worker had reached, `ahead` later than what was heard.
+- *What is late by `ahead`*: whatever changes the song itself (mute, solo, a channel's level, tempo, a loop). A loop set shortly before its end may come after the
+  song passed it; seek if it must hold now. A song whose voice ends with it (opened without `stopped`) cannot be moved any more in its last `ahead` seconds: a seek ends it.
+- *What needs a song without `ahead`*: one that is edited while it plays (`'songUpdate'`, `SetCell`, `SetPatchParam`), previews of its
+  instruments, and keys played by hand, since they would sound late. Edits are ignored, and what is struck while the song is stopped is dropped.
+- *When the worker is late* and nothing is left, the song fades out in 2 ms, one miss is counted, and it goes on, from where it was, as after a start: a gap.
+  A busy computer holds a worker up like any other program. The telemetry's `ahead` has a line for each such song, `{source, queued, least, misses, load}`: seconds made and not yet
+  heard, the least of that since the last message, the misses so far, and the worker's share of its time.
+- *When the workers go* (`ahead.close()`, or an error in one of them, which ends all), what they played fades out in 40 ms and its voices end, a stopped song's without a
+  sound.
+- *Two workers* are started, and a song goes to the one with fewer: building the next song takes up to half a second, and the one that plays must not wait for it.
+  Each song has a wasm instance of its own in its worker, about 3 MB and what the song needs, given back when it ends; the audio thread's
+  own stays at 3 MB.
+
+Measured 2026-12-26 in headless Brave on a Ryzen 9 5950X that had other work, three MIDI songs of many General MIDI sounds, turn about, two runs of 25 s
+of each (`AHEAD="0 0.171 0.683 none" node crates/worklet/test/ahead_browser.mjs`): the load the telemetry gives, mean and least to most of the runs; the processor
+time of the thread itself, in which the browser's own work around the callback counts too; the most the telemetry gave for a quarter of a second:
+
+| | load | the thread | most | sound lost in 150 s |
+|---|---:|---:|---:|---:|
+| the song in the audio thread | 32 % (17 to 47) | 32 % | 94 % | 5 times |
+| `ahead: 0.171` | 2.4 % (0.7 to 5.6) | 2.9 % | 12 % | never |
+| `ahead: 0.683` | 2.5 % (0.8 to 5.0) | 3.0 % | 18 % | never |
+| no song at all | 0.9 % (0.2 to 2.0) | 1.5 % | 8 % | never |
+
+The worker needs the time the audio thread needed, and the lead is how long it can be held up. The same songs, 15 s of each, with the browser on two cores
+(four hardware threads) that sixteen threads of another program took for themselves again and again; how often sound was lost, or the queue was dry:
+
+| | taken for 0.3 s of every 2 s | for 0.8 s of every 2.5 s |
+|---|---:|---:|
+| the song in the audio thread | 20 | 20 |
+| `ahead: 0.171` | 2 | 17 |
+| `ahead: 0.341` | 0 | 3 |
+| `ahead: 0.683` | 0 | 1 |
+| `ahead: 1.365` | not tried | 0 |
+
+On the whole computer, with nearly as many programs at work as it has hardware threads, 0.171 s was too little in 4 runs of 18, 0.683 s in none of 6.
+An instance with a MIDI song in it takes 25 to 38 MB.
 
 **Editing while it plays.** A cell edit is a `SetCell`. Anything that changes the module's shape is
 a new song: build the edited module (`open_module(.., stopped = true)`), `PrepareSource` it in another
@@ -2021,6 +2091,11 @@ python3 -I crates/worklet/test/fixtures/make_native_demo.py     # rewrites nativ
 # The worklet in a real browser (headless Brave or Chromium). `.cargo/config.toml` turns SIMD on for wasm32:
 cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
 node crates/worklet/test/run.mjs
+# Songs made ahead by a worker: the same samples as in the audio thread, seeks, stops, a queue that runs dry (in node; with files: those songs both ways);
+# what they cost in a real browser; and that the audio thread's side allocates nothing:
+node crates/worklet/test/ahead.mjs [song.mid ...]
+node crates/worklet/test/ahead_browser.mjs song.mid ...
+cargo test --release -p cubed-rt-check --test worklet_ahead
 # What a native song or a MIDI file costs in the worklet (build stall, render share), in node, on the same wasm (default: two fixtures):
 node crates/worklet/test/native_cost.mjs [song.cmod or song.mid ...]
 ```
@@ -2028,7 +2103,9 @@ node crates/worklet/test/native_cost.mjs [song.cmod or song.mid ...]
 **SIMD on the web.** wasm32 has no vectors unless it is told to (`-C target-feature=+simd128`), and without
 them a native song takes 15 to 25 % more of a block and twice as long to build. `.cargo/config.toml` here sets it for builds in this
 repository; cargo reads neither that file for a host with a workspace of its own nor any config when `RUSTFLAGS` is in the
-environment, so such a host sets the flag itself. Every current browser runs it (Safari since 16.4).
+environment, so such a host sets the flag itself. Every current browser runs it (Safari since 16.4). A host also keeps
+`opt-level = 3` for the worklet's wasm, whatever the rest of its page is built with: at `opt-level = "s"` a song costs five and a half times as much
+(a profile belongs to the workspace that builds, so the one here does not reach a host).
 
 The benches render in 128-frame blocks (an AudioWorklet quantum) and report the cost
 of a block against its deadline. On a Ryzen 9 5950X, AHX/HVL songs take 1–3.3 µs per

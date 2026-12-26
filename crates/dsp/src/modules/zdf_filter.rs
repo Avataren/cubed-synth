@@ -28,6 +28,7 @@
 //! of 220 Hz, or any octave of it, plays the notes in tune, as an oscillating
 //! filter or as a string.
 
+use cubed_simd::fast::Bounded;
 use std::ops::{Add, Div, Mul, Sub};
 
 use cubed_simd::f32x4;
@@ -106,7 +107,10 @@ impl Mode {
     #[inline(always)]
     fn blend(self, morph: f32) -> Blend {
         let mut blend = Blend::default();
-        let (low, high) = ((1.0 - 2.0 * morph).max(0.0), (2.0 * morph - 1.0).max(0.0));
+        let (low, high) = (
+            (1.0 - 2.0 * morph).at_least(0.0),
+            (2.0 * morph - 1.0).at_least(0.0),
+        );
         let middle = 1.0 - low - high;
         match self {
             Mode::Low => blend.low = 1.0,
@@ -268,11 +272,11 @@ impl Lanes for f32 {
     }
     #[inline(always)]
     fn least(self, other: f32) -> f32 {
-        self.min(other)
+        self.at_most(other)
     }
     #[inline(always)]
     fn most(self, other: f32) -> f32 {
-        self.max(other)
+        self.at_least(other)
     }
 }
 
@@ -457,7 +461,7 @@ impl Core {
             let (r2, left) = (r * r, 1.0 - r);
             let r8 = r2 * r2 * r2 * r2;
             let k = open * left * left * (1.0 + r) - OSCILLATE * r8;
-            damp[i] = k.max(least / sc[i]);
+            damp[i] = k.at_least(least / sc[i]);
             limit[i] = r2 * (OSCILLATE / OSCILLATE_ENERGY);
         }
     }
@@ -501,7 +505,7 @@ impl Core {
             // (A notch has nothing where the resonance is: all it would get from it
             // is a tilt.)
             let wanted = LADDER_FEEDBACK * r * (1.0 - curve + curve * r) * (1.0 - 0.6 * notch[i]);
-            let k = wanted.min(4.0 - settle / hz[i]);
+            let k = wanted.at_most(4.0 - settle / hz[i]);
             let g2 = g * g;
             stage[i] = g;
             feedback[i] = k;
@@ -511,7 +515,7 @@ impl Core {
             // band is tapped where the signal is larger: it goes in louder and comes
             // out softer, to saturate and to oscillate at the level the low does.
             let louder = 1.0 + above * r * r;
-            let share = band[i].min(1.0) * (louder - 1.0);
+            let share = band[i].at_most(1.0) * (louder - 1.0);
             input[i] = level * (1.0 + low[i] * k + notch[i] * ((1.0 + k).sqrt() - 1.0) + share);
             band[i] /= louder;
         }
@@ -533,7 +537,7 @@ impl Core {
         let (dull, around) = (&mut dull[from..from + n], &mut around[from..from + n]);
         let (into, delay) = (&mut into[from..from + n], &mut delay[from..from + n]);
         for i in 0..n {
-            let f = hz[i].max(COMB_LOW_HZ).min(highest);
+            let f = hz[i].at_least(COMB_LOW_HZ).at_most(highest);
             let turn = f / rate;
             let w = turn * std::f32::consts::TAU;
             let whole = turns / turn;
@@ -541,7 +545,7 @@ impl Core {
             // left after a round, and what is lost.
             let seconds = 0.01 * kit::exp2(11.55 * resonance[i]);
             let time = whole / rate;
-            let hold = kit::exp2(-9.965_784 * time / seconds) * (10.0 * resonance[i]).min(1.0);
+            let hold = kit::exp2(-9.965_784 * time / seconds) * (10.0 * resonance[i]).at_most(1.0);
             let lost = 1.0 - hold;
             // The damping, as in a string: a one-pole low-pass takes a share of
             // that loss at the pitch, and n^2 times as much at harmonic n. So the
@@ -565,7 +569,7 @@ impl Core {
             // A first-order all-pass delays by the rest, exactly so at the pitch.
             pass[i] = sine(0.5 * w * (1.0 - rest)) / sine(0.5 * w * (1.0 + rest));
             dull[i] = a;
-            around[i] = sign * (hold / gain).min(0.999_99);
+            around[i] = sign * (hold / gain).at_most(0.999_99);
             // Noise through a comb gets louder by 1 / sqrt(1 - g^2): taken back,
             // but only so far, or a pluck would leave nothing in a long string.
             into[i] = (1.0 - 0.9 * hold * hold).sqrt();
@@ -633,7 +637,7 @@ impl Core {
                 let (v1, v2) = (half * (b1 + b), half * (l1 + l));
                 (b1, l1) = (b, l);
                 // What is neither low nor high (nor both, a notch) is the band.
-                let share = FIRST_DAMP * (1.0 - low.max(high));
+                let share = FIRST_DAMP * (1.0 - low.at_least(high));
                 let top = x - V::all(FIRST_DAMP) * v1 - v2;
                 x = V::all(low) * v2 + V::all(share) * v1 + V::all(high) * top;
             }
@@ -766,7 +770,10 @@ impl Core {
             let phase = -now.atan2(quarter) / std::f32::consts::TAU;
             let start = stage(phase);
             for s in 0..2 {
-                let loudest = self.state.iter().fold(0.0f32, |m, z| m.max(z[s].abs()));
+                let loudest = self
+                    .state
+                    .iter()
+                    .fold(0.0f32, |m, z| z[s].abs().at_least(m));
                 if loudest < 0.1 * level {
                     for (state, y) in self.state.iter_mut().zip(start) {
                         state[s] = y;
@@ -780,7 +787,7 @@ impl Core {
             }
             let level = (-k / coef(LIMIT)).sqrt();
             let (sine, cosine) = (low - high, band);
-            let size = (sine * sine + cosine * cosine).sqrt().max(1e-3);
+            let size = (sine * sine + cosine * cosine).sqrt().at_least(1e-3);
             for s in 0..2 {
                 if self.energy[s] < 0.01 * level * level {
                     self.state[2][s] = level * sine / size;
@@ -851,7 +858,7 @@ impl CombLine {
         let [mut last, mut level] = self.lean;
         for i in 0..n {
             // The line's newest sample is one frame old: tap 0 is a delay of 1.
-            let k = tap[i].max(1.0) as usize - 1;
+            let k = tap[i].at_least(1.0) as usize - 1;
             if tap[i] != self.tap {
                 // Another tap: the all-pass goes on as if it had always been
                 // there. Its last output is read between two samples.
@@ -868,8 +875,8 @@ impl CombLine {
             let sum = into[i] * input + around[i] * low;
             // Straight up to 0.9, then bent to stay under 1.5: a limiter that
             // touched quiet sounds would eat a long note.
-            let over = (sum.abs() - 0.9).max(0.0);
-            let held = sum.abs().min(0.9) + over / (1.0 + over * (1.0 / 0.6));
+            let over = (sum.abs() - 0.9).at_least(0.0);
+            let held = sum.abs().at_most(0.9) + over / (1.0 + over * (1.0 / 0.6));
             let out = held.copysign(sum);
             line.write(out);
             level = (out - last) + dc_keep * level;
@@ -1052,7 +1059,7 @@ impl VoiceModule for ZdfFilter {
             key_track: lane(KEY_TRACK),
             gain: lane(GAIN),
             sample_rate: ctx.sample_rate,
-            highest_hz: (0.49 * ctx.sample_rate).min(23_000.0),
+            highest_hz: (0.49 * ctx.sample_rate).at_most(23_000.0),
             hz: room(),
             add: room(),
             mul: room(),
@@ -1257,7 +1264,7 @@ impl ZdfFilter {
             let at = |i: usize| pitch.get(i).unwrap_or(last);
             match steady(&pitch[..frames.min(pitch.len())]).zip(steady(track)) {
                 Some((pitch, track)) => {
-                    let octaves = log2(pitch.max(1.0).min(1e6) / TRACK_HZ);
+                    let octaves = log2(pitch.at_least(1.0).at_most(1e6) / TRACK_HZ);
                     let ratio = kit::exp2(track * octaves);
                     for hz in hz.iter_mut() {
                         *hz *= ratio;
@@ -1265,7 +1272,7 @@ impl ZdfFilter {
                 }
                 None => {
                     for (i, hz) in hz.iter_mut().enumerate() {
-                        let octaves = log2(at(i).max(1.0).min(1e6) / TRACK_HZ);
+                        let octaves = log2(at(i).at_least(1.0).at_most(1e6) / TRACK_HZ);
                         *hz *= kit::exp2(track[i] * octaves);
                     }
                 }
@@ -1278,7 +1285,7 @@ impl ZdfFilter {
             }
         }
         for hz in hz.iter_mut() {
-            *hz = hz.max(8.0).min(self.highest_hz);
+            *hz = hz.at_least(8.0).at_most(self.highest_hz);
         }
     }
 
@@ -1312,11 +1319,11 @@ impl ZdfFilter {
                 overdrive.run(x, drive, wet);
                 for (x, wet) in x.iter_mut().zip(wet) {
                     driven = if on {
-                        (driven + step).min(1.0)
+                        (driven + step).at_most(1.0)
                     } else {
-                        (driven + step).max(0.0)
+                        (driven + step).at_least(0.0)
                     };
-                    *x += driven.max(0.0) * (*wet - *x);
+                    *x += driven.at_least(0.0) * (*wet - *x);
                 }
             }
         }
