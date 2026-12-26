@@ -80,22 +80,23 @@ fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
     );
     program(
         bank,
-        sings(entry_of(69, double, (0.51, 0.68)), 10.0),
+        sings(entry_of(69, double, (0.496, 0.67)), 10.0),
         json!({"throat": 0.2, "holes": 1850, "bell": 0.86, "facing": 1.0, "strength": 0.6,
             "lip": 0.35, "breath": 0.97, "velocity": 0.55, "lowest": 52, "register": 67,
-            "attack": 0.03, "release": 0.14, "air": 0.015, "chamber": 0.3}),
+            "attack": 0.032, "tongue": 0.02, "release": 0.14, "air": 0.015, "chamber": 0.3}),
     );
     program(
         bank,
         sings(entry_of(70, double, (0.765, 0.93)), 6.0),
-        json!({"throat": 0.25, "holes": 680, "bell": 0.26, "facing": 1.0, "strength": 0.25,
+        json!({"throat": 0.25, "holes": 680, "bell": 0.26, "facing": 1.0, "strength": 0.45,
             "lip": 0.25, "breath": 0.8, "velocity": 0.6, "lowest": 34, "register": 53,
-            "attack": 0.025, "release": 0.12, "air": 0.02, "chamber": 0.5}),
+            "attack": 0.05, "tongue": 0.15, "release": 0.12, "air": 0.02, "chamber": 0.5}),
     );
-    let clarinet = json!({"bore": 0.0, "holes": 2350, "bell": 0.76, "facing": 0.3, "strength": 0.6,
-        "lip": 0.95, "breath": 0.88, "velocity": 0.6, "lowest": 50, "register": 70,
-        "attack": 0.025, "release": 0.1, "air": 0.014, "throat": 0.26, "chamber": 0.6});
-    program(bank, entry_of(71, single, (0.611, 0.84)), clarinet);
+    let clarinet = json!({"bore": 0.0, "holes": 2110, "bell": 0.92, "facing": 0.16, "strength": 0.55,
+        "lip": 1.0, "breath": 0.97, "velocity": 0.6, "lowest": 50, "register": 70,
+        "attack": 0.018, "tongue": 0.85, "release": 0.1, "air": 0.014, "throat": 0.3,
+        "chamber": 0.6});
+    program(bank, entry_of(71, single, (0.539, 0.84)), clarinet);
     let mut bass = entry_of(71, single, (0.669, 0.92));
     bass["bank"] = json!(8);
     bass["also"] = json!([[121, 1]]);
@@ -154,10 +155,10 @@ fn squeezed(bank: &mut Bank, patch: &str) {
     };
     program(
         bank,
-        free(21, (0.816, 0.65)),
-        json!({"ranks": 3, "beating": 13, "stops": "Unison", "holes": 2900, "lip": 0.25,
-            "strength": 0.3, "breath": 0.65, "velocity": 0.6, "attack": 0.008, "release": 0.07,
-            "width": 0.6, "tongue": 0.8, "air": 0.02}),
+        free(21, (0.782, 0.65)),
+        json!({"ranks": 3, "beating": 9, "stops": "Unison", "holes": 2900, "lip": 0.25,
+            "strength": 0.3, "breath": 0.65, "velocity": 0.6, "attack": 0.003, "release": 0.07,
+            "width": 0.6, "tongue": 1.0, "sink": 0.6, "air": 0.02}),
     );
     // The reeds of a bandoneon do not beat: one of each pair is an octave above the other.
     program(

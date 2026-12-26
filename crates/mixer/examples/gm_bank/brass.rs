@@ -126,8 +126,12 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 61, "patch": "brass_section", "gain": 0.345, "dynamics": 0.08}),
-        json!({}),
+        json!({"program": 61, "patch": "brass_section", "gain": 0.46, "dynamics": 0.12}),
+        // They come in together with a push, bright at once, and settle. The low ones have
+        // larger instruments, so a chord is as loud at the bottom as at the top.
+        json!({"pressure": 0.83, "bore": 0.51, "bell": 0.54, "cup": 0.28, "lips": 0.51,
+            "brightness": 0.54, "breath": 0.19, "attack": 0.009, "tongue": 0.27, "search": 0.23,
+            "spread": 0.87, "accent": 0.48, "settle": 0.13, "key_level": -2.1}),
     );
 }
 
