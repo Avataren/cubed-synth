@@ -523,3 +523,16 @@ fn a_string_that_swings_clear_of_the_frets_does_not_hear_them() {
         }
     }
 }
+
+/// So short a string has no place of its own for each of the frets.
+#[test]
+fn frets_under_the_shortest_strings_do_no_harm() {
+    for key in [100.0, 108.0, 116.0, 124.0] {
+        for wood in [0.0, 1.0] {
+            let set = [(ACTION, 0.0), (CLATTER, 1.0), (BOARD, wood)];
+            let mut rig = Rig::new(RATE, 3, &set);
+            let x = rig.note(key, 1.0, 0.3, 0.1);
+            assert!(x.iter().all(|x| x.abs() < 4.0), "key {key}");
+        }
+    }
+}

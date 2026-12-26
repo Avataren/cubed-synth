@@ -67,7 +67,13 @@ impl Line {
                 - sum(place.b..was.b.max(place.b))
         };
         self.frets.place[k] = place;
-        self.frets.wanted[k] = -gap * (self.period - (place.b - place.a) as f32);
+        // (Out of reach of a string too short to have a place for it.)
+        let span = if free {
+            (place.b - place.a) as f32
+        } else {
+            f32::MAX
+        };
+        self.frets.wanted[k] = -gap * (self.period - span);
         self.lay(k, height, fresh);
         // From how hard it is to what a frame of it does, worked out at the frame's end.
         let half = 0.5 * hold;
