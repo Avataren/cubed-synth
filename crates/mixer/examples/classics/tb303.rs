@@ -16,7 +16,11 @@ const LONGER: f32 = 2.0 / 7.381;
 /// The instrument, with four of its knobs on the controllers. Brightness and resonance turn theirs
 /// from one end of the panel to the other, from wherever a sound has them: a controller at rest is in
 /// the middle, where a hand leaves its knob alone.
+///
+/// It has one voice wherever it is played: with more, notes that overlap would not slide, and an accent
+/// would leave nothing behind for the next note.
 fn acid(p: &mut Patch) -> Node {
+    p.voices(1);
     let acid = p.add(
         "acid",
         "Acid",

@@ -6,6 +6,8 @@ use serde_json::json;
 use super::super::super::{LiveSounds, MidiSynth, SynthOptions, BLOCK};
 use super::super::Voice;
 use super::TB303;
+use crate::source::{Source, SourceEvent};
+use crate::synth::SynthSource;
 
 const RATE: f32 = 48_000.0;
 /// A sixteenth at 125 beats a minute.
@@ -148,5 +150,66 @@ fn the_brightness_controller_goes_from_end_to_end() {
         let (low, high, there) = (at(2.0, value), at(8.0, value), at(end, 64));
         println!("{value}: {low} {high}, the knob at {end}: {there}");
         assert!((low - there).abs() < 0.5 && (high - there).abs() < 0.5);
+    }
+}
+
+/// A sound opened by itself, as an editor plays it, behaves as it does in a song: it slides, its
+/// accents pile up, and a plain note after them is brighter.
+#[test]
+fn a_patch_played_alone_slides_and_remembers_its_accents_too() {
+    let panel = json!({ "cutoff": 3, "resonance": 8, "env_mod": 2, "accent": 9 });
+    let voice = Voice {
+        name: "Panel".into(),
+        voice: panel.clone(),
+    };
+    let bank = TB303.bank_of_voices("Test", &[voice]).unwrap();
+    let patch = bank.song_patch(&bank.programs()[0]);
+    // Four accents, a plain note, one that runs into the next an octave up, and rest.
+    let keys = [
+        (0.0, 0.55, 36, 120),
+        (1.0, 0.55, 36, 120),
+        (2.0, 0.55, 36, 120),
+        (3.0, 0.55, 36, 120),
+        (4.0, 0.55, 36, 90),
+        (5.0, 1.12, 36, 90),
+        (6.0, 0.55, 48, 90),
+    ];
+    let mut alone = SynthSource::from_patch(&patch, RATE).unwrap();
+    let mut out = Vec::new();
+    for block in 0..7 * STEP / BLOCK {
+        let now = block * BLOCK;
+        for &(at, long, note, velocity) in &keys {
+            let due = |steps: f32| (now..now + BLOCK).contains(&((steps * STEP as f32) as usize));
+            if due(at + long) {
+                alone.event(SourceEvent::NoteOff { note });
+            }
+            if due(at) {
+                alone.event(SourceEvent::NoteOn {
+                    note,
+                    velocity: velocity as f32 / 127.0,
+                    duration: 0,
+                });
+            }
+        }
+        let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+        alone.render(&mut left, &mut right);
+        out.extend(left);
+    }
+    let song = play(panel, &keys, 7);
+    let measure = |step: &[f32]| (db(&step[..3_000]), bright(&step[..3_000]));
+    let alone: Vec<_> = out
+        .as_chunks::<STEP>()
+        .0
+        .iter()
+        .map(|s| measure(s))
+        .collect();
+    let song: Vec<_> = song.iter().map(|s| measure(s)).collect();
+    println!("alone {alone:.1?}\nsong  {song:.1?}");
+    let off = alone[0].0 - song[0].0;
+    for (a, s) in alone.iter().zip(&song) {
+        assert!((a.0 - s.0 - off).abs() < 1.0, "{a:?} {s:?}");
+        // (The oscillator never stops, so where in its period a note finds it differs, and with it
+        // how much of the first bright moment is heard.)
+        assert!((a.1 - s.1 - off).abs() < 3.5, "{a:?} {s:?}");
     }
 }
