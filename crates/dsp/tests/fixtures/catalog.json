@@ -18488,6 +18488,835 @@
       "state_shape": "map",
       "title": "Flute",
       "type": "flute"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 15,
+          "kind": "control",
+          "label": "Cutoff",
+          "modulatable": true,
+          "port": "CutoffMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 16,
+          "kind": "control",
+          "label": "Resonance",
+          "modulatable": true,
+          "port": "ResonanceMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 18,
+          "kind": "control",
+          "label": "Envelope depth",
+          "modulatable": true,
+          "port": "EnvelopeMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Decay",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Accent",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Wave",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "Drive",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        },
+        {
+          "id": 6,
+          "kind": "control",
+          "label": "Gate",
+          "port": "AudioOutput2"
+        },
+        {
+          "id": 7,
+          "kind": "control",
+          "label": "Accent",
+          "port": "AudioOutput3"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "wave",
+          "kind": "float",
+          "label": "Saw to square",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 400,
+          "key": "cutoff",
+          "kind": "float",
+          "label": "Cutoff",
+          "max": 10000,
+          "min": 40,
+          "modulated_by": "CutoffMod",
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "resonance",
+          "kind": "float",
+          "label": "Resonance",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "ResonanceMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "env_mod",
+          "kind": "float",
+          "label": "Envelope depth",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "EnvelopeMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.4,
+          "key": "decay",
+          "kind": "float",
+          "label": "Decay",
+          "max": 5,
+          "min": 0.03,
+          "modulated_by": "ParamMod1",
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "accent",
+          "kind": "float",
+          "label": "Accent",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.785,
+          "key": "accent_from",
+          "kind": "float",
+          "label": "Accent from velocity",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.2,
+          "key": "accent_decay",
+          "kind": "float",
+          "label": "Accent decay",
+          "max": 5,
+          "min": 0.03,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "sweep",
+          "kind": "float",
+          "label": "Accent sweep time",
+          "max": 10,
+          "min": 0.1,
+          "unit": "x"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.06,
+          "key": "slide",
+          "kind": "float",
+          "label": "Slide time",
+          "max": 0.5,
+          "min": 0,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "drive",
+          "kind": "float",
+          "label": "Drive",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "tracking",
+          "kind": "float",
+          "label": "Key tracking",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.003,
+          "key": "attack",
+          "kind": "float",
+          "label": "Attack",
+          "max": 0.3,
+          "min": 0.0003,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 3.5,
+          "key": "volume_decay",
+          "kind": "float",
+          "label": "Volume decay",
+          "max": 30,
+          "min": 0.1,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.016,
+          "key": "release",
+          "kind": "float",
+          "label": "Release",
+          "max": 2,
+          "min": 0.002,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "velocity",
+          "kind": "float",
+          "label": "Velocity",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Fine tune",
+          "max": 100,
+          "min": -100,
+          "unit": "ct"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "default": false,
+          "key": "pattern",
+          "kind": "bool",
+          "label": "Play the pattern"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 125,
+          "key": "tempo",
+          "kind": "float",
+          "label": "Tempo",
+          "max": 300,
+          "min": 40,
+          "unit": "bpm"
+        },
+        {
+          "curve": "linear",
+          "default": 16,
+          "key": "steps",
+          "kind": "int",
+          "label": "Steps",
+          "max": 16,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "division",
+          "kind": "enum",
+          "label": "A step is",
+          "options": [
+            "A sixteenth",
+            "A triplet"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "swing",
+          "kind": "float",
+          "label": "Swing",
+          "max": 0.6,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note1",
+          "kind": "int",
+          "label": "Note 1",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note2",
+          "kind": "int",
+          "label": "Note 2",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note3",
+          "kind": "int",
+          "label": "Note 3",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note4",
+          "kind": "int",
+          "label": "Note 4",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note5",
+          "kind": "int",
+          "label": "Note 5",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note6",
+          "kind": "int",
+          "label": "Note 6",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note7",
+          "kind": "int",
+          "label": "Note 7",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note8",
+          "kind": "int",
+          "label": "Note 8",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note9",
+          "kind": "int",
+          "label": "Note 9",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note10",
+          "kind": "int",
+          "label": "Note 10",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note11",
+          "kind": "int",
+          "label": "Note 11",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note12",
+          "kind": "int",
+          "label": "Note 12",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note13",
+          "kind": "int",
+          "label": "Note 13",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note14",
+          "kind": "int",
+          "label": "Note 14",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note15",
+          "kind": "int",
+          "label": "Note 15",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note16",
+          "kind": "int",
+          "label": "Note 16",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 1,
+          "key": "step1",
+          "kind": "enum",
+          "label": "Step 1",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step2",
+          "kind": "enum",
+          "label": "Step 2",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step3",
+          "kind": "enum",
+          "label": "Step 3",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step4",
+          "kind": "enum",
+          "label": "Step 4",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step5",
+          "kind": "enum",
+          "label": "Step 5",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step6",
+          "kind": "enum",
+          "label": "Step 6",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step7",
+          "kind": "enum",
+          "label": "Step 7",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step8",
+          "kind": "enum",
+          "label": "Step 8",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step9",
+          "kind": "enum",
+          "label": "Step 9",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step10",
+          "kind": "enum",
+          "label": "Step 10",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step11",
+          "kind": "enum",
+          "label": "Step 11",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step12",
+          "kind": "enum",
+          "label": "Step 12",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step13",
+          "kind": "enum",
+          "label": "Step 13",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step14",
+          "kind": "enum",
+          "label": "Step 14",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step15",
+          "kind": "enum",
+          "label": "Step 15",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        },
+        {
+          "default": 1,
+          "key": "step16",
+          "kind": "enum",
+          "label": "Step 16",
+          "options": [
+            "Rest",
+            "Note",
+            "Accent",
+            "Slide",
+            "Accent and slide",
+            "Tie"
+          ]
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Acid bass",
+      "type": "acid"
     }
   ],
   "patch": {
