@@ -36,6 +36,14 @@ pub fn keep(seconds: f32, rate: f32) -> f32 {
     (-1.0 / (seconds * rate)).exp()
 }
 
+/// What the board of the cowbell, the cymbal and the hats makes of the common trigger: a diode and
+/// an amplifier narrow its 4 to 14 volts to 7 to 14 (Werner, Abel and Smith, "The TR-808 cymbal",
+/// ICMC 2014, section 5; R18 to R23 and D1 of the service notes' page 13 come to 6.7 and 15). So
+/// an accent does half as much to the metal as to the drums.
+pub fn voicing(volts: f32) -> f32 {
+    7.0 + 0.7 * (volts - 4.0)
+}
+
 /// The trigger pulse: its height is the accent.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Trigger {

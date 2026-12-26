@@ -271,6 +271,11 @@ impl<const S: usize, const U: usize, const P: usize, const O: usize> Net<S, U, P
         self.w[k] = volts;
     }
 
+    /// Makes what it holds `by` times as much.
+    pub fn scale(&mut self, by: f32) {
+        self.w.iter_mut().for_each(|w| *w *= by);
+    }
+
     /// Whether anything is left in it that could be heard.
     pub fn rests(&self, below: f32) -> bool {
         self.w.iter().all(|w| w.abs() < below)

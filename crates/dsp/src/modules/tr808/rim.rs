@@ -12,6 +12,8 @@ use Part::{Amp, Gain, C, R};
 pub struct Rim {
     rate: f32,
     tune: f32,
+    /// How long it rings, times what it does in the machine.
+    ring: f32,
     claves: bool,
     trigger: Trigger,
     high: TeeNet,
@@ -28,6 +30,7 @@ impl Rim {
         Rim {
             rate,
             tune: 1.0,
+            ring: 1.0,
             claves,
             trigger: Trigger::default(),
             high: Net::default(),
@@ -61,9 +64,10 @@ impl Rim {
             c: [uf(0.0047) * s.part(116), uf(0.0047) * s.part(115)],
             back: None,
         };
-        slide(&mut self.low, self.tune, s.tune);
-        slide(&mut self.high, self.tune, s.tune);
-        self.tune = s.tune;
+        let (from, to) = (self.tune * self.ring, s.tune * s.decay);
+        slide(&mut self.low, from, to);
+        slide(&mut self.high, from, to);
+        (self.tune, self.ring) = (s.tune, s.decay);
         high.wire(&mut self.high, rate);
         low.wire(&mut self.low, rate);
         let slow = f64::from(s.decay);
@@ -96,7 +100,7 @@ impl Rim {
 
     pub fn hit(&mut self, volts: f32) {
         self.trigger.fire(volts, self.rate);
-        let volts = (volts - DIODE).max(0.0) * strike(self.tune);
+        let volts = (volts - DIODE).max(0.0) * strike(self.tune, self.ring);
         self.spikes[0].kick(volts * (10.0 / 43.0));
         self.spikes[1].kick(volts * (10.0 / 57.0));
     }
@@ -128,6 +132,13 @@ impl Rim {
         self.out.flush();
         let quiet = self.high.rests(1e-4) && self.low.rests(1e-4);
         self.trigger.is_up() || !quiet || (!self.claves && self.out.held(0) > 0.12)
+    }
+
+    /// What rings, `by` times as loud.
+    pub fn turn_down(&mut self, by: f32) {
+        self.high.scale(by);
+        self.low.scale(by);
+        self.out.scale(by);
     }
 }
 

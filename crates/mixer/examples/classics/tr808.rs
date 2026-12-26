@@ -10,8 +10,7 @@ pub fn patches() -> Vec<Patch> {
 }
 
 /// One of the circuits, straight to the output. How hard it is hit is the height of its trigger,
-/// so half of the level's answer to the velocity is made in there and a sound has
-/// `"dynamics": 0.5`.
+/// so all of the level's answer to the velocity is made in there and a sound has `"dynamics": 0`.
 fn single() -> Patch {
     let mut p = Patch::new("circuit");
     let drum = circuit(&mut p, "Drum");

@@ -206,6 +206,7 @@ fn an_accent_is_louder_and_a_tom_starts_higher_with_it() {
             let hits = [(0.0, force, 0.1)];
             Take {
                 instrument,
+                settings: "snappy=0.3",
                 hits: &hits,
                 ..TAKE
             }
@@ -216,7 +217,7 @@ fn an_accent_is_louder_and_a_tom_starts_higher_with_it() {
         assert!(middle < 0.95 * hard, "{instrument}: {middle} {hard}");
         // Measured on a machine's three toms: 6 % without an accent, 24 % with the most.
         if (2..=4).contains(&instrument) {
-            let fall = |x: &[f32]| hz(x, 0.0, 0.025) / hz(x, 0.1, 0.2);
+            let fall = |x: &[f32]| hz(x, 0.0, 0.025) / hz(x, 0.04, 0.09);
             let (little, much) = (fall(&at(0.3)), fall(&at(1.0)));
             assert!((1.0..1.08).contains(&little), "{instrument}: {little}");
             assert!((1.1..1.3).contains(&much), "{instrument}: {much}");
@@ -271,7 +272,7 @@ fn a_knob_turns_what_it_is_said_to_turn() {
                 "snappy",
                 "0.2",
                 "0.9",
-                instrument == 1 || instrument == 10 || tom,
+                instrument == 1 || instrument == 10 || (2..=4).contains(&instrument),
             ),
             ("bend", "0", "2", instrument == 0 || instrument == 10 || tom),
             ("values", "0", "1", instrument == 1 || instrument == 10),
@@ -294,18 +295,89 @@ fn a_knob_turns_what_it_is_said_to_turn() {
     }
 }
 
+/// On every key from the C an octave below a bass guitar's E it is in tune, as loud as on the
+/// next one, and its pitch falls alike, from the first tenth of a second on.
 #[test]
 fn it_plays_a_bass_line() {
-    for note in [41.2f32, 55.0, 82.41, 110.0] {
+    let of = |key: i32, settings: &str| {
+        let note = 440.0 * ((key - 69) as f32 / 12.0).exp2();
+        let settings = format!("keytrack=1 detune_oct=2 detune_semi=2 detune_cents=-20 {settings}");
         let x = Take {
-            settings: "keytrack=1 detune_oct=2 detune_semi=2 detune_cents=-20 decay=1",
+            settings: &settings,
             note,
-            seconds: 2.5,
+            seconds: 1.5,
+            hits: &[(0.0, 0.8, 0.1)],
             ..TAKE
         }
         .sound();
-        let cents = 1_200.0 * (hz(&x, 1.0, 2.0) / note).log2();
-        assert!(cents.abs() < 12.0, "{note} Hz is {cents} cents off");
+        let cents = |from, to| 1_200.0 * (hz(&x, from, to) / note).log2();
+        let level = 20.0 * rms(cut(&x, 0.05, 0.5)).log10();
+        (cents(0.1, 0.35), cents(0.6, 1.4), level)
+    };
+    for settings in ["decay=1", "decay=0.8 bend=0.5", "decay=1 bend=0 tone=0.8"] {
+        let first = of(24, settings);
+        let mut last = first;
+        for key in 25..=72 {
+            let now = of(key, settings);
+            assert!(now.1.abs() < 12.0, "{key} is {} cents off", now.1);
+            let apart = (now.0 - first.0).abs();
+            assert!(apart < 25.0, "{key}, {settings}: starts {apart} cents off");
+            let step = (now.2 - last.2).abs();
+            assert!(step < 0.6, "{key}, {settings}: {step} dB from the last");
+            last = now;
+        }
+        let far = (last.2 - first.2).abs();
+        assert!(far < 3.5, "{settings}: {far} dB from end to end");
+    }
+}
+
+/// What the machine has no knob for changes the colour or the length, and not how loud a
+/// stroke is.
+#[test]
+fn a_knob_that_was_added_is_no_volume_knob() {
+    for (instrument, name) in INSTRUMENTS.into_iter().enumerate() {
+        let of = |settings: &str| {
+            let x = Take {
+                instrument,
+                settings,
+                hits: &[(0.0, 0.8, 0.1)],
+                ..TAKE
+            }
+            .sound();
+            // (The power of the first 30 ms, the peak of a noise being a matter of chance.)
+            20.0 * rms(cut(&x, 0.0, 0.03)).log10()
+        };
+        let middle = of("");
+        for (settings, added) in [
+            ("tone=0", !Circuit::has_tone(instrument)),
+            ("tone=1", !Circuit::has_tone(instrument)),
+            ("decay=0.1", !Circuit::has_decay(instrument)),
+            ("decay=0.9", !Circuit::has_decay(instrument)),
+        ] {
+            let off = of(settings) - middle;
+            assert!(!added || off.abs() < 6.0, "{name}, {settings}: {off} dB");
+        }
+    }
+}
+
+/// An envelope that is filled again has what it had left, and a softer stroke does not take that
+/// away.
+#[test]
+fn a_soft_stroke_does_not_silence_a_loud_one() {
+    for (instrument, name) in INSTRUMENTS.into_iter().enumerate() {
+        let of = |hits: &[(f32, f32, f32)]| {
+            let x = Take {
+                instrument,
+                hits,
+                settings: "decay=0.8",
+                ..TAKE
+            }
+            .sound();
+            20.0 * rms(cut(&x, 0.05, 0.12)).log10()
+        };
+        let alone = of(&[(0.0, 1.0, 0.03)]);
+        let after = of(&[(0.0, 1.0, 0.03), (0.04, 0.2, 0.1)]);
+        assert!(after - alone > -3.0, "{name}: {alone} dB and then {after}");
     }
 }
 

@@ -1,9 +1,9 @@
 //! The hand clap and the maracas, which are both made of the noise alone.
 
 use super::net::{uf, Net, Part};
-use super::parts::{exp, keep, Load, Noise, Swing, Trigger, DIODE, FORWARD, SUPPLY, VT};
+use super::parts::{exp, keep, ln, Load, Noise, Swing, Trigger, DIODE, FORWARD, SUPPLY, VT};
 use super::tee::{fall, LEVEL_FARADS, LEVEL_OHMS};
-use super::Settings;
+use super::{Settings, TICK};
 use Part::{Amp, Gain, C, R};
 
 /// The hand clap: noise through a band-pass at a kilohertz, and that through two amplifiers.
@@ -30,6 +30,10 @@ pub struct Clap {
     accent_keep: f32,
     /// The room: two capacitors with a megohm between them, and one before the transistor.
     room: [f32; 2],
+    /// Where that transistor opens: a base's voltage over its emitter's.
+    opens: f32,
+    /// Its base's current, in what drops [`VT`] over the megohm before it.
+    base: f32,
     slow: f32,
     level: f32,
     out: Net<4, 1, 1, 1>,
@@ -40,6 +44,9 @@ pub struct Clap {
 const CLAPS: [f32; 4] = [0.0, 0.0112, 0.0226, 0.0308];
 /// The current that the two transistors share between them.
 const SHARED: f32 = (SUPPLY - DIODE) / 15e3;
+/// The voltage at which the base of a 2SC945 takes so little that the megohm before it drops
+/// [`VT`]: 0.62 volts at a milliampere, and 60 millivolts less for each tenth of it.
+const OPENS: f32 = 0.495;
 /// Where the trimmer "C.P. offset" holds the other transistor's base. It is set by ear at
 /// the works; here so that the claps fall between one another as a recorded machine's do.
 const OFFSET: f32 = -0.465;
@@ -61,6 +68,8 @@ impl Clap {
             accent: 0.0,
             accent_keep: keep(0.332, rate),
             room: [0.0; 2],
+            opens: 0.0,
+            base: 0.0,
             slow: 1.0,
             level: 1.0,
             out: Net::default(),
@@ -72,6 +81,8 @@ impl Clap {
         let by = 1.0 / f64::from(s.tune);
         // 1 the noise, 2 the middle of the band-pass, 3 its inverting input, 4 its output, 5
         // behind the capacitor of the claps' amplifier and 6 that amplifier's input.
+        // The first five lots, up to serial number 010600, had a louder clap: 22 kilohms and one
+        // where there are 27 and 680 ohms now (service notes, page 15).
         let ohms = if s.early { 22e3 } else { 27e3 };
         let band = [
             C(1, 2, uf(0.0018) * by),
@@ -104,6 +115,23 @@ impl Clap {
         self.spread = self.rate * s.bend.max(0.05);
         self.slow = 1.0 / (self.rate * s.decay);
         self.level = 2.0 * s.noise * if s.early { 1.0 / 16.0 } else { 0.68 / 15.68 };
+        // "Portion changed" on the schematic: 10 kilohms from the lower supply to the emitter of
+        // the room's transistor, which has 330 ohms to the ground. They open it half a volt sooner.
+        self.opens = OPENS
+            - if s.early {
+                0.0
+            } else {
+                SUPPLY * 330.0 / 10_330.0
+            };
+        if self.next == CLAPS.len() && self.age == 0.0 {
+            // Before the first hit: what is left some seconds after another.
+            self.room = [self.opens - 5.0 * VT; 2];
+        }
+    }
+
+    /// How much is left of the last stroke, of 1: a recorded machine's is a tenth after 90 ms.
+    pub fn left(&self) -> f32 {
+        exp(-self.age * self.slow / 0.039)
     }
 
     pub fn hit(&mut self, volts: f32) {
@@ -135,15 +163,21 @@ impl Clap {
         // A transconductance amplifier into 82 kilohms.
         let x = near / (2.0 * VT);
         let claps = -82e3 * self.current * x / (1.0 + x.abs() * 0.5);
-        // The room.
+        // The room. The second capacitor empties through a megohm into the transistor's base and
+        // has no other way out, so the junction shuts it off ever more slowly: the current falls as
+        // one over the time, and the room is heard for a second, though the two would be empty
+        // in a tenth. (With y the current: y + ln y = x, by one step of Newton's from the last.)
         let [first, second] = self.room;
         let through = (first - second) * 1e-6;
-        let base = (second - DIODE).max(0.0) * 1e-6;
+        let x = (second - self.opens) * (1.0 / VT);
+        let y = self.base;
+        self.base = (y * (1.0 + x - ln(y)) / (1.0 + y)).max(0.5 * y + 1e-12);
+        let base = self.base * (VT * 1e-6);
         self.room = [
             first - through * self.slow / 0.018e-6,
             second + (through - base) * self.slow / 0.047e-6,
         ];
-        let steep = 300.0 * base / VT;
+        let steep = FORWARD * base / VT;
         let room = band * self.level * steep / (1.0 + 330.0 * steep);
         self.out.step(&[claps], &[room])[0]
     }
@@ -151,7 +185,11 @@ impl Clap {
     pub fn tick(&mut self) -> bool {
         self.band.flush();
         self.out.flush();
-        self.next < CLAPS.len() || self.room[0].max(self.room[1]) > DIODE + 0.004
+        // It is never quite gone: when it is 60 dB under the claps it is helped along.
+        if self.base < 0.04 && self.next == CLAPS.len() {
+            self.room[1] -= 12.0 * VT * TICK as f32 / self.rate;
+        }
+        self.next < CLAPS.len() || self.base > 1e-4
     }
 }
 
@@ -239,6 +277,11 @@ impl Maracas {
         let most = self.load.most(self.out.open(&u));
         let taken = self.swing.next([self.noise.white()], most);
         self.out.step(&u, &taken)[0]
+    }
+
+    /// How much is left of the last stroke, of 1.
+    pub fn left(&self) -> f32 {
+        self.held * (1.0 / (SUPPLY - DIODE))
     }
 
     pub fn tick(&mut self) -> bool {

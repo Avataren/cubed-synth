@@ -11,9 +11,11 @@ use Part::{Amp, Gain, C, R};
 #[derive(Clone, Debug)]
 pub struct Snare {
     rate: f32,
-    tune: f32,
-    /// How hard the two drums are struck, so that a tuned snare is as loud. (The pulse is as
-    /// long as their cycles and heard itself: they need less of a hand than the toms.)
+    /// Its pitch times its length, both times what they are in the machine.
+    tuned: f32,
+    /// How hard the two drums are struck, so that a tuned snare is as loud and a longer one no
+    /// louder. (The pulse is as long as their cycles and heard itself: tuned, they need less of a
+    /// hand than the toms.)
     strike: f32,
     trigger: Trigger,
     low: TeeNet,
@@ -34,7 +36,7 @@ impl Snare {
     pub fn new(rate: f32, seed: u64) -> Snare {
         Snare {
             rate,
-            tune: 1.0,
+            tuned: 1.0,
             strike: 1.0,
             trigger: Trigger::default(),
             low: Net::default(),
@@ -54,7 +56,7 @@ impl Snare {
         let rate = f64::from(self.rate);
         let by = 1.0 / f64::from(s.tune * s.tune);
         let ring = f64::from(s.decay);
-        // "Portion changed" on the schematic: the machines of 1981 have a snare a fourth higher.
+        // "Portion changed" on the schematic: the first machines have a snare half an octave higher.
         let (c58, c61, r191, r200) = if s.early {
             (0.027, 0.0068, 8.2e3, 47e3)
         } else {
@@ -72,10 +74,11 @@ impl Snare {
             c: [uf(0.0068) * s.part(60), uf(c61) * s.part(61)],
             back: None,
         };
-        slide(&mut self.low, self.tune, s.tune);
-        slide(&mut self.high, self.tune, s.tune);
-        self.tune = s.tune;
-        self.strike = 1.0 / s.tune.max(s.tune.sqrt());
+        let tuned = s.tune * s.decay;
+        slide(&mut self.low, self.tuned, tuned);
+        slide(&mut self.high, self.tuned, tuned);
+        self.tuned = tuned;
+        self.strike = 1.0 / (s.tune.powf(1.2) * s.decay);
         low.wire(&mut self.low, rate);
         high.wire(&mut self.high, rate);
         self.share = [(680.0 / 100_680.0), (220.0 / (r191 + 220.0)) as f32];
@@ -151,5 +154,13 @@ impl Snare {
         self.mix.flush();
         let quiet = self.low.rests(1e-4) && self.high.rests(1e-4) && self.snap.held(0) < 0.2;
         self.trigger.is_up() || !quiet
+    }
+
+    /// What rings, `by` times as loud.
+    pub fn turn_down(&mut self, by: f32) {
+        self.low.scale(by);
+        self.high.scale(by);
+        self.snap.scale(by);
+        self.mix.scale(by);
     }
 }

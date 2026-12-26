@@ -8,7 +8,7 @@
 //! 1981): [`net`] turns a piece of the schematic into a filter, [`parts`] has the pulse, the
 //! transistors and the noise. The accent is what it is there, the height of the pulse (4 to
 //! 14 volts): it makes a hit louder, and also longer, brighter or higher where the circuit
-//! does so.
+//! does so. The upper half of the velocities is that range.
 //!
 //! The knobs of the machine are `tone`, `decay`, `snappy` and `tune`. In the middle they do what
 //! the machine's do there, and where the machine has no such knob the middle is what it is
@@ -67,6 +67,10 @@ const TURN: usize = 4;
 /// The trigger's height in volts, the most and the least the machine has.
 const ACCENT: f32 = 14.0;
 const PLAIN: f32 = 4.0;
+/// How hard a stroke is, of 1, that the machine has without an accent. Softer ones it does not
+/// have: they are that one, turned down by this power of how much softer they are.
+const MIDDLE: f32 = 64.0 / 127.0;
+const SOFTER: f32 = 1.5;
 /// The hardest bass drum has a peak near 0.8 at the usual gain.
 const SCALE: f32 = 0.25;
 
@@ -95,6 +99,28 @@ const INSTRUMENTS: [&str; 16] = [
 ];
 const MIXED: [f32; 16] = [
     22.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 47.0, 47.0, 56.0, 47.0,
+];
+
+/// Where the tone knob of an instrument that has none on the machine divides it in two, what lies
+/// below and what lies above, in hertz, and where its loudest part is, which the knob leaves as
+/// loud as it is. (0: it has a knob of its own.)
+const SPLIT: [(f32, f32); 16] = [
+    (0.0, 0.0),
+    (0.0, 0.0),
+    (350.0, 90.0),
+    (500.0, 135.0),
+    (700.0, 185.0),
+    (700.0, 185.0),
+    (900.0, 280.0),
+    (1_300.0, 400.0),
+    (1_700.0, 1_700.0),
+    (2_500.0, 2_500.0),
+    (1_500.0, 1_700.0),
+    (8_000.0, 6_500.0),
+    (1_500.0, 1_000.0),
+    (0.0, 0.0),
+    (8_000.0, 6_500.0),
+    (8_000.0, 6_500.0),
 ];
 
 /// What the knobs make of a circuit.
@@ -158,8 +184,8 @@ macro_rules! each {
 }
 
 impl Circuit {
-    /// Whether it runs at twice the rate: the square waves do.
-    fn doubled(which: usize) -> bool {
+    /// Whether it is one of those made of the square waves: they run at twice the rate.
+    fn is_metal(which: usize) -> bool {
         which >= 12
     }
 
@@ -176,6 +202,43 @@ impl Circuit {
             13 => Circuit::Cymbal(Cymbal::new(rate, seed)),
             14 => Circuit::Hat(Hat::new(rate, seed, true)),
             _ => Circuit::Hat(Hat::new(rate, seed, false)),
+        }
+    }
+
+    /// Strikes it: `volts` high is the trigger. A stroke `soft`er than the machine's softest fills
+    /// the metal's envelopes only so far. (The others are turned down outside.)
+    fn hit(&mut self, volts: f32, soft: f32) {
+        match self {
+            Circuit::Bass(x) => x.hit(volts),
+            Circuit::Snare(x) => x.hit(volts),
+            Circuit::Tom(x) => x.hit(volts),
+            Circuit::Rim(x) => x.hit(volts),
+            Circuit::Clap(x) => x.hit(volts),
+            Circuit::Maracas(x) => x.hit(volts),
+            Circuit::Cowbell(x) => x.hit(volts, soft),
+            Circuit::Cymbal(x) => x.hit(volts, soft),
+            Circuit::Hat(x) => x.hit(volts, soft),
+        }
+    }
+
+    /// How much of the last stroke is left in the envelope of one that is all noise, of 1: the
+    /// next one does not turn that down.
+    fn left(&self) -> f32 {
+        match self {
+            Circuit::Clap(x) => x.left(),
+            Circuit::Maracas(x) => x.left(),
+            _ => 0.0,
+        }
+    }
+
+    /// Makes what still rings in a resonator `by` times as loud.
+    fn turn_down(&mut self, by: f32) {
+        match self {
+            Circuit::Bass(x) => x.turn_down(by),
+            Circuit::Snare(x) => x.turn_down(by),
+            Circuit::Tom(x) => x.turn_down(by),
+            Circuit::Rim(x) => x.turn_down(by),
+            _ => {}
         }
     }
 
@@ -225,7 +288,7 @@ impl VoiceModule for Tr808 {
             ParamSpec::float("decay", "Decay", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod3),
             ParamSpec::float("snappy", "Snappy", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod4),
             ParamSpec::float("bend", "Pitch fall", 0.0, 2.0, 1.0).unit("x"),
-            ParamSpec::enumeration("values", "Built", &["Later", "Of 1981"], 0),
+            ParamSpec::enumeration("values", "Built", &["Later", "First lots"], 0),
             ParamSpec::int("machine", "Machine", 0.0, 99.0, 0.0),
             ParamSpec::enumeration("play", "Play", &["One shot", "Damped"], 0),
             ParamSpec::float("damp_time", "Damping time", 0.005, 5.0, 0.05)
@@ -351,11 +414,11 @@ struct Core {
     octaves: f32,
     /// Volts to the outside, for this instrument and this hit.
     level: f32,
-    /// The colour of an instrument without a tone knob: what lies below 2 kHz, and how much of
-    /// what lies above is added.
+    /// The colour of an instrument without a tone knob: what lies below its [`SPLIT`], and how
+    /// much there is of that and of what lies above.
     dark: f32,
     darken: f32,
-    tilt: f32,
+    shades: [f32; 2],
 }
 
 impl Core {
@@ -382,8 +445,8 @@ impl Core {
             octaves: 0.0,
             level: 0.0,
             dark: 0.0,
-            darken: kit::one_pole(2_000.0, ctx.sample_rate),
-            tilt: 0.0,
+            darken: 0.0,
+            shades: [1.0; 2],
         }
     }
 
@@ -391,7 +454,8 @@ impl Core {
     fn fresh(&mut self) {
         let which = (self.set[INSTRUMENT] as usize).min(INSTRUMENTS.len() - 1);
         self.which = which;
-        self.doubled = Circuit::doubled(which) && self.rate < 80_000.0;
+        (self.darken, self.shades) = (0.0, [1.0; 2]);
+        self.doubled = Circuit::is_metal(which) && self.rate < 80_000.0;
         let rate = self.rate * if self.doubled { 2.0 } else { 1.0 };
         let seed = u64::from(self.rng.next_u32());
         self.circuit = Circuit::new(which, rate, seed);
@@ -420,7 +484,10 @@ impl Core {
         let [tone, knob, noise] = [1, 2, 3].map(|lane| knobs.lane[lane][i]);
         let own = Circuit::has_decay(self.which);
         let settings = Settings {
-            tune: (knobs.hz[i] / note * exp2(tune)).max(0.1).min(16.0),
+            // (The bass drum is the one that may have to play a tune in any octave.)
+            tune: (knobs.hz[i] / note * exp2(tune))
+                .max(0.1)
+                .min(if self.which == 0 { 64.0 } else { 16.0 }),
             tone: if Circuit::has_tone(self.which) {
                 tone
             } else {
@@ -437,11 +504,17 @@ impl Core {
             self.built = Some(settings);
             each!(&mut self.circuit, x => x.set(&settings));
         }
-        self.tilt = if Circuit::has_tone(self.which) {
-            0.0
-        } else {
-            exp2(6.0 * tone - 3.0) - 1.0
-        };
+        let (split, loudest) = SPLIT[self.which];
+        if split > 0.0 {
+            self.darken = kit::one_pole((split * settings.tune).min(0.3 * self.rate), self.rate);
+            // 9 dB up on the one side and down on the other, and the two together as loud as before
+            // where it is loudest.
+            let up = exp2(3.0 * tone - 1.5);
+            let (high, low) = (up * up, 1.0 / (up * up));
+            let at = (loudest / split) * (loudest / split);
+            let loud = ((low + high * at) / (1.0 + at)).sqrt();
+            self.shades = [1.0 / (up * loud), up / loud];
+        }
     }
 
     /// The hit, at frame `i`. What still rings goes on ringing.
@@ -452,11 +525,19 @@ impl Core {
         }
         self.turn(knobs, i);
         let force = 1.0 - self.set[VELOCITY] * (1.0 - velocity.max(0.0).min(1.0));
-        // The lowest pulse the machine has still opens every transistor; what is softer is
-        // that one, turned down.
-        let volts = ACCENT * force;
-        self.level = SCALE * MIXED[0] / MIXED[which] * (volts / PLAIN).min(1.0);
-        each!(&mut self.circuit, x => x.hit(volts.max(PLAIN)));
+        let accent = ((force - MIDDLE) / (1.0 - MIDDLE)).max(0.0);
+        let soft = (force / MIDDLE).min(1.0).powf(SOFTER).max(1e-3);
+        let level = SCALE * MIXED[0] / MIXED[which];
+        let level = level * if Circuit::is_metal(which) { 1.0 } else { soft };
+        self.level = if self.sounding {
+            // What still rings stays as loud as it is.
+            let level = level.max(self.level * self.circuit.left());
+            self.circuit.turn_down((self.level / level).min(8.0));
+            level
+        } else {
+            level
+        };
+        self.circuit.hit(PLAIN + (ACCENT - PLAIN) * accent, soft);
         self.sounding = true;
         self.damped = false;
         self.fade = 1.0;
@@ -517,7 +598,7 @@ impl Core {
         for out in out.iter_mut() {
             let mut x = *out * self.level;
             self.dark += (x - self.dark) * self.darken;
-            x += (x - self.dark) * self.tilt;
+            x = self.dark * self.shades[0] + (x - self.dark) * self.shades[1];
             if drive > 0.01 {
                 x = self.driver.run(x, |x| tanh(x * hard) * soft);
             }

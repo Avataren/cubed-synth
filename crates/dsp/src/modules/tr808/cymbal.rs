@@ -3,7 +3,7 @@
 
 use super::metal::{band, sink, swing, Band, Cluster};
 use super::net::{uf, Net, Part};
-use super::parts::{Load, Swing, Trigger, DIODE};
+use super::parts::{voicing, Load, Swing, DIODE};
 use super::tee::{LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
@@ -11,7 +11,6 @@ use Part::{Amp, Gain, C, R};
 #[derive(Clone, Debug)]
 pub struct Cymbal {
     rate: f32,
-    trigger: Trigger,
     cluster: Cluster,
     bands: [Band; 2],
     /// Of the high, the middle and the low band. (The fourth has nothing to do; four at once
@@ -31,7 +30,6 @@ impl Cymbal {
     pub fn new(rate: f32, seed: u64) -> Cymbal {
         Cymbal {
             rate,
-            trigger: Trigger::default(),
             cluster: Cluster::new(seed),
             bands: [Net::default(), Net::default()],
             swings: swing(rate),
@@ -135,9 +133,8 @@ impl Cymbal {
         self.mix.wire(&mix, t, [], [(13, 0)]);
     }
 
-    pub fn hit(&mut self, volts: f32) {
-        self.trigger.fire(volts, self.rate);
-        let height = (volts - 2.0 * DIODE).max(0.0);
+    pub fn hit(&mut self, volts: f32, soft: f32) {
+        let height = (voicing(volts) - 2.0 * DIODE) * soft;
         self.long = self.long.max(height);
         if height > self.high.held(0) {
             self.high.charge(0, height);
@@ -149,7 +146,6 @@ impl Cymbal {
 
     #[inline(always)]
     pub fn next(&mut self) -> f32 {
-        self.trigger.next();
         let sum = self.cluster.sum();
         let [dark] = self.bands[0].step(&[sum], &[]);
         let [bright] = self.bands[1].step(&[sum], &[]);

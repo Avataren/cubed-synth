@@ -63,18 +63,19 @@ impl Tee {
     }
 }
 
-/// How hard a bridged T that is tuned to `tune` times its own pitch is to be struck to ring as
-/// loud: the same pulse makes one an octave higher four times louder, which is right for the
-/// few semitones of a tuning knob and not for a tune on the keys.
+/// How hard a bridged T that is tuned to `tune` times its own pitch and rings for `ring` times
+/// its own time is to be struck to be as loud. What a pulse makes of it goes with the
+/// conductance of its foot: an octave higher is four times louder, which is right for the few
+/// semitones of a tuning knob and not for a tune on the keys, and twice as long is twice as loud.
 #[inline(always)]
-pub fn strike(tune: f32) -> f32 {
-    1.0 / (tune * tune)
+pub fn strike(tune: f32, ring: f32) -> f32 {
+    1.0 / (tune * tune * ring)
 }
 
-/// Carries the ring of a bridged T over to another tuning, `from` and `to` times its own. Its
-/// first capacitor lies over the foot, where the swing goes with the root of the ohms, and
-/// the two together are the output. In a circuit a foot that is changed at once makes
-/// the ring that much louder or softer; here a slide keeps its level.
+/// Carries the ring of a bridged T over to another tuning and length, `from` and `to` being the
+/// products of the two. Its first capacitor lies over the foot, whose swing is as much smaller,
+/// and the two together are the output. In a circuit a foot that is changed at once makes
+/// the ring louder or softer; here a slide keeps its level.
 pub fn slide<const S: usize, const U: usize, const P: usize, const O: usize>(
     net: &mut Net<S, U, P, O>,
     from: f32,

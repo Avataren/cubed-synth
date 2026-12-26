@@ -13,6 +13,8 @@ use Part::{Amp, Gain, C, R};
 pub struct Tom {
     rate: f32,
     tune: f32,
+    /// How long it rings, times what it does in the machine.
+    ring: f32,
     kind: &'static TomParts,
     trigger: Trigger,
     net: Net<2, 1, 1, 1>,
@@ -115,6 +117,7 @@ impl Tom {
         Tom {
             rate,
             tune: 1.0,
+            ring: 1.0,
             kind,
             trigger: Trigger::default(),
             net: Net::default(),
@@ -161,13 +164,14 @@ impl Tom {
             Gain(5, 4, -1.0),
         ];
         self.net.wire(&tee, step_at(hz, rate), [(3, 6)], [(4, 0)]);
-        slide(&mut self.net, self.tune, s.tune);
-        self.tune = s.tune;
+        slide(&mut self.net, self.tune * self.ring, s.tune * s.decay);
+        (self.tune, self.ring) = (s.tune, s.decay);
         self.bend = s.bend;
         self.series = ((500.0 - turned) * by) as f32;
-        self.level = match self.kind.noise {
-            Some(_) => 2.0 * s.noise,
-            None => (2.0 * s.noise - 1.0).max(0.0),
+        self.level = if self.kind.noise.is_some() {
+            2.0 * s.noise
+        } else {
+            0.0
         };
         let (_, couple, dark) = self.kind.noise.unwrap_or((0.0, 0.03, 0.013));
         // 1 the resonator, turned over; 2 the noise's collector, 3 and 4 its filter, 5 where the
@@ -189,7 +193,8 @@ impl Tom {
 
     pub fn hit(&mut self, volts: f32) {
         self.trigger.fire(volts, self.rate);
-        self.spike.kick(volts * self.share * strike(self.tune));
+        self.spike
+            .kick(volts * self.share * strike(self.tune, self.ring));
         self.held = self.held.max(volts - DIODE);
     }
 
@@ -198,10 +203,11 @@ impl Tom {
         self.trigger.next();
         let u = [self.spike.next()];
         let [open] = self.net.open(&u);
-        // A swing of the foot opens the diodes. The foot of a drum tuned higher swings less, by as
-        // much as its pitch is higher; the diodes are given what it would be untuned.
-        let (ohms, tune) = (self.series - self.net.ohms(0, 0), self.tune);
-        let current = self.bend * tune * diodes(open * tune, ohms * tune * tune);
+        // A swing of the foot opens the diodes. The foot of a drum tuned higher or ringing longer
+        // swings less; the diodes are given what it would be in the machine.
+        let ohms = self.series - self.net.ohms(0, 0);
+        let (tune, by) = (self.tune, self.tune * self.ring);
+        let current = self.bend * tune * diodes(open * by, ohms * tune * by);
         let ring = self.net.step(&u, &[current])[0];
         // The noise: a transistor that conducts as much as the envelope's capacitor gives its
         // base through 2.2 megohms, into 4.7 kilohms.
@@ -223,5 +229,11 @@ impl Tom {
         self.out.flush();
         let noise = self.level > 0.0 && self.held > DIODE + 0.01;
         self.trigger.is_up() || noise || !self.net.rests(1e-4)
+    }
+
+    /// What rings, `by` times as loud.
+    pub fn turn_down(&mut self, by: f32) {
+        self.net.scale(by);
+        self.out.scale(by);
     }
 }

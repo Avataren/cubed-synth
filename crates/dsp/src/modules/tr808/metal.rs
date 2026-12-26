@@ -2,13 +2,13 @@
 //! the open hat and the cowbell make of them. These circuits run at twice the rate.
 
 use super::net::{step_at, uf, Net, Part};
-use super::parts::{exp, Load, Rng, Swing, Trigger, DIODE, SUPPLY, VT};
+use super::parts::{exp, voicing, Load, Rng, Swing, DIODE, SUPPLY, VT};
 use super::tee::{LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
 
 /// The six Schmitt triggers of a machine with its nominal parts, in hertz (Werner, Abel and
-/// Smith, "The TR-808 cymbal", ICMC 2014, table 1); the last two are trimmed to 800 and 540
+/// Smith, "The TR-808 cymbal", ICMC 2014, section 3); the last two are trimmed to 800 and 540
 /// (service notes, page 14) and are the cowbell.
 const HZ: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 800.0, 540.0];
 /// The part of a cycle they are up (the same paper).
@@ -103,7 +103,6 @@ pub fn swing<const N: usize>(rate: f32) -> Swing<N> {
 pub struct Hat {
     rate: f32,
     opened: bool,
-    trigger: Trigger,
     cluster: Cluster,
     band: Band,
     swing: Swing,
@@ -121,7 +120,6 @@ impl Hat {
         Hat {
             rate,
             opened,
-            trigger: Trigger::default(),
             cluster: Cluster::new(seed),
             band: Net::default(),
             swing: swing(rate),
@@ -176,9 +174,10 @@ impl Hat {
         self.slow = 1.0 / (0.47e-6 * s.decay * self.rate);
     }
 
-    pub fn hit(&mut self, volts: f32) {
-        self.trigger.fire(volts, self.rate);
-        let height = (volts - DIODE).max(0.0);
+    /// `soft` is what a stroke has that is softer than the machine's softest: it fills the
+    /// envelope that far. One that is lower than what still rings changes nothing.
+    pub fn hit(&mut self, volts: f32, soft: f32) {
+        let height = (voicing(volts) - DIODE) * soft;
         if self.opened {
             (self.envelope, self.age) = (self.envelope.max(height), 0.0);
         } else if height > self.out.held(0) {
@@ -188,7 +187,6 @@ impl Hat {
 
     #[inline(always)]
     pub fn next(&mut self) -> f32 {
-        self.trigger.next();
         let sum = self.cluster.sum();
         let [signal] = self.band.step(&[sum], &[]);
         let mut u = [0.0];
@@ -234,7 +232,6 @@ pub fn sink<const S: usize, const U: usize, const P: usize, const O: usize>(
 #[derive(Clone, Debug)]
 pub struct Cowbell {
     rate: f32,
-    trigger: Trigger,
     cluster: Cluster,
     swings: Swing<2>,
     load: Load<2>,
@@ -245,7 +242,6 @@ impl Cowbell {
     pub fn new(rate: f32, seed: u64) -> Cowbell {
         Cowbell {
             rate,
-            trigger: Trigger::default(),
             cluster: Cluster::new(seed),
             swings: Swing::new(10e-6, 470e3, 2.06e3, 100.0, 0.14, rate),
             load: Load::default(),
@@ -287,10 +283,9 @@ impl Cowbell {
         self.load = Load::new([-self.out.ohms(0, 0), -self.out.ohms(1, 1)]);
     }
 
-    pub fn hit(&mut self, volts: f32) {
-        self.trigger.fire(volts, self.rate);
+    pub fn hit(&mut self, volts: f32, soft: f32) {
         // A kilohm and a diode: in the millisecond of the trigger most of the way.
-        let (to, held) = ((volts - DIODE).max(0.0), self.out.held(0));
+        let (to, held) = ((voicing(volts) - DIODE) * soft, self.out.held(0));
         if to > held {
             self.out.charge(0, held + (to - held) * 0.88);
         }
@@ -298,7 +293,6 @@ impl Cowbell {
 
     #[inline(always)]
     pub fn next(&mut self) -> f32 {
-        self.trigger.next();
         let up = self.cluster.next();
         const DRIVE: f32 = HIGH * 2.2 / 35.2;
         // The two hang on one envelope and one filter but take next to nothing from each other.
