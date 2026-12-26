@@ -39,11 +39,13 @@ pub struct Build {
     pub ring: f32,
     /// How much of what is below the holes gets out.
     pub lows: f32,
-    /// The lowest note, in Hz, and how much purer its high notes are.
+    /// The lowest note, in Hz, and how much purer its high notes are, or how much richer.
     pub lowest: f32,
     pub purer: f32,
-    /// Between which pitches the jet hisses, the upper one.
+    /// Between which pitches the jet hisses, the upper one, and how much of that is heard at the
+    /// lips.
     pub hiss: f32,
+    pub beside: f32,
 }
 
 /// How it is blown for the next tick.
@@ -160,6 +162,7 @@ pub struct Pipe {
     holes_c: f32,
     tone_c: Ramp,
     lows: f32,
+    beside: f32,
     far: f32,
     jet: [f32; 2],
     hiss: [f32; 2],
@@ -261,6 +264,7 @@ impl Pipe {
             holes_c: 0.1,
             tone_c: Ramp::default(),
             lows: 0.1,
+            beside: 0.0,
             far: 0.0,
             jet: [0.0; 2],
             hiss: [0.0; 2],
@@ -333,8 +337,9 @@ impl Pipe {
         let phase = FRAC_PI_2 * (0.55 + 0.9 * gap) * exp2(0.35 * (0.6 - slow));
         // How far the jet is driven beyond what just makes the pipe sound.
         let up = up * build.purer;
-        let driven = 1.12 + 6.0 * now.focus * now.focus * (0.12 + 0.88 * force) / (1.0 + 0.6 * up);
-        let aim = 1.5 * now.aim * exp2(-up);
+        let thin = now.focus * now.focus * exp2(-0.6 * up);
+        let driven = 1.12 + 6.0 * thin * (0.12 + 0.88 * force);
+        let aim = (1.5 * now.aim * exp2(-up)).min(2.0);
 
         // The far end, and what comes back from it at the pitch.
         let stopped = build.end != OPEN;
@@ -411,6 +416,7 @@ impl Pipe {
         self.hiss_c = [pole(build.hiss, rate), pole(300.0, rate)];
         self.holes_c = pole(0.45 * now.holes, rate);
         self.lows = build.lows;
+        self.beside = build.beside;
         let bright = exp2(4.0 * (now.brightness - 0.5) + 0.9 * (force - 0.6));
         let tone = 4500.0 * bright * (0.35 + 0.65 * breath.min(1.0)) + hz;
         self.known[7] = log2(tone / hz);
@@ -489,7 +495,8 @@ impl Pipe {
     pub fn play(&mut self, out: &mut [f32]) {
         let each = self.hz / self.rate;
         // What the next frame needs of this one goes from hand to hand, not through memory.
-        let (far_c, jet_c, holes_c, lows) = (self.far_c, self.jet_c, self.holes_c, self.lows);
+        let (far_c, jet_c, holes_c) = (self.far_c, self.jet_c, self.holes_c);
+        let (lows, beside) = (self.lows, self.beside);
         let [quick, slow] = self.hiss_c;
         let ([cos, sin], pull) = (self.round, self.pull);
         let (mut far, [mut jet0, mut jet1]) = (self.far, self.jet);
@@ -521,7 +528,7 @@ impl Pipe {
             let open = self.tone_c.next();
             tone0 += open * (heard - tone0);
             tone1 += open * (tone0 - tone1);
-            *out += tone1;
+            *out += tone1 + beside * hiss;
 
             let was = re;
             (re, im) = (cos * re - sin * im + pull * swing, sin * re + cos * im);

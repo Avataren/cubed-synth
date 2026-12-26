@@ -154,6 +154,35 @@ fn air_comes_before_the_tone() {
     assert!(over(much.0, much.1) > 20.0, "{none:?} {much:?}");
 }
 
+/// Air that is heard at the lips is brighter than what went through the pipe, and the note
+/// stays what it is.
+#[test]
+fn air_beside_the_pipe_is_not_dulled() {
+    let held = |beside: f32| {
+        let set = [("air", 0.4), ("hiss", 12_000.0), ("beside", beside)];
+        let mut rig = rig(RATE, &set, 72.0);
+        rig.blow(0.8, 0.4);
+        let x = rig.hold(0.4);
+        let high = [12.5, 13.5, 14.5].map(|h| part(&x, h * hz(72.0), RATE));
+        (high.iter().sum::<f32>(), part(&x, hz(72.0), RATE))
+    };
+    let (none, much) = (held(0.0), held(1.0));
+    assert!(over(much.0, none.0) > 6.0, "{none:?} {much:?}");
+    assert!(over(much.1, none.1).abs() < 0.5, "{none:?} {much:?}");
+}
+
+/// High notes can be made purer or richer than low ones.
+#[test]
+fn high_notes_are_as_rich_as_they_are_built() {
+    let rich = |purer: f32| {
+        let set = [("lowest", 60.0), ("focus", 0.6), ("purer", purer)];
+        let x = stands(RATE, &set, 84.0, 0.8);
+        over(part(&x, 3.0 * hz(84.0), RATE), part(&x, hz(84.0), RATE))
+    };
+    let [pure, even, full] = [1.0, 0.0, -1.0].map(rich);
+    assert!(pure < even - 3.0 && even < full, "{pure} {even} {full}");
+}
+
 #[test]
 fn it_ends_with_the_breath() {
     for key in [36.0, 72.0, 100.0] {

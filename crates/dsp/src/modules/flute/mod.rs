@@ -18,9 +18,10 @@
 //! - **Tone holes**: from what pitch on the pipe lets the sound out rather than back.
 //!   **Ringing**: how well it keeps a wave. **Lows**: how much of the lowest gets out.
 //! - **Lowest key** of the instrument. **High notes purer**: than low ones, by how high they are
-//!   on it.
+//!   on it; below 0 they are richer.
 //! - **Brightness**: of what reaches the ear.
-//! - **Air**: the hiss in the tone; **Hiss**: up to what pitch. **Chiff**: the rush of air before
+//! - **Air**: the hiss in the tone; **Hiss**: up to what pitch. **Air beside the pipe**: how much
+//!   of it is heard at the lips, where nothing has dulled it. **Chiff**: the rush of air before
 //!   the tone, and how long it lasts.
 //! - **Attack**, **Tongue** (how much of the breath is there at once), **Accent**: how much more is
 //!   blown at first, and until when. **Scoop**: from how far below the note comes, or
@@ -71,6 +72,7 @@ const TUNE: usize = 27;
 const GAIN: usize = 28;
 const KEY_LEVEL: usize = 29;
 const PURER: usize = 30;
+const BESIDE: usize = 31;
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LOUDNESS: f32 = -10.5;
@@ -193,7 +195,8 @@ impl VoiceModule for Flute {
             ParamSpec::int("tune", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
             ParamSpec::float("key_level", "Level by key", -6.0, 6.0, 0.0).unit("dB/oct"),
-            ParamSpec::float("purer", "High notes purer", 0.0, 1.0, 0.6),
+            ParamSpec::float("purer", "High notes purer", -1.0, 1.0, 0.6),
+            ParamSpec::float("beside", "Air beside the pipe", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -208,6 +211,7 @@ impl VoiceModule for Flute {
                 lows: default(LOWS),
                 lowest: hz_of(default(LOWEST)),
                 purer: default(PURER),
+                beside: default(BESIDE),
                 hiss: default(HISS),
             },
             manner: Manner {
@@ -284,6 +288,7 @@ impl VoiceModule for Flute {
             GAIN => self.gain.set(value),
             KEY_LEVEL => self.key_level = value,
             PURER => b.purer = value,
+            BESIDE => b.beside = value,
             _ => {}
         }
     }
