@@ -152,7 +152,7 @@ impl Players {
 
     /// Nobody's bow is on a string, and none is on its way to one.
     pub fn silent(&self) -> bool {
-        !self.gate && self.arm[1][..self.playing].iter().all(|arm| *arm < 1.5e-4)
+        !self.gate && self.arm[1][..self.playing].iter().all(|arm| *arm < 4e-4)
     }
 
     pub fn stop(&mut self) {
@@ -247,11 +247,11 @@ impl Players {
         let thrown = thrown * thrown.sqrt();
         for k in 0..n {
             let ready = self.since >= self.wait[k];
-            let c = if ready {
-                (coef * self.quick[k]).min(1.0)
-            } else {
-                0.0
-            };
+            // (They lift their bows less together than they set them down, so a note leaves
+            // with a step and then hangs on for a while.)
+            let quick = self.quick[k];
+            let quick = if self.gate { quick } else { quick * quick };
+            let c = ready as u32 as f32 * (coef * quick).min(1.0);
             self.arm[0][k] += c * (goal - self.arm[0][k]);
             let second = (2.5 * c).min(1.0);
             self.arm[1][k] += second * (self.arm[0][k] - self.arm[1][k]);
@@ -326,6 +326,8 @@ impl Players {
         // The middle of all moves the wave itself; what is left of each is slow enough to be
         // drawn from frame to frame.
         let middle = sum / weight;
+        // (A crowd that hears itself stray together comes half of the way back.)
+        let heard = if self.playing > 4 { 0.5 } else { 1.0 };
         let part = now.hz * dt * std::f32::consts::LN_2 / 1200.0;
         for k in 0..self.playing {
             let ahead = self.ahead[k] + part * (cents[k] - middle);
@@ -333,7 +335,7 @@ impl Players {
         }
         let each = 1.0 / self.playing as f32;
         Together {
-            cents: middle,
+            cents: heard * middle,
             hiss: self.level * now.hair * hiss * each,
             scrape: self.level * manner.scrape * (noise * each).sqrt(),
         }

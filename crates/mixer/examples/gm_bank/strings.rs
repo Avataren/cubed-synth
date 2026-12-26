@@ -231,7 +231,7 @@ fn section(bank: &mut Bank) {
         json!({"program": number, "patch": patch, "gain": gain, "polyphony": 12, "reverb": 1.2,
             "chorus": 0.7, "vibrato": {"wheel": 0}, "set": set})
     };
-    bank.program(program(48, 0.44, json!([])));
+    bank.program(program(48, 0.425, json!([])));
     let slow = json!([
         ["Players", "attack", 0.43],
         ["Players", "release", 0.8],
