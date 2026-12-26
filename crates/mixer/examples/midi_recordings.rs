@@ -145,6 +145,8 @@ fn run(options: Options) -> Result<(), String> {
     if let Some(out) = &options.stems {
         return stems(&options, out);
     }
+    // Read the bank before anything is timed.
+    MidiBank::general_midi();
     let counters = Counters::open();
     if counters.is_none() {
         eprintln!("midi_recordings: no counters here, only the clock");

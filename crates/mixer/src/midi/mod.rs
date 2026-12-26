@@ -13,6 +13,7 @@
 //!   of [`BLOCK`] frames.
 //! * [`MidiSongPlayer`] plays a file on one, as a song like any other
 //!   (`songs::open_song`, transport, levels, scopes).
+//!   With [`Recordings`] on it plays notes that come again from memory.
 //! * [`MidiSynthSource`] is one played live, by `SourceEvent::Midi`.
 //! * [`presets`](fn@presets) lists the sounds of the bank and the game sounds for a browser,
 //!   and [`preset_json`] gives the patch of one.

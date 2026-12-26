@@ -1256,6 +1256,34 @@ makes a dip in the sound. The reverb and chorus *types* a GS, XG or GM2 file ask
 controller routing), GS drum-map edits by NRPN and XG's effect kits. Channel 10 (9 here) plays drums unless the file says otherwise by GS or XG. A file for more than
 one MIDI port has sixteen channels here: what plays on a second port moves to channels nothing else uses, while there are any. A live synth in the mixer takes three-byte messages, no system exclusives.
 
+### Notes played from memory
+
+A song plays most of its notes more than once. With `SynthOptions::recordings` a synth keeps what its voices play and plays it from
+memory when the note comes again. It is **off** unless you turn it on, and meant for a song that goes round:
+
+```rust
+let options = SynthOptions { recordings: Recordings::On { megabytes: 64 }, ..SynthOptions::default() };
+let player = MidiSongPlayer::new(sequence, &bank, rate, &options)?;
+let saved = player.synth().recordings();               // notes played from memory, made into takes, live; bytes used
+```
+
+@TABLE@
+
+* **It does not lower the peaks.** The first time through, the dearest block costs what it costs without. A song that is just within its time on a machine still is.
+* **Memory** is taken once, when the song is loaded, by every song that has the option: 64 MB is good in a program of its own, 32 MB in a browser, where a
+  module never gives memory back and the song is built on the audio thread (@BUILD@). When it is full, notes that come often make room for themselves, and the others are made as always.
+* **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and the macros the patch uses, and 16 steps of velocity (8 where the tone
+  follows it closely). Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live. A note may be shorter than its recording: it goes
+  over to the recorded release within 8 ms.
+* **It is not the same sound twice.** Patches that vary from note to note have two or four recordings, which take turns. Still, the same file, bank and seed give other samples than without
+  the option (and the same ones each time). Of @CHANNELS@ channels of these songs @FLOOR@ are as near to the live ones as two live performances with different seeds are to each other; the rest, single strings,
+  choirs and basses, are less than @WORST@ dB further away in the mean spectrum. Nobody has listened to all of it.
+* **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent or get aftertouch, programs that play one note at a time, patches
+  with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, and a part from the moment its engine is edited. A held note whose patch or
+  controllers are moved by hand goes over to its patch in 6 ms, from the start of the note.
+
+`cargo run --release -p cubed-mixer --features songs --example midi_recordings -- --megabytes 64 --rounds 3 song.mid ..` says what it saves of your songs, round by round.
+
 ### The bank of the crate
 
 `MidiBank::general_midi()` has all 128 programs, 102 variations (those of GS and GM2, and electric guitars, basses, lutes, harps and zithers that these do not know) and 166 drums in nine kits (Standard, Room, Power, Electronic,

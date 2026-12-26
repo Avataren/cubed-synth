@@ -729,6 +729,40 @@ fn a_seek_leaves_the_channels_as_playing_up_to_there_does() {
     }
 }
 
+/// The number an event is handed out with is its place in the list, round after round and after a
+/// jump; what is not of the list has none.
+#[test]
+fn an_event_is_told_by_its_place_in_the_song() {
+    let file = scale(8, 240);
+    let mut sequencer = sequencer(&file);
+    let sequence = sequencer.sequence().clone();
+    let events: Vec<_> = sequence.events().map(|(_, event)| event).collect();
+    sequencer.set_looped(true);
+    sequencer.play();
+    let (mut told, mut own) = (Vec::new(), 0);
+    for block in 0..2_500 {
+        if block == 1_800 {
+            sequencer.seek_tick(3 * 240);
+        }
+        sequencer.advance_numbered(100, |_, number, event| match number {
+            Some(number) => {
+                assert_eq!(
+                    format!("{event:?}"),
+                    format!("{:?}", events[number as usize])
+                );
+                told.push(number);
+            }
+            None => {
+                assert!(matches!(event, Event::Jump { .. } | Event::Release { .. }));
+                own += 1;
+            }
+        });
+    }
+    assert!(told.len() > 2 * events.len(), "{}", told.len());
+    assert!((0..events.len() as u32).all(|n| told.contains(&n)));
+    assert!(own >= 3, "{own}");
+}
+
 #[test]
 fn a_loop_goes_back_to_its_start_and_to_the_state_there() {
     let mut track = Track::new();
