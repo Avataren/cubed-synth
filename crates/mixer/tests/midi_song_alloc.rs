@@ -15,7 +15,7 @@ mod midi_songs;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use cubed_midi::{Event, MidiFile};
+use cubed_midi::{Event, Message, MidiFile};
 use cubed_mixer::midi::{
     LiveSounds, MidiBank, MidiSynth, MidiSynthSource, Recordings, SynthOptions, BLOCK,
 };
@@ -274,6 +274,61 @@ fn a_live_synth_takes_every_message_without_an_allocation() {
         }
     });
     assert_eq!(calls, 0);
+}
+
+/// The TB-303: one voice that goes from note to note, slides, accents and patterns.
+#[test]
+fn an_acid_line_allocates_nothing() {
+    let bank = cubed_mixer::midi::classic_bank("tb303").unwrap().unwrap();
+    let count = bank.programs().len() as u8;
+    // Sixteen channels hold sixteen of its sounds.
+    for first in (0..count).step_by(16) {
+        let channels = 16.min(count - first);
+        let sounds = (0..channels).fold(LiveSounds::new(), |sounds, i| {
+            sounds.program(i, (0, 0), first + i)
+        });
+        let options = SynthOptions::default();
+        let mut synth = MidiSynth::new(&bank, sounds.uses(), RATE, &options).unwrap();
+        let ((), calls) = calls_in(|| {
+            for block in 0..3_000usize {
+                // A key each fifty blocks; every third is still held when the next one goes down.
+                let (key, at) = (36 + (block / 50 % 5) as u8, block % 50);
+                let tied = block / 50 % 3 == 2;
+                for channel in 0..channels {
+                    let velocity = if block / 50 % 2 == 0 { 120 } else { 80 };
+                    if at == 0 {
+                        synth.message(
+                            0,
+                            Message::NoteOn {
+                                channel,
+                                key,
+                                velocity,
+                            },
+                        );
+                    }
+                    if at == if tied { 49 } else { 25 } || (at == 5 && block > 50) {
+                        let key = if at == 5 {
+                            36 + (block / 50 + 4) as u8 % 5
+                        } else {
+                            key
+                        };
+                        synth.message(
+                            0,
+                            Message::NoteOff {
+                                channel,
+                                key,
+                                velocity,
+                            },
+                        );
+                    }
+                }
+                let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+                synth.render(&mut left, &mut right);
+                assert!(left.iter().all(|x| x.is_finite()));
+            }
+        });
+        assert_eq!(calls, 0);
+    }
 }
 
 /// Real files, where `CUBED_MIDI_FILES` names a folder of them.
