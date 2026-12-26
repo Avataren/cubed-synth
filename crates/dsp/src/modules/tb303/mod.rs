@@ -7,7 +7,8 @@
 //!
 //! - *Slides*: a note that begins while the one before is held does not start the envelopes again;
 //!   its pitch goes over in the same time whatever the interval (`slide`).
-//! - *Accents*: a note struck at `accent_from` or harder. Velocity does nothing else here.
+//! - *Accents*: a note struck at `accent_from` or harder, 110 of 127 if nothing is said. Velocity
+//!   does nothing else here.
 //! - *Patterns*: with `pattern` on, a held key plays up to sixteen steps, each a note, a rest or a
 //!   tie, with accents and slides of its own ([`pattern`]); the key transposes it.
 //!
@@ -132,7 +133,7 @@ impl VoiceModule for Acid {
                 .log()
                 .modulated_by(PortId::ParamMod1),
             ParamSpec::float("accent", "Accent", 0.0, 1.0, 0.6).modulated_by(PortId::ParamMod2),
-            ParamSpec::float("accent_from", "Accent from velocity", 0.0, 1.0, 0.785),
+            ParamSpec::float("accent_from", "Accent from velocity", 0.0, 1.0, 0.865),
             ParamSpec::float("accent_decay", "Accent decay", 0.03, 5.0, 0.2)
                 .unit("s")
                 .log(),

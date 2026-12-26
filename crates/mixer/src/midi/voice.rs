@@ -6,7 +6,8 @@
 //! voice that is at rest: a voice taken from another note is faded out and reset
 //! first (see [`part`](super::part)), so nothing of the old note is heard in the
 //! new one, and the velocity, which the engine takes once a block, never changes
-//! under a note.
+//! under a note. (But for an instrument whose one voice remembers the last note:
+//! [`Voice::again`].)
 
 use cubed_dsp::AutomationFrame;
 
@@ -139,6 +140,8 @@ pub(crate) struct Voice {
     fade: f32,
     fade_step: f32,
     filled: usize,
+    /// The gate is down for the next frame: a note begins on a voice that sounds.
+    gap: bool,
     /// Frames the gate stays open for.
     gate_left: u32,
     level: f32,
@@ -193,6 +196,7 @@ impl Voice {
             fade: 1.0,
             fade_step: 0.0,
             filled: 0,
+            gap: false,
             gate_left: HELD,
             level: 0.0,
             base: 440.0,
@@ -292,6 +296,45 @@ impl Voice {
         lanes.gain_lane_mut(v)[..frame].fill(0.0);
         let first = self.base * exp2((self.bend + self.glide) / 12.0);
         lanes.frequencies_mut()[at..at + frame].fill(first);
+        lanes.velocities_mut()[v] = start.velocity;
+    }
+
+    /// Starts a note at `frame` on a voice that may still sound, without a rest in between: what
+    /// its patch remembers of the last one stays. The gate is down for a frame first.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn again(
+        &mut self,
+        v: usize,
+        frame: usize,
+        start: NoteStart,
+        order: u64,
+        strip: &Strip,
+        vibrato: &Vibrato,
+        pace: &Pace,
+        lanes: &mut AutomationFrame,
+    ) {
+        self.fill(v, frame, strip, vibrato, pace, lanes);
+        *self = Voice {
+            stage: Stage::Open,
+            start,
+            order,
+            loud: start.level.max(self.loud),
+            filled: self.filled,
+            gap: true,
+            gate_left: match start.gate {
+                HELD => HELD,
+                frames => frames.max(pace.shortest_gate),
+            },
+            level: self.level,
+            base: frequency(start.note),
+            bend: self.bend,
+            first: (frequency(start.note), self.bend),
+            glide: start.glide,
+            glide_step: start.glide.abs() / start.glide_frames.max(1.0),
+            vibrato_phase: self.vibrato_phase,
+            written: self.written,
+            ..Voice::new()
+        };
         lanes.velocities_mut()[v] = start.velocity;
     }
 
@@ -405,6 +448,9 @@ impl Voice {
         let open = self.open_for(from, gate.len());
         gate[..open].fill(1.0);
         gate[open..].fill(0.0);
+        if std::mem::take(&mut self.gap) {
+            gate[0] = 0.0;
+        }
     }
 
     /// How many of the next frames the gate is open for, which are over then.

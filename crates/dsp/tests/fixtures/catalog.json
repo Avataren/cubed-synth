@@ -18715,7 +18715,7 @@
         {
           "automation": "smooth",
           "curve": "linear",
-          "default": 0.785,
+          "default": 0.865,
           "key": "accent_from",
           "kind": "float",
           "label": "Accent from velocity",

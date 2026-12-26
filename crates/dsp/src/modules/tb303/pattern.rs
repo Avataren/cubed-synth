@@ -40,8 +40,10 @@ pub struct Pattern {
     /// The step that sounds, and how much of a step has passed since it should have begun.
     now: usize,
     at: f64,
-    /// The gate stays up until the next step begins.
+    /// The gate stays up until the next step begins, and the note slides into the next one,
+    /// however many ties are between them.
     held: bool,
+    slides: bool,
     /// The gate is up.
     up: bool,
     /// The step's beginning has not been told yet.
@@ -58,6 +60,7 @@ impl Pattern {
             now: 0,
             at: 0.0,
             held: false,
+            slides: false,
             up: false,
             due: false,
         }
@@ -126,7 +129,10 @@ impl Pattern {
         let kind = self.kind(self.now);
         let next_ties = self.kind(self.now + 1) == TIE;
         let tied = self.up;
-        self.held = (kind != REST && next_ties) || kind == SLIDE || kind == ACCENT_SLIDE;
+        if kind != TIE {
+            self.slides = kind == SLIDE || kind == ACCENT_SLIDE;
+        }
+        self.held = kind != REST && (next_ties || self.slides);
         match kind {
             REST => {
                 (self.held, self.up) = (false, false);
@@ -198,6 +204,14 @@ mod tests {
             (659, Event::Off),
         ];
         assert_eq!(events, wanted);
+        // A slide goes on through a tie, as the flag is the note's and not the step's.
+        (p.steps, p.kinds[1]) = (3, TIE);
+        p.kinds[0] = SLIDE;
+        let ends = |(at, e): &(usize, Event)| (*e == Event::Off).then_some(*at);
+        assert_eq!(
+            play(&mut p, 5).iter().filter_map(ends).collect::<Vec<_>>(),
+            [259]
+        );
     }
 
     #[test]

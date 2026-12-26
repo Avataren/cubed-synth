@@ -130,7 +130,7 @@ fn velocity_is_an_accent_or_nothing() {
         let [x, _, accent] = rig.play(0.1, &[(0.0, 9.0, 65.4, velocity)]);
         (db(rms(&x[480..2_400])), accent[600])
     };
-    let (soft, plain, hard) = (level(0.2), level(0.78), level(0.79));
+    let (soft, plain, hard) = (level(0.2), level(109.0 / 127.0), level(110.0 / 127.0));
     assert_eq!(soft, plain);
     assert_eq!((plain.1, hard.1), (0.0, 1.0));
     // (The amplifier alone gives 11 dB, and the filter is open further.)

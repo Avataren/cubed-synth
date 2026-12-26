@@ -26,7 +26,7 @@ const FROM_KNOB: f32 = 2.245;
 /// and with 100k, 1 uF with 50k.
 const THINNED: [f32; 3] = [455.0, 1_000.0, 20.0];
 /// A plain note's level behind the amplifier: an accent may be three and a half times as loud.
-const LEVEL: f32 = 1.6;
+const LEVEL: f32 = 2.5;
 
 /// What the node hears over a block, one value for each frame.
 pub struct Heard<'a> {
@@ -348,6 +348,8 @@ impl Core {
             };
             let drive = heard.lane[6][i];
             let drive = 1.0 + 15.0 * drive * drive;
+            // (Taken back by about what it makes louder.)
+            let level = level / (0.5 + 0.5 * drive);
             let two = std::array::from_fn(|_| {
                 let x = self
                     .ladder

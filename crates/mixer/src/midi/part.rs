@@ -36,6 +36,10 @@ const RESTRIKE_SECONDS: f32 = 0.03;
 /// there. A second one beside it, at the same pitch, would come in or out of step with the
 /// first, and equal strokes be 6 dB apart.
 const ONE_TO_A_KEY: [&str; 2] = ["piano", "tines"];
+/// Nodes that are an instrument with one voice whose circuits remember the note before: played one
+/// note at a time, the next finds the voice as the last has left it and not another, and a note
+/// that takes over a held one has a velocity of its own.
+const ONE_VOICE: [&str; 1] = ["acid"];
 /// A block louder than this is a patch that blew up, not music.
 const LOUDEST: f32 = 1e6;
 /// How long an instrument's own effects may be silent and still have an echo to
@@ -90,6 +94,8 @@ pub(crate) struct Part {
     patch_gain: bool,
     /// The patch has a node of [`ONE_TO_A_KEY`].
     one_to_a_key: bool,
+    /// It plays one note at a time and has a node of [`ONE_VOICE`].
+    one_voice: bool,
     /// What the patch is to a recording. No takes at all once somebody has had the engine in
     /// hand: from then on it plays live.
     recorded: Patch,
@@ -143,10 +149,8 @@ impl Part {
             chorus: build.playing.chorus,
             has_effects,
             patch_gain: build.patch_gain,
-            one_to_a_key: {
-                let one = |node: &NodeInfo| ONE_TO_A_KEY.contains(&node.type_name.as_str());
-                doc.nodes().iter().any(one)
-            },
+            one_to_a_key: has_one_of(&doc, &ONE_TO_A_KEY),
+            one_voice: polyphony == 1 && has_one_of(&doc, &ONE_VOICE),
             recorded,
             awake: false,
             quiet: 0,
@@ -228,6 +232,16 @@ impl Part {
         strip: &Strip,
         pace: &Pace,
     ) -> Option<usize> {
+        if self.one_voice {
+            let last = |v: &Voice| v.is_sounding() && !v.is_played();
+            if let Some(v) = self.voices.iter().position(last) {
+                // The gate falls for a frame, so that the note has a start.
+                let (voice, vibrato) = (&mut self.voices[v], &self.vibrato);
+                voice.again(v, frame, note, order, strip, vibrato, pace, &mut self.lanes);
+                (self.awake, self.quiet) = (true, 0);
+                return Some(v);
+            }
+        }
         let same_key = |v: &Voice| v.is_sounding() && v.start.key == note.key;
         let (most, seconds) = self.strokes(&note);
         if self.voices.iter().filter(|v| same_key(v)).count() >= most {
@@ -402,7 +416,7 @@ impl Part {
             if self.voices[v].order == order && self.voices[v].is_held() {
                 self.write(v, frame, strip, pace);
                 let level = level.unwrap_or(self.voices[v].start.level);
-                self.voices[v].slide(&NoteStart { level, ..*to });
+                self.carry_on(v, &NoteStart { level, ..*to });
                 return true;
             }
         }
@@ -485,8 +499,16 @@ impl Part {
             return false;
         };
         self.write(v, frame, strip, pace);
-        self.voices[v].slide(to);
+        self.carry_on(v, to);
         true
+    }
+
+    fn carry_on(&mut self, v: usize, to: &NoteStart) {
+        self.voices[v].slide(to);
+        if self.one_voice {
+            self.voices[v].start.velocity = to.velocity;
+            self.lanes.velocities_mut()[v] = to.velocity;
+        }
     }
 
     /// Gives `to` the level of the note of key `from`, which it carries on.
@@ -709,6 +731,12 @@ impl Part {
             voice.next_block(pace);
         }
     }
+}
+
+/// Whether a patch has a node of one of these types.
+fn has_one_of(doc: &PatchDoc, types: &[&str]) -> bool {
+    let is = |node: &NodeInfo| types.contains(&node.type_name.as_str());
+    doc.nodes().iter().any(is)
 }
 
 /// Opens every voice's gate for one sample at no level, plays a few blocks and
