@@ -693,6 +693,22 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
         "rotary" => vec![set("fast", &[("speed", 2.0), ("drive", 12.0)])],
         // The nodes of the classic synths, each under its synth.
         // cz101
+        "phase_distortion" => vec![
+            // Both lines at work, the second far off, and everything in it that a lane reaches.
+            set(
+                "rung",
+                &[
+                    ("lines", 3.0),
+                    ("ring", 1.0),
+                    ("l2_semi", 7.0),
+                    ("width", 0.5),
+                    ("l1_level_l2", 99.0),
+                    ("l2_level_l2", 99.0),
+                    ("l2_first", 5.0),
+                    ("l2_window", 1.0),
+                ],
+            ),
+        ],
         // juno106
         // prophet5
         // tb303

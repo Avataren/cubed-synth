@@ -18488,6 +18488,1569 @@
       "state_shape": "map",
       "title": "Flute",
       "type": "flute"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency mod",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Wave depth",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Second line cents",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Envelope time",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "Modulation depth",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": 2,
+          "key": "lines",
+          "kind": "enum",
+          "label": "Lines",
+          "options": [
+            "1",
+            "2",
+            "1 and 1",
+            "1 and 2"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_semi",
+          "kind": "int",
+          "label": "Second line semitones",
+          "max": 48,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 7,
+          "key": "l2_cents",
+          "kind": "float",
+          "label": "Second line cents",
+          "max": 100,
+          "min": -100,
+          "modulated_by": "ParamMod2",
+          "unit": "cents"
+        },
+        {
+          "default": false,
+          "key": "ring",
+          "kind": "bool",
+          "label": "Ring modulation"
+        },
+        {
+          "default": 0,
+          "key": "pitch_mod",
+          "kind": "enum",
+          "label": "Second line's pitch moved by",
+          "options": [
+            "Off",
+            "Noise",
+            "Line 1"
+          ]
+        },
+        {
+          "default": false,
+          "key": "l1_silent",
+          "kind": "bool",
+          "label": "First line only modulates"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "mod_depth",
+          "kind": "float",
+          "label": "Modulation depth",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "depth",
+          "kind": "float",
+          "label": "Wave depth",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "env_time",
+          "kind": "float",
+          "label": "Envelope time",
+          "max": 4,
+          "min": 0.25,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "vel_level",
+          "kind": "float",
+          "label": "Velocity to level",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "vel_wave",
+          "kind": "float",
+          "label": "Velocity to wave",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "default": 0,
+          "key": "vibrato_wave",
+          "kind": "enum",
+          "label": "Vibrato wave",
+          "options": [
+            "Triangle",
+            "Saw up",
+            "Saw down",
+            "Square"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "vibrato_delay",
+          "kind": "int",
+          "label": "Vibrato delay",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "vibrato_rate",
+          "kind": "int",
+          "label": "Vibrato rate",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "vibrato_depth",
+          "kind": "int",
+          "label": "Vibrato depth",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "width",
+          "kind": "float",
+          "label": "Width",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "transpose",
+          "kind": "int",
+          "label": "Transpose",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Cents",
+          "max": 100,
+          "min": -100,
+          "step": 1,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "default": false,
+          "key": "grain",
+          "kind": "bool",
+          "label": "The chip's grain"
+        },
+        {
+          "default": 0,
+          "key": "l1_first",
+          "kind": "enum",
+          "label": "Line 1 wave",
+          "options": [
+            "Saw",
+            "Square",
+            "Pulse",
+            "Double sine",
+            "Saw pulse",
+            "Resonance",
+            "Double pulse",
+            "Silent"
+          ]
+        },
+        {
+          "default": 0,
+          "key": "l1_second",
+          "kind": "enum",
+          "label": "Line 1 wave in turn",
+          "options": [
+            "Off",
+            "Saw",
+            "Square",
+            "Pulse",
+            "Double sine",
+            "Saw pulse",
+            "Resonance",
+            "Double pulse",
+            "Silent"
+          ]
+        },
+        {
+          "default": 0,
+          "key": "l1_window",
+          "kind": "enum",
+          "label": "Line 1 window",
+          "options": [
+            "None",
+            "Saw",
+            "Triangle",
+            "Trapezoid",
+            "Pulse",
+            "Double saw"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_level_key",
+          "kind": "int",
+          "label": "Line 1 key to level speed",
+          "max": 9,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "l1_wave_key",
+          "kind": "int",
+          "label": "Line 1 key to wave",
+          "max": 9,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 92,
+          "key": "l1_level_r1",
+          "kind": "int",
+          "label": "Line 1 level rate 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 45,
+          "key": "l1_level_r2",
+          "kind": "int",
+          "label": "Line 1 level rate 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 60,
+          "key": "l1_level_r3",
+          "kind": "int",
+          "label": "Line 1 level rate 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_level_r4",
+          "kind": "int",
+          "label": "Line 1 level rate 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_level_r5",
+          "kind": "int",
+          "label": "Line 1 level rate 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_level_r6",
+          "kind": "int",
+          "label": "Line 1 level rate 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_level_r7",
+          "kind": "int",
+          "label": "Line 1 level rate 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_level_r8",
+          "kind": "int",
+          "label": "Line 1 level rate 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 99,
+          "key": "l1_level_l1",
+          "kind": "int",
+          "label": "Line 1 level level 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 84,
+          "key": "l1_level_l2",
+          "kind": "int",
+          "label": "Line 1 level level 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_level_l3",
+          "kind": "int",
+          "label": "Line 1 level level 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_level_l4",
+          "kind": "int",
+          "label": "Line 1 level level 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_level_l5",
+          "kind": "int",
+          "label": "Line 1 level level 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_level_l6",
+          "kind": "int",
+          "label": "Line 1 level level 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_level_l7",
+          "kind": "int",
+          "label": "Line 1 level level 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_level_l8",
+          "kind": "int",
+          "label": "Line 1 level level 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "l1_level_sustain",
+          "kind": "int",
+          "label": "Line 1 level held step",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 3,
+          "key": "l1_level_end",
+          "kind": "int",
+          "label": "Line 1 level last step",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 95,
+          "key": "l1_wave_r1",
+          "kind": "int",
+          "label": "Line 1 wave rate 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_wave_r2",
+          "kind": "int",
+          "label": "Line 1 wave rate 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 55,
+          "key": "l1_wave_r3",
+          "kind": "int",
+          "label": "Line 1 wave rate 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_wave_r4",
+          "kind": "int",
+          "label": "Line 1 wave rate 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_wave_r5",
+          "kind": "int",
+          "label": "Line 1 wave rate 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_wave_r6",
+          "kind": "int",
+          "label": "Line 1 wave rate 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_wave_r7",
+          "kind": "int",
+          "label": "Line 1 wave rate 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_wave_r8",
+          "kind": "int",
+          "label": "Line 1 wave rate 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 90,
+          "key": "l1_wave_l1",
+          "kind": "int",
+          "label": "Line 1 wave level 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 48,
+          "key": "l1_wave_l2",
+          "kind": "int",
+          "label": "Line 1 wave level 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_wave_l3",
+          "kind": "int",
+          "label": "Line 1 wave level 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_wave_l4",
+          "kind": "int",
+          "label": "Line 1 wave level 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_wave_l5",
+          "kind": "int",
+          "label": "Line 1 wave level 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_wave_l6",
+          "kind": "int",
+          "label": "Line 1 wave level 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_wave_l7",
+          "kind": "int",
+          "label": "Line 1 wave level 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_wave_l8",
+          "kind": "int",
+          "label": "Line 1 wave level 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "l1_wave_sustain",
+          "kind": "int",
+          "label": "Line 1 wave held step",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 3,
+          "key": "l1_wave_end",
+          "kind": "int",
+          "label": "Line 1 wave last step",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r1",
+          "kind": "int",
+          "label": "Line 1 pitch rate 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r2",
+          "kind": "int",
+          "label": "Line 1 pitch rate 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r3",
+          "kind": "int",
+          "label": "Line 1 pitch rate 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r4",
+          "kind": "int",
+          "label": "Line 1 pitch rate 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r5",
+          "kind": "int",
+          "label": "Line 1 pitch rate 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r6",
+          "kind": "int",
+          "label": "Line 1 pitch rate 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r7",
+          "kind": "int",
+          "label": "Line 1 pitch rate 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l1_pitch_r8",
+          "kind": "int",
+          "label": "Line 1 pitch rate 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l1",
+          "kind": "int",
+          "label": "Line 1 pitch level 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l2",
+          "kind": "int",
+          "label": "Line 1 pitch level 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l3",
+          "kind": "int",
+          "label": "Line 1 pitch level 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l4",
+          "kind": "int",
+          "label": "Line 1 pitch level 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l5",
+          "kind": "int",
+          "label": "Line 1 pitch level 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l6",
+          "kind": "int",
+          "label": "Line 1 pitch level 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l7",
+          "kind": "int",
+          "label": "Line 1 pitch level 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_l8",
+          "kind": "int",
+          "label": "Line 1 pitch level 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l1_pitch_sustain",
+          "kind": "int",
+          "label": "Line 1 pitch held step",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "l1_pitch_end",
+          "kind": "int",
+          "label": "Line 1 pitch last step",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "l2_first",
+          "kind": "enum",
+          "label": "Line 2 wave",
+          "options": [
+            "Saw",
+            "Square",
+            "Pulse",
+            "Double sine",
+            "Saw pulse",
+            "Resonance",
+            "Double pulse",
+            "Silent"
+          ]
+        },
+        {
+          "default": 0,
+          "key": "l2_second",
+          "kind": "enum",
+          "label": "Line 2 wave in turn",
+          "options": [
+            "Off",
+            "Saw",
+            "Square",
+            "Pulse",
+            "Double sine",
+            "Saw pulse",
+            "Resonance",
+            "Double pulse",
+            "Silent"
+          ]
+        },
+        {
+          "default": 0,
+          "key": "l2_window",
+          "kind": "enum",
+          "label": "Line 2 window",
+          "options": [
+            "None",
+            "Saw",
+            "Triangle",
+            "Trapezoid",
+            "Pulse",
+            "Double saw"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_level_key",
+          "kind": "int",
+          "label": "Line 2 key to level speed",
+          "max": 9,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "l2_wave_key",
+          "kind": "int",
+          "label": "Line 2 key to wave",
+          "max": 9,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 92,
+          "key": "l2_level_r1",
+          "kind": "int",
+          "label": "Line 2 level rate 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 45,
+          "key": "l2_level_r2",
+          "kind": "int",
+          "label": "Line 2 level rate 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 60,
+          "key": "l2_level_r3",
+          "kind": "int",
+          "label": "Line 2 level rate 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_level_r4",
+          "kind": "int",
+          "label": "Line 2 level rate 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_level_r5",
+          "kind": "int",
+          "label": "Line 2 level rate 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_level_r6",
+          "kind": "int",
+          "label": "Line 2 level rate 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_level_r7",
+          "kind": "int",
+          "label": "Line 2 level rate 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_level_r8",
+          "kind": "int",
+          "label": "Line 2 level rate 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 99,
+          "key": "l2_level_l1",
+          "kind": "int",
+          "label": "Line 2 level level 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 84,
+          "key": "l2_level_l2",
+          "kind": "int",
+          "label": "Line 2 level level 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_level_l3",
+          "kind": "int",
+          "label": "Line 2 level level 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_level_l4",
+          "kind": "int",
+          "label": "Line 2 level level 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_level_l5",
+          "kind": "int",
+          "label": "Line 2 level level 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_level_l6",
+          "kind": "int",
+          "label": "Line 2 level level 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_level_l7",
+          "kind": "int",
+          "label": "Line 2 level level 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_level_l8",
+          "kind": "int",
+          "label": "Line 2 level level 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "l2_level_sustain",
+          "kind": "int",
+          "label": "Line 2 level held step",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 3,
+          "key": "l2_level_end",
+          "kind": "int",
+          "label": "Line 2 level last step",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 95,
+          "key": "l2_wave_r1",
+          "kind": "int",
+          "label": "Line 2 wave rate 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_wave_r2",
+          "kind": "int",
+          "label": "Line 2 wave rate 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 55,
+          "key": "l2_wave_r3",
+          "kind": "int",
+          "label": "Line 2 wave rate 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_wave_r4",
+          "kind": "int",
+          "label": "Line 2 wave rate 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_wave_r5",
+          "kind": "int",
+          "label": "Line 2 wave rate 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_wave_r6",
+          "kind": "int",
+          "label": "Line 2 wave rate 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_wave_r7",
+          "kind": "int",
+          "label": "Line 2 wave rate 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_wave_r8",
+          "kind": "int",
+          "label": "Line 2 wave rate 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 90,
+          "key": "l2_wave_l1",
+          "kind": "int",
+          "label": "Line 2 wave level 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 48,
+          "key": "l2_wave_l2",
+          "kind": "int",
+          "label": "Line 2 wave level 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_wave_l3",
+          "kind": "int",
+          "label": "Line 2 wave level 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_wave_l4",
+          "kind": "int",
+          "label": "Line 2 wave level 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_wave_l5",
+          "kind": "int",
+          "label": "Line 2 wave level 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_wave_l6",
+          "kind": "int",
+          "label": "Line 2 wave level 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_wave_l7",
+          "kind": "int",
+          "label": "Line 2 wave level 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_wave_l8",
+          "kind": "int",
+          "label": "Line 2 wave level 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "l2_wave_sustain",
+          "kind": "int",
+          "label": "Line 2 wave held step",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 3,
+          "key": "l2_wave_end",
+          "kind": "int",
+          "label": "Line 2 wave last step",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r1",
+          "kind": "int",
+          "label": "Line 2 pitch rate 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r2",
+          "kind": "int",
+          "label": "Line 2 pitch rate 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r3",
+          "kind": "int",
+          "label": "Line 2 pitch rate 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r4",
+          "kind": "int",
+          "label": "Line 2 pitch rate 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r5",
+          "kind": "int",
+          "label": "Line 2 pitch rate 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r6",
+          "kind": "int",
+          "label": "Line 2 pitch rate 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r7",
+          "kind": "int",
+          "label": "Line 2 pitch rate 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "l2_pitch_r8",
+          "kind": "int",
+          "label": "Line 2 pitch rate 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l1",
+          "kind": "int",
+          "label": "Line 2 pitch level 1",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l2",
+          "kind": "int",
+          "label": "Line 2 pitch level 2",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l3",
+          "kind": "int",
+          "label": "Line 2 pitch level 3",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l4",
+          "kind": "int",
+          "label": "Line 2 pitch level 4",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l5",
+          "kind": "int",
+          "label": "Line 2 pitch level 5",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l6",
+          "kind": "int",
+          "label": "Line 2 pitch level 6",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l7",
+          "kind": "int",
+          "label": "Line 2 pitch level 7",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_l8",
+          "kind": "int",
+          "label": "Line 2 pitch level 8",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "l2_pitch_sustain",
+          "kind": "int",
+          "label": "Line 2 pitch held step",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "l2_pitch_end",
+          "kind": "int",
+          "label": "Line 2 pitch last step",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Phase distortion, two lines",
+      "type": "phase_distortion"
     }
   ],
   "patch": {
