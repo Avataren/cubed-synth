@@ -18953,6 +18953,319 @@
       "state_shape": "map",
       "title": "DCO voice (Juno-106)",
       "type": "dco_voice"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Tuning",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Tone",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Decay",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "Snappy",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Audio",
+          "port": "AudioOutput0"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": 0,
+          "key": "instrument",
+          "kind": "enum",
+          "label": "Instrument",
+          "options": [
+            "Bass drum",
+            "Snare drum",
+            "Low tom",
+            "Mid tom",
+            "High tom",
+            "Low conga",
+            "Mid conga",
+            "High conga",
+            "Rim shot",
+            "Claves",
+            "Hand clap",
+            "Maracas",
+            "Cowbell",
+            "Cymbal",
+            "Open hat",
+            "Closed hat"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "tune",
+          "kind": "float",
+          "label": "Tuning",
+          "max": 24,
+          "min": -24,
+          "modulated_by": "ParamMod1",
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "tone",
+          "kind": "float",
+          "label": "Tone",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "decay",
+          "kind": "float",
+          "label": "Decay",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "snappy",
+          "kind": "float",
+          "label": "Snappy, noise",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "bend",
+          "kind": "float",
+          "label": "Bend, spread",
+          "max": 2,
+          "min": 0,
+          "unit": "x"
+        },
+        {
+          "default": 0,
+          "key": "values",
+          "kind": "enum",
+          "label": "Built",
+          "options": [
+            "Later",
+            "First lots"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "machine",
+          "kind": "int",
+          "label": "Machine",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "play",
+          "kind": "enum",
+          "label": "Play",
+          "options": [
+            "One shot",
+            "Damped"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.05,
+          "key": "damp_time",
+          "kind": "float",
+          "label": "Damping time",
+          "max": 5,
+          "min": 0.005,
+          "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "drive",
+          "kind": "float",
+          "label": "Drive",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "velocity",
+          "kind": "float",
+          "label": "Velocity",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "keytrack",
+          "kind": "float",
+          "label": "Key tracking",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Fine tune",
+          "max": 100,
+          "min": -100,
+          "unit": "ct"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "TR-808 Drum",
+      "type": "tr808"
     }
   ],
   "patch": {
