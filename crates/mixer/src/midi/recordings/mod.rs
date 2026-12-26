@@ -13,7 +13,7 @@
 //!
 //! **What a take can play.** The same key under the same settings ([`Key`]), struck about as
 //! hard, and held no longer than the take was: a note that is let go earlier goes over to the
-//! take's own release within 8 ms, or 24 if that is a slow one ([`After`]: a bar of wood that
+//! take's own release in 8 to 48 ms, longer the slower that is ([`After`]: a bar of wood that
 //! rings on has none). (Not much earlier, if the sound dies away under its key or the note is
 //! over before a held sound has come to its level.) A take whose voice was taken away while it
 //! could still be heard plays only notes that are known to end sooner, by the next stroke on

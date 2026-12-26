@@ -4,9 +4,10 @@ use super::plan::{is_near, FOREVER};
 use super::store::{Store, NONE};
 use super::{After, Library, Strike, Take, BLOCK};
 
-/// How long a note takes to go over from where its key came up to the release of its take, if it
-/// is a quick one and if it is slow: the shorter this is, the more is heard of the cut.
-const OVER_SECONDS: (f32, f32) = (0.008, 0.024);
+/// How long a note takes to go over from where its key came up to the release of its take: the
+/// longest of these in which that has not fallen by half. The shorter it is, the more is heard of
+/// the cut, a thud under low strings.
+const OVER_SECONDS: [f32; 3] = [0.048, 0.024, 0.008];
 /// How long the end of a take takes whose voice was cut short.
 const END_FRAMES: u32 = 288;
 /// Blocks before a place whose peak says how loud it is there: 21 ms, more than a turn of the
@@ -368,9 +369,12 @@ impl Head {
         to.step(store, take.gate - start);
         let there = to.level(store).max(1e-9);
         let fit = self.at.level(store) / there;
-        let mut later = to;
-        later.step(store, (LEVEL_BLOCKS * BLOCK) as u32);
-        let slow = later.left > 0 && store.peak(later.slot) > there * 0.5;
+        let is_slow = |seconds: &&f32| {
+            let mut later = to;
+            later.step(store, (rate * **seconds) as u32);
+            later.left > 0 && store.peak(later.slot) > there * 0.5
+        };
+        let over = OVER_SECONDS.iter().find(is_slow);
         // As far from there as brings the turns of the two in step.
         let turn = rate / take.strike.frequency.max(10.0);
         let off = (take.gate - here) as f32 % turn;
@@ -386,7 +390,7 @@ impl Head {
             from: self.at,
             by: self.by,
             since: 0,
-            frames: rate * if slow { OVER_SECONDS.1 } else { OVER_SECONDS.0 },
+            frames: rate * over.unwrap_or(&OVER_SECONDS[2]),
             alike: self.at.alike(&to, store),
         });
         self.at = to;
