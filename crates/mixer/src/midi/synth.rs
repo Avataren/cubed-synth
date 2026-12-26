@@ -9,15 +9,13 @@ use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
 use super::bank::{Drum, Kit, MidiBank, Playing, Program, Sound, Vibrato, WheelSetting};
 use super::master::Master;
 use super::part::{Claim, Part, PartBuild, CHOKE_SECONDS, STEAL_SECONDS};
-use super::recordings::{
-    Cue, Key, Library, PartSound, Recordings, RecordingsStatus, Rehearsal, Strike,
-};
+use super::recordings::{Library, PartSound, Recordings, Rehearsal};
 use super::sends::{peak, Send};
 use super::strip::Strip;
-use super::voice::{frequency, NoteStart, Pace, HELD};
+use super::voice::{NoteStart, Pace, HELD};
 use super::BLOCK;
 
-mod rehearsal;
+mod recorded;
 
 /// Notes one melodic key may have sounding: the one struck and the one before.
 const PER_KEY: usize = 2;
@@ -393,11 +391,6 @@ impl MidiSynth {
         self.parts.iter().map(Part::sounding).sum()
     }
 
-    /// What the song's recordings hold and have saved so far; `None` where there are none.
-    pub fn recordings(&self) -> Option<RecordingsStatus> {
-        self.library.as_ref().map(|library| library.status())
-    }
-
     /// Whether nothing sounds and no effect rings: the next block is zeros.
     pub fn is_silent(&self) -> bool {
         self.parts.iter().all(|p| !p.is_awake())
@@ -477,15 +470,6 @@ impl MidiSynth {
         self.receive(|receiver, sink| receiver.event(event, sink));
         self.follow_all();
         self.play_keys();
-    }
-
-    /// As [`event`](Self::event), of a song: `number` is the event's place in it
-    /// ([`Sequencer::advance_numbered`](cubed_midi::Sequencer::advance_numbered)), by which a
-    /// note finds its recording.
-    pub(crate) fn song_event(&mut self, frame: usize, number: Option<u32>, event: Event<'_>) {
-        self.event = number;
-        self.event(frame, event);
-        self.event = None;
     }
 
     /// Fades out every note at once, in two milliseconds. Notes that are held go
@@ -940,22 +924,8 @@ impl MidiSynth {
         let strip = &mut self.strips[channel];
         strip.idle = false;
         let voice = self.parts[part].start(frame, start, self.notes_started, strip, &self.pace);
-        // A note of the song, and not one that a message on top of it strikes.
-        let (Some(library), Some(event), Some(voice)) = (&mut self.library, self.event, voice)
-        else {
-            return;
-        };
-        if self.parts[part].recorded().takes == 0 {
-            return;
-        }
-        let key = Key::of(&self.sounds[part], &start, strip);
-        let strike = Strike {
-            frequency: frequency(start.note + strip.pitch_now()),
-            level: self.parts[part].recorded().loudness(start.velocity),
-        };
-        let cue = library.cue(event, key, &strike);
-        if !matches!(cue, Cue::Live) {
-            self.parts[part].cue(voice, cue, key);
+        if let Some(voice) = voice {
+            self.cue(part, voice, &start);
         }
     }
 

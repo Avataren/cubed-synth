@@ -1,12 +1,14 @@
-//! A song gone through once without a sound, to learn what its notes will be.
+//! What the recordings of a song ask of the synth: to go through the song once without a sound,
+//! and to say of each note as it starts whether it is made, kept or played from memory.
 
 use std::sync::Arc;
 
-use cubed_midi::{Receiver, Sequence, Sequencer, CHANNELS};
+use cubed_midi::{Event, Receiver, Sequence, Sequencer, CHANNELS};
 
 use super::{MidiSynth, MissingSounds, Route};
-use crate::midi::recordings::{Library, Rehearsal};
+use crate::midi::recordings::{Cue, Key, Library, RecordingsStatus, Rehearsal, Strike};
 use crate::midi::strip::Strip;
+use crate::midi::voice::{frequency, NoteStart};
 
 /// Frames the sequencer goes at a time: more than 20 seconds. How a song is cut into blocks makes
 /// no difference to any event.
@@ -49,6 +51,40 @@ impl MidiSynth {
             library.set_speed(speed as f32);
             library.set_looped(looped);
         }
+    }
+
+    /// As [`event`](Self::event), of a song: `number` is the event's place in it
+    /// ([`Sequencer::advance_numbered`](cubed_midi::Sequencer::advance_numbered)), by which a
+    /// note finds its recording.
+    pub(crate) fn song_event(&mut self, frame: usize, number: Option<u32>, event: Event<'_>) {
+        self.event = number;
+        self.event(frame, event);
+        self.event = None;
+    }
+
+    /// Asks the library what a voice does with the note that started on it.
+    pub(super) fn cue(&mut self, part: usize, voice: usize, note: &NoteStart) {
+        // Only a note of the song, not one that a message on top of it strikes.
+        let (Some(library), Some(event)) = (&mut self.library, self.event) else {
+            return;
+        };
+        let (sound, part) = (&self.sounds[part], &mut self.parts[part]);
+        let strip = &self.strips[part.channel as usize];
+        let kept = part.recorded().takes > 0;
+        let key = Key::of(sound, note, strip).filter(|_| kept);
+        let strike = Strike {
+            frequency: frequency(note.note + strip.pitch_now()),
+            level: part.recorded().loudness(note.velocity),
+        };
+        let cue = library.cue(event, key, &strike);
+        if !matches!(cue, Cue::Live) {
+            part.cue(voice, cue, key);
+        }
+    }
+
+    /// What the song's recordings hold and have saved so far; `None` where there are none.
+    pub fn recordings(&self) -> Option<RecordingsStatus> {
+        self.library.as_ref().map(|library| library.status())
     }
 }
 

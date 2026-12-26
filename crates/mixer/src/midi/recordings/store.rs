@@ -211,7 +211,7 @@ impl Store {
 
     fn after(&self, slot: u32) -> u32 {
         let next = slot + 1;
-        if next % PAGE as u32 != 0 {
+        if !next.is_multiple_of(PAGE as u32) {
             return next;
         }
         match self.links[(slot / PAGE as u32) as usize].next {
@@ -221,7 +221,7 @@ impl Store {
     }
 
     fn before(&self, slot: u32) -> u32 {
-        if slot % PAGE as u32 != 0 {
+        if !slot.is_multiple_of(PAGE as u32) {
             return slot - 1;
         }
         match self.links[(slot / PAGE as u32) as usize].before {
@@ -320,7 +320,8 @@ fn look(left: &[f32; BLOCK], right: &[f32; BLOCK]) -> (f32, f32, bool) {
     let (mut a, mut b) = ([0.0f32; LANES], [0.0f32; LANES]);
     let mut apart = 0u32;
     let mut broken = 0.0f32;
-    for (l, r) in left.chunks_exact(LANES).zip(right.chunks_exact(LANES)) {
+    let (lefts, rights) = (left.as_chunks::<LANES>().0, right.as_chunks::<LANES>().0);
+    for (l, r) in lefts.iter().zip(rights) {
         for i in 0..LANES {
             a[i] = if l[i].abs() > a[i] { l[i].abs() } else { a[i] };
             b[i] = if r[i].abs() > b[i] { r[i].abs() } else { b[i] };
@@ -338,23 +339,19 @@ fn look(left: &[f32; BLOCK], right: &[f32; BLOCK]) -> (f32, f32, bool) {
 }
 
 fn add(x: &[i16], scale: f32, gain: &[f32], out: &mut [f32]) -> f32 {
-    let mut top = [0.0f32; LANES];
     let n = gain.len().min(out.len()).min(x.len());
-    let (x, gain, out) = (&x[..n], &gain[..n], &mut out[..n]);
-    let mut chunks = out.chunks_exact_mut(LANES);
-    let whole = n - n % LANES;
-    for ((out, x), gain) in (&mut chunks)
-        .zip(x.chunks_exact(LANES))
-        .zip(gain.chunks_exact(LANES))
-    {
+    let (xs, x) = x[..n].as_chunks::<LANES>();
+    let (gains, gain) = gain[..n].as_chunks::<LANES>();
+    let (outs, out) = out[..n].as_chunks_mut::<LANES>();
+    let mut top = [0.0f32; LANES];
+    for ((out, x), gain) in outs.iter_mut().zip(xs).zip(gains) {
         for i in 0..LANES {
             let y = x[i] as f32 * scale * gain[i];
             out[i] += y;
             top[i] = if y.abs() > top[i] { y.abs() } else { top[i] };
         }
     }
-    let rest = chunks.into_remainder().iter_mut();
-    for ((out, x), gain) in rest.zip(&x[whole..]).zip(&gain[whole..]) {
+    for ((out, x), gain) in out.iter_mut().zip(x).zip(gain) {
         let y = *x as f32 * scale * gain;
         *out += y;
         top[0] = if y.abs() > top[0] { y.abs() } else { top[0] };
@@ -363,16 +360,13 @@ fn add(x: &[i16], scale: f32, gain: &[f32], out: &mut [f32]) -> f32 {
 }
 
 fn add_both(x: &[i16], scale: f32, gain: &[f32], left: &mut [f32], right: &mut [f32]) -> f32 {
-    let mut top = [0.0f32; LANES];
     let n = gain.len().min(left.len()).min(right.len()).min(x.len());
-    let (x, gain, left, right) = (&x[..n], &gain[..n], &mut left[..n], &mut right[..n]);
-    let whole = n - n % LANES;
-    let (mut ls, mut rs) = (left.chunks_exact_mut(LANES), right.chunks_exact_mut(LANES));
-    for (((l, r), x), gain) in (&mut ls)
-        .zip(&mut rs)
-        .zip(x.chunks_exact(LANES))
-        .zip(gain.chunks_exact(LANES))
-    {
+    let (xs, x) = x[..n].as_chunks::<LANES>();
+    let (gains, gain) = gain[..n].as_chunks::<LANES>();
+    let (ls, left) = left[..n].as_chunks_mut::<LANES>();
+    let (rs, right) = right[..n].as_chunks_mut::<LANES>();
+    let mut top = [0.0f32; LANES];
+    for (((l, r), x), gain) in ls.iter_mut().zip(rs).zip(xs).zip(gains) {
         for i in 0..LANES {
             let y = x[i] as f32 * scale * gain[i];
             l[i] += y;
@@ -380,8 +374,7 @@ fn add_both(x: &[i16], scale: f32, gain: &[f32], left: &mut [f32], right: &mut [
             top[i] = if y.abs() > top[i] { y.abs() } else { top[i] };
         }
     }
-    let rest = ls.into_remainder().iter_mut().zip(rs.into_remainder());
-    for (((l, r), x), gain) in rest.zip(&x[whole..]).zip(&gain[whole..]) {
+    for (((l, r), x), gain) in left.iter_mut().zip(right).zip(x).zip(gain) {
         let y = *x as f32 * scale * gain;
         *l += y;
         *r += y;
@@ -406,7 +399,11 @@ mod tests {
         // Equal sides and others in turn, louder and quieter.
         let sides = |n: usize| {
             let left = block(n, 0.8f32.powi(n as i32 * 3));
-            let right = if n % 3 == 0 { left } else { block(n + 50, 0.1) };
+            let right = if n.is_multiple_of(3) {
+                left
+            } else {
+                block(n + 50, 0.1)
+            };
             (left, right)
         };
         for n in 0..60 {

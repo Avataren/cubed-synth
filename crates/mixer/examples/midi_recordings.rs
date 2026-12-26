@@ -27,7 +27,7 @@ use cubed_mixer::SongControl;
 #[path = "common/counters.rs"]
 mod counters;
 
-use counters::Counters;
+use counters::{flush_denormals, Counters};
 
 struct Options {
     songs: Vec<String>,
@@ -85,6 +85,8 @@ struct Round {
 }
 
 fn main() {
+    // As the audio thread does.
+    flush_denormals();
     if let Err(why) = options().and_then(run) {
         eprintln!("midi_recordings: {why}");
         std::process::exit(1);
