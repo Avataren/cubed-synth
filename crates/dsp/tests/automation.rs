@@ -707,6 +707,7 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ],
             ),
             set("wheel", &[("wheel", 8.0), ("noise", 5.0)]),
+            set("hand on the wheel", &[("hand", 0.7)]),
             set("stack", &[("unison", 5.0), ("detune", 15.0)]),
         ],
         // tb303
