@@ -1271,24 +1271,35 @@ Of all the instructions the songs take without it, this is saved (the median of 
 
 | | first time through | second | third |
 |---|---:|---:|---:|
-| 64 MB | 18 % (0 to 52) | 42 % (8 to 80) | 47 % (11 to 85) |
-| 32 MB | 17 % (0 to 52) | 33 % (5 to 80) | 37 % (6 to 85) |
+| 64 MB | 17 % (-1 to 51) | 39 % (7 to 76) | 43 % (11 to 84) |
+| 32 MB | 16 % (0 to 51) | 30 % (5 to 75) | 33 % (6 to 80) |
 
-Songs with few long notes that vary gain the most, slow music for a full string section next to nothing. The worklet saves the same share.
+Songs with few long notes that vary gain the most, slow music for a full string section next to nothing: of twenty others, one saved nothing at all.
 
-* **It is no cure for peaks.** The dearest block of a round is 10 % cheaper the first time and 26 % the second in the middle one of these songs, but nothing and 4 % in the worst.
-  What a machine can only just play, it still can only just.
+* **It is no cure for peaks.** The dearest block of a round is 9 % cheaper the first time and 20 % the second in the middle one of these songs, but nothing and 4 % in the worst, and the
+  dearest second of a first round, in which most notes are recorded, can be up to 3 % dearer than without. What a machine can only just play, it still can only just.
 * **Memory** is taken once, when the song is loaded, by every song that has the option: 64 MB is good in a program of its own, 32 MB in a browser, where a
-  module never gives memory back and the song is built on the audio thread (it takes 20 to 35 ms more). When it is full, notes that come often make room for themselves, and the others are made as always.
-* **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and of the macros the patch uses, and 16 velocities next to each other (8 where the
-  tone follows them closely; the level is corrected). Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live. A note may be shorter than its recording: it goes
-  over to the recorded release within 8 ms.
-* **It is not the same sound twice.** Patches that vary from note to note have two or four recordings of a note, which take turns. Still, the same file, bank and seed give other samples than without
-  the option (and the same ones each time). Of 372 channels of these songs, in the first and the second round, 365 are as near to the live ones as two live performances with different seeds are to each other
-  (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, strings, basses and low brass, are up to 0.6 dB further away in the spectrum. Nobody has listened to them yet.
+  module never gives memory back and the song is built on the audio thread (it takes 20 to 35 ms more). Who builds the next song while the last one plays needs it twice there, 64 MB in all.
+  When it is full, notes that come often make room for themselves, and the others are made as always.
+* **`songs::open_song` and the worklet** build their synths with the defaults: they have no recordings until somebody gives them a switch. (A worklet that was built with 32 MB as the default saved the same share.)
+* **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and of the macros the patch uses, and the velocities that are within 1.4 dB of each other
+  (109 to 127, 50 to 57; half of that where the tone follows them closely). Within them the level is corrected by what was measured of the patch: 0.3 dB are left on average, 2 at worst (the contrabass).
+  Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live.
+* **A note may be shorter than its recording.** It goes over to the recorded release in 8 to 48 ms, longer the slower that is. A bar of wood, a bell or a drum rings on as if nothing were, and the noise of the
+  hand on an upright bass is as loud after a long note as after a short one. What a patch does was measured, too.
+* **It is not the same sound twice.** Patches that vary from note to note have two or four recordings of a note, which take turns, and notes that are struck together never share one: two trombones on one note stay two. Still,
+  the same file, bank and seed give other samples than without the option (and the same ones each time). Of 404 channels of these songs, in the first and the second round, 400 are as near to the live ones as
+  two live performances with different seeds are to each other (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, three string sections and an electric bass, are up to 0.6 dB further away in the spectrum or 0.9 dB in the level. Nobody has listened to them yet.
 * **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent on their way or get aftertouch, programs that play one note at a time, patches
-  with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, and a part from the moment its engine is edited. A held note whose patch or
-  controllers are moved by hand goes over to its patch in 6 ms, from the start of the note.
+  with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, a part from the moment its engine is edited, and what comes after the first 65,536 notes of a song. A held note whose patch or
+  controllers are moved by hand goes over to its patch in 60 ms, which begins the note again beside it: strings and choirs are 2 to 3 dB softer for 50 ms, an organ 3 dB louder for 25. (With every voice of the part taken it is a gap of 6 ms.)
+
+**The measured laws** are in `midi/recordings/laws.rs`, one line for each sound of the crate's bank, by the hash of its patch. A patch that is not in it (another bank, a DX7's voice, a sound you changed) is recorded for each velocity by
+itself, so it sounds right and saves less. Whoever changes a patch or a node of the bank has a test that fails, `the_laws_are_those_of_the_bank`, until the table is written again:
+
+```
+LAWS_WRITE=1 cargo test --release -p cubed-mixer --features songs --lib the_laws_are      # a minute and a half
+```
 
 `cargo run --release -p cubed-mixer --features songs --example midi_recordings -- --megabytes 64 --rounds 3 song.mid ..` says what it saves of your songs, round by round.
 
