@@ -353,10 +353,17 @@ impl Strings {
         } else {
             0.012 * (1.0 - stroke.hardness)
         };
+        // Under a finger for a harmonic one plucks in its first belly, not on its next node.
+        let every = make.harmonic.max(1) as f32;
+        let position = if every > 1.0 {
+            stroke.position.min(0.55 / every)
+        } else {
+            stroke.position
+        };
         let mut still = 0.0;
         for n in 0..count {
             let k = (n + 1) as f32;
-            let shape = sin_cycle(0.5 * k * stroke.position);
+            let shape = sin_cycle(0.5 * k * position);
             let soft = 1.0 / (1.0 + (k * blunt * 2.2).powi(2));
             let through = if (n + 1) % make.harmonic == 0 {
                 1.0
@@ -399,7 +406,7 @@ impl Strings {
         }
         let usual: f32 = if stroke.hammer { 0.5 } else { 0.27 };
         // (There is an end to how hard a silent note can be leaned on.)
-        let power = (power.sqrt() / usual).max(0.12);
+        let power = (power.sqrt() / usual).max(0.12 / every);
         // Short strings are over sooner, and are played a little harder for it.
         let short = (make.hz / 220.0).max(0.1).min(10.0).powf(0.15);
         let level = LEVEL * short / usual * power.powf(-EVEN);

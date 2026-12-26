@@ -146,7 +146,7 @@ impl VoiceModule for Fretted {
             ParamSpec::float("hardness", "Hardness", 0.0, 1.0, 0.7).modulated_by(PortId::ParamMod3),
             ParamSpec::float("strike", "Slap", 0.0, 1.0, 0.0),
             ParamSpec::float("angle", "Pluck angle", 0.0, 1.0, 0.6),
-            ParamSpec::float("scratch", "Scratch", 0.0, 1.0, 0.15),
+            ParamSpec::float("scratch", "Scratch", 0.0, 1.0, 0.05),
             ParamSpec::float("vel_hardness", "Velocity to hardness", 0.0, 1.0, 0.7),
             ParamSpec::float("velocity", "Velocity to level", 0.0, 1.0, 0.75),
             ParamSpec::float("decay", "Decay", 0.1, 60.0, 9.0)
@@ -282,7 +282,8 @@ impl VoiceModule for Fretted {
                 position: of(0),
                 hardness: of(1),
                 action: of(2),
-                mute: of(3),
+                // (Most of what a palm does it does by lying there at all.)
+                mute: of(3).powi(2),
                 feed: of(4),
                 blend: of(5),
                 tone: of(6),

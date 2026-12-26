@@ -66,6 +66,7 @@ impl Losses {
         let old = exp2(6.0 * (set.damping - 0.5));
         // The finger's flesh takes the highs first, and longer on a thick string.
         let felt = hand / (set.release * (110.0 / hz).max(0.3).min(3.0).powf(0.3));
+        // (The palm is broad: it takes the highs also where they have a node under its middle.)
         let palm = mute * mute;
         let corner = 800.0 * (hz / 110.0).sqrt();
         Losses {
@@ -74,7 +75,7 @@ impl Losses {
                 0.5 * low + felt + 3.0 * palm,
             ],
             more: [
-                1.3 * old + 2.0 * felt + 6.0 * palm,
+                1.3 * old + 2.0 * felt + 40.0 * mute,
                 1.8 * old + 4.0 * felt + 12.0 * mute,
             ],
             corner: [corner, 6_000.0f32.max(2.0 * corner)],
@@ -115,15 +116,16 @@ fn inharmonicity(hz: f32, fret: f32, stiffness: f32) -> f32 {
 }
 
 /// Finds the all-passes that make the high partials sharp as a stiff string does,
-/// `f(n) = n f1 sqrt((1 + B n^2) / (1 + B))`: how many, and what one delays a slow wave.
-pub fn stiff(hz: f32, fret: f32, stiffness: f32, rate: f32) -> (usize, f32) {
+/// `f(n) = n f1 sqrt((1 + B n^2) / (1 + B))`: how many (if there are not `some` already), and
+/// what one delays a slow wave.
+pub fn stiff(hz: f32, fret: f32, stiffness: f32, rate: f32, some: Option<usize>) -> (usize, f32) {
     let period = rate / hz;
-    let stages = match period {
+    let stages = some.unwrap_or(match period {
         p if p > 90.0 => 8,
         p if p > 45.0 => 4,
         p if p > 28.0 => 2,
         _ => 0,
-    };
+    });
     if stages == 0 || stiffness <= 0.0 {
         return (stages.min(2), 1.0);
     }

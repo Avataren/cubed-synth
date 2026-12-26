@@ -25,7 +25,6 @@ pub struct Core {
     was: Now,
     pub changed: bool,
     held: bool,
-    struck: f32,
     /// Where the pitch was a tick ago, in octaves.
     octave: f32,
     /// Frames until the next look.
@@ -55,7 +54,6 @@ impl Core {
             was: Now::default(),
             changed: true,
             held: false,
-            struck: 1.0,
             octave: 0.0,
             left: 0,
             coil: Coil::default(),
@@ -94,7 +92,6 @@ impl Core {
         self.pair ^= 2;
         self.held = true;
         self.awake = true;
-        self.struck = velocity;
         self.octave = now.hz.log2();
         let now = &Now {
             hz: (now.hz.max(LOWEST)).min(0.1 * self.pace.rate * set.harmonic.max(1) as f32),
@@ -106,7 +103,7 @@ impl Core {
             let corner = heavy(set.body_size).min(0.3 * self.pace.rate);
             self.bridge_coef = one_pole(corner, self.pace.rate);
         }
-        let wood = (set.body > 0.5).then_some(&self.wood);
+        let wood = (set.body > 0.0).then_some(&self.wood);
         let count = if set.course > 0 { 2 } else { 1 };
         let pair = &mut self.strings[self.pair..self.pair + 2];
         for (k, string) in pair.iter_mut().enumerate() {
@@ -138,8 +135,8 @@ impl Core {
         for string in &mut self.strings[self.pair..self.pair + 2] {
             string.letting_goal = 1.0;
             if string.sounds && set.scratch > 0.0 && set.release < 1.0 {
-                // The finger leaves the winding.
-                let level = 0.1 * set.scratch * self.struck * string.wound(set);
+                // The finger leaves the winding of a string that still swings.
+                let level = 0.6 * set.scratch * string.wound(set) * string.swings();
                 string.hand.scrape(level, 0.02, 1_800.0, self.pace.rate);
             }
         }
@@ -161,9 +158,8 @@ impl Core {
         }
         let octave = now.hz.max(1.0).log2();
         let step = octave - std::mem::replace(&mut self.octave, octave);
-        let wood = (set.body > 0.5).then_some(&self.wood);
+        let wood = (set.body > 0.0).then_some(&self.wood);
         if self.held && step.abs() > STEP {
-            self.struck = velocity;
             for string in &mut self.strings[self.pair..self.pair + 2] {
                 if string.sounds {
                     string.stop_at(now, set, velocity, wood, self.pace);
@@ -180,14 +176,7 @@ impl Core {
         for (k, string) in self.strings.iter_mut().enumerate() {
             if string.sounds {
                 let hz = (k & 2 == self.pair).then_some(now.hz);
-                string.tick(
-                    now,
-                    set,
-                    hz.filter(|_| true),
-                    moved,
-                    self.pace,
-                    &mut self.rng,
-                );
+                string.tick(now, set, hz, moved, wood, self.pace, &mut self.rng);
             }
         }
         self.body += self.pace.hand * (set.body - self.body);

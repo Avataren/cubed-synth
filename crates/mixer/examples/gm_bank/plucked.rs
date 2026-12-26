@@ -65,7 +65,8 @@ fn free_strings(p: &mut Patch, settings: Value) {
 
 /// The wheel is the hand that strikes again and again, up to `most` times a second.
 fn rolls(p: &mut Patch, string: &Node, most: f32) {
-    p.knob(knob::WHEEL, string, PortId::AttackMod, By::Add, most);
+    // (The setting goes up to 24, and what comes in is a part of its way.)
+    p.knob(knob::WHEEL, string, PortId::AttackMod, By::Add, most / 24.0);
 }
 
 fn guitars(bank: &mut Bank) {
@@ -100,7 +101,7 @@ fn guitars(bank: &mut Bank) {
     };
     // Smaller than a guitar by half: its air is at 190 Hz, its short strings are soon done.
     bank.program(other(
-        guitar(24, &nylon, 1.68),
+        guitar(24, &nylon, 1.54),
         8,
         1,
         "Ukulele",
@@ -115,7 +116,7 @@ fn guitars(bank: &mut Bank) {
     ));
     // The lower courses have a string an octave up beside them, the upper ones a second one.
     bank.program(other(
-        guitar(25, &steel, 1.8),
+        with(guitar(25, &steel, 1.62), json!({"dynamics": 0.88})),
         8,
         1,
         "12-string Guitar",
@@ -127,7 +128,7 @@ fn guitars(bank: &mut Bank) {
         ]),
     ));
     bank.program(other(
-        guitar(25, &steel, 1.65),
+        guitar(25, &steel, 1.75),
         16,
         2,
         "Mandolin",
@@ -154,7 +155,10 @@ fn dulcimer(bank: &mut Bank) {
         "width": 0.7});
     let (p, _) = strung("plucked_dulcimer", settings);
     let patch = bank.patch(p);
-    bank.program(json!({"program": 15, "patch": patch, "polyphony": 12, "gain": 1.4}));
+    bank.program(
+        json!({"program": 15, "patch": patch, "polyphony": 12, "gain": 1.37,
+        "dynamics": 0.9}),
+    );
 }
 
 fn world(bank: &mut Bank) {
@@ -176,9 +180,9 @@ fn world(bank: &mut Bank) {
     bank.program(on(104, &sitar, json!({"dynamics": 0, "gain": 1.45})));
 
     // A skin instead of wood: loud, bright and soon over.
-    let settings = json!({"body_type": "Banjo", "hardness": 0.72, "position": 0.15,
-        "damping": 0.02, "decay": 6.5, "decay_key": 0.7, "load": 0.5, "knock": 0.25,
-        "body": 0.85, "noise": 0.12, "angle": 0.6, "stiffness": 0.3, "release": 0.25,
+    let settings = json!({"body_type": "Banjo", "hardness": 0.6, "position": 0.15,
+        "damping": 0.02, "decay": 9.0, "decay_key": 0.7, "load": 0.4, "knock": 0.05,
+        "body": 0.85, "body_size": 0.85, "noise": 0.12, "angle": 0.6, "stiffness": 0.3, "release": 0.25,
         "tension": 0.1});
     let (p, _) = strung("plucked_banjo", settings);
     let banjo = bank.patch(p);
@@ -186,22 +190,22 @@ fn world(bank: &mut Bank) {
 
     // A plectrum as broad as a hand, which strikes the skin with the string; and the lowest
     // string grazes the neck.
-    let settings = json!({"body_type": "Shamisen", "vel_level": 0.12, "hardness": 1.0, "position": 0.05,
-        "damping": 0.42, "decay": 8.0, "decay_key": 0.7, "load": 0.4, "knock": 0.1,
-        "body": 0.95, "body_size": 1.1, "noise": 0.5, "angle": 0.85, "stiffness": 0.35, "release": 0.3,
+    let settings = json!({"body_type": "Shamisen", "vel_level": 0.12, "hardness": 0.95, "position": 0.1,
+        "damping": 0.24, "decay": 10.0, "decay_key": 0.7, "load": 0.25, "knock": 0.05,
+        "body": 0.95, "body_size": 0.7, "noise": 0.5, "angle": 0.85, "stiffness": 0.35, "release": 0.3,
         "tension": 0.25, "buzz": 0.6, "gap": 0.03, "buzz_at": 0.02, "width": 0.1});
     let (p, _) = strung("plucked_shamisen", settings);
     let shamisen = bank.patch(p);
-    bank.program(on(106, &shamisen, json!({"gain": 2.55})));
+    bank.program(on(106, &shamisen, json!({"gain": 2.2})));
 
     // Ivory picks near the bridge, long strings over a hollow plank.
-    let settings = json!({"body_type": "Plank", "hardness": 0.58, "position": 0.08,
-        "damping": 0.33, "decay": 7.0, "decay_key": 0.4, "load": 0.45, "knock": 0.15,
-        "body": 0.55, "noise": 0.12, "angle": 0.4, "stiffness": 0.28, "release": 1.2,
+    let settings = json!({"body_type": "Plank", "hardness": 0.5, "position": 0.08,
+        "damping": 0.28, "decay": 7.0, "decay_key": 0.4, "load": 0.45, "knock": 0.03,
+        "body": 0.55, "body_size": 0.6, "noise": 0.12, "angle": 0.4, "stiffness": 0.28, "release": 1.2,
         "release_noise": 0.0, "tension": 0.4, "width": 0.4});
     let (p, _) = strung("plucked_koto", settings);
     let koto = bank.patch(p);
-    bank.program(on(107, &koto, json!({"gain": 1.75})));
+    bank.program(on(107, &koto, json!({"gain": 1.78})));
 }
 
 /// Adds a patch as a variation: its bank in Roland's GS, or 64 and up where that has none.
@@ -253,13 +257,13 @@ fn necks(bank: &mut Bank) {
     // The thick-necked one of the north: the plectrum hits the skin like a stick, and the
     // string rattles on the neck.
     let settings = json!({"body_type": "Shamisen", "body_size": 1.25, "hardness": 1.0,
-        "position": 0.04, "damping": 0.3, "decay": 9.0, "decay_key": 0.6, "load": 0.35,
+        "position": 0.08, "damping": 0.3, "decay": 9.0, "decay_key": 0.6, "load": 0.35,
         "knock": 0.5, "body": 0.95, "noise": 0.9, "angle": 0.95, "stiffness": 0.35,
         "release": 0.25, "tension": 0.45, "buzz": 1.0, "gap": 0.0, "buzz_at": 0.012,
         "width": 0.1});
     let (mut p, string) = strung("plucked_tsugaru", settings);
     rolls(&mut p, &string, 13.0);
-    let hand = json!({"gain": 2.8, "polyphony": 6, "vibrato": {"wheel": 0}});
+    let hand = json!({"gain": 2.3, "polyphony": 6, "vibrato": {"wheel": 0}});
     more(bank, 106, 1, "Tsugaru Shamisen", p, hand);
 
     // One steel string on a bow of wood, struck with a stick; a gourd is tied to it, and a
@@ -270,7 +274,7 @@ fn necks(bank: &mut Bank) {
         "release": 0.6, "tension": 0.25, "buzz": 0.7, "gap": 0.04, "buzz_at": 0.06,
         "width": 0.1});
     let (p, _) = strung("plucked_berimbau", settings);
-    let hand = json!({"gain": 3.0, "polyphony": 4, "vibrato": {"wheel": 0.8}});
+    let hand = json!({"gain": 2.4, "polyphony": 4, "vibrato": {"wheel": 0.8}});
     more(bank, 105, 64, "Berimbau", p, hand);
 }
 
@@ -285,7 +289,7 @@ fn drones(bank: &mut Bank) {
     // Eleven thin strings under the frets, in the scale that is played.
     free_strings(
         &mut p,
-        json!({"tuning": "Taraf", "root": 60, "strings": 11, "coupling": 0.55, "decay": 6.0,
+        json!({"tuning": "Taraf", "root": 60, "strings": 11, "coupling": 0.55, "decay": 6.0, "buzz": 0.3,
             "damping": 0.15, "level": 3.0, "width": 1.0}),
     );
     more(
@@ -350,7 +354,14 @@ fn boards(bank: &mut Bank) {
         json!({"tuning": "All keys", "root": 48, "strings": 12, "coupling": 0.3, "decay": 5.0,
             "damping": 0.3, "level": -2.0, "width": 1.0}),
     );
-    more(bank, 46, 64, "Concert Harp", p, json!({"polyphony": 16}));
+    more(
+        bank,
+        46,
+        64,
+        "Concert Harp",
+        p,
+        json!({"gain": 1.25, "polyphony": 16}),
+    );
 
     // Twenty-one strings over a calabash with a skin, played by thumbs and forefingers.
     let settings = json!({"body_type": "Gourd", "hardness": 0.58, "position": 0.17,

@@ -2,7 +2,7 @@
 
 use super::bank::{Chunk, Drives, Edge, Lanes, GRID, TOUCHED, WIDE};
 use super::hands::{Hammer, Release, Scrape};
-use super::strings::{self, Make, Strings, Stroke, BODY, CHUNKS, FIRST, SECOND};
+use super::strings::{self, Make, Strings, Stroke, BODY, CHUNKS, FIRST, PARTIALS, SECOND};
 use crate::modules::kit::{self, exp2, Rng};
 use crate::modules::Context;
 
@@ -91,7 +91,8 @@ pub struct Core {
     /// A stroke that waits: its velocity, the frames, and whether the strings are to be
     /// others.
     pub waiting: Option<(f32, usize, bool)>,
-    /// Frames to the next stroke of a tremolo, and which way the hand goes.
+    /// The part of the way to the next stroke of a tremolo that is left (the hand may speed up
+    /// on it), and which way the hand goes.
     pub next: f32,
     pub up: bool,
     pub wind: Wind,
@@ -100,11 +101,23 @@ pub struct Core {
 }
 
 /// The wind: how strong it is and which partials it reaches, wandering.
-#[derive(Clone, Copy, Default)]
 pub struct Wind {
     pub blows: f32,
     pub gust: f32,
     pub reach: f32,
+    /// How many octaves each partial is above the first.
+    octaves: [f32; PARTIALS],
+}
+
+impl Default for Wind {
+    fn default() -> Wind {
+        Wind {
+            blows: 0.0,
+            gust: 0.0,
+            reach: 0.0,
+            octaves: std::array::from_fn(|n| ((n + 1) as f32).log2()),
+        }
+    }
 }
 
 impl Core {
@@ -394,16 +407,18 @@ impl Core {
         let rate = controls.tremolo[at];
         if on && rate > 0.3 && set.exciter != WIND && self.waiting.is_none() {
             if self.next <= 0.0 {
-                self.next += 1.0 / rate;
+                self.next = 1.0;
             }
-            self.next -= tick;
+            self.next -= tick * rate;
             if self.next <= 0.0 {
-                self.next += (1.0 + 0.12 * set.variation * self.rng.bipolar()) / rate;
+                self.next += 1.0 + 0.12 * set.variation * self.rng.bipolar();
                 self.up = !self.up;
                 let less = if self.up { 0.8 } else { 0.9 };
                 let uneven = 1.0 + 0.2 * set.variation * self.rng.bipolar();
                 self.catch((self.velocity * less * uneven).max(0.01).min(1.0), set);
             }
+        } else if self.waiting.is_none() {
+            self.next = 0.0;
         }
         if set.exciter == WIND {
             self.blow(on, set, controls.hardness[at], tick);
@@ -478,9 +493,13 @@ impl Core {
         for (c, chunk) in self.chunks[..BODY].iter_mut().enumerate() {
             let first = WIDE * if c < FIRST { c } else { (c - FIRST) % SECOND };
             let goal = std::array::from_fn(|i| {
-                let off = (((first + i + 1) as f32).log2() - reach) / 0.45;
-                let sounds = if chunk.high[i] > 0.0 { 0.32 } else { 0.0 };
-                sounds * exp2(-1.5 * off * off) * swell
+                let off = (wind.octaves[first + i] - reach) / 0.45;
+                // (Far from there it is still.)
+                if chunk.high[i] > 0.0 && off * off < 16.0 {
+                    0.32 * exp2(-1.5 * off * off) * swell
+                } else {
+                    0.0
+                }
             });
             if chunk.waft(&goal, tick, rough, &mut self.rng) {
                 // (It slept while the others were tuned.)

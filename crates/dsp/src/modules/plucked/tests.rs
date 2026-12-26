@@ -517,6 +517,13 @@ fn a_hand_goes_on_as_long_as_the_key_is_down() {
     assert!((14..=17).contains(&count), "{count}");
     rig.gate = false;
     assert_eq!(strokes(&mono(&rig.play(1.0))[2400..]), 0);
+    // One that begins slowly does not wait for its first slow stroke when it is hurried on.
+    let mut rig = Rig::new(RATE, &settings);
+    rig.node.set_param(TREMOLO, 0.5);
+    rig.note(64.0, 0.7, 0.1);
+    rig.node.set_param(TREMOLO, 8.0);
+    let count = strokes(&mono(&rig.play(1.0)));
+    assert!((6..=9).contains(&count), "{count}");
 }
 
 #[test]

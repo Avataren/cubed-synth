@@ -5,7 +5,7 @@ use cubed_simd::f32x4;
 use cubed_simd::num::SimdFloat;
 
 use super::frets::FRETS;
-use super::line::{Line, Place, Two, SHORTEST, TICK};
+use super::line::{Line, Place, Two, SHORTEST, SIDE, TICK};
 
 /// What listens: a coil over a place that need not be a whole row, and where it was a tick ago.
 #[derive(Clone, Copy, Debug, Default)]
@@ -227,7 +227,7 @@ impl Line {
             self.swing[p] = swings[n - 1];
             let much = f32x4::splat(blend / count as f32);
             let near = f32x4::splat(near / count as f32);
-            let (one, sideways) = (f32x4::splat(1.0), f32x4::splat(self.sideways));
+            let (one, sideways) = (f32x4::splat(1.0), f32x4::splat(SIDE));
             for i in (0..n).step_by(4) {
                 // The nearer to the magnet, the more of its field a swing cuts.
                 let gap = one + near * f32x4::from_slice(&swings[i..]);

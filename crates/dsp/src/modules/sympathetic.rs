@@ -264,11 +264,13 @@ impl Sympathetic {
         let (theirs, own) = (share.sqrt(), (1.0 - share).sqrt());
         // A hand on them takes so much a turn, of all alike.
         let hand = Lanes::splat(1.0 - 0.5 * now.hand * now.hand);
-        let bend = Lanes::splat(0.62 * now.buzz);
+        // (With more than this it hardly answers at all.)
+        let bend = Lanes::splat(0.24 * now.buzz);
         let opens = Lanes::splat(1.0 / BUZZ_SWING);
         let one = Lanes::splat(1.0);
         let wide = Lanes::splat(now.width);
-        let wet = own * theirs * now.level;
+        // A string that buzzes falls out of step with what drives it, and answers less.
+        let wet = own * theirs * now.level * (1.0 + 0.7 * now.buzz);
         let (half, fifth) = (Lanes::splat(0.5), Lanes::splat(0.2));
         let keep: [Lanes; GROUPS] =
             std::array::from_fn(|g| self.fours.get(g).map_or(hand, |four| four.keep * hand));

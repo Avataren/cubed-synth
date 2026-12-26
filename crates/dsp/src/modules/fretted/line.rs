@@ -33,6 +33,8 @@ pub const STAGES: usize = 8;
 pub const LOWEST: f32 = 15.0;
 /// The shortest line the reading fits into.
 pub const SHORTEST: f32 = 9.0;
+/// How much of the sideways motion is heard.
+pub const SIDE: f32 = 0.3;
 
 /// Up and down, and sideways.
 pub type Two = [f32; 2];
@@ -115,8 +117,6 @@ pub struct Line {
     /// How near the magnets are: what a swing changes of what they hear.
     pub near: f32,
     pub blend: Two,
-    /// How much sideways motion the pickups hear.
-    pub sideways: f32,
     /// What holds the string in motion: a resonator on one partial, and how hard it pushes.
     pub feed: Feed,
     /// What the string was pushed with lately.
@@ -183,7 +183,6 @@ impl Line {
             leak: 1.0 - 12.0 / rate,
             near: 0.0,
             blend: [1.0, 0.0],
-            sideways: 0.3,
             feed: Feed::default(),
             late: Late::default(),
             drift: [0.0; 2],
@@ -409,7 +408,7 @@ impl Line {
             let mut rows = [[0.0; 2]; TICK + 1];
             self.met(half, n, &mut rows);
             for (out, row) in bridge[at..at + n].iter_mut().zip(&rows[1..]) {
-                *out = row[0] + 0.3 * row[1];
+                *out = row[0] + SIDE * row[1];
             }
         }
     }

@@ -13519,7 +13519,7 @@
         {
           "automation": "smooth",
           "curve": "linear",
-          "default": 0.15,
+          "default": 0.05,
           "key": "scratch",
           "kind": "float",
           "label": "Scratch",

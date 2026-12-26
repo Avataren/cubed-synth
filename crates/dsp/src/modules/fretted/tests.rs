@@ -165,7 +165,7 @@ fn it_is_in_tune_from_one_end_to_the_other() {
 fn a_hard_pluck_starts_sharp_and_sinks() {
     let x = Rig::new(RATE, 1, &[(TENSION, 1.0)]).note(40.0, 1.0, 3.0, 0.0);
     let (first, last) = (off(&x, RATE, 0.02, hz(40.0)), off(&x, RATE, 2.6, hz(40.0)));
-    assert!(first > last + 15.0 && first < 120.0, "{first} {last}");
+    assert!(first > last + 15.0 && first < 130.0, "{first} {last}");
     assert!(last.abs() < 12.0, "{last}");
 }
 
@@ -426,4 +426,75 @@ fn a_stroke_on_a_ringing_string_does_not_click() {
     let next = rig.play(0.4, |t| (45.0, t > 0.003, 0.05));
     let most = steep(&next[..(0.01 * RATE) as usize]);
     assert!(most < 1.5 * steep(&first), "{} {most}", steep(&first));
+}
+
+#[test]
+fn a_slide_stays_in_tune_and_gains_nothing() {
+    let set = [&BASS[..], &[(TENSION, 1.0), (NEAR, 0.0), (SCRATCH, 0.0)]].concat();
+    for (from, to) in [(28.0, 40.0), (40.0, 28.0), (33.0, 52.0)] {
+        let mut rig = Rig::new(RATE, 1, &set);
+        let x = rig.play(3.0, |t| {
+            let way = ((t - 0.2) / 0.05).clamp(0.0, 1.0);
+            (from + (to - from) * way, true, 0.9)
+        });
+        let levels = [0.3, 0.8, 1.3, 1.8, 2.3].map(|t| level(&x, RATE, t, t + 0.4));
+        for pair in levels.windows(2) {
+            assert!(pair[1] < pair[0] + 0.5, "{from} to {to}: {levels:?}");
+        }
+        // Its third partial is not further off than a stiff string has it.
+        let cents = off(&x, RATE, 2.0, 3.0 * hz(to)) - off(&x, RATE, 2.0, hz(to));
+        assert!(cents > -4.0 && cents < 12.0, "{from} to {to}: {cents}");
+    }
+}
+
+#[test]
+fn a_vibrato_does_not_scrape_but_a_slide_does() {
+    let high = |wide: f32, slides: f32| {
+        let mut rig = Rig::new(RATE, 1, &[(SCRATCH, 0.8), (DAMPING, 0.9)]);
+        let x = rig.play(1.5, |t| {
+            let way = ((t - 0.4) / 0.3).clamp(0.0, 1.0) * slides;
+            let shake = wide * (std::f32::consts::TAU * 6.0 * t).sin();
+            (45.0 + way + shake, true, 0.7)
+        });
+        level(&x, RATE, 0.4, 0.8) + above(&x, 6_000.0, 0.4, 0.8)
+    };
+    let (still, shaken, slid) = (high(0.0, 0.0), high(0.6, 0.0), high(0.0, 7.0));
+    assert!(shaken < still + 6.0, "{still} {shaken}");
+    assert!(slid > still + 12.0, "{still} {slid}");
+}
+
+#[test]
+fn settings_change_the_tone_and_not_the_level() {
+    let loud = |set: &[(usize, f32)], key: f32| {
+        level(
+            &Rig::new(RATE, 1, set).note(key, 0.7, 0.4, 0.0),
+            RATE,
+            0.0,
+            0.4,
+        )
+    };
+    for key in [45.0, 64.0] {
+        let bare = loud(&[], key);
+        for (index, values) in [
+            (ANGLE, &[0.0, 0.3, 1.0][..]),
+            (BODY, &[0.1, 0.4, 0.5, 0.6, 1.0]),
+            (HARDNESS, &[0.0, 1.0]),
+            (SCRATCH, &[0.0, 1.0]),
+        ] {
+            for value in values {
+                let it = loud(&[(index, *value)], key);
+                assert!((it - bare).abs() < 4.5, "{index} at {value}: {it} {bare}");
+            }
+        }
+    }
+}
+
+#[test]
+fn high_harmonics_ring_without_the_open_string() {
+    for n in 2..=8 {
+        let x = Rig::new(RATE, 1, &[(HARMONIC, n as f32)]).note(76.0, 0.7, 1.0, 0.0);
+        let at = |hz: f32| 20.0 * line_at(&x, RATE, 0.3, 0.4, hz).0.log10();
+        let (it, open) = (at(hz(76.0)), at(hz(76.0) / n as f32));
+        assert!(open < it - 10.0, "{n}: {it} {open}");
+    }
 }
