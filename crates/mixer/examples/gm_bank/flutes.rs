@@ -30,9 +30,9 @@ pub fn add(bank: &mut Bank) {
     // Small and high, and tongued: hardly any air goes before it.
     program(
         72,
-        (0.96, 0.82),
+        (1.077, 0.82),
         json!({"lowest": 74, "breath": 0.7, "velocity": 0.6, "gap": 0.24, "focus": 0.72,
-            "aim": 0.28, "holes": 500, "ring": 0.75, "lows": 0.28, "brightness": 0.93,
+            "aim": 0.28, "holes": 650, "ring": 0.75, "lows": 0.28, "brightness": 0.93,
             "air": 0.14, "hiss": 2340, "chiff": 0.19, "chiff_time": 0.013, "attack": 0.05,
             "tongue": 0.19, "accent": 0.26, "settle": 0.17, "waver": 0.2, "vibrato": 0.25,
             "vibrato_delay": 0.35, "release": 0.06}),
@@ -41,7 +41,7 @@ pub fn add(bank: &mut Bank) {
     // the high ones nearly pure.
     program(
         73,
-        (0.811, 0.63),
+        (0.86, 0.63),
         json!({"lowest": 60, "breath": 0.7, "velocity": 0.6, "gap": 0.5, "focus": 0.4,
             "aim": 0.79, "holes": 1880, "ring": 0.0, "lows": 0.21, "brightness": 0.1,
             "air": 0.18, "hiss": 4480, "chiff": 0.56, "chiff_time": 0.028, "attack": 0.038,
@@ -49,21 +49,21 @@ pub fn add(bank: &mut Bank) {
             "vibrato_delay": 0.35, "release": 0.2}),
     );
     // A windway makes the jet, and always the same one: it speaks at once, with a chirp, and
-    // has hardly any vibrato.
+    // has hardly any vibrato. Its high notes are thinner than its low ones.
     program(
         74,
-        (0.69, 0.55),
+        (0.83, 0.55),
         json!({"lowest": 60, "breath": 0.7, "velocity": 0.6, "gap": 0.61, "focus": 0.99,
-            "aim": 0.34, "holes": 300, "ring": 0.74, "lows": 0.62, "brightness": 0.94,
+            "aim": 0.1, "holes": 300, "ring": 0.74, "lows": 0.62, "brightness": 0.94,
             "air": 0.09, "hiss": 2500, "chiff": 0.45, "chiff_time": 0.038, "attack": 0.017,
             "tongue": 0.67, "accent": 0.12, "settle": 0.067, "waver": 0.2, "vibrato": 0.1,
-            "vibrato_delay": 0.5, "release": 0.05}),
+            "vibrato_delay": 0.5, "release": 0.05, "key_level": -1.3}),
     );
     // Stopped at the end: odd partials. (Its air stays under the tone: more of it is a hiss
     // that a melody does not get rid of.)
     program(
         75,
-        (0.59, 0.57),
+        (0.717, 0.57),
         json!({"pipe": "Stopped", "lowest": 55, "breath": 0.7, "velocity": 0.6, "gap": 0.2,
             "focus": 0.12, "aim": 0.51, "holes": 2230, "ring": 0.21, "lows": 0.51,
             "brightness": 0.93, "air": 0.1, "hiss": 3970, "chiff": 0.28, "chiff_time": 0.055,
@@ -73,7 +73,7 @@ pub fn add(bank: &mut Bank) {
     // A bottle is stopped as well, and has a wide mouth: much air, then a hollow tone.
     program(
         76,
-        (0.9, 0.92),
+        (0.91, 0.92),
         json!({"pipe": "Stopped", "lowest": 45, "breath": 0.7, "velocity": 0.6, "gap": 0.2,
             "focus": 0.48, "aim": 0.34, "holes": 310, "ring": 0.005, "lows": 0.38,
             "brightness": 0.59, "air": 0.14, "hiss": 2750, "chiff": 0.7, "chiff_time": 0.081,
@@ -84,7 +84,7 @@ pub fn add(bank: &mut Bank) {
     // steady, with a slow vibrato from the shaken head.
     program(
         77,
-        (0.491, 0.37),
+        (0.438, 0.37),
         json!({"lowest": 64, "breath": 0.7, "velocity": 0.6, "gap": 0.36, "focus": 0.33,
             "aim": 0.5, "holes": 1400, "ring": 0.048, "lows": 0.0, "brightness": 0.55,
             "air": 0.22, "hiss": 5730, "chiff": 0.6, "chiff_time": 0.093, "attack": 0.067,
@@ -94,7 +94,7 @@ pub fn add(bank: &mut Bank) {
     // A vessel with holes: nearly a sine, and there at once.
     program(
         79,
-        (1.054, 0.88),
+        (1.37, 0.88),
         json!({"pipe": "Stopped", "lowest": 69, "breath": 0.7, "velocity": 0.6, "gap": 0.48,
             "focus": 0.1, "aim": 0.13, "holes": 310, "ring": 0.83, "lows": 0.59,
             "brightness": 0.1, "air": 0.1, "hiss": 3790, "chiff": 0.049, "chiff_time": 0.013,
@@ -117,7 +117,7 @@ fn blown() -> Patch {
     let velocity = p.velocity();
     // Nobody blows two notes with quite the same force.
     p.set(&velocity, json!({"randomize": 0.06}));
-    p.knob(knob::WHEEL, &flute, ModIndex, By::Add, 0.5);
+    p.knob(knob::WHEEL, &flute, ModIndex, By::Add, 0.8);
     p.knob(knob::BRIGHTNESS, &flute, ParamMod2, By::Times, 2.0);
     p.knob(knob::BREATH, &flute, ParamMod1, By::Add, 0.25);
     p.out_mono(&flute, 1.0);

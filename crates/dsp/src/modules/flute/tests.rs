@@ -208,6 +208,18 @@ fn a_vibrato_moves_pitch_and_loudness() {
     assert!((0.8..6.0).contains(&much.1), "{much:?}");
 }
 
+#[test]
+fn the_level_by_key_is_so_many_decibels_an_octave() {
+    let level = |key: f32, by_key: f32| {
+        let x = stands(RATE, &[("key_level", by_key)], key, 0.7);
+        10.0 * energy(&x).log10()
+    };
+    for (key, turned) in [(48.0, 3.0), (60.0, 0.0), (84.0, -6.0)] {
+        let got = level(key, -3.0) - level(key, 0.0);
+        assert!((got - turned).abs() < 0.05, "{key}: {got} dB");
+    }
+}
+
 /// Whatever it is set to, it stays within bounds and comes to an end.
 #[test]
 fn no_setting_makes_it_run_away() {

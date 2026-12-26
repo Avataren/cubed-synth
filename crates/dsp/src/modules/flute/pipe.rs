@@ -73,44 +73,44 @@ pub type Known = [f32; KNOWN];
 /// How loud a setting will be, in dB, and what the pipe must be longer by than theory says, in
 /// cycles: found by trying some thousand settings.
 const LOUD: [Term; 20] = [
-    (0, 0, -4.3293),
-    (5, 8, 0.5272),
-    (2, 5, 0.3082),
-    (0, 6, -5.1172),
-    (0, 5, -5.8925),
-    (6, 8, 5.1508),
-    (4, 6, -0.6755),
-    (3, 6, 1.2511),
-    (0, 2, 9.2161),
-    (3, 4, -3.6647),
-    (2, 8, -1.3511),
-    (2, 2, -2.1077),
-    (0, 7, 2.2020),
-    (7, 7, -0.2229),
-    (2, 6, 0.4447),
-    (4, 4, -5.4227),
-    (2, 3, -2.3112),
-    (0, 3, 2.5234),
-    (1, 5, -0.0979),
-    (7, 8, -0.4770),
+    (0, 0, -1.8171),
+    (0, 5, -8.7866),
+    (0, 6, -5.6487),
+    (6, 8, 4.8256),
+    (0, 2, 6.1002),
+    (0, 4, -2.0374),
+    (3, 6, 1.0596),
+    (2, 8, -1.6479),
+    (2, 2, -1.3030),
+    (4, 4, -3.6124),
+    (2, 6, 0.4424),
+    (1, 7, 0.2975),
+    (6, 7, 0.1487),
+    (5, 5, -0.6062),
+    (1, 6, -0.1549),
+    (8, 8, -2.2053),
+    (3, 4, -2.3762),
+    (0, 1, -0.2570),
+    (2, 3, -1.9112),
+    (0, 3, 2.4100),
 ];
 const LONGER: [Term; 16] = [
-    (0, 0, -0.008910),
-    (2, 2, -0.000559),
-    (2, 4, 0.007065),
-    (3, 6, -0.001080),
-    (0, 5, -0.005711),
-    (2, 9, -0.003051),
-    (4, 5, 0.003212),
-    (4, 6, 0.001234),
-    (0, 9, 0.000658),
-    (2, 6, -0.000407),
-    (0, 3, -0.012475),
-    (3, 5, -0.003061),
-    (3, 4, 0.005059),
-    (3, 9, 0.002401),
-    (2, 3, 0.002050),
-    (5, 5, -0.000699),
+    (0, 0, -0.002742),
+    (2, 4, 0.006775),
+    (2, 6, -0.000947),
+    (0, 5, -0.000920),
+    (0, 3, -0.012502),
+    (2, 9, -0.002572),
+    (3, 9, 0.003240),
+    (3, 5, -0.002860),
+    (4, 5, 0.004504),
+    (0, 4, 0.009262),
+    (1, 1, 0.000107),
+    (3, 6, -0.001079),
+    (6, 6, 0.000109),
+    (2, 3, 0.002368),
+    (2, 2, -0.001373),
+    (2, 5, -0.001092),
 ];
 
 /// How often a second the player is looked at.
@@ -198,6 +198,13 @@ fn passes(c: f32, cos: f32, sin: f32) -> (f32, f32) {
     let keep = 1.0 - c;
     let size = c / (1.0 - 2.0 * keep * cos + keep * keep).sqrt();
     (size, atan(keep * sin / (1.0 - keep * cos)))
+}
+
+/// What is left of a wave of `cos` a frame that is read `behind` frames ago, between two of
+/// them.
+fn blurred(behind: f32, cos: f32) -> f32 {
+    let part = behind - behind.floor();
+    (1.0 - 2.0 * part * (1.0 - part) * (1.0 - cos)).sqrt()
 }
 
 /// How far off its own resonance a pipe sounds that keeps `keep` of a wave, blown by a jet that
@@ -363,14 +370,18 @@ impl Pipe {
             self.puff(way, 1.0 / turn, now.tongue);
         }
         self.way.aim(way, each, jump);
+        // (What is lost by reading between two frames is 3 % of a high wave for one key and
+        // nothing for the next: as much as a weak jet has to spare.)
+        let keep = (keep / blurred(way, cos)).min(0.995);
         let carry = (travels / (w * speed) - 1.0).max(0.0);
-        self.carry.aim(carry.min(2.5 / turn), each, jump);
+        let carry = carry.min(2.5 / turn);
+        self.carry.aim(carry, each, jump);
         // (Beside the edge a small bend does less: what it would lack to start by itself.)
         let lacks = 0.5 * (exp2(aim * LOG2_E) + exp2(-aim * LOG2_E));
         // And one that comes too late or too early drives with a part of its force only.
         let suits = sin_cycle(meant / TAU + 0.25).max(0.3);
         let needs = (1.0 - MOUTH * back) / ((1.0 + back) * soft * soft * suits);
-        let bends = driven * lacks * lacks * needs / speed;
+        let bends = driven * lacks * lacks * needs / (speed * blurred(carry, cos));
         self.bends.aim(bends, each, jump);
         self.aim.aim(aim, each, jump);
         // What drives the pipe by the pitch, so that every note is as strong.
@@ -489,7 +500,14 @@ impl Pipe {
         if off.abs() < 0.1 {
             self.good += 1;
             if self.good > 2 {
-                self.off = (self.off - self.trim * off).max(-0.12).min(0.12);
+                // (The first cycles say most: what is known then is little, and a note that begins
+                // a few cents off is in tune before it is noticed.)
+                let quick = if self.trim > 0.0 {
+                    0.4 / self.good as f32
+                } else {
+                    0.0
+                };
+                self.off = (self.off - self.trim.max(quick) * off).max(-0.12).min(0.12);
             }
         } else {
             self.good = 0;

@@ -379,7 +379,12 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("stopped", &[("pipe", 1.0), ("aim", 0.05), ("chiff", 1.0)]),
             set(
                 "rolled",
-                &[("flutter", 0.6), ("vibrato", 0.6), ("focus", 1.0)],
+                &[
+                    ("flutter", 0.6),
+                    ("vibrato", 0.6),
+                    ("focus", 1.0),
+                    ("key_level", 3.0),
+                ],
             ),
         ],
         "section" => vec![

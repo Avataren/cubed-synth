@@ -68,11 +68,14 @@ const FLUTTER: usize = 25;
 const RELEASE: usize = 26;
 const TUNE: usize = 27;
 const GAIN: usize = 28;
+const KEY_LEVEL: usize = 29;
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LOUDNESS: f32 = -10.5;
 /// What is not heard any more.
 const SILENT: f32 = 1e-3;
+/// Where "Level by key" changes nothing.
+const MIDDLE_HZ: f32 = 261.6;
 /// No wave may be larger than this, whatever is done to the pipe.
 const PEAK: f32 = 2.5;
 
@@ -89,6 +92,8 @@ pub struct Flute {
     vibrato: Lane,
     flutter: Lane,
     gain: Lane,
+    /// How much louder an octave is than the one below, in dB.
+    key_level: f32,
     pitch: Pitch,
     gate: Gate,
     tick: usize,
@@ -183,6 +188,7 @@ impl VoiceModule for Flute {
                 .log(),
             ParamSpec::int("tune", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::float("key_level", "Level by key", -6.0, 6.0, 0.0).unit("dB/oct"),
         ],
     );
 
@@ -222,6 +228,7 @@ impl VoiceModule for Flute {
             vibrato: lane(VIBRATO),
             flutter: lane(FLUTTER),
             gain: lane(GAIN),
+            key_level: default(KEY_LEVEL),
             pitch: Pitch::new(ctx),
             gate: Gate::default(),
             tick: pipe.tick,
@@ -268,6 +275,7 @@ impl VoiceModule for Flute {
             RELEASE => m.release = value,
             TUNE => self.pitch.tune(value),
             GAIN => self.gain.set(value),
+            KEY_LEVEL => self.key_level = value,
             _ => {}
         }
     }
@@ -376,7 +384,8 @@ impl Flute {
         self.pipe.look(&self.build, &blow, fresh);
         self.pipe.play(&mut self.work);
         let loud = now.force * now.force.sqrt().sqrt();
-        let mut to = loud * kit::db_gain((LOUDNESS - self.pipe.gives).min(60.0));
+        let by_key = self.key_level * (now.hz.max(8.0) * (1.0 / MIDDLE_HZ)).log2();
+        let mut to = loud * kit::db_gain((LOUDNESS + by_key - self.pipe.gives).min(60.0));
         if self.player.done() {
             // The air in the pipe swings on without the breath: in a long one for longer than
             // anybody waits.

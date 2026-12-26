@@ -87,7 +87,7 @@ fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
     );
     program(
         bank,
-        sings(entry_of(70, double, (0.765, 0.93)), 6.0),
+        sings(entry_of(70, double, (0.79, 0.93)), 6.0),
         json!({"throat": 0.25, "holes": 680, "bell": 0.26, "facing": 1.0, "strength": 0.45,
             "lip": 0.25, "breath": 0.8, "velocity": 0.6, "lowest": 34, "register": 53,
             "attack": 0.05, "tongue": 0.15, "release": 0.12, "air": 0.02, "chamber": 0.5}),
