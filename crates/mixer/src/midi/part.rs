@@ -853,9 +853,11 @@ mod tests {
             let patch = bank.song_patch(program);
             for velocity in [127, 90, 40] {
                 let db = |a: f32, b: f32| 10.0 * (a / b).log10();
-                let [level, second, third] = [1, 2, 3].map(|s| key(&patch, 60, velocity, 190, s));
-                // (Not a noise, which is another each time.)
-                if db(level, second).abs() > 0.1 || db(level, third).abs() > 0.1 {
+                // (Not a noise or a crowd, which is another each time. Of so many tries, not all
+                // are alike by chance.)
+                let tries = [1, 2, 3, 4, 5, 6].map(|s| key(&patch, 60, velocity, 190, s));
+                let level = tries[0];
+                if tries.iter().any(|other| db(level, *other).abs() > 0.1) {
                     continue;
                 }
                 let apart = db(cell(&patch, 60, velocity, 190), level);
