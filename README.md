@@ -1567,7 +1567,7 @@ over third octaves and all of a note's time (0.4 dB for a bank of effects, whose
 0.2 to 0.3 dB apart at the median, and so is the brighter one to its half second. The other is a tone that darkens: from 0.2 s on its partials above the first
 few are under the noise of its recording, some 68 dB below the peak, and there the two are 11 dB apart. What differs: that noise is left out; every note has
 an LFO of its own, where the instrument has one for all notes of a voice, which a new key begins anew; a voice that still sounds is not cut to begin again;
-and the breath controller is taken to be blown. Of a performance its effects (echo, panning, chords, whose settings are in no dump), the tuning tables and the
+and the breath controller is taken to be blown. Of a performance its effects (echo, panning, chords, whose settings are in a separate dump that is not read), the tuning tables and the
 number of notes of each voice are left out, and the first voice says for all how notes glide and bend.
 
 What is known of it is from the owner's manual, ymfm (Aaron Giles), nukeykt's study of the chip's die, raybellis' disassembly of the instrument's program
