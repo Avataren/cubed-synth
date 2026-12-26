@@ -1183,6 +1183,11 @@ impl AudioNode for Lfo {
         self.time.hear(note.beat);
     }
 
+    /// A cycle of some bars may shut a sound for seconds: while the key is down it comes back.
+    fn keeps_sounding(&self) -> bool {
+        self.active && self.last_gate > 0.0 && self.time.is_slow()
+    }
+
     fn reset(&mut self) {
         // Reset state based on mode, assume gate is low initially
         self.reset_state_for_mode(false); // Pass false, requires trigger if not FreeRunning

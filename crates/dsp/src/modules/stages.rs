@@ -690,8 +690,13 @@ impl Core {
         self.pulse = ((seconds * self.rate) as usize).max(1);
     }
 
-    /// Whether, with the key up, it has yet to go somewhere other than zero.
+    /// Whether, with the key up, it has yet to go somewhere other than zero; or, with the key down,
+    /// whether its row in time with the song comes to such a level again, after however many bars.
     fn has_more(&self) -> bool {
+        if self.held && self.is_synced() {
+            let levels = &self.set[LEVEL..LEVEL + self.count()];
+            return levels.iter().any(|level| *level != 0.0);
+        }
         if self.held || !matches!(self.now, Now::Stage) {
             return false;
         }

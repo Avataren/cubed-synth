@@ -374,7 +374,12 @@ fn one_shot(patch: &str) -> (f32, Option<f32>) {
 
 #[test]
 fn a_one_shot_waits_for_its_echo() {
-    let echo = [("delayMs", 900.0), ("feedback", 0.0), ("wetMix", 0.5)];
+    let echo = [
+        ("tempo_sync", 0.0),
+        ("delayMs", 900.0),
+        ("feedback", 0.0),
+        ("wetMix", 0.5),
+    ];
     let (late, ended) = one_shot(&patch_with("delay", &echo));
     assert!(
         late > 0.01,

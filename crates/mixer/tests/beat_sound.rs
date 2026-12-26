@@ -424,6 +424,55 @@ fn begin_loudly(sound: &[f32], due: &[usize], what: &str) {
     assert!(due.iter().all(near), "{what}: {found:?}, not {due:?}");
 }
 
+/// A held key whose next sound is bars away is not taken for one that is over: the MIDI synth
+/// gives up what has been silent for three seconds.
+#[test]
+fn a_held_key_waits_through_a_long_pause() {
+    use midi_bank::Patch;
+    // A bar of sound and three of silence; and a short note every four bars.
+    let row = json!({"count": 4, "tempo_sync": true, "division": 3});
+    let mut arpeggio = Patch::new("arpeggio");
+    let env = arpeggio.env.clone();
+    arpeggio.set(&env, json!({"decay": 0.2, "sustain": 0.0}));
+    let node = arpeggio.doc.add_node("arpeggiator").unwrap();
+    arpeggio.set(&node, json!({"chord": 0, "octaves": 1, "division": 1}));
+    // A square wave of eight bars on the level, half of it silent.
+    let mut slow = Patch::new("slow");
+    let lfo = slow.doc.add_node("lfo").unwrap();
+    let wave = json!({"waveform": 2, "useNormalized": true, "gain": 1.0, "triggerMode": 1});
+    slow.set(&lfo, wave);
+    slow.set(&lfo, json!({"tempo_sync": true, "division": 0}));
+    let mixer = slow.mixer.clone();
+    slow.connect(&lfo, &mixer, cubed_dsp::PortId::GainMod, 1.0, 0);
+    for (what, patch) in [
+        ("steps", Patch::steps("row", row)),
+        ("an arpeggio", arpeggio.json()),
+        ("an LFO", slow.json()),
+    ] {
+        let bank = json!({
+            "name": "test", "level": midi_bank::LEVEL, "patches": {"it": patch},
+            "programs": [{"program": 0, "patch": "it", "reverb": 0.0, "chorus": 0.0}], "kits": [],
+        });
+        let bank = MidiBank::parse(&bank.to_string()).unwrap();
+        let mut synth = midi_bank::synth(&bank, 1, &SynthOptions::default());
+        let on = cubed_midi::Message::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 127,
+        };
+        let sound = midi_bank::play(&mut synth, 34 * 48_000, &[(0, on)]);
+        let peak = |second: usize| {
+            let part = &sound[second * 48_000..(second + 1) * 48_000];
+            part.iter().fold(0.0f32, |a, x| a.max(x.abs()))
+        };
+        // Its first cycle is over after 8 or 16 seconds, and every one of the next is heard.
+        let seconds: Vec<usize> = (0..33).filter(|second| peak(*second) > 0.05).collect();
+        let quiet = seconds.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+        assert!(quiet > 3, "{what} has no pause: {seconds:?}");
+        assert!(seconds.last() >= Some(&24), "{what} is over: {seconds:?}");
+    }
+}
+
 /// A synth that is built again from an edited patch, to take the place of one that plays: where
 /// the song's beat is, its steps are already when it is swapped in.
 #[test]

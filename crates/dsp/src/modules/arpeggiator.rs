@@ -250,6 +250,12 @@ impl VoiceModule for Arpeggiator {
         self.core.reset();
     }
 
+    /// While the key is down there is another note to come, however long the last one has been over:
+    /// a host that ends a voice that has been silent for some seconds asks for this.
+    fn keeps_sounding(&self) -> bool {
+        self.core.held && self.core.has_notes()
+    }
+
     /// Off, it leaves the key as it is: its pitch, and an open gate.
     fn bypass(&mut self, _inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
         super::silence(outputs, frames);
@@ -351,6 +357,13 @@ impl Core {
         let whole = to - from;
         let last = to - (GAP * self.rate * self.pace).min(0.5 * whole);
         (length < 1.0).then(|| (from + f64::from(length) * whole).min(last))
+    }
+
+    /// Whether anything but rests is in the row.
+    fn has_notes(&self) -> bool {
+        let count = (self.set[STEPS] as usize).clamp(1, ROW);
+        let own = self.set[CHORD] as usize >= CHORDS.len();
+        !own || self.set[ON..ON + count].iter().any(|on| *on != 0.0)
     }
 
     /// The pitch of the note with this number, or `None` for a rest.

@@ -96,8 +96,9 @@ fn no_held_note_beats_down_to_nothing() {
     let bank = classic_bank("tx81z").unwrap().unwrap();
     const STEP: usize = 4_800;
     for (i, program) in bank.programs().iter().enumerate() {
-        // The sea comes and goes, and the coin is a square wave of two notes.
-        if program.name == "Shore" || program.name == "Coin Door" {
+        // The sea comes and goes, the coin is a square wave of two notes, and arpeggios have rests.
+        let moving = ["Shore", "Coin Door", "Loom of Wood", "Night Gallop"];
+        if moving.contains(&program.name.as_str()) {
             continue;
         }
         for key in [48, 60, 72] {

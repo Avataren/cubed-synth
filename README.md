@@ -278,7 +278,7 @@ beside `default`).
 ### Keeping time with the song
 
 What has a speed of its own can take the song's in its place. The parameter is called `tempo_sync` wherever there is one, and `division` is
-the length as a note: `cubed_dsp::NOTE_VALUES`, one list in one order for all of them, from 8 bars of four quarters to a thirty-second,
+the length as a note: `cubed_dsp::beat::NOTE_VALUES`, one list in one order for all of them, from 8 bars of four quarters to a thirty-second,
 plain, dotted and as a triplet. Entries are only added at its end.
 
 | node | with `tempo_sync` |

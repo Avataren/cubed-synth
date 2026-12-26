@@ -49,6 +49,13 @@ impl InTime {
         (self.turns, self.first, self.mend) = (0.0, value, 0.0);
     }
 
+    /// Whether a cycle takes longer than a host waits for a silent voice to sound again (the MIDI
+    /// synth three seconds).
+    pub fn is_slow(&self) -> bool {
+        self.cycle
+            .is_some_and(|beats| beats * 60.0 > 3.0 * self.beat.bpm(0))
+    }
+
     pub fn hear(&mut self, beat: Beat) {
         self.beat = beat;
     }
