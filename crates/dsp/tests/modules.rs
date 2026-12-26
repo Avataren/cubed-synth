@@ -299,6 +299,7 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "hand_drum",
         "shaker",
         "section",
+        "ensemble",
         "piano",
         "coupled",
         "fretted",
@@ -309,6 +310,7 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "throat",
         "brass",
         "reed",
+        "bowed",
     ] {
         let mut rig = Rig::new(modules::spec_of(name).unwrap(), RATE);
         let first = rig.seconds(0.2);
