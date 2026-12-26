@@ -14,7 +14,9 @@ pub struct Settings {
     pub wave: usize,
     pub speed: f32,
     pub delay: f32,
-    /// It begins anew with every key.
+    /// It begins anew with every key. Each note has an LFO of its own here; the instrument has
+    /// one for all notes of a voice, so there a new key begins it, and its delay, anew for those
+    /// that sound already too.
     pub sync: bool,
     pub to_pitch: f32,
     pub to_level: f32,

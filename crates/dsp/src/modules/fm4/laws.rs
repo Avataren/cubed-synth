@@ -1,11 +1,18 @@
 //! What the numbers of a TX81Z's voice mean: levels, keys, velocities, rates, detuning and the
 //! LFO's settings, in this node's units.
 //!
-//! The laws are facts about the instrument. Where they are from: the wave shapes, the depth of
-//! the modulation, the envelope's rates and steps are those of the YM2414 as ymfm (Aaron Giles,
-//! BSD-3-Clause) and the study of its die by nukeykt describe the chip; how the instrument turns
-//! a voice's settings into the chip's was read from its program and is written here as formulas
-//! of our own that keep within half a decibel of it.
+//! The laws are facts about the instrument; no code and no table is taken from where they were
+//! read. What that was:
+//!
+//! - the owner's manual, for what the numbers mean and for the waves;
+//! - ymfm (Aaron Giles, BSD-3-Clause) and nukeykt's study of the YM2414's die (YM2414-LLE), for
+//!   the wave shapes, the depth of the modulation, the envelope's rates and steps, the noise;
+//! - the instrument's own program, in the disassembly by raybellis (github.com/raybellis/TX81Z),
+//!   for how it turns a voice's settings into the chip's. That is written here as formulas of our
+//!   own, which keep within half a decibel of it;
+//! - two recordings of a real TX81Z that cesaref made for a talk at ADC 2024
+//!   (github.com/cesaref/TX81Z), to measure this against, and for what its output does to the
+//!   treble (`converter.rs`).
 //!
 //! Loudness is counted downwards here, in octaves of amplitude below full (6.02 dB each). The
 //! chip has 16 of them.

@@ -21,7 +21,14 @@ pub fn patches() -> Vec<Patch> {
             two.connect(out, (&mixer, side), By::Add, 2.8 * level, 0);
         }
     }
-    vec![one, two]
+
+    // The eight instruments of a performance, each on the side it says itself.
+    let mut eight = Patch::new("tx81z-eight");
+    for nth in 1..=8 {
+        let fm = instrument(&mut eight, &format!("TX81Z {nth}"));
+        eight.out(&fm, 4.0);
+    }
+    vec![one, two, eight]
 }
 
 /// The node, loud inside (`INSIDE` in `src/midi/classics/tx81z/mod.rs`), with the brightness of

@@ -6,10 +6,12 @@
 //! |---|---|
 //! | `algorithm`, `feedback`, `transpose`, `reverb` | 1 to 8, 0 to 7, -24 to 24 semitones, 0 to 7 |
 //! | `lfo_wave` | 0 saw up, 1 square, 2 triangle, 3 sample and hold |
-//! | `lfo_speed`, `lfo_delay`, `lfo_sync` | 0 to 99, 0 to 99, 1 to begin with every key |
+//! | `lfo_speed`, `lfo_delay`, `lfo_sync` | 0 to 99, 0 to 99, 1 to begin with every key (each note has its own) |
 //! | `lfo_pitch`, `lfo_level`, `pitch_sense`, `level_sense` | how deep it is, 0 to 99, and how much the voice feels of it, 0 to 7 and 0 to 3 |
 //! | `wheel_pitch`, `wheel_level` | what the modulation wheel adds to these depths, 0 to 99 |
-//! | `mono`, `portamento` | 1 for one note at a time, 0 to 99 |
+//! | `mono`, `portamento` | 1 for one note at a time, how long a glide is, 0 to 99 |
+//! | `fingered` | 1 if of one note at a time only those glide that are struck while another is held |
+//! | `bend` | how far the pitch wheel bends it, 0 to 12 semitones; 2 if it is left out |
 //! | `operators` | four, the first of them operator 1 |
 //!
 //! and an operator
@@ -26,8 +28,13 @@
 //!
 //! What is left out is as in a new voice: algorithm 1, silent operators at a ratio of 1. Two
 //! voices sound together where a sound has `"voice": {"both": [.., ..], "apart": cents}`, as
-//! two instruments of one of the TX81Z's performances do.
+//! two instruments of one of the TX81Z's performances do. A performance itself is `{"play": [..],
+//! "alternate": 1}`, with 1 if its one to eight instruments take turns, and of each its `voice`,
+//! the `low` and `high` ends of its keys (0 to 127), `detune` (-7 to 7), `shift` (-24 to 24
+//! semitones), `volume` (0 to 99) and `side` (0 both, 1 left, 2 right).
 
+mod dump;
+mod performance;
 mod table;
 mod voice;
 
@@ -35,6 +42,7 @@ use serde_json::{json, Map, Value};
 
 use super::super::presets::PresetSource;
 use super::Classic;
+use performance::Performance;
 use voice::Tx81zVoice;
 
 /// How much louder the patches are than their programs: a voice ends where it falls below a
@@ -50,10 +58,10 @@ pub(super) const TX81Z: Classic = Classic {
     rows: table::SOUNDS,
     kits: table::KITS,
     program,
-    read: voice::read,
+    read: dump::read,
 };
 
-/// A voice, or two at once, as a program: the patch with every setting of its node.
+/// A voice, two at once or a performance as a program: the patch with every setting of its nodes.
 fn program(value: &Value) -> Result<Map<String, Value>, String> {
     let set = |node: &str, voice: &Tx81zVoice| -> Vec<Value> {
         let settings = voice.settings().into_iter();
@@ -70,12 +78,17 @@ fn program(value: &Value) -> Result<Map<String, Value>, String> {
         set.push(json!(["TX81Z", "detune_cents", -0.5 * apart]));
         set.push(json!(["Second TX81Z", "detune_cents", 0.5 * apart]));
         (one, "tx81z-two", set)
+    } else if value.get("play").is_some() {
+        let performance = Performance::from_json(value)?;
+        let set = performance.settings();
+        // How notes follow each other is the first one's, for all.
+        (performance.play[0].voice.clone(), "tx81z-eight", set)
     } else {
         let voice = Tx81zVoice::from_json(value)?;
         let set = set("TX81Z", &voice);
         (voice, "tx81z", set)
     };
-    let program = json!({
+    let mut program = json!({
         "patch": patch,
         "set": set,
         // Twice what the patches have too much, which brings most voices near the other banks.
@@ -88,7 +101,11 @@ fn program(value: &Value) -> Result<Map<String, Value>, String> {
         "mono": voice.mono,
         "legato": voice.mono,
         "glide": voice.glide(),
+        "bend": voice.bend,
     });
+    if voice.portamento > 0 {
+        program["glides"] = json!(voice.glides().name());
+    }
     Ok(program.as_object().cloned().unwrap_or_default())
 }
 
@@ -126,6 +143,11 @@ mod tests {
                 "clean",
                 "converter",
                 "lfo_wheel",
+                "pan",
+                "key_low",
+                "key_high",
+                "turns",
+                "turn",
             ];
             let left_out = own.contains(&param.key)
                 || param.key.starts_with("detune_")

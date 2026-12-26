@@ -1,25 +1,8 @@
-//! A voice of the TX81Z in the instrument's own numbers, as its files have it and as a program
-//! of a bank.
-//!
-//! The formats are those of the owner's manual (pages 70 to 77): one voice as two messages,
-//! `VCED` with the 93 numbers of the older four-operator synths and `ACED` with the 23 that the
-//! TX81Z added, or 32 voices as one, `VMEM`, packed into 128 bytes each. The operators lie in
-//! the order 4, 2, 3, 1 in all of them, which is the order of the chip.
+//! A voice of the TX81Z in the instrument's own numbers, and as settings of the node that plays
+//! it.
 
+use cubed_tracker::native::Glides;
 use serde_json::{json, Map, Value};
-
-use super::super::Voice;
-
-/// The packed voices of a `VMEM`, and their size.
-const VOICES: usize = 32;
-const PACKED: usize = 128;
-const VCED: usize = 93;
-const ACED: usize = 23;
-/// What an `ACED` begins with.
-const ACED_IS: &[u8] = b"LM  8976AE";
-
-/// Which operator the first, second, third and fourth of a file is, from 0.
-const ORDER: [usize; 4] = [3, 1, 2, 0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Operator {
@@ -62,102 +45,18 @@ pub struct Tx81zVoice {
     /// 0 to 48, 24 is none.
     pub transpose: u8,
     pub mono: bool,
+    /// How long a glide is, and whether of one note at a time only those glide that are struck
+    /// while another is held.
     pub portamento: u8,
+    pub fingered: bool,
+    /// Semitones the pitch wheel bends it by, 0 to 12.
+    pub bend: u8,
     pub wheel_pitch: u8,
     pub wheel_level: u8,
     pub reverb: u8,
 }
 
 impl Tx81zVoice {
-    /// From the 128 bytes a bank of 32 has for it.
-    fn packed(b: &[u8; PACKED]) -> Tx81zVoice {
-        let mut operators = [Operator::default(); 4];
-        for (nth, op) in ORDER.into_iter().enumerate() {
-            let (b, more) = (&b[10 * nth..], &b[73 + 2 * nth..]);
-            operators[op] = Operator {
-                wave: more[1] >> 4 & 7,
-                coarse: b[8] & 63,
-                fine: more[1] & 15,
-                fixed: more[0] >> 3 & 1 == 1,
-                range: more[0] & 7,
-                detune: b[9] & 7,
-                level: b[7],
-                velocity: b[6] & 7,
-                level_scaling: b[5],
-                rate_scaling: b[9] >> 3 & 3,
-                envelope: [b[0] & 31, b[1] & 31, b[4] & 15, b[2] & 31, b[3] & 15],
-                shift: more[0] >> 4 & 3,
-                tremolo: b[6] >> 6 & 1 == 1,
-            };
-        }
-        Tx81zVoice {
-            name: name(&b[57..67]),
-            operators,
-            algorithm: b[40] & 7,
-            feedback: b[40] >> 3 & 7,
-            lfo_sync: b[40] >> 6 & 1 == 1,
-            lfo_speed: b[41],
-            lfo_delay: b[42],
-            lfo_pitch: b[43],
-            lfo_level: b[44],
-            pitch_sense: b[45] >> 4 & 7,
-            level_sense: b[45] >> 2 & 3,
-            lfo_wave: b[45] & 3,
-            transpose: b[46],
-            mono: b[48] >> 3 & 1 == 1,
-            portamento: b[49],
-            wheel_pitch: b[51],
-            wheel_level: b[52],
-            reverb: b[81] & 7,
-        }
-    }
-
-    /// From a `VCED` and the `ACED` before it. Without one it is a voice of the older synths,
-    /// all sines.
-    fn plain(b: &[u8], more: Option<&[u8]>) -> Tx81zVoice {
-        const NOTHING: [u8; ACED] = [0; ACED];
-        let more = more.unwrap_or(&NOTHING);
-        let mut operators = [Operator::default(); 4];
-        for (nth, op) in ORDER.into_iter().enumerate() {
-            let (b, more) = (&b[13 * nth..], &more[5 * nth..]);
-            operators[op] = Operator {
-                wave: more[3] & 7,
-                coarse: b[11] & 63,
-                fine: more[2] & 15,
-                fixed: more[0] & 1 == 1,
-                range: more[1] & 7,
-                detune: b[12] & 7,
-                level: b[10],
-                velocity: b[9] & 7,
-                level_scaling: b[5],
-                rate_scaling: b[6] & 3,
-                envelope: [b[0] & 31, b[1] & 31, b[4] & 15, b[2] & 31, b[3] & 15],
-                shift: more[4] & 3,
-                tremolo: b[8] & 1 == 1,
-            };
-        }
-        Tx81zVoice {
-            name: name(&b[77..87]),
-            operators,
-            algorithm: b[52] & 7,
-            feedback: b[53] & 7,
-            lfo_speed: b[54],
-            lfo_delay: b[55],
-            lfo_pitch: b[56],
-            lfo_level: b[57],
-            lfo_sync: b[58] & 1 == 1,
-            lfo_wave: b[59] & 3,
-            pitch_sense: b[60] & 7,
-            level_sense: b[61] & 3,
-            transpose: b[62],
-            mono: b[63] & 1 == 1,
-            portamento: b[66],
-            wheel_pitch: b[71],
-            wheel_level: b[72],
-            reverb: more[20] & 7,
-        }
-    }
-
     /// The voice as `sounds.json` writes one: the instrument's numbers by name, and nothing
     /// that is as in [`Tx81zVoice::default`].
     pub fn json(&self) -> Value {
@@ -264,6 +163,15 @@ impl Tx81zVoice {
             time => 0.078 * (time as f32 / 18.3).exp2(),
         }
     }
+
+    /// Which notes glide: of several at a time all of them, each from the key before it.
+    pub fn glides(&self) -> Glides {
+        match (self.mono, self.fingered) {
+            (false, _) => Glides::All,
+            (true, false) => Glides::Mono,
+            (true, true) => Glides::Held,
+        }
+    }
 }
 
 impl Operator {
@@ -303,6 +211,8 @@ impl Default for Tx81zVoice {
             transpose: 24,
             mono: false,
             portamento: 0,
+            fingered: false,
+            bend: 2,
             wheel_pitch: 50,
             wheel_level: 0,
             reverb: 0,
@@ -311,12 +221,12 @@ impl Default for Tx81zVoice {
 }
 
 /// A number of a voice: its name, its highest value in a file, how to get and how to set it.
-type Number<T> = (&'static str, u8, fn(&T) -> u8, fn(&mut T, u8));
+pub(super) type Number<T> = (&'static str, u8, fn(&T) -> u8, fn(&mut T, u8));
 
 /// The numbers of a voice, and what is added to each where a person reads it: waves and
 /// algorithms count from 1, a transposition and a detuning have their middle at 0.
 #[rustfmt::skip]
-const NUMBERS: [Number<Tx81zVoice>; 16] = [
+pub(super) const NUMBERS: [Number<Tx81zVoice>; 18] = [
     ("algorithm", 7, |v| v.algorithm, |v, x| v.algorithm = x),
     ("feedback", 7, |v| v.feedback, |v, x| v.feedback = x),
     ("transpose", 48, |v| v.transpose, |v, x| v.transpose = x),
@@ -330,14 +240,16 @@ const NUMBERS: [Number<Tx81zVoice>; 16] = [
     ("level_sense", 3, |v| v.level_sense, |v, x| v.level_sense = x),
     ("mono", 1, |v| v.mono as u8, |v, x| v.mono = x == 1),
     ("portamento", 99, |v| v.portamento, |v, x| v.portamento = x),
+    ("fingered", 1, |v| v.fingered as u8, |v, x| v.fingered = x == 1),
+    ("bend", 12, |v| v.bend, |v, x| v.bend = x),
     ("wheel_pitch", 99, |v| v.wheel_pitch, |v, x| v.wheel_pitch = x),
     ("wheel_level", 99, |v| v.wheel_level, |v, x| v.wheel_level = x),
     ("reverb", 7, |v| v.reverb, |v, x| v.reverb = x),
 ];
-const OFFSETS: [i32; 16] = [1, 0, -24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const OFFSETS: [i32; 18] = [1, 0, -24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 #[rustfmt::skip]
-const OPERATOR: [Number<Operator>; 12] = [
+pub(super) const OPERATOR: [Number<Operator>; 12] = [
     ("wave", 7, |o| o.wave, |o, x| o.wave = x),
     ("coarse", 63, |o| o.coarse, |o, x| o.coarse = x),
     ("fine", 15, |o| o.fine, |o, x| o.fine = x),
@@ -354,7 +266,7 @@ const OPERATOR: [Number<Operator>; 12] = [
 const OPERATOR_OFFSETS: [i32; 12] = [1, 0, 0, 0, 0, -3, 0, 0, 0, 0, 0, 0];
 
 /// A number as a person writes it, as a file has it.
-fn number(key: &str, value: &Value, most: u8, zero: i32) -> Result<u8, String> {
+pub(super) fn number(key: &str, value: &Value, most: u8, zero: i32) -> Result<u8, String> {
     let (low, high) = (zero, most as i32 + zero);
     let x = value
         .as_i64()
@@ -412,63 +324,6 @@ fn fixed_hz(coarse: u8, fine: u8, range: u8) -> f64 {
     SIXTEEN * (whole + fine as f64 / 16.0) * (1u32 << (range & 7)) as f64
 }
 
-/// Ten letters of the display.
-fn name(b: &[u8]) -> String {
-    let letter = |b: &u8| match *b {
-        b'\\' => '¥',
-        0x7e => '→',
-        0x7f => '←',
-        b @ 0x20..=0x7d => b as char,
-        _ => ' ',
-    };
-    let name: String = b.iter().map(letter).collect();
-    let words: Vec<&str> = name.split_whitespace().collect();
-    words.join(" ")
-}
-
-/// The voices of a file: any number of dumps after another. None if it has no message of a
-/// TX81Z (or of a DX21, DX27, DX100 or DX11, whose voices are the same).
-pub fn read(file: &[u8]) -> Result<Vec<Voice>, String> {
-    let mut voices = Vec::new();
-    let mut more: Option<&[u8]> = None;
-    let mut rest = file;
-    while let Some(at) = rest.windows(2).position(|w| w == [0xf0, 0x43]) {
-        rest = &rest[at + 2..];
-        let [channel, kind, high, low, data @ ..] = rest else {
-            break;
-        };
-        let long = (*high as usize) << 7 | *low as usize;
-        if channel & 0x70 != 0 {
-            continue;
-        }
-        let sized = || {
-            let data = data
-                .get(..long)
-                .ok_or("the dump ends before its last voice")?;
-            if data.iter().any(|b| *b >= 0x80) {
-                return Err("the dump is damaged".to_string());
-            }
-            Ok(data)
-        };
-        match (kind, long) {
-            (4, _) if long == VOICES * PACKED => {
-                let (packed, _) = sized()?.as_chunks::<PACKED>();
-                voices.extend(packed.iter().map(Tx81zVoice::packed));
-            }
-            (3, VCED) => voices.push(Tx81zVoice::plain(sized()?, more.take())),
-            (0x7e, _) if data.starts_with(ACED_IS) && long == ACED_IS.len() + ACED => {
-                more = Some(&sized()?[ACED_IS.len()..]);
-            }
-            _ => {}
-        }
-    }
-    let voice = |v: Tx81zVoice| Voice {
-        name: v.name.clone(),
-        voice: v.json(),
-    };
-    Ok(voices.into_iter().map(voice).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,184 +357,5 @@ mod tests {
         assert!((fixed_hz(0, 0, 0) - 8.0).abs() < 0.01);
         assert!((fixed_hz(63, 15, 7) - 32_640.0).abs() < 10.0);
         assert!((fixed_hz(20, 0, 2) - 320.0).abs() < 0.1);
-    }
-
-    /// A voice whose every number is another.
-    fn odd() -> Tx81zVoice {
-        let mut voice = Tx81zVoice::default();
-        let mut x = 11u32;
-        let mut next = |most: u8| {
-            x = x * 75 % 65_537;
-            (x % (most as u32 + 1)) as u8
-        };
-        for (_, most, _, set) in NUMBERS {
-            set(&mut voice, next(most));
-        }
-        for op in &mut voice.operators {
-            for (_, most, _, set) in OPERATOR {
-                set(op, next(most));
-            }
-            for (x, most) in op.envelope.iter_mut().zip([31, 31, 15, 31, 15]) {
-                *x = next(most);
-            }
-        }
-        voice.name = "Odd one".into();
-        voice
-    }
-
-    /// What the instrument would send for a voice, packed.
-    fn pack(v: &Tx81zVoice) -> Vec<u8> {
-        let mut b = vec![0u8; PACKED];
-        for (nth, op) in ORDER.into_iter().enumerate() {
-            let (op, at, more) = (&v.operators[op], 10 * nth, 73 + 2 * nth);
-            let [attack, decay, decay_level, sustain, release] = op.envelope;
-            b[at..at + 10].copy_from_slice(&[
-                attack,
-                decay,
-                sustain,
-                release,
-                decay_level,
-                op.level_scaling,
-                (op.tremolo as u8) << 6 | op.velocity,
-                op.level,
-                op.coarse,
-                op.rate_scaling << 3 | op.detune,
-            ]);
-            b[more] = op.shift << 4 | (op.fixed as u8) << 3 | op.range;
-            b[more + 1] = op.wave << 4 | op.fine;
-        }
-        b[40] = (v.lfo_sync as u8) << 6 | v.feedback << 3 | v.algorithm;
-        b[41..45].copy_from_slice(&[v.lfo_speed, v.lfo_delay, v.lfo_pitch, v.lfo_level]);
-        b[45] = v.pitch_sense << 4 | v.level_sense << 2 | v.lfo_wave;
-        b[46] = v.transpose;
-        b[48] = (v.mono as u8) << 3;
-        b[49] = v.portamento;
-        (b[51], b[52]) = (v.wheel_pitch, v.wheel_level);
-        b[57..67].copy_from_slice(format!("{:10}", v.name).as_bytes());
-        b[81] = v.reverb;
-        b
-    }
-
-    fn message(kind: u8, data: &[u8]) -> Vec<u8> {
-        let mut m = vec![
-            0xf0,
-            0x43,
-            0,
-            kind,
-            (data.len() >> 7) as u8,
-            data.len() as u8 & 127,
-        ];
-        m.extend(data);
-        m.extend([data.iter().fold(0u8, |s, b| s.wrapping_sub(*b)) & 127, 0xf7]);
-        m
-    }
-
-    #[test]
-    fn a_dump_is_read_as_it_was_written() {
-        let mut voices = vec![Tx81zVoice::default(); VOICES];
-        voices[5] = odd();
-        let packed: Vec<u8> = voices.iter().flat_map(pack).collect();
-        let mut file = message(4, &packed);
-        // One voice alone, in its two messages.
-        let v = odd();
-        let mut vced = vec![0u8; VCED];
-        let mut aced = [ACED_IS, &[0; ACED]].concat();
-        for (nth, op) in ORDER.into_iter().enumerate() {
-            let op = &v.operators[op];
-            let [attack, decay, decay_level, sustain, release] = op.envelope;
-            vced[13 * nth..13 * nth + 13].copy_from_slice(&[
-                attack,
-                decay,
-                sustain,
-                release,
-                decay_level,
-                op.level_scaling,
-                op.rate_scaling,
-                0,
-                op.tremolo as u8,
-                op.velocity,
-                op.level,
-                op.coarse,
-                op.detune,
-            ]);
-            aced[10 + 5 * nth..15 + 5 * nth].copy_from_slice(&[
-                op.fixed as u8,
-                op.range,
-                op.fine,
-                op.wave,
-                op.shift,
-            ]);
-        }
-        vced[52..64].copy_from_slice(&[
-            v.algorithm,
-            v.feedback,
-            v.lfo_speed,
-            v.lfo_delay,
-            v.lfo_pitch,
-            v.lfo_level,
-            v.lfo_sync as u8,
-            v.lfo_wave,
-            v.pitch_sense,
-            v.level_sense,
-            v.transpose,
-            v.mono as u8,
-        ]);
-        (vced[66], vced[71], vced[72]) = (v.portamento, v.wheel_pitch, v.wheel_level);
-        vced[77..87].copy_from_slice(b"Odd one   ");
-        aced[30] = v.reverb;
-        file.extend(message(0x7e, &aced));
-        file.extend(message(3, &vced));
-        let read = read(&file).unwrap();
-        assert_eq!(read.len(), VOICES + 1);
-        for i in [5, VOICES] {
-            assert_eq!(read[i].name, "Odd one");
-            let mut back = Tx81zVoice::from_json(&read[i].voice).unwrap();
-            back.name = "Odd one".into();
-            assert_eq!(back, v, "voice {i}");
-        }
-        assert_eq!(
-            Tx81zVoice::from_json(&read[0].voice).unwrap(),
-            Tx81zVoice::default()
-        );
-    }
-
-    #[test]
-    fn what_is_no_voice_is_refused() {
-        // Another maker's, another instrument's, nothing.
-        for file in [&b"MThd"[..], &[0xf0, 0x43, 0, 9, 32, 0, 1, 2, 0xf7], &[]] {
-            assert_eq!(read(file), Ok(Vec::new()));
-        }
-        let file = message(4, &pack(&odd()).repeat(VOICES));
-        for cut in (6..4_100).step_by(37) {
-            assert!(read(&file[..cut]).is_err(), "cut at {cut}");
-        }
-        for cut in 0..6 {
-            assert_eq!(read(&file[..cut]), Ok(Vec::new()), "cut at {cut}");
-        }
-        // Whatever the bytes are, it ends with an answer, and a voice that comes of it is one.
-        let mut x = 7u32;
-        for _ in 0..200 {
-            let mut file = file.clone();
-            for _ in 0..40 {
-                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                let at = (x >> 8) as usize % file.len();
-                file[at] = (x >> 24) as u8;
-            }
-            for voice in read(&file).unwrap_or_default() {
-                super::super::program(&voice.voice).unwrap();
-            }
-        }
-        for (voice, fault) in [
-            (json!({"algorithm": 9}), "goes from 1 to 8"),
-            (json!({"algorithms": 1}), "no 'algorithms'"),
-            (json!({"operators": [{}, {}]}), "a list of four"),
-            (
-                json!({"operators": [{}, {}, {"level": 100}, {}]}),
-                "operator 3: 'level'",
-            ),
-        ] {
-            let e = Tx81zVoice::from_json(&voice).unwrap_err();
-            assert!(e.contains(fault), "{e}");
-        }
     }
 }
