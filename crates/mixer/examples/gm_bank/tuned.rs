@@ -26,12 +26,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (15, -1.2, &[("Swell", "delay", 0.0), ("Swell", "attack", 0.0), ("String", "position", 0.1749), ("String", "buzz", 0.0), ("String", "pickup", 0.0013), ("String", "hardness", 0.443), ("String", "mute", 0.0), ("String", "noise", 0.2972), ("Swell", "attackCurve", 3.86), ("String", "knock", 0.1029), ("String", "decay", 14.45), ("String", "release", 4.626), ("String", "body_size", 1.164), ("String", "damping", 0.5889)]),
     // Reed Organ
     (20, -0.5, &[("Reed", "tilt", 2.178), ("Reed", "release", 0.2428), ("Reed", "comb_phase", 0.708), ("Second", "tilt", 9.624), ("Reed", "attack", 0.08957), ("Second", "attack", 0.07461), ("Reed", "comb_spacing", 15.89), ("Reed", "bloom", -0.3829), ("Second", "release", 0.03723), ("Reed", "gain", 0.5043), ("Reed", "partials", 14.53), ("Second", "gain", 0.4402), ("Reed", "comb_depth", 0.8561), ("Second", "bloom", -0.3336)]),
-    // Accordion
-    (21, 0.4, &[("Reed", "partials", 52.58), ("Second", "partials", 31.06), ("Second", "attack", 0.003784), ("Reed", "attack", 0.219), ("Reed", "release", 0.008296), ("Second", "tilt", 6.868), ("Second", "bloom", 0.9539), ("Reed", "bloom", 0.4053), ("Second", "release", 0.01501), ("Reed", "tilt", 5.262), ("Reed", "comb_spacing", 6.671), ("Second", "odd_even", -0.5968), ("Second", "comb_phase", 0.3741), ("Second", "decay", 2.755)]),
-    // Harmonica
-    (22, 4.6, &[("Reed", "attack", 0.0306), ("Reed", "noise", 0.07619), ("Reed", "release", 0.02549), ("Reed", "pressure", 0.547), ("Reed", "brightness", 0.8232), ("Reed", "size", 0.5969), ("Reed", "bite", 0.3514), ("Reed", "position", 0.9216)]),
-    // Tango Accordion
-    (23, 3.2, &[("Reed", "release", 0.005769), ("Reed", "attack", 0.03215), ("Second", "release", 0.003548), ("Second", "attack", 0.01487), ("Second", "partials", 40.2), ("Reed", "bloom", 0.6822), ("Second", "tilt", 6.21), ("Second", "bloom", 0.5353), ("Reed", "tilt", 0.5394), ("Second", "damping", 0.0), ("Reed", "partials", 17.8), ("Reed", "damping", 0.2756), ("Second", "sustain", 0.4446), ("Reed", "sustain", 0.2959)]),
     // Acoustic Guitar (steel)
     (25, 0.0, &[("String", "mute", 0.0), ("String", "position", 0.4028), ("String", "noise", 0.9298), ("String", "pickup", 0.0), ("String", "decay", 20.44), ("String", "damping", 0.2303), ("String", "hardness", 0.8803), ("String", "release", 0.02), ("String", "coupling", 0.4981), ("String", "body_size", 0.7927), ("String", "knock", 0.3458), ("String", "release_noise", 0.04923), ("String", "buzz", 0.0), ("String", "stiffness", 0.0)]),
     // Electric Guitar (jazz)
@@ -58,38 +52,10 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (36, -0.2, &[("Tone", "cutoff", 2291.0), ("String", "mute", 0.04049), ("Treble", "drive", 0.0), ("String", "pickup", 0.4461), ("String", "decay", 6.288), ("String", "release_noise", 0.0), ("String", "damping", 0.3355), ("String", "noise", 1.0), ("Tone", "key_track", 0.0), ("Tone", "resonance", 0.01632), ("Treble", "cutoff", 2319.0), ("String", "stiffness", 0.09051), ("String", "release", 0.02), ("Treble", "gain", 1.318)]),
     // Synth Bass 2
     (39, -0.2, &[("Amp", "delay", 0.0), ("Tone", "cutoff", 1240.0), ("Depth", "a_amount", 0.2853), ("Depth", "b_amount", 0.7769), ("Depth", "offset", -0.1583), ("Sweep", "hold", 0.05248), ("Sweep", "decay", 1.049), ("Tone", "key_track", 0.4707), ("Sweep", "delay", 0.0), ("Sweep", "attack", 0.0), ("Amp", "attack", 0.0), ("Sweep", "decayCurve", -10.0), ("Sweep", "sustain", 0.1154), ("Amp", "attackCurve", 10.0)]),
-    // Trumpet
-    (56, 6.0, &[("Blow", "attack", 0.0171), ("Blow", "release", 0.02), ("Blow", "pressure", 0.346), ("Blow", "bite", 0.4116), ("Blow", "size", 0.932), ("Blow", "noise", 0.08758), ("Blow", "brightness", 0.02148), ("Blow", "gain", 0.234), ("Blow", "position", 0.9334)]),
-    // Trombone
-    (57, 0.4, &[("Blow", "pressure", 0.4206), ("Blow", "attack", 0.04946), ("Blow", "noise", 0.1724), ("Blow", "size", 1.258), ("Blow", "position", 1.0), ("Blow", "brightness", 0.06189), ("Blow", "release", 0.1378), ("Blow", "gain", 0.4194), ("Blow", "body", 0.9471), ("Blow", "bite", 0.1247)]),
-    // Tuba
-    (58, 7.0, &[("Blow", "noise", 0.1782), ("Blow", "attack", 0.1345), ("Blow", "bite", 0.4505), ("Blow", "position", 0.6681), ("Blow", "brightness", 0.0), ("Blow", "release", 0.245), ("Blow", "size", 4.025), ("Blow", "pressure", 0.0), ("Blow", "body", 1.0), ("Blow", "gain", 0.3799)]),
-    // Muted Trumpet
-    (59, -2.6, &[("Tone", "cutoff", 11360.0), ("Blow", "noise", 0.0431), ("Blow", "attack", 0.06402), ("Blow", "pressure", 0.4542), ("Blow", "brightness", 1.0), ("Blow", "size", 3.529), ("Blow", "position", 0.992), ("Tone", "key_track", 0.2202), ("Blow", "release", 0.04526), ("Tone", "resonance", 0.1144), ("Blow", "body", 0.0), ("Tone", "drive", 0.02748), ("Tone", "gain", 1.263), ("Blow", "gain", 0.4838)]),
-    // French Horn
-    (60, 0.4, &[("Amp", "delay", 0.0), ("Blow", "attack", 0.04133), ("Amp", "attack", 0.0), ("Amp", "attackCurve", 6.851), ("Blow", "pressure", 0.182), ("Blow", "size", 5.484), ("Blow", "noise", 0.05071), ("Amp", "sustain", 0.8736), ("Blow", "bite", 0.04275), ("Blow", "release", 0.3065), ("Amp", "releaseCurve", -8.843), ("Amp", "release", 3.934), ("Blow", "brightness", 0.6879), ("Blow", "position", 0.8695)]),
-    // Brass Section
-    (61, 1.2, &[("Amp", "delay", 0.0), ("Open", "delay", 0.0), ("Amp", "attack", 0.3033), ("Open", "attack", 0.0), ("Tone", "cutoff", 94.77), ("Amp", "release", 0.0), ("Amp", "releaseCurve", -9.572), ("Open", "attackCurve", -6.822), ("Tone", "resonance", 0.05421), ("Tone", "key_track", 0.2017), ("Amp", "attackCurve", -10.0), ("Osc", "sub", 0.03195), ("Open", "releaseCurve", -3.873), ("Open", "sustain", 0.9383)]),
     // SynthBrass 1
     (62, -0.2, &[("Amp", "delay", 0.0), ("Tone", "cutoff", 564.1), ("Open", "delay", 0.0), ("Open", "attack", 0.0), ("Amp", "attack", 0.0), ("Open", "hold", 1.414), ("Open", "sustain", 1.0), ("Amp", "release", 0.0), ("Open", "attackCurve", 7.099), ("Open", "decay", 4.388), ("Open", "release", 0.0), ("Open", "decayCurve", -2.453), ("Osc", "sub", 0.0), ("Tone", "key_track", 0.8359)]),
     // SynthBrass 2
     (63, 0.0, &[("Amp", "delay", 0.0), ("Open", "delay", 0.0), ("Tone", "cutoff", 195.7), ("Open", "attack", 0.05904), ("Amp", "attack", 0.002395), ("Tone", "key_track", 1.0), ("Amp", "release", 0.0), ("Open", "decay", 1.69), ("Osc", "sub", 0.0), ("Open", "release", 1.825), ("Amp", "releaseCurve", -7.274), ("Osc", "pulse_width", 0.339), ("Open", "decayCurve", -5.329), ("Open", "sustain", 0.9595)]),
-    // Soprano Sax
-    (64, -2.2, &[("Tone", "cutoff", 4103.0), ("Blow", "attack", 0.06957), ("Blow", "size", 0.7155), ("Tone", "key_track", 0.09263), ("Blow", "noise", 0.05775), ("Blow", "position", 0.04508), ("Blow", "pressure", 0.6459), ("Tone", "resonance", 0.2681), ("Blow", "release", 0.02), ("Blow", "body", 0.1496), ("Blow", "brightness", 0.3513), ("Tone", "drive", 0.374), ("Blow", "bite", 0.8949)]),
-    // Alto Sax
-    (65, -2.5, &[("Tone", "cutoff", 1580.0), ("Blow", "attack", 0.07403), ("Blow", "size", 0.7054), ("Blow", "pressure", 0.5978), ("Blow", "release", 0.02269), ("Blow", "brightness", 0.7046), ("Blow", "noise", 0.0), ("Blow", "bite", 0.9102), ("Tone", "key_track", 0.5522), ("Tone", "resonance", 0.0), ("Blow", "body", 0.1797)]),
-    // Tenor Sax
-    (66, -0.6, &[("Tone", "cutoff", 1195.0), ("Blow", "attack", 0.03585), ("Blow", "noise", 0.1936), ("Blow", "size", 0.5233), ("Blow", "pressure", 0.5175), ("Blow", "brightness", 1.0), ("Blow", "release", 0.02), ("Blow", "bite", 0.4016), ("Blow", "body", 0.3629), ("Tone", "resonance", 0.105), ("Blow", "position", 0.1362), ("Tone", "key_track", 0.5887), ("Tone", "drive", 0.0)]),
-    // Baritone Sax
-    (67, -2.9, &[("Tone", "cutoff", 5609.0), ("Blow", "attack", 0.02562), ("Blow", "pressure", 0.429), ("Blow", "brightness", 0.1445), ("Blow", "release", 0.05051), ("Blow", "size", 0.5), ("Blow", "bite", 0.6858), ("Blow", "position", 0.0), ("Blow", "noise", 0.1171), ("Tone", "key_track", 0.3474), ("Tone", "resonance", 0.1543), ("Blow", "body", 0.6414), ("Tone", "drive", 0.5588), ("Blow", "gain", 0.6486)]),
-    // Oboe
-    (68, 2.2, &[("Blow", "attack", 0.03835), ("Blow", "noise", 0.01733), ("Blow", "bite", 0.6166), ("Blow", "release", 0.03703), ("Blow", "size", 0.9344), ("Blow", "pressure", 0.1289), ("Blow", "brightness", 0.3403), ("Blow", "body", 0.5921), ("Blow", "position", 0.9268), ("Blow", "gain", 0.5282)]),
-    // English Horn
-    (69, -3.7, &[("Blow", "pressure", 0.4508), ("Blow", "brightness", 0.3826), ("Blow", "noise", 0.1199), ("Blow", "size", 0.5), ("Blow", "attack", 0.05545), ("Blow", "release", 0.02368), ("Blow", "bite", 0.6257), ("Blow", "body", 0.3537), ("Blow", "position", 0.223), ("Blow", "gain", 0.6166)]),
-    // Bassoon
-    (70, -6.2, &[("Tone", "cutoff", 585.5), ("Blow", "noise", 0.0), ("Blow", "pressure", 0.1953), ("Blow", "size", 6.808), ("Blow", "attack", 0.03583), ("Blow", "brightness", 0.9619), ("Blow", "release", 0.02), ("Blow", "bite", 0.4244), ("Tone", "resonance", 0.4858), ("Blow", "position", 0.7864), ("Blow", "body", 0.1263), ("Tone", "gain", 1.296), ("Blow", "gain", 0.833), ("Tone", "key_track", 0.3181)]),
-    // Clarinet
-    (71, 0.0, &[("Tone", "cutoff", 17100.0), ("Blow", "attack", 0.01477), ("Blow", "size", 0.5), ("Blow", "pressure", 0.3471), ("Blow", "bite", 0.0813), ("Tone", "resonance", 0.4959), ("Tone", "key_track", 0.0), ("Blow", "noise", 0.03452), ("Blow", "brightness", 0.01369), ("Blow", "release", 0.1401), ("Blow", "body", 1.0), ("Blow", "position", 0.8307), ("Tone", "drive", 0.172), ("Tone", "gain", 0.7944)]),
     // Piccolo
     (72, -5.4, &[("Jet", "attack", 0.05629), ("Jet", "noise", 0.0), ("Jet", "release", 0.02), ("Puff", "gain", 0.2417), ("Jet", "bite", 0.4936), ("Player", "key_amount", 0.1833), ("Jet", "brightness", 1.0), ("Puff", "time2", 0.03166), ("Jet", "pressure", 0.7545), ("Jet", "size", 0.6694), ("Jet", "position", 0.06361), ("Puff", "time_scale", 0.0778), ("Puff", "curve2", -3.515), ("Jet", "body", 0.4003)]),
     // Flute
@@ -155,9 +121,7 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     // Kalimba
     (108, -2.1, &[("Box", "decay", 2.081), ("Tongue", "decay", 1.034), ("Tongue", "beat", 0.0), ("Box", "damping", 0.04126), ("Key", "key_amount", -0.1166), ("Tongue", "brightness", 0.3476), ("Tongue", "hardness", 0.5826), ("Box", "hardness", 0.3604), ("Box", "gain", 0.4365), ("Tongue", "damping", 0.4555), ("Tongue", "variation", 0.0), ("Tongue", "strike", 1.0), ("Tongue", "gain", 1.0), ("Box", "brightness", 0.8666)]),
     // Bag pipe
-    (109, -0.8, &[("Player", "attack", 0.004125), ("Bag", "delay", 0.03232), ("Bag", "release", 2.719), ("Player", "size", 0.7583), ("Player", "release", 0.09233), ("Bag", "attack", 2.411), ("Player", "brightness", 0.9906), ("Player", "position", 0.1781), ("Bore", "gain", 0.5599), ("Drone", "gain", 0.2607), ("Bag", "attackCurve", 9.839), ("Player", "pressure", 0.7033), ("Drone", "pulse_width", 0.07079), ("Player", "gain", 0.6454)]),
     // Shanai
-    (111, -1.8, &[("Player", "size", 0.6193), ("Player", "brightness", 0.7516), ("Slide", "delay", 1.501), ("Slide", "hold", 1.033), ("Player", "attack", 0.03404), ("Player", "pressure", 0.896), ("Slide", "attack", 0.7926), ("Slide", "decayCurve", -2.516), ("Slide", "decay", 2.764), ("Player", "noise", 0.08222), ("Player", "release", 0.02047), ("Player", "position", 0.6895), ("Slide", "sustain", 0.2658), ("Player", "body", 0.2917)]),
 ];
 
 /// By kit and key: what the level of a drum is changed by, in dB. The small percussion had

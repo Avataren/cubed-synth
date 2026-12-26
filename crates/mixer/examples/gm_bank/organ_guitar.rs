@@ -143,7 +143,6 @@ fn church() -> Patch {
 
 fn reeds(bank: &mut Bank) {
     let free = bank.patch(free_reeds());
-    let harmonica = bank.patch(harmonica());
     let mut both = |program: i32, gain: f64, first: Value, second: Value| {
         let changes = [set("Reed", first), set("Second", second)].concat();
         bank.program(json!({
@@ -161,18 +160,6 @@ fn reeds(bank: &mut Bank) {
         "detune_cents": 1, "detune_oct": 1, "sustain": 1,
     });
     both(20, 0.75, eight, four);
-    let accordion = json!({
-        "tilt": 4, "odd_even": 0.33, "comb_depth": 0.41, "comb_spacing": 10.7, "comb_phase": 0.56,
-        "bloom": 0.6, "attack": 0.035, "sustain": 0.75, "decay": 1.8,
-    });
-    both(21, 0.76, accordion.clone(), accordion);
-    // The second reed is an octave up and in tune: dry.
-    let octave = json!({"detune_cents": 1, "detune_oct": 1, "gain": 0.32});
-    both(23, 1.1, json!({}), octave);
-    bank.program(json!({
-        "program": 22, "patch": harmonica, "gain": 0.54,
-        "vibrato": {"depth": 6, "delay": 0.5, "rate": 5.2, "wheel": 0.7},
-    }));
 }
 
 /// Two reeds on one bellows, some 18 cents apart: a musette. The bellows push at the
@@ -196,23 +183,6 @@ fn free_reeds() -> Patch {
         p.wire(&reed, &mixer, PortId::AudioInput0, By::Add, left);
         p.wire(&reed, &mixer, PortId::AudioInput1, By::Add, right);
     }
-    p
-}
-
-/// A reed and the breath over it.
-fn harmonica() -> Patch {
-    let mut p = Patch::new("harmonica");
-    let reed = p.add(
-        "blown_bowed",
-        "Reed",
-        json!({
-            "model": "Cone", "pressure": 0.85, "position": 0.9, "size": 0.55, "body": 0.05,
-            "brightness": 0.48, "noise": 0.1, "bite": 0.45, "attack": 0.055, "release": 0.08,
-        }),
-    );
-    p.knob(knob::BRIGHTNESS, &reed, PortId::ParamMod2, By::Add, 0.4);
-    p.knob(knob::BREATH, &reed, PortId::ParamMod3, By::Add, 0.12);
-    p.out(&reed, 1.0);
     p
 }
 

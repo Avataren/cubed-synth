@@ -460,44 +460,6 @@ fn player(p: &mut Patch, brightness: f32, keen: f32, settings: Value) -> Node {
 }
 
 fn blown(bank: &mut Bank) {
-    let mut p = Patch::new("bagpipe");
-    let chanter = player(
-        &mut p,
-        0.85,
-        0.0,
-        json!({
-            "model": "Cone", "position": 0.25, "size": 0.6, "noise": 0.03,
-            "bite": 0.0, "vel_pressure": 0.0, "pressure": 0.9, "body": 0.9, "attack": 0.02,
-            "release": 0.12,
-        }),
-    );
-    let drone = p.add(
-        "va_oscillator",
-        "Drone",
-        json!({
-            "saw": 0.0, "pulse": 1.0, "pulse_width": 0.2, "detune_oct": -1, "unison": 2,
-            "detune": 6.0, "width": 0.0, "drift": 0.4, "velocity": 0.0,
-        }),
-    );
-    let bore = p.add(
-        "zdf_filter",
-        "Bore",
-        json!({"model": "Clean 12 dB", "cutoff": 1500.0, "resonance": 0.2, "key_track": 0.5}),
-    );
-    let bag = p.add(
-        "envelope",
-        "Bag",
-        json!({"attack": 0.12, "decay": 0.0, "sustain": 1.0, "release": 0.12}),
-    );
-    p.mono(&drone, &bore, 1.0);
-    p.wire(&bag, &drone, GainMod, By::Times, 1.0);
-    p.out(&chanter, 0.8);
-    p.out_mono(&bore, 0.35);
-    let bagpipe = bank.patch(p);
-    bank.program(json!({
-        "program": 109, "patch": bagpipe, "gain": 0.6, "dynamics": 0, "polyphony": 8,
-    }));
-
     // A violin that digs in: more hair, more bite, less of the left hand.
     let mut p = Patch::new("fiddle");
     let bow = player(
@@ -526,23 +488,5 @@ fn blown(bank: &mut Bank) {
     bank.program(json!({
         "program": 110, "patch": fiddle, "gain": 0.59, "dynamics": 0.6, "polyphony": 8,
         "vibrato": {"wheel": 0},
-    }));
-
-    let mut p = Patch::new("shanai");
-    let reed = player(
-        &mut p,
-        0.7,
-        0.35,
-        json!({
-            "model": "Cone", "position": 0.93, "size": 0.79, "pressure": 0.75, "noise": 0.1,
-            "body": 0.95, "attack": 0.015, "release": 0.07, "gain": 1.0,
-        }),
-    );
-    slide(&mut p, -0.8, 0.12);
-    p.out(&reed, 1.0);
-    let shanai = bank.patch(p);
-    bank.program(json!({
-        "program": 111, "patch": shanai, "gain": 0.31, "dynamics": 0.8, "polyphony": 8,
-        "vibrato": {"rate": 5.2, "depth": 18, "delay": 0.4},
     }));
 }

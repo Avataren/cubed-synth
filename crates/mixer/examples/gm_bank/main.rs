@@ -8,6 +8,7 @@
 //! sounds, to try them without the rest.
 
 mod bass_world;
+mod brass;
 mod brass_reed;
 mod creature;
 mod drums;
@@ -18,6 +19,8 @@ mod organ_guitar;
 mod patch;
 mod pianos;
 mod pipe_perc;
+mod reeds;
+mod reeds_own;
 mod strings;
 mod struck;
 mod synth;
@@ -34,9 +37,11 @@ const FAMILIES: &[(&str, fn(&mut Bank))] = &[
     ("organ_guitar", organ_guitar::add),
     ("bass_world", bass_world::add),
     ("strings", strings::add),
+    ("brass", brass::add),
     ("brass_reed", brass_reed::add),
     ("pipe_perc", pipe_perc::add),
     ("struck", struck::add),
+    ("reeds", reeds::add),
     ("synth", synth::add),
     ("voices", voices::add),
     ("effects", effects::add),
