@@ -297,6 +297,7 @@ impl Voice {
         let first = self.base * exp2((self.bend + self.glide) / 12.0);
         lanes.frequencies_mut()[at..at + frame].fill(first);
         lanes.velocities_mut()[v] = start.velocity;
+        lanes.strike(v, start.note);
     }
 
     /// Starts a note at `frame` on a voice that may still sound, without a rest in between: what
@@ -336,6 +337,7 @@ impl Voice {
             ..Voice::new()
         };
         lanes.velocities_mut()[v] = start.velocity;
+        lanes.strike(v, start.note);
     }
 
     /// Carries the note on to another key without a new attack.

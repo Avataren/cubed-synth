@@ -503,8 +503,10 @@ impl Part {
         true
     }
 
+    /// Takes the note of a voice on to another key, as its patch is told.
     fn carry_on(&mut self, v: usize, to: &NoteStart) {
         self.voices[v].slide(to);
+        self.lanes.carry(v, to.note);
         if self.one_voice {
             self.voices[v].start.velocity = to.velocity;
             self.lanes.velocities_mut()[v] = to.velocity;

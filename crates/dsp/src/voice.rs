@@ -17,6 +17,10 @@ pub struct Voice {
     pub current_gate: f32,
     pub current_frequency: f32,
     pub current_velocity: f32,
+    /// The key the note was struck with, if the host says so.
+    pub current_key: Option<f32>,
+    /// How many notes its instrument began before it.
+    pub current_count: u32,
     pub active: bool,
     macro_manager: MacroManager,
     /// An envelope was in its release when the last block ended.
@@ -135,6 +139,8 @@ impl Voice {
             current_gate: 0.0,
             current_frequency: 440.0,
             current_velocity: 1.0,
+            current_key: None,
+            current_count: 0,
             active: false,
             macro_manager,
             was_releasing: false,
@@ -443,6 +449,8 @@ impl Voice {
                 [] => &single,
                 lane => lane,
             },
+            key: self.current_key,
+            count: self.current_count,
         };
         for node in self.graph.nodes.values_mut() {
             node.note(&note);

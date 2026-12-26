@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use cubed_midi::sequence::PatchUse;
 use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
+use cubed_tracker::native::Glides;
 
 use super::bank::{Drum, Kit, MidiBank, Playing, Program, Sound, Vibrato, WheelSetting};
 use super::ending::Mix;
@@ -110,6 +111,8 @@ struct Melodic {
     mono: bool,
     legato: bool,
     glide: f32,
+    glides: Glides,
+    bend: Option<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -650,7 +653,6 @@ impl MidiSynth {
 
     /// Takes over a channel's state after a message.
     fn follow(&mut self, channel: usize) {
-        self.strips[channel].follow(&self.receiver.channels, channel);
         let c = &self.receiver.channels[channel as u8];
         let selection = Selection {
             drums: c.drums,
@@ -660,6 +662,11 @@ impl MidiSynth {
         if self.routes[channel].selection != selection {
             self.select(channel, selection);
         }
+        let bend = match self.routes[channel].built.map(|b| &self.built[b].sound) {
+            Some(BuiltSound::Melodic(sound)) => sound.bend,
+            _ => None,
+        };
+        self.strips[channel].follow(&self.receiver.channels, channel, bend);
         if let Some(rehearsal) = &mut self.rehearsal {
             rehearsal.changed(channel, &self.strips[channel]);
         }
@@ -759,7 +766,7 @@ impl MidiSynth {
                 }
                 let velocity = self.softened(channel, velocity);
                 let mut start = sound.note(key, velocity);
-                let own_glide = sound.mono && sound.glide > 0.0;
+                let own_glide = sound.glide > 0.0 && sound.glides.now(sound.mono, held.is_some());
                 if let Some(from) = glide_from.or(last.filter(|_| own_glide)) {
                     self.glide(channel, &sound, from, &mut start);
                 }
@@ -1082,6 +1089,8 @@ impl<'a> Plan<'a> {
                 mono: program.mono,
                 legato: program.legato,
                 glide: program.glide,
+                glides: program.glides,
+                bend: program.bend,
             }),
         });
         self.parts.push(PlannedPart {

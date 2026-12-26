@@ -30,6 +30,9 @@ pub struct AutomationFrame {
     /// [`AutomationFrame::enable_gain_lanes`]: a native host's way of giving a
     /// voice a gain that moves inside the block.
     gain_lanes: Vec<f32>,
+    /// See [`AutomationFrame::struck`].
+    struck: Vec<(Option<f32>, u32)>,
+    strikes: u32,
     /// Per voice, the gate and the macros the last block ended with.
     #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
     last: Vec<f32>,
@@ -56,6 +59,8 @@ impl AutomationFrame {
             gains: vec![DEFAULT_GAIN; num_voices],
             macro_buffers,
             gain_lanes: Vec::new(),
+            struck: vec![(None, 0); num_voices],
+            strikes: 0,
             #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
             last: vec![0.0; num_voices * (macro_count + 1)],
         }
@@ -115,6 +120,33 @@ impl AutomationFrame {
 
     pub fn gains_mut(&mut self) -> &mut [f32] {
         &mut self.gains
+    }
+
+    /// Says that a voice begins a note, struck with `key` (a MIDI note number, 60 for middle C).
+    /// The key stays what it is while the note glides or is bent, and what takes turns from
+    /// note to note counts these calls. A host that does not say it leaves a node to go by the
+    /// pitch a note begins with.
+    pub fn strike(&mut self, voice_index: usize, key: f32) {
+        if let Some(struck) = self.struck.get_mut(voice_index) {
+            *struck = (Some(key), self.strikes);
+            self.strikes = self.strikes.wrapping_add(1);
+        }
+    }
+
+    /// Says that a note goes on with another key, without beginning anew: [`strike`]'s count
+    /// stays what it is.
+    ///
+    /// [`strike`]: AutomationFrame::strike
+    pub fn carry(&mut self, voice_index: usize, key: f32) {
+        if let Some(struck) = self.struck.get_mut(voice_index) {
+            struck.0 = Some(key);
+        }
+    }
+
+    /// Per voice, the key its note was struck with, and how many notes the instrument began
+    /// before it.
+    pub fn struck(&self) -> &[(Option<f32>, u32)] {
+        &self.struck
     }
 
     pub fn macro_buffers_mut(&mut self) -> &mut [f32] {

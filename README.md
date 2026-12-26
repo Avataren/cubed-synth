@@ -201,6 +201,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing, with its LFO for vibrato and tremolo and its pitch envelope; a DX7's voice is taken over number by number |
 | `phase_distortion` | the Casio CZ's way: a cosine read at a bent speed in two lines, eight waves, ring modulation and noise between them, envelopes of eight steps for pitch, brightness and level, all in the numbers of the instrument's panel; cleaner than the chip, or with its grain |
 | `tines` | electric pianos: a tine or a reed under a hammer, read by a pickup, so that a hard stroke barks and the bark dies first |
+| `fm4` | four operators with eight waves, eight algorithms: the TX81Z's way of FM, at the rate of its chip, with fine and fixed ratios, envelopes with a floor (the shift) and a reverb rate, its LFO, and if asked the coarse counting of the chip and its converter; a voice of it is taken over number by number. Several of them share a keyboard: each has a range of keys, a pan and a turn |
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
@@ -1255,6 +1256,8 @@ One JSON document. A misspelt key, a node that is not there or a value out of ra
 | `reverb`, `chorus` | both | 1 | what the channel's sends are multiplied by |
 | `transpose` | program | 0 | semitones; a fraction tunes |
 | `mono`, `legato`, `glide` | program | false, true, 0 | one note at a time; a note struck while one is held takes it over without a new attack; seconds to glide there |
+| `glides` | program | `"mono"` | which notes glide, if there is a time for it: `"mono"` those of a sound with one note at a time, `"held"` of those only the ones struck while another is held, `"all"` every note, from the key before it |
+| `bend` | program | the channel's, 2 | how many semitones the pitch wheel bends it by, 0 to 48, until a song sets the channel's own range |
 | `vibrato` | program | rate 5.5, depth 0, delay 0.3, wheel 1 | Hz, cents, seconds, and how much of the modulation wheel's vibrato is made |
 | `note` | drum | the key | the note the patch plays; a fraction tunes |
 | `pan` | drum | 0 | -1 to 1, before the channel's own pan |
@@ -1533,6 +1536,29 @@ same key of the kit "Analog"; where General MIDI asks for what the machine does 
 The kit "Analog" of General MIDI (program 25) is another, older one, and stays what it was.
 
 <!-- tx81z -->
+#### TX81Z
+
+The Yamaha TX81Z of 1987: FM with four operators, each with one of eight waves. All of it is in the node `fm4`, which runs at the rate of the chip
+(55,930 Hz, a YM2414) and turns that into the host's, so that what folds back does so where it does in the instrument; `clean` runs it at twice the
+rate. With `converter`, as here, it counts as coarsely as the chip and its converter (a YM3012) do, and its treble falls as at the instrument's outputs. A voice in
+`classics/tx81z/sounds.json` has the numbers of the instrument's panel, how far the pitch wheel bends it and which of its notes glide among them, and two
+voices may sound together, one on each side (`"both"`, `"apart"` in cents).
+
+A file of the instrument is read whether it is a bulk dump of 32 voices (`VMEM`) or single ones (`ACED` and `VCED`); a DX21's, DX27's or DX100's is one too,
+all sines. A dump of its performances (`PMEM`) is read if their voices are in the same file, the first 32 as its own bank, the ones after them as the
+instrument's A to D: up to eight voices with their keys, detuning, volumes and outputs, together or in turns.
+
+Next to a model of the chip that counts in its whole numbers, 128 voices of the instrument at three keys and three velocities are 0.11 dB apart at the median
+over third octaves and all of a note's time (0.4 dB for a bank of effects, whose LFO is noise). Next to two recordings of the real one, the first 0.2 s are
+0.2 to 0.3 dB apart at the median, and so is the brighter one to its half second. The other is a tone that darkens: from 0.2 s on its partials above the first
+few are under the noise of its recording, some 68 dB below the peak, and there the two are 11 dB apart. What differs: that noise is left out; every note has
+an LFO of its own, where the instrument has one for all notes of a voice, which a new key begins anew; a voice that still sounds is not cut to begin again;
+and the breath controller is taken to be blown. Of a performance its effects (echo, panning, chords, whose settings are in no dump), the tuning tables and the
+number of notes of each voice are left out, and the first voice says for all how notes glide and bend.
+
+What is known of it is from the owner's manual, ymfm (Aaron Giles), nukeykt's study of the chip's die, raybellis' disassembly of the instrument's program
+(github.com/raybellis/TX81Z) and the two recordings by cesaref (github.com/cesaref/TX81Z). Facts only: no code, no table and no sample of these is here, and
+none of Yamaha's voices.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 

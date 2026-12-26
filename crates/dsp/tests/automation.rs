@@ -769,6 +769,26 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("stopped hat", &[("instrument", 14.0), ("play", 1.0)]),
         ],
         // tx81z
+        "fm4" => vec![
+            set(
+                "bright",
+                &[
+                    ("algorithm", 1.0),
+                    ("feedback", 6.0),
+                    ("reverb", 4.0),
+                    ("lfo_pitch", 40.0),
+                    ("lfo_level", 60.0),
+                    ("op1_tremolo", 1.0),
+                    ("op2_level", 80.0),
+                    ("op3_level", 75.0),
+                    ("op4_level", 80.0),
+                ],
+            ),
+            set(
+                "clean",
+                &[("algorithm", 8.0), ("clean", 1.0), ("op3_level", 90.0)],
+            ),
+        ],
         _ => vec![],
     }
 }

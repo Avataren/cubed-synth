@@ -572,6 +572,8 @@ mod tests {
                 let frequency: Vec<f32> = (0..BLOCK).map(|i| hz(at(i))).collect();
                 self.node.note(&Note {
                     frequency: &frequency,
+                    key: None,
+                    count: 0,
                 });
                 let source = [ModulationSource {
                     buffer: &level,

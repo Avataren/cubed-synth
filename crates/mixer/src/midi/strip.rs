@@ -266,7 +266,8 @@ impl Strip {
     }
 
     /// Takes the channel's state as the values to go to.
-    pub(crate) fn follow(&mut self, channels: &Channels, channel: usize) {
+    /// `bend` is how far the program lets the pitch wheel reach.
+    pub(crate) fn follow(&mut self, channels: &Channels, channel: usize, bend: Option<f32>) {
         debug_assert!(channel < CHANNELS);
         let c = &channels[channel as u8];
         let snap = self.idle;
@@ -289,7 +290,7 @@ impl Strip {
         for (lane, value) in self.macros.iter_mut().zip(macros) {
             lane.set(value, snap);
         }
-        self.pitch_now = channels.pitch(channel as u8);
+        self.pitch_now = channels.pitch_of(channel as u8, bend);
         let (semitones, part) = c.modulation_range;
         self.vibrato_reach = semitones as f32 + part as f32 / 128.0;
         self.vibrato_rate = c.vibrato_rate as f32 / 64.0;
@@ -492,7 +493,7 @@ mod tests {
                 value: 127,
             });
             strip.filled = 0;
-            strip.follow(&channels, 0);
+            strip.follow(&channels, 0, None);
             strip.fill(BLOCK);
             let (mut left, mut right) = ([1.0; BLOCK], [0.0; BLOCK]);
             strip.place(&mut left, &mut right);

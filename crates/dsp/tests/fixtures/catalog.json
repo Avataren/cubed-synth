@@ -22394,6 +22394,1087 @@
       "state_shape": "map",
       "title": "TR-808 Drum",
       "type": "tr808"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency mod",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Mod depth",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Feedback",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Envelope time",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "LFO wheel",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "curve": "linear",
+          "default": 5,
+          "key": "algorithm",
+          "kind": "int",
+          "label": "Algorithm",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "feedback",
+          "kind": "float",
+          "label": "Feedback",
+          "max": 7,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "mod_depth",
+          "kind": "float",
+          "label": "Mod depth",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "mod_shift",
+          "kind": "float",
+          "label": "Modulator shift",
+          "max": 24,
+          "min": -24,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "eg_time",
+          "kind": "float",
+          "label": "Envelope time",
+          "max": 4,
+          "min": 0.25,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "width",
+          "kind": "float",
+          "label": "Width",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Cents",
+          "max": 100,
+          "min": -100,
+          "step": 1,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "transpose",
+          "kind": "int",
+          "label": "Transpose",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "reverb",
+          "kind": "int",
+          "label": "Reverb rate",
+          "max": 7,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": false,
+          "key": "clean",
+          "kind": "bool",
+          "label": "Clean (twice the chip's rate)"
+        },
+        {
+          "default": 2,
+          "key": "lfo_wave",
+          "kind": "enum",
+          "label": "LFO wave",
+          "options": [
+            "Saw up",
+            "Square",
+            "Triangle",
+            "Sample and hold"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 35,
+          "key": "lfo_speed",
+          "kind": "int",
+          "label": "LFO speed",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "lfo_delay",
+          "kind": "int",
+          "label": "LFO delay",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": false,
+          "key": "lfo_sync",
+          "kind": "bool",
+          "label": "LFO starts with the key"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "lfo_pitch",
+          "kind": "int",
+          "label": "LFO to pitch",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "lfo_level",
+          "kind": "int",
+          "label": "LFO to level",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 5,
+          "key": "lfo_pitch_sense",
+          "kind": "int",
+          "label": "Pitch sensitivity",
+          "max": 7,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "lfo_level_sense",
+          "kind": "int",
+          "label": "Level sensitivity",
+          "max": 3,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "lfo_wheel",
+          "kind": "float",
+          "label": "LFO wheel",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "curve": "linear",
+          "default": 50,
+          "key": "wheel_pitch",
+          "kind": "int",
+          "label": "Wheel to pitch",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "wheel_level",
+          "kind": "int",
+          "label": "Wheel to level",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op1_wave",
+          "kind": "enum",
+          "label": "Op 1 wave",
+          "options": [
+            "Sine",
+            "Sine squared",
+            "Half sine",
+            "Half sine squared",
+            "Double sine, then rest",
+            "Double sine squared, then rest",
+            "Two humps, then rest",
+            "Two humps squared, then rest"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "op1_ratio",
+          "kind": "float",
+          "label": "Op 1 ratio",
+          "max": 28,
+          "min": 0.5
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op1_detune",
+          "kind": "float",
+          "label": "Op 1 detune",
+          "max": 3,
+          "min": -3
+        },
+        {
+          "default": false,
+          "key": "op1_fixed",
+          "kind": "bool",
+          "label": "Op 1 fixed pitch"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 440,
+          "key": "op1_hz",
+          "kind": "float",
+          "label": "Op 1 fixed at",
+          "max": 33000,
+          "min": 1,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 99,
+          "key": "op1_level",
+          "kind": "float",
+          "label": "Op 1 level",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op1_vel",
+          "kind": "float",
+          "label": "Op 1 velocity",
+          "max": 7,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op1_key_level",
+          "kind": "float",
+          "label": "Op 1 level scaling",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op1_key_rate",
+          "kind": "int",
+          "label": "Op 1 rate scaling",
+          "max": 3,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 31,
+          "key": "op1_attack",
+          "kind": "int",
+          "label": "Op 1 attack rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op1_decay",
+          "kind": "int",
+          "label": "Op 1 decay 1 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op1_decay_level",
+          "kind": "int",
+          "label": "Op 1 decay 1 level",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 6,
+          "key": "op1_sustain",
+          "kind": "int",
+          "label": "Op 1 decay 2 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 8,
+          "key": "op1_release",
+          "kind": "int",
+          "label": "Op 1 release rate",
+          "max": 15,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op1_shift",
+          "kind": "enum",
+          "label": "Op 1 envelope shift",
+          "options": [
+            "Off (96 dB)",
+            "48 dB",
+            "24 dB",
+            "12 dB"
+          ]
+        },
+        {
+          "default": false,
+          "key": "op1_tremolo",
+          "kind": "bool",
+          "label": "Op 1 feels the LFO"
+        },
+        {
+          "default": 0,
+          "key": "op2_wave",
+          "kind": "enum",
+          "label": "Op 2 wave",
+          "options": [
+            "Sine",
+            "Sine squared",
+            "Half sine",
+            "Half sine squared",
+            "Double sine, then rest",
+            "Double sine squared, then rest",
+            "Two humps, then rest",
+            "Two humps squared, then rest"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "op2_ratio",
+          "kind": "float",
+          "label": "Op 2 ratio",
+          "max": 28,
+          "min": 0.5
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op2_detune",
+          "kind": "float",
+          "label": "Op 2 detune",
+          "max": 3,
+          "min": -3
+        },
+        {
+          "default": false,
+          "key": "op2_fixed",
+          "kind": "bool",
+          "label": "Op 2 fixed pitch"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 440,
+          "key": "op2_hz",
+          "kind": "float",
+          "label": "Op 2 fixed at",
+          "max": 33000,
+          "min": 1,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 70,
+          "key": "op2_level",
+          "kind": "float",
+          "label": "Op 2 level",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op2_vel",
+          "kind": "float",
+          "label": "Op 2 velocity",
+          "max": 7,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op2_key_level",
+          "kind": "float",
+          "label": "Op 2 level scaling",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op2_key_rate",
+          "kind": "int",
+          "label": "Op 2 rate scaling",
+          "max": 3,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 31,
+          "key": "op2_attack",
+          "kind": "int",
+          "label": "Op 2 attack rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op2_decay",
+          "kind": "int",
+          "label": "Op 2 decay 1 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op2_decay_level",
+          "kind": "int",
+          "label": "Op 2 decay 1 level",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 6,
+          "key": "op2_sustain",
+          "kind": "int",
+          "label": "Op 2 decay 2 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 8,
+          "key": "op2_release",
+          "kind": "int",
+          "label": "Op 2 release rate",
+          "max": 15,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op2_shift",
+          "kind": "enum",
+          "label": "Op 2 envelope shift",
+          "options": [
+            "Off (96 dB)",
+            "48 dB",
+            "24 dB",
+            "12 dB"
+          ]
+        },
+        {
+          "default": false,
+          "key": "op2_tremolo",
+          "kind": "bool",
+          "label": "Op 2 feels the LFO"
+        },
+        {
+          "default": 0,
+          "key": "op3_wave",
+          "kind": "enum",
+          "label": "Op 3 wave",
+          "options": [
+            "Sine",
+            "Sine squared",
+            "Half sine",
+            "Half sine squared",
+            "Double sine, then rest",
+            "Double sine squared, then rest",
+            "Two humps, then rest",
+            "Two humps squared, then rest"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "op3_ratio",
+          "kind": "float",
+          "label": "Op 3 ratio",
+          "max": 28,
+          "min": 0.5
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op3_detune",
+          "kind": "float",
+          "label": "Op 3 detune",
+          "max": 3,
+          "min": -3
+        },
+        {
+          "default": false,
+          "key": "op3_fixed",
+          "kind": "bool",
+          "label": "Op 3 fixed pitch"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 440,
+          "key": "op3_hz",
+          "kind": "float",
+          "label": "Op 3 fixed at",
+          "max": 33000,
+          "min": 1,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op3_level",
+          "kind": "float",
+          "label": "Op 3 level",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op3_vel",
+          "kind": "float",
+          "label": "Op 3 velocity",
+          "max": 7,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op3_key_level",
+          "kind": "float",
+          "label": "Op 3 level scaling",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op3_key_rate",
+          "kind": "int",
+          "label": "Op 3 rate scaling",
+          "max": 3,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 31,
+          "key": "op3_attack",
+          "kind": "int",
+          "label": "Op 3 attack rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op3_decay",
+          "kind": "int",
+          "label": "Op 3 decay 1 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op3_decay_level",
+          "kind": "int",
+          "label": "Op 3 decay 1 level",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 6,
+          "key": "op3_sustain",
+          "kind": "int",
+          "label": "Op 3 decay 2 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 8,
+          "key": "op3_release",
+          "kind": "int",
+          "label": "Op 3 release rate",
+          "max": 15,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op3_shift",
+          "kind": "enum",
+          "label": "Op 3 envelope shift",
+          "options": [
+            "Off (96 dB)",
+            "48 dB",
+            "24 dB",
+            "12 dB"
+          ]
+        },
+        {
+          "default": false,
+          "key": "op3_tremolo",
+          "kind": "bool",
+          "label": "Op 3 feels the LFO"
+        },
+        {
+          "default": 0,
+          "key": "op4_wave",
+          "kind": "enum",
+          "label": "Op 4 wave",
+          "options": [
+            "Sine",
+            "Sine squared",
+            "Half sine",
+            "Half sine squared",
+            "Double sine, then rest",
+            "Double sine squared, then rest",
+            "Two humps, then rest",
+            "Two humps squared, then rest"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1,
+          "key": "op4_ratio",
+          "kind": "float",
+          "label": "Op 4 ratio",
+          "max": 28,
+          "min": 0.5
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op4_detune",
+          "kind": "float",
+          "label": "Op 4 detune",
+          "max": 3,
+          "min": -3
+        },
+        {
+          "default": false,
+          "key": "op4_fixed",
+          "kind": "bool",
+          "label": "Op 4 fixed pitch"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 440,
+          "key": "op4_hz",
+          "kind": "float",
+          "label": "Op 4 fixed at",
+          "max": 33000,
+          "min": 1,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op4_level",
+          "kind": "float",
+          "label": "Op 4 level",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op4_vel",
+          "kind": "float",
+          "label": "Op 4 velocity",
+          "max": 7,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "op4_key_level",
+          "kind": "float",
+          "label": "Op 4 level scaling",
+          "max": 99,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op4_key_rate",
+          "kind": "int",
+          "label": "Op 4 rate scaling",
+          "max": 3,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 31,
+          "key": "op4_attack",
+          "kind": "int",
+          "label": "Op 4 attack rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op4_decay",
+          "kind": "int",
+          "label": "Op 4 decay 1 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "op4_decay_level",
+          "kind": "int",
+          "label": "Op 4 decay 1 level",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 6,
+          "key": "op4_sustain",
+          "kind": "int",
+          "label": "Op 4 decay 2 rate",
+          "max": 31,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 8,
+          "key": "op4_release",
+          "kind": "int",
+          "label": "Op 4 release rate",
+          "max": 15,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op4_shift",
+          "kind": "enum",
+          "label": "Op 4 envelope shift",
+          "options": [
+            "Off (96 dB)",
+            "48 dB",
+            "24 dB",
+            "12 dB"
+          ]
+        },
+        {
+          "default": false,
+          "key": "op4_tremolo",
+          "kind": "bool",
+          "label": "Op 4 feels the LFO"
+        },
+        {
+          "default": false,
+          "key": "converter",
+          "kind": "bool",
+          "label": "Coarse like the chip and its converter"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "pan",
+          "kind": "float",
+          "label": "Pan",
+          "max": 1,
+          "min": -1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "key_low",
+          "kind": "int",
+          "label": "Lowest key",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 127,
+          "key": "key_high",
+          "kind": "int",
+          "label": "Highest key",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "turns",
+          "kind": "int",
+          "label": "Takes turns with",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "turn",
+          "kind": "int",
+          "label": "Its turn",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "FM, four operators",
+      "type": "fm4"
     }
   ],
   "patch": {

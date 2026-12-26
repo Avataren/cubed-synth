@@ -102,6 +102,7 @@ mod tb303;
 mod tr808;
 
 // tx81z
+mod fm4;
 
 use std::any::Any;
 
@@ -163,6 +164,7 @@ pub const VOICE_MODULES: &[Module] = &[
     // tr808
     Module::voice::<tr808::Tr808>(),
     // tx81z
+    Module::voice::<fm4::Fm4>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

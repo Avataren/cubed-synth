@@ -224,3 +224,40 @@ fn an_oscillators_two_sides_reach_the_output() {
     assert!(rms(&side) > 0.2 * rms(&l), "{} of {}", rms(&side), rms(&l));
     assert!((rms(&l) / rms(&r) - 1.0).abs() < 0.3);
 }
+
+/// A host that says which key was struck: a level that is scaled by the keyboard goes by it,
+/// whatever the pitch does. One that does not say it has it by the pitch.
+#[test]
+fn a_node_hears_which_key_was_struck() {
+    let mut doc = PatchDoc::new("keys");
+    let (osc, mixer) = (node(&doc, "oscillator"), node(&doc, "mixer"));
+    doc.remove_node(&osc).unwrap();
+    let fm = doc.add_node("fm4").unwrap();
+    doc.set_param(&fm, "op1_key_level", &json!(99)).unwrap();
+    wire(
+        &mut doc,
+        (&fm, PortId::AudioOutput0),
+        (&mixer, PortId::AudioInput0),
+        1.0,
+    );
+    let play = |key: Option<f32>, hz: f32| {
+        let mut engine: AudioEngine = engine_with(doc.value());
+        let mut frame = AutomationFrame::with_dimensions(engine.num_voices(), 4, BLOCK);
+        frame.set_voice_values(0, 1.0, hz, 1.0, 1.0);
+        if let Some(key) = key {
+            frame.strike(0, key);
+        }
+        engine.fill_macro_values(&mut frame);
+        let mut all = Vec::new();
+        for _ in 0..100 {
+            let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+            engine.process_with_frame_instrument(&frame, &mut l, &mut r);
+            all.extend(l);
+        }
+        rms(&all[50 * BLOCK..])
+    };
+    let (low, high) = (play(Some(48.0), 880.0), play(Some(93.0), 880.0));
+    assert!(low > 3.0 * high, "{low} {high}");
+    let unsaid = play(None, 880.0);
+    assert!((unsaid / play(Some(81.0), 880.0) - 1.0).abs() < 1e-3);
+}
