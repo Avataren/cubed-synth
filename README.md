@@ -1443,9 +1443,9 @@ them), so the maker's own programs play when you have their file; none of them a
 the service manual and the chips' data sheets, and four figures that these leave open were measured in recordings of a revision 3
 (`polymod`'s `circuit.rs` says which). Not from any source are the laws of the wheel, the spread between the voices at a given `vintage`, and the detuning of unison.
 
-A program in unison is mono, legato and glides if its knob says so. The modulation wheel does what the panel routes it to and nothing else; the sound's own
-brightness and resonance follow controllers 74 and 71. A voice costs 40 to 50 million instructions a second at 48 kHz, five on a key 190 million.
-
+A program in unison is mono, legato and glides if its knob says so. The modulation wheel does what the panel routes it to and nothing else, as far as the
+instrument's does (a vibrato of an octave and a half at its end) or, in our own sounds, as far as their `reach` says. Brightness and resonance follow
+controllers 74 and 71. A voice costs 40 to 50 million instructions a second at 48 kHz, five on a key 190 million.
 
 <!-- tb303 -->
 

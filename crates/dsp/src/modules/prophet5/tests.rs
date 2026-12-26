@@ -380,6 +380,31 @@ fn a_note_does_not_depend_on_the_blocks() {
 }
 
 #[test]
+fn the_wheel_bends_as_far_as_its_reach() {
+    // A square of the LFO's: the note is at the top of its vibrato for the first half second.
+    let bent = |reach: f32| {
+        let mut player = Player::new();
+        player.with(&OPEN).with(&[
+            ("lfo_rate", 5.0),
+            ("lfo_square", 1.0),
+            ("lfo_triangle", 0.0),
+            ("wheel_a", 1.0),
+            ("hand", 1.0),
+            ("reach", reach),
+        ]);
+        let heard = player.on(440.0).play(0.4);
+        cents(loudest(&heard[2_400..], 430.0, 640.0).0, 440.0)
+    };
+    let (none, some, twice) = (bent(0.0), bent(0.05), bent(0.1));
+    assert!(none.abs() < 1.0, "{none} cents");
+    assert!((50.0..200.0).contains(&some), "{some} cents");
+    assert!(
+        (twice / some - 2.0).abs() < 0.05,
+        "{some} and {twice} cents"
+    );
+}
+
+#[test]
 fn voices_differ_as_much_as_they_are_told() {
     // Two voices of an instrument: how far apart they are in pitch.
     let pitch = |seed: u64, spread: f32| {

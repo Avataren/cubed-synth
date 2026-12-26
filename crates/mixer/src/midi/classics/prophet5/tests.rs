@@ -192,3 +192,10 @@ fn a_width_of_63_is_a_square() {
     let width = setting(&json!({"a_pulse": 1, "a_width": 63}), "a_width");
     assert!((width.as_f64().unwrap() - 5.0).abs() < 0.05, "{width}");
 }
+
+#[test]
+fn the_wheel_goes_as_far_as_the_instruments_unless_a_voice_says_less() {
+    assert_eq!(setting(&json!({}), "reach"), 1.0);
+    let less = setting(&json!({"reach": 8}), "reach");
+    assert!((less.as_f64().unwrap() - 0.063).abs() < 1e-3, "{less}");
+}

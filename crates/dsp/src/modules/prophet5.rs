@@ -79,7 +79,8 @@ const UNISON: usize = 51;
 const DETUNE: usize = 52;
 const INTERVALS: usize = 53;
 const GAIN: usize = 57;
-const PARAMS: usize = 58;
+const REACH: usize = 58;
+const PARAMS: usize = 59;
 
 /// A knob goes a little past 10: the stored settings have 127 steps, 12 to a mark.
 const KNOB: f64 = 10.6;
@@ -168,7 +169,7 @@ impl Polymod {
         let set = &self.set;
         // The square of the knob, and of the wheel the cube. In a straight line a wheel "up
         // slightly, 1/8 to 1/4", which is a vibrato on the maker's sheets, would be a third.
-        let wheel = (set[WHEEL] * 0.1).powi(2) + self.hand.at(at).powi(3);
+        let wheel = (set[WHEEL] * 0.1).powi(2) + self.hand.at(at).powi(3) * set[REACH];
         let ahead = (lfo_hz(set[LFO_RATE]) * SEGMENT as f32 / self.rate) as f64;
         let waves = self.lfo.at(
             ahead,
@@ -344,6 +345,8 @@ impl VoiceModule for Polymod {
             interval("interval_4", "Fourth voice of a key"),
             interval("interval_5", "Fifth voice of a key"),
             ParamSpec::float("gain", "Gain", 0.0, 1.0, 0.5).modulated_by(PortId::GainMod),
+            // Not of the instrument, whose wheel at its end is a vibrato of an octave and a half.
+            ParamSpec::float("reach", "Hand on the wheel reaches", 0.0, 1.0, 1.0),
         ],
     );
 

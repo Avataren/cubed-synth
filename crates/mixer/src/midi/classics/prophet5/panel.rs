@@ -72,7 +72,13 @@ pub struct Panel {
     steps: [u8; SETTINGS],
     /// The semitones of a chord on one key, [`UNUSED`] where there is none.
     chord: [u8; STACK],
+    /// How far the wheel at the player's hand goes, 127 as far as the instrument's. It is a knob
+    /// of ours: most of a song's vibratos are meant to be narrower than that.
+    reach: u8,
 }
+
+/// All of the wheel.
+const FULL: u8 = 127;
 
 impl Panel {
     /// Nothing on, and nothing heard.
@@ -80,6 +86,7 @@ impl Panel {
         Panel {
             steps: NAMES.map(|(_, _, rest)| rest),
             chord: [UNUSED; STACK],
+            reach: FULL,
         }
     }
 
@@ -95,6 +102,10 @@ impl Panel {
 
     /// Sets one by its name.
     pub fn set(&mut self, name: &str, step: u8) -> Result<(), String> {
+        if name == "reach" {
+            self.reach = step.min(FULL);
+            return Ok(());
+        }
         let found = NAMES.iter().position(|(n, _, _)| *n == name);
         let i = found.ok_or_else(|| format!("there is no setting '{name}'"))?;
         let most = NAMES[i].1;
@@ -143,6 +154,9 @@ impl Panel {
         let chord: Vec<u8> = self.notes().collect();
         if !chord.is_empty() {
             voice.insert("chord".into(), json!(chord));
+        }
+        if self.reach != FULL {
+            voice.insert("reach".into(), json!(self.reach));
         }
         Value::Object(voice)
     }
@@ -265,6 +279,7 @@ impl Panel {
         // guess.
         let spread = 0.1 + 0.9 * of!(self, "vintage") as f64 / 127.0;
         set.push(("spread", json!(short(spread))));
+        set.push(("reach", json!(short(self.reach as f64 / FULL as f64))));
         self.stack(&mut set);
         set
     }

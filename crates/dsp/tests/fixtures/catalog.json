@@ -19147,6 +19147,16 @@
           "max": 1,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "reach",
+          "kind": "float",
+          "label": "Hand on the wheel reaches",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
