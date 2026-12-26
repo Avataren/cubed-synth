@@ -45,7 +45,6 @@ mod engine;
 mod ensemble;
 mod equalizer;
 mod flute;
-mod fm4;
 mod fm6;
 mod formant;
 mod fretted;
@@ -83,6 +82,21 @@ mod tines;
 mod va_oscillator;
 mod wood;
 mod zdf_filter;
+
+// The nodes of the classic synths, each under its synth.
+
+// cz101
+
+// juno106
+
+// prophet5
+
+// tb303
+
+// tr808
+
+// tx81z
+mod fm4;
 
 use std::any::Any;
 
@@ -132,6 +146,13 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<ensemble::Ensemble>(),
     Module::voice::<bowed::Bowed>(),
     Module::voice::<flute::Flute>(),
+    // The nodes of the classic synths, each under its synth.
+    // cz101
+    // juno106
+    // prophet5
+    // tb303
+    // tr808
+    // tx81z
     Module::voice::<fm4::Fm4>(),
 ];
 

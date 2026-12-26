@@ -1,0 +1,6 @@
+{
+"sounds": [
+  {"id": "stand-in", "name": "Stand-in", "category": "Stand-ins", "note": 60, "patch": "plain"}
+],
+"kits": []
+}
