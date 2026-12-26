@@ -17,13 +17,14 @@
 //! - **Beside the edge**: the even partials, most of them in the low notes.
 //! - **Tone holes**: from what pitch on the pipe lets the sound out rather than back.
 //!   **Ringing**: how well it keeps a wave. **Lows**: how much of the lowest gets out.
-//! - **Lowest key** of the instrument: high notes are purer than low ones, by how high they are
+//! - **Lowest key** of the instrument. **High notes purer**: than low ones, by how high they are
 //!   on it.
 //! - **Brightness**: of what reaches the ear.
 //! - **Air**: the hiss in the tone; **Hiss**: up to what pitch. **Chiff**: the rush of air before
 //!   the tone, and how long it lasts.
-//! - **Attack**, **Tongue** (a push that starts the pipe at once), **Accent**: how much more is
-//!   blown at first, and until when. **Scoop**: from how far below the note comes.
+//! - **Attack**, **Tongue** (how much of the breath is there at once), **Accent**: how much more is
+//!   blown at first, and until when. **Scoop**: from how far below the note comes, or
+//!   from above.
 //! - **Unsteady**: a breath that sways. **Vibrato** comes from the belly: loudness, colour and
 //!   pitch go together. **Flutter**: the tongue rolls an r. **Release**.
 
@@ -69,6 +70,7 @@ const RELEASE: usize = 26;
 const TUNE: usize = 27;
 const GAIN: usize = 28;
 const KEY_LEVEL: usize = 29;
+const PURER: usize = 30;
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LOUDNESS: f32 = -10.5;
@@ -107,6 +109,8 @@ pub struct Flute {
     /// The gain that makes every setting as loud as the breath asks, and its way there.
     level: f32,
     step: f32,
+    /// How far a new note has come up, 0 to 1.
+    rise: f32,
     work: Vec<f32>,
 }
 
@@ -175,7 +179,7 @@ impl VoiceModule for Flute {
             ParamSpec::float("settle", "Accent time", 0.01, 2.0, 0.08)
                 .unit("s")
                 .log(),
-            ParamSpec::float("scoop", "Scoop", 0.0, 300.0, 0.0).unit("cents"),
+            ParamSpec::float("scoop", "Scoop", -300.0, 300.0, 0.0).unit("cents"),
             ParamSpec::float("waver", "Unsteady", 0.0, 1.0, 0.3),
             ParamSpec::float("vibrato", "Vibrato", 0.0, 1.0, 0.0).modulated_by(PortId::ModIndex),
             ParamSpec::float("vibrato_rate", "Vibrato rate", 1.0, 12.0, 5.2)
@@ -189,6 +193,7 @@ impl VoiceModule for Flute {
             ParamSpec::int("tune", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
             ParamSpec::float("key_level", "Level by key", -6.0, 6.0, 0.0).unit("dB/oct"),
+            ParamSpec::float("purer", "High notes purer", 0.0, 1.0, 0.6),
         ],
     );
 
@@ -202,6 +207,7 @@ impl VoiceModule for Flute {
                 ring: default(RING),
                 lows: default(LOWS),
                 lowest: hz_of(default(LOWEST)),
+                purer: default(PURER),
                 hiss: default(HISS),
             },
             manner: Manner {
@@ -239,6 +245,7 @@ impl VoiceModule for Flute {
             player: Player::new(ctx.seed ^ 0x3f17),
             level: 0.0,
             step: 0.0,
+            rise: 0.0,
             work: vec![0.0; pipe.tick],
             pipe,
         }
@@ -276,6 +283,7 @@ impl VoiceModule for Flute {
             TUNE => self.pitch.tune(value),
             GAIN => self.gain.set(value),
             KEY_LEVEL => self.key_level = value,
+            PURER => b.purer = value,
             _ => {}
         }
     }
@@ -380,19 +388,23 @@ impl Flute {
             holes: self.holes.at(frame),
             brightness: self.brightness.at(frame),
             tongue: now.tongue,
+            stops: now.stops,
         };
         self.pipe.look(&self.build, &blow, fresh);
         self.pipe.play(&mut self.work);
         let loud = now.force * now.force.sqrt().sqrt();
         let by_key = self.key_level * (now.hz.max(8.0) * (1.0 / MIDDLE_HZ)).log2();
-        let mut to = loud * kit::db_gain((LOUDNESS + by_key - self.pipe.gives).min(60.0));
+        if fresh {
+            (self.level, self.rise) = (0.0, 0.0);
+        }
+        // A note comes up within its first cycle rather than from one frame to the next.
+        self.rise += (1.0 - self.rise) * part(dt, 0.0008 + 0.4 / now.hz.max(20.0));
+        let gives = (LOUDNESS + by_key - self.pipe.gives).min(60.0);
+        let mut to = loud * self.rise * kit::db_gain(gives);
         if self.player.done() {
             // The air in the pipe swings on without the breath: in a long one for longer than
             // anybody waits.
             to = self.level * (1.0 - part(dt, 0.05));
-        }
-        if fresh {
-            self.level = to;
         }
         self.step = (to - self.level) / self.tick as f32;
         let mut peak = 0.0f32;

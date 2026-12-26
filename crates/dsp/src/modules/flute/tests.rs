@@ -168,6 +168,53 @@ fn it_ends_with_the_breath() {
     }
 }
 
+/// The tongue stops a note, whatever still swings in the pipe: two notes with a gap between them
+/// are two notes.
+#[test]
+fn a_short_release_is_heard_as_one() {
+    for (set, key) in [(OPEN, 60.0), (OPEN, 84.0), (RINGING, 84.0), (STOPPED, 72.0)] {
+        let mut rig = rig(RATE, set, key);
+        rig.set("release", 0.04);
+        rig.blow(0.8, 0.4);
+        let x = rig.hold(0.1);
+        let tail = rig.rest(0.05);
+        let after = |ms: f32| {
+            let from = (ms * 0.001 * RATE) as usize;
+            over(
+                energy(&tail[from..from + 480]),
+                energy(&x) * 480.0 / x.len() as f32,
+            )
+        };
+        assert!(after(15.0) < -20.0, "{key}: {} dB", after(15.0));
+        assert!(after(0.0) > -12.0, "{key}: {} dB", after(0.0));
+    }
+}
+
+/// What a tongue lets go of is the note itself: no blow on the pipe goes before it, and it does
+/// not sag after it.
+#[test]
+fn a_tongued_note_begins_as_what_it_will_be() {
+    for (set, key) in [(OPEN, 60.0), (OPEN, 84.0), (STOPPED, 72.0)] {
+        let mut rig = rig(RATE, set, key);
+        rig.set("tongue", 0.8);
+        rig.set("chiff", 0.0);
+        rig.set("accent", 0.0);
+        let x = rig.blow(0.9, 0.4);
+        let steady = peak(&x[(0.3 * RATE) as usize..]);
+        let cycle = (RATE / hz(key)) as usize;
+        assert!(peak(&x[..cycle / 12]) < 0.15 * steady, "{key}");
+        let mut before = 0.0;
+        for x in x[..12 * cycle].chunks_exact(2 * cycle) {
+            let now = peak(x);
+            assert!(now > 0.85 * before && now < 1.15 * steady, "{key}");
+            before = now;
+            let push = x.iter().sum::<f32>() / x.len() as f32;
+            assert!(push.abs() < 0.12 * now, "{key}: {push} of {now}");
+        }
+        assert!(before > 0.6 * steady, "{key}");
+    }
+}
+
 /// A key that is pressed while the last still sounds in the same voice: the wave goes on in a
 /// pipe of another length.
 #[test]

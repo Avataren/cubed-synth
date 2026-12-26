@@ -64,9 +64,20 @@ pub struct Manner {
     pub voice: f32,
     pub spread: f32,
     pub width: f32,
-    /// How much harder a note is blown at first, and how long until that is gone.
+    /// How much harder and brighter a note is blown at first, and how long until that is gone.
     pub accent: f32,
     pub settle: f32,
+}
+
+impl Manner {
+    /// What is left of the accent `age` seconds into the note.
+    pub fn push(&self, age: f32) -> f32 {
+        if self.accent > 0.0 {
+            self.accent * exp2(-PER_E * age / self.settle.max(1e-3))
+        } else {
+            0.0
+        }
+    }
 }
 
 /// What moves while a note sounds.
@@ -250,6 +261,11 @@ impl Players {
         self.gate = false;
     }
 
+    /// How long this note has been held, in seconds.
+    pub fn age(&self) -> f32 {
+        self.age
+    }
+
     pub fn stop(&mut self) {
         self.sounding = false;
         self.gate = false;
@@ -355,11 +371,7 @@ impl Players {
 
                 let burst = if goes { 0.9 * m.tongue * p.burst } else { 0.0 };
                 let sway = 1.0 + 0.035 * p.sway.max(-3.0).min(3.0);
-                let push = if m.accent > 0.0 && goes {
-                    1.0 + m.accent * exp2(-PER_E * here / m.settle.max(1e-3))
-                } else {
-                    1.0
-                };
+                let push = if goes { 1.0 + m.push(here) } else { 1.0 };
                 let force = now.pressure * p.breath * (1.0 + burst) * sway * self.rolled * push;
                 let force = (force * (1.0 + 0.0012 * shake)).max(0.0).min(1.5);
                 // Louder is more pressure and a wider slit, and lips that hardly touch when

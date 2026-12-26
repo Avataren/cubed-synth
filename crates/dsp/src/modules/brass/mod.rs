@@ -32,8 +32,8 @@
 //!   semitones from the note.
 //! - **Mute** and how far it is **Closed**: see [`bell`]. "Mouth" is the player's own, which a
 //!   didgeridoo lets out.
-//! - **Accent**: how much harder a note is blown at first, and how long it takes to settle:
-//!   the push with which a section comes in together, brighter than what follows.
+//! - **Accent**: how much harder a note is blown at first, bell up, and how long it takes to
+//!   settle: the push with which a section comes in together, brighter than what follows.
 //! - **Level by key**: how much louder each octave is than the one below. One tube grows
 //!   louder as it goes up; a section, whose low notes have larger instruments, does not.
 //! - **Players** on this note, one to four, and their **Spread**: how unlike they are in pitch,
@@ -108,6 +108,8 @@ const SECONDS: [Seconds; 3] = [
 
 /// Half the speed of sound: a tube this many metres long has its lowest note at 1 Hz.
 const HALF_SOUND: f32 = 171.5;
+/// How far the bell comes up with an accent.
+const EDGE: f32 = 1.0;
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LEVEL: f32 = 2.4;
 
@@ -341,12 +343,14 @@ impl VoiceModule for Brass {
             if self.done >= self.players.tick {
                 self.done = 0;
                 let soft = 1.0 - self.vel_pressure * (1.0 - self.struck);
+                let edge = EDGE * self.manner.push(self.players.age());
+                let brightness = brightness[at] + edge;
                 self.players.look(
                     &self.manner,
                     &Moment {
                         hz: hz[at],
                         pressure: pressure[at] * soft,
-                        brightness: brightness[at],
+                        brightness,
                         breath: breath[at],
                         vibrato: vibrato[at],
                         flutter: flutter[at],
@@ -357,7 +361,7 @@ impl VoiceModule for Brass {
                     mute: self.mute,
                     closed: closed[at],
                     bell: self.manner.bell,
-                    brightness: brightness[at],
+                    brightness,
                     width: self.manner.width,
                     hz: hz[at],
                 });

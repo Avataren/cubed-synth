@@ -8,6 +8,10 @@ use super::super::reed::player::part;
 /// Doublings per neper.
 const PER_E: f32 = std::f32::consts::LOG2_E;
 
+/// The time constant with which a note ends, by its release: after a third of that it is 20 dB
+/// down.
+const STOP: f32 = 0.14;
+
 /// How somebody plays: the settings no input moves.
 #[derive(Clone, Copy)]
 pub struct Manner {
@@ -45,8 +49,10 @@ pub struct Moment {
     pub force: f32,
     pub breath: f32,
     pub air: f32,
-    /// How hard the tongue lets go.
+    /// How much of the breath the tongue lets go of at once, as a note begins.
     pub tongue: f32,
+    /// How fast the pipe is stopped (a time constant in seconds), or 0 while the note is held.
+    pub stops: f32,
 }
 
 pub struct Player {
@@ -55,6 +61,8 @@ pub struct Player {
     velocity: f32,
     env: f32,
     age: f32,
+    /// The note comes out of silence, and has not been looked at.
+    fresh: bool,
     /// Seconds for which the tongue still stops the note before.
     hush: f32,
     wander: [f32; 2],
@@ -73,6 +81,7 @@ impl Player {
             velocity: 1.0,
             env: 0.0,
             age: 0.0,
+            fresh: false,
             hush: 0.0,
             wander: [0.0; 2],
             drift: [0.0; 2],
@@ -89,9 +98,7 @@ impl Player {
         self.age = 0.0;
         self.hush = if sounding { 0.008 } else { 0.0 };
         self.much = 1.0 + 0.3 * self.rng.bipolar();
-        if !sounding {
-            self.env = 0.0;
-        }
+        self.fresh = !sounding;
         // The vibrato of every note starts from the middle, upwards.
         self.shake = 0.05 * self.rng.bipolar();
     }
@@ -116,11 +123,17 @@ impl Player {
         self.hush -= dt;
         // Nobody blows two notes alike: harder is sooner there.
         let quick = 1.3 - 0.6 * self.velocity;
+        // The breath behind the tongue is there already when it lets go.
+        let tongue = m.tongue * (0.35 + 0.55 * self.velocity);
+        if std::mem::take(&mut self.fresh) {
+            self.env = tongue;
+        }
+        let ends = STOP * m.release;
         let (to, time) = match (self.gate, self.hush > 0.0) {
             (true, true) => (1.0 - m.tongue, 0.003),
             (true, false) => (1.0, 0.4 * m.attack * quick),
             // (A little below nothing, so that it does come to an end.)
-            (false, _) => (-0.01, 0.22 * m.release),
+            (false, _) => (-0.01, ends),
         };
         self.env = (self.env + (to - self.env) * part(dt, time)).max(0.0);
         let gone = |seconds: f32| exp2(-PER_E * self.age / seconds.max(1e-4));
@@ -153,7 +166,8 @@ impl Player {
             * (1.0 + sway)
             * (1.0 + 0.3 * shake)
             * (1.0 - 0.9 * a.flutter * shut);
-        let chiff = begins * m.chiff * m.chiff * self.much * gone(m.chiff_time);
+        let rush = 10.0 * m.chiff * m.chiff * m.chiff;
+        let chiff = begins * rush * self.much * gone(m.chiff_time);
         let late = m.scoop * gone(0.02 + 0.6 * m.attack);
         // (More breath is a little sharp by itself; the lips go with it and do the rest.)
         let cents = 4.0 * m.waver * (wander + 0.7 * drift) + 24.0 * shake - late;
@@ -162,8 +176,9 @@ impl Player {
             force,
             breath: breath.max(0.0),
             // (By the tone it is heard with: a soft one has more air in it.)
-            air: a.air * a.air * (1.3 - 0.6 * force) + 4.0 * chiff,
-            tongue: m.tongue * (0.3 + 0.7 * self.velocity),
+            air: a.air * a.air * (1.3 - 0.6 * force) + chiff,
+            tongue,
+            stops: if self.gate { 0.0 } else { ends },
         }
     }
 }

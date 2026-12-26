@@ -39,8 +39,9 @@ pub struct Build {
     pub ring: f32,
     /// How much of what is below the holes gets out.
     pub lows: f32,
-    /// The lowest note, in Hz.
+    /// The lowest note, in Hz, and how much purer its high notes are.
     pub lowest: f32,
+    pub purer: f32,
     /// Between which pitches the jet hisses, the upper one.
     pub hiss: f32,
 }
@@ -60,8 +61,10 @@ pub struct Blow {
     pub air: f32,
     pub holes: f32,
     pub brightness: f32,
-    /// How hard the tongue lets go of a new note, 0 to 1.
+    /// How much of the breath a new note begins with, 0 to 1.
     pub tongue: f32,
+    /// How fast the pipe is stopped (a time constant in seconds), or 0 while the note is held.
+    pub stops: f32,
 }
 
 /// What is known of a setting before it sounds, for [`estimate`]: 1, then the pitch in octaves
@@ -117,10 +120,21 @@ const LONGER: [Term; 16] = [
 const LOOKS: f32 = 750.0;
 /// How well the mouth turns a wave back.
 const MOUTH: f32 = 0.98;
+/// The fundamental of a square wave.
+const SQUARE: f32 = 4.0 / PI;
 /// Above which pitch, by the note's, the jet is too slow to bend: one of two poles.
 const STIFF: f32 = 1.8;
-/// How large a push the tongue gives at most, by the drive of the jet.
-const PUSH: f32 = 3.0;
+
+/// A wave that is put into the pipe: how large it is, how much of it comes back, how far it
+/// turns in a frame, and what the far end and a pole of the jet leave of it and by how many
+/// frames they are late.
+struct Wave {
+    size: f32,
+    back: f32,
+    turn: [f32; 2],
+    far: [f32; 2],
+    jet: [f32; 2],
+}
 
 pub struct Pipe {
     rate: f32,
@@ -318,8 +332,9 @@ impl Pipe {
         // The bend's phase at the edge, for the breath that is meant.
         let phase = FRAC_PI_2 * (0.55 + 0.9 * gap) * exp2(0.35 * (0.6 - slow));
         // How far the jet is driven beyond what just makes the pipe sound.
-        let driven = 1.12 + 6.0 * now.focus * now.focus * (0.12 + 0.88 * force) / (1.0 + 0.35 * up);
-        let aim = 1.5 * now.aim * exp2(-0.6 * up);
+        let up = up * build.purer;
+        let driven = 1.12 + 6.0 * now.focus * now.focus * (0.12 + 0.88 * force) / (1.0 + 0.6 * up);
+        let aim = 1.5 * now.aim * exp2(-up);
 
         // The far end, and what comes back from it at the pitch.
         let stopped = build.end != OPEN;
@@ -365,10 +380,6 @@ impl Pipe {
             self.stretch(ratio, 1.2 * rate / hz);
             (self.since, self.good) = (0.0, 0);
         }
-        if fresh {
-            self.flow = tanh(-aim);
-            self.puff(way, 1.0 / turn, now.tongue);
-        }
         self.way.aim(way, each, jump);
         // (What is lost by reading between two frames is 3 % of a high wave for one key and
         // nothing for the next: as much as a weak jet has to spare.)
@@ -386,8 +397,14 @@ impl Pipe {
         self.aim.aim(aim, each, jump);
         // What drives the pipe by the pitch, so that every note is as strong.
         self.drive.aim(breath / w, each, jump);
+        // (Whoever stops a note shuts the mouth as well: what is in the pipe goes with the breath.)
+        let kept = if now.stops > 0.0 {
+            keep * exp2(-LOG2_E * way / (rate * now.stops))
+        } else {
+            keep
+        };
         self.keep
-            .aim(if stopped { keep } else { -keep }, each, jump);
+            .aim(if stopped { kept } else { -kept }, each, jump);
         self.air.aim(now.air * breath * 3.0, each, false);
 
         // The way to the ear.
@@ -399,6 +416,20 @@ impl Pipe {
         self.known[7] = log2(tone / hz);
         self.tone_c.aim(pole(tone, rate), each, jump);
         self.gives = estimate(&LOUD, &self.known);
+        if fresh {
+            if now.tongue > 0.0 {
+                // As large as the jet will make it, by how much of the breath is there.
+                let beyond = (1.0 - 1.0 / (driven * driven)).max(0.0).sqrt();
+                self.fill(Wave {
+                    size: now.tongue * SQUARE * beyond / (1.0 - MOUTH * back),
+                    back,
+                    turn: [cos, sin],
+                    far: [size, late / w],
+                    jet: [soft, sluggish / w],
+                });
+            }
+            self.flow = tanh(bends * self.jet[1] - aim);
+        }
 
         let radius = 1.0 - w * (1.0 / 6.0);
         self.round = [radius * cos, radius * sin];
@@ -412,16 +443,32 @@ impl Pipe {
         };
     }
 
-    /// The tongue lets go of the air behind it, and that sends a push through the pipe: half a
-    /// cycle long, and back at the mouth just now.
-    fn puff(&mut self, way: f32, cycle: f32, hard: f32) {
-        let long = 0.45 * cycle;
-        let n = way as usize + 2;
-        for i in (0..=n).rev() {
-            let at = ((way - i as f32) / long).max(0.0);
-            let push = if at < 1.0 { sin_cycle(0.5 * at) } else { 0.0 };
-            self.bore.write(PUSH * hard * push);
+    /// The tongue lets go of a breath that is there already, and the note stands at once: the
+    /// wave as it will be is put into the pipe and in front of the lips, from where it crosses
+    /// zero.
+    fn fill(&mut self, wave: Wave) {
+        let (way, carry) = (
+            self.way.value + wave.far[1],
+            self.carry.value + 2.0 * wave.jet[1],
+        );
+        let n = (way.max(carry) as usize + 4).min(self.scratch.len());
+        let [cos, sin] = wave.turn;
+        let mut at = [wave.size, 0.0];
+        for y in &mut self.scratch[..n] {
+            *y = -at[1];
+            at = [cos * at[0] - sin * at[1], sin * at[0] + cos * at[1]];
         }
+        let swings = 1.0 + wave.back;
+        for y in self.scratch[..n].iter().rev() {
+            self.bore.write(*y);
+            self.mouth.write(swings * y);
+        }
+        self.far = wave.far[0] * self.bore.linear(way);
+        let [soft, late] = wave.jet;
+        self.jet = [
+            soft * self.mouth.linear(self.carry.value + late),
+            soft * soft * self.mouth.linear(carry),
+        ];
     }
 
     /// The pipe is `ratio` times as long as it was, and the wave in it goes on.
