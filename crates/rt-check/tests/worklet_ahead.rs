@@ -172,10 +172,13 @@ fn a_queue_of_chunks_is_a_voice() {
     block(id);
     assert_eq!(block(id).0, numbered(1280 + 256));
 
-    // Moved: a fade of 20 ms, the old chunks are not wanted any more, and the new ones start as they are.
+    // Moved: a fade of 20 ms, the old chunks are not wanted any more, and the new ones start as they are
+    // (the worker fades in what rings in them). The worker is told to play too: it may have come to the
+    // song's end already.
     let to = SongControl::Seek { order: 3, row: 0 };
+    let play = SourceEvent::Song(SongControl::Play);
     control(to);
-    assert_eq!(told(id), (vec![SourceEvent::Song(to)], false));
+    assert_eq!(told(id), (vec![SourceEvent::Song(to), play], false));
     assert_eq!(ahead::cw_ahead_epoch(id), 1);
     assert_eq!(ahead::cw_ahead_queued(id), 0);
     assert!(!worker.chunk(0, PLAYING), "late");
@@ -190,7 +193,7 @@ fn a_queue_of_chunks_is_a_voice() {
 
     // Moved again, to where the worker is slow: it waits for half of the queue.
     control(to);
-    assert_eq!(told(id).0, [SourceEvent::Song(to)]);
+    assert_eq!(told(id).0, [SourceEvent::Song(to), play]);
     for _ in 0..8 {
         block(id);
     }
@@ -274,4 +277,83 @@ fn a_queue_of_chunks_is_a_voice() {
     ahead::cw_ahead_finish(two);
     block(two);
     assert_eq!(w::cw_voices(), 0);
+
+    // The worker goes while a song plays: a fade of 40 ms, and its voice ends, whatever still comes.
+    let mut worker = open_and_play();
+    let id = worker.id;
+    assert_eq!(block(id).0, numbered(0));
+    ahead::cw_ahead_finish(id);
+    assert!(!worker.chunk(0, PLAYING), "late");
+    let left = block(id).0;
+    assert!((left[0] - value(128)).abs() < 1e-3 && left[127] > 0.1);
+    control(to); // Nothing can be moved any more.
+    for _ in 0..14 {
+        assert_eq!(w::cw_voices(), 1);
+        block(id);
+    }
+    assert_eq!(w::cw_voices(), 0);
+    assert_eq!(ahead::cw_ahead_misses(id), 0);
+
+    // While it is stopped: it ends without a sound.
+    let worker = open_and_play();
+    let id = worker.id;
+    block(id);
+    control(SongControl::Stop);
+    for _ in 0..16 {
+        block(id);
+    }
+    ahead::cw_ahead_finish(id);
+    assert!(silent(&block(id).0));
+    assert_eq!(w::cw_voices(), 0);
+
+    // When its end is here already it is played to there; moved, it fades out.
+    let mut worker = open_and_play();
+    let id = worker.id;
+    for _ in 0..4 {
+        block(id);
+    }
+    assert!(worker.chunk(0, ENDED));
+    ahead::cw_ahead_finish(id);
+    assert_eq!(block(id).0, numbered(512));
+    control(to);
+    for _ in 0..8 {
+        assert!(!silent(&block(id).0));
+    }
+    for _ in 0..8 {
+        block(id);
+    }
+    assert_eq!(w::cw_voices(), 0);
+
+    // Stopped again while it still comes back from a stop: the fade starts from where that one was.
+    let worker = open_and_play();
+    let id = worker.id;
+    for _ in 0..8 {
+        block(id);
+    }
+    control(SongControl::Stop);
+    for _ in 0..16 {
+        block(id);
+    }
+    control(SongControl::Play);
+    let before = block(id).0[127];
+    control(SongControl::Stop);
+    let after = block(id).0[0];
+    assert!((before - after).abs() < 0.02 * before, "{before} {after}");
+    ahead::cw_ahead_finish(id);
+}
+
+/// A song whose queue is full, and a voice that plays it.
+fn open_and_play() -> Worker {
+    let id = ahead::cw_prepare_ahead(2, CHUNK as u32, CHUNKS as u32, 3);
+    assert_eq!(ahead::cw_ahead_started(id), 0);
+    let mut worker = Worker { id, next: 0 };
+    send(Command::PlaySource(PlaySource::new(
+        VOICE,
+        SourceId(2),
+        BusId(0),
+    )));
+    control(SongControl::Play);
+    told(id);
+    worker.fill(0);
+    worker
 }

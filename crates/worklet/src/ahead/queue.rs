@@ -8,12 +8,13 @@
 //! * **Stop** fades out in [`STOP_FADE`] and holds the queue where the song was heard; **Play** goes
 //!   on from there. The worker is told nothing: it waits because nothing is taken from the queue.
 //! * **A seek** fades out in [`SEEK_FADE`] and empties the queue. It gives the song's sound another
-//!   number (`epoch`), and chunks that still come with the old one are thrown away.
+//!   number (`epoch`), and chunks that still come with the old one are thrown away. The first of the
+//!   new ones begins with what still rings in the worker, faded in there.
 //! * **A queue that runs dry** is a miss: the last [`DRY_FADE`] is played backwards and fading, so
 //!   that the sound does not break off, and the song goes on when `prime` chunks are there again.
 //!
 //! A song starts, and goes on, with `prime` chunks if the last of them was made quickly. While they
-//! are [`SLOW`] it waits for more, up to half of what the queue holds.
+//! are [`SLOW`] it waits for more, up to half of what the queue holds or [`SLOW_START`].
 
 use std::sync::{Arc, Mutex};
 
@@ -39,6 +40,8 @@ const SEEK_FADE: f32 = 0.02;
 const DRY_FADE: f32 = 0.002;
 /// How a song comes back after a stop or a miss.
 const FADE_IN: f32 = 0.005;
+/// The most sound a song waits for while its worker is slow.
+const SLOW_START: f32 = 0.171;
 
 /// Room for the commands of a message to the worker.
 const OUT_BYTES: usize = 4096;
@@ -153,14 +156,17 @@ pub struct Queue {
     /// Where the sound of this `epoch` starts.
     start: u64,
     epoch: u32,
-    /// Frames that must be there before the song starts, or starts again.
+    /// Frames that must be there before the song starts, or starts again; and if they come slowly.
     prime: usize,
+    slow_prime: usize,
     /// It waits for them.
     waiting: bool,
     /// Stopped: nothing is taken from the queue.
     held: bool,
     /// Whether the song's transport ran at what is heard now.
     playing: bool,
+    /// No chunk will come any more.
+    closed: bool,
     /// Of the last chunk that came.
     ended: bool,
     idle: bool,
@@ -188,6 +194,7 @@ impl Queue {
     pub fn new(rate: f32, chunk: usize, slots: usize, prime: usize) -> Queue {
         let frames = |seconds: f32| ((seconds * rate) as usize).max(1);
         let (chunk, slots) = (chunk.max(1), slots.max(1));
+        let prime = prime.clamp(1, slots) * chunk;
         Queue {
             ring: Ring {
                 chunk,
@@ -199,10 +206,12 @@ impl Queue {
             },
             start: 0,
             epoch: 0,
-            prime: prime.clamp(1, slots) * chunk,
+            prime,
+            slow_prime: (slots * chunk / 2).min(frames(SLOW_START)).max(prime),
             waiting: true,
             held: false,
             playing: false,
+            closed: false,
             ended: false,
             idle: false,
             slow: false,
@@ -231,10 +240,11 @@ impl Queue {
     }
 
     /// Where the next chunk of `epoch` goes, its left frames and then its right ones. `None` if it is
-    /// late (the song was moved since it was made) or there is no room.
+    /// late (the song was moved or finished since it was made) or there is no room.
     pub fn room(&mut self, epoch: u32) -> Option<&mut [f32]> {
         let ring = &mut self.ring;
-        if epoch != self.epoch || ring.queued() + ring.chunk > ring.slots * ring.chunk {
+        let full = ring.queued() + ring.chunk > ring.slots * ring.chunk;
+        if self.closed || epoch != self.epoch || full {
             return None;
         }
         let at = ring.slot_of(ring.write) * ring.chunk * 2;
@@ -251,10 +261,21 @@ impl Queue {
         self.slow = flags & SLOW != 0;
     }
 
-    /// No chunk will come any more: the song could not be built, or its worker is gone.
+    /// No chunk will come any more: the song could not be built, or its worker is gone. Unless its end
+    /// is here already, it fades out as for a stop and its voice ends.
     pub fn finish(&mut self) {
-        self.ended = true;
+        self.closed = true;
+        if !self.ended {
+            self.cut();
+        }
+    }
+
+    fn cut(&mut self) {
+        self.leave(self.fades.stop);
+        self.ring.read = self.ring.write;
+        self.waiting = true;
         self.held = false;
+        self.ended = true;
     }
 
     /// What is to be sent to the worker; [`sent`](Self::sent) clears it.
@@ -289,6 +310,11 @@ impl Queue {
         self.started && !std::mem::take(&mut self.touched)
     }
 
+    /// Whether a voice plays this, or did.
+    pub fn is_started(&self) -> bool {
+        self.started
+    }
+
     /// Frames of this epoch that were heard.
     pub fn heard(&self) -> u64 {
         self.ring.read - self.start
@@ -321,12 +347,38 @@ impl Queue {
 
     /// Fades out over the next `frames` of the queue, without taking them.
     fn leave(&mut self, frames: usize) {
-        if !self.held && !self.waiting {
-            let ring = &self.ring;
-            self.tail.add(frames.min(ring.queued()), |i| {
-                ring.frame(ring.read + i as u64)
-            });
+        if self.held || self.waiting {
+            return;
         }
+        let ring = &self.ring;
+        if ring.queued() < self.fades.dry {
+            self.echo();
+            return;
+        }
+        // (It may be coming back from another stop.)
+        let gain = self.fade_gain();
+        self.tail.add(frames.min(ring.queued()), |i| {
+            let (l, r) = ring.frame(ring.read + i as u64);
+            (l * gain, r * gain)
+        });
+    }
+
+    /// Nothing follows what was just heard: its last [`DRY_FADE`] goes on, backwards and fading.
+    fn echo(&mut self) {
+        let ring = &self.ring;
+        let n = (self.fades.dry as u64).min(ring.read - self.start);
+        // (The slot just played holds its frames until another chunk comes.)
+        let n = (n as usize).min(ring.chunk);
+        let gain = self.fade_gain();
+        self.tail.add(n, |i| {
+            let (l, r) = ring.frame(ring.read - 1 - i as u64);
+            (l * gain, r * gain)
+        });
+    }
+
+    /// How far the song has come back.
+    fn fade_gain(&self) -> f32 {
+        1.0 - self.fade_in as f32 / self.fades.into as f32
     }
 
     /// The song goes on from another place: what is in the queue is not heard.
@@ -361,18 +413,14 @@ impl Queue {
         self.misses = self.misses.saturating_add(1);
         self.least = 0;
         self.waiting = true;
+        self.echo();
         self.fade_in = self.fades.into;
-        let ring = &self.ring;
-        let n = (self.fades.dry as u64).min(ring.read - self.start);
-        // (The slot just played holds its frames until another chunk comes.)
-        let n = (n as usize).min(ring.chunk);
-        self.tail.add(n, |i| ring.frame(ring.read - 1 - i as u64));
     }
 
     /// The frames that start the song.
     fn wanted(&self) -> usize {
         if self.slow {
-            self.prime.max(self.ring.slots * self.ring.chunk / 2)
+            self.slow_prime
         } else {
             self.prime
         }
@@ -401,12 +449,11 @@ impl Queue {
                 self.playing = flags & PLAYING != 0;
             }
         }
-        let total = self.fades.into as f32;
         for (l, r) in left[..at].iter_mut().zip(&mut right[..at]) {
             if self.fade_in == 0 {
                 break;
             }
-            let gain = 1.0 - self.fade_in as f32 / total;
+            let gain = self.fade_gain();
             *l *= gain;
             *r *= gain;
             self.fade_in -= 1;
@@ -463,6 +510,11 @@ impl Queue {
                     self.drain = false;
                 }
             }
+            SourceEvent::Song(SongControl::Seek { .. } | SongControl::SeekVoice { .. })
+                if self.closed =>
+            {
+                self.cut();
+            }
             SourceEvent::Song(SongControl::Seek { .. } | SongControl::SeekVoice { .. }) => {
                 self.empty();
                 if std::mem::take(&mut self.held) {
@@ -472,6 +524,10 @@ impl Queue {
                     self.drain = true;
                 }
                 self.tell(event);
+                if self.playing {
+                    // In the worker it may have come to its end, and stopped, already.
+                    self.tell(SourceEvent::Song(SongControl::Play));
+                }
             }
             // A note struck while nothing moves would be heard when the song goes on.
             SourceEvent::NoteOn { .. } | SourceEvent::Song(SongControl::PreviewOn { .. })

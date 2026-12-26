@@ -219,6 +219,48 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
   assert.ok(peak(side.sound(345, 400)) > 0.05, 'which sounds');
   assert.equal(side.sent('telemetry').at(-1).ahead[0].misses, 0, 'and none of that is a miss');
 }
+{ // What still rings when the new place begins comes in without a click, and does not soften the notes there. (A chunk is
+  // 24 ms late: the old sound has faded out.)
+  const [here, there] = await both(midi, {}, (side) => {
+    side.tell(...start, songPlay(5));
+    for (const bar of [6, 1, 3, 5, 2, 7]) {
+      side.run(333);
+      side.tell(songSeek(5, bar, 0));
+      side.frozen = true;
+      side.run(9);
+      side.frozen = false;
+    }
+    side.run(100);
+  });
+  let [apart, notes] = [0, 0];
+  for (let k = 1; k <= 6; k++) {
+    const at = k * 333 + (k - 1) * 9;
+    const came = there.heard[0].findIndex((q, i) => i >= at + 8 && peak([q]) > 0);
+    assert.ok(came >= at + 8 && came <= at + 11, `${came - at}`);
+    assert.ok(step(there.sound(at, at + 30)) <= step(here.sound(at - 60, at + 60)) * 1.05, `seek ${k}: without a click`);
+    const [is, was] = [there.sound(came + 2, came + 6), here.sound(at, at + 4)];
+    // (Something else rings beneath: other notes than those that were heard last.)
+    apart += peak(is.map((side, i) => side.map((x, n) => x - was[i][n])));
+    notes += peak(was);
+  }
+  assert.ok(apart < notes, `the notes there are as they were: ${apart} ${notes}`);
+}
+{ // In the last moments of a song, when the worker has come to its end: it is moved like any other. One whose voice ends with it ends.
+  const one = smallSong(1);
+  const [here, there] = await both(one, { looped: false }, (side) => { side.tell(...start, songPlay(5)); side.run(seconds(2) - 20); side.tell(songSeek(5, 0, 4)); side.run(300); });
+  for (const side of [here, there]) {
+    assert.equal(side.sent('songpos').at(-1).status[0] & 1, 1, 'it plays');
+    assert.ok(peak(side.sound(seconds(2) + 100)) > 0.05);
+  }
+  const side = await Side.open();
+  await side.song(one, { stopped: false, follow: true, looped: false });
+  side.tell(...start);
+  while (![...side.songs.songs.values()][0].ended) side.run(1);
+  assert.equal(side.sent('telemetry').at(-1).voices, 1, 'its last moments are still to be heard');
+  side.tell(songSeek(5, 0, 0));
+  side.run(100);
+  assert.equal(side.sent('telemetry').at(-1).voices, 0);
+}
 { // Stopped, then moved: it stays silent, says where it is, and plays from there without what rang when it was stopped.
   const side = await Side.open();
   await side.song(midi);
@@ -335,16 +377,55 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
   const offline = await Side.open({ offline: true });
   assert.equal((await offline.song(midi)).ahead, 0, 'an offline context does not wait');
 }
-{ // The workers are gone: what they played ends, and the next song is played here.
+const gone = { type: 'worker', port: null };
+for (const stopped of [false, true]) { // The workers are gone: what they played ends, without a sound if it was stopped, whatever still comes.
   const side = await Side.open();
   await side.song(midi);
   side.tell(...start, songPlay(5));
   side.run(100);
-  side.frozen = true;
-  side.p.receive({ type: 'worker', port: null });
+  if (stopped) side.tell(songStop(5));
   side.run(100);
+  if (!stopped) { side.frozen = true; side.run(5); side.songs.turn(); }
+  side.p.receive(gone);
+  assert.equal(side.toMain.length, stopped ? 0 : 1);
+  side.arrive();
+  side.frozen = true;
+  side.run(100);
+  assert.ok(step(side.sound(190)) <= step(side.sound(100, 200)) * 1.05, 'without a click');
+  assert.equal(peak(side.sound(stopped ? 200 : 221)), 0);
   assert.equal(side.sent('telemetry').at(-1).voices, 0);
+  assert.equal(side.sent('telemetry').filter((m) => m.events.byteLength > 0).length, 1, 'the host is told');
   side.p.sent.length = 0;
-  assert.equal((await side.song(midi)).ahead, 0);
+  assert.equal((await side.song(midi)).ahead, 0, 'the next song is played here');
+}
+{ // Every song that is asked for has one reply, whatever becomes of its worker, its slot or its voice.
+  const replies = (side) => side.sent('song').map((m) => m.error ?? m.ahead);
+  const ask = async (act, more) => {
+    const side = await Side.open();
+    if (more?.runs) { await side.song(midi, { source: 3 }); side.p.sent.length = 0; }
+    side.frozen = true;
+    side.p.receive(songMessage(midi, { ahead: LEAD }));
+    // (As in `song`: here the worker's part of it took the audio thread's time.)
+    side.p.settling = null;
+    act(side);
+    side.p.settling = null;
+    side.run(5);
+    return side;
+  };
+  const here = await ask((side) => side.p.receive(gone));
+  assert.deepEqual(replies(here), [0], 'a worker that never ran: the song is played here');
+  here.tell(...start, songPlay(5));
+  assert.ok(peak(here.run(100).sound()) > 0.05);
+  assert.deepEqual(replies(await ask((side) => side.p.receive(gone), { runs: true })), ['its worker is gone']);
+  const waiting = await ask((side) => { side.tell(...start); side.run(2); side.p.receive(gone); });
+  assert.deepEqual(replies(waiting), ['its worker is gone'], 'a voice waits for it');
+  assert.equal(waiting.p.exports.cw_voices(), 0);
+  assert.deepEqual(replies(await ask((side) => { side.tell(...start); side.run(2); side.tell(stopVoice(5, 1)); side.run(5); })), ['it was stopped or replaced before it was built']);
+  const second = await ask((side) => side.p.receive(songMessage(midi, { ahead: LEAD })));
+  second.frozen = false;
+  while (second.sent('song').length < 2) { await new Promise((r) => setTimeout(r, 1)); second.work(); }
+  second.tell();
+  second.run(5);
+  assert.deepEqual(replies(second), ['another song took its slot', (16 * 512) / RATE]);
 }
 console.log('ahead: ok');

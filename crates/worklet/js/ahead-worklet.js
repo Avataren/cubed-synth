@@ -23,6 +23,7 @@
 //   {type: 'chunk', id, epoch, flags, took (ms), buffer, notes: [{at (frame in the chunk), message}, ...]}
 //   {type: 'notes', id, epoch, notes}  what the page should know, without sound
 //   {type: 'song', id, ok, error?}
+//   {type: 'ended', id}  the song was moved, but its voice has ended there
 //   {type: 'error', message}
 
 // Frames in a chunk: four quanta.
@@ -45,6 +46,8 @@ class CubedAhead {
   constructor(mixer) {
     this.mixer = mixer;
     this.workers = [];
+    // Those that have said something: they run.
+    this.alive = new Set();
     this.streams = [];
   }
 
@@ -54,6 +57,7 @@ class CubedAhead {
     this.workers.push(port);
     port.onmessage = (event) => {
       const from = now();
+      this.alive.add(port);
       this.receive(event.data);
       this.mixer.meter.worked(from);
     };
@@ -90,6 +94,9 @@ class CubedAhead {
       // The last 'songpos' the page got, for the stop, which the worker does not know of.
       shown: null,
       held: false,
+      // The page's message until it has its reply. (Of a worker that runs only that it was answered: the song's
+      // bytes are the worker's then.)
+      asked: message,
       // Whether the page still follows it: not when its slot holds another song.
       followed: true,
       // One that was not sent because the page is hidden.
@@ -100,18 +107,32 @@ class CubedAhead {
       made: 0,
     };
     this.streams.push(stream);
+    // (A worker that may never run gets a copy: if it does not, the song is played here.)
     const { bytes } = message;
+    const given = this.alive.has(worker) && bytes instanceof ArrayBuffer ? [bytes] : [];
     const buffers = Array.from({ length: chunks }, () => new ArrayBuffer(CHUNK * 8));
     const start = this.takeCommands(stream).bytes;
     worker.postMessage(
       { type: 'song', id, song: message, start, rate: sampleRate, frames: CHUNK, buffers, ...this.mixer.asked },
-      [...buffers, ...(bytes instanceof ArrayBuffer ? [bytes] : [])],
+      [...buffers, ...given],
     );
+  }
+
+  /** The reply to the page's 'song' message, once. */
+  answer(s, ok, error) {
+    if (!s.asked) return;
+    s.asked = null;
+    this.mixer.port.postMessage({ type: 'song', source: s.source, ok, ...(ok ? { ahead: s.seconds } : { error }) });
   }
 
   /** The slot is about to hold something else: the page hears no more of the song it held, which may play on. */
   forget(source) {
-    for (const s of this.streams) if (s.source === source) s.followed = false;
+    for (const s of this.streams) {
+      if (s.source !== source) continue;
+      s.followed = false;
+      // Without a voice it ends here.
+      if (this.mixer.exports.cw_ahead_started(s.id) === 0) this.answer(s, false, 'another song took its slot');
+    }
   }
 
   takeCommands(s) {
@@ -168,9 +189,10 @@ class CubedAhead {
     } else if (message.type === 'notes') {
       if (message.epoch === s.epoch) for (const note of message.notes) this.show(s, note.message);
     } else if (message.type === 'song') {
-      const { ok, error } = message;
-      this.mixer.port.postMessage({ type: 'song', source: s.source, ok, ...(ok ? { ahead: s.seconds } : { error }) });
-      if (!ok) x.cw_ahead_finish(s.id);
+      this.answer(s, message.ok, message.error);
+      if (!message.ok) x.cw_ahead_finish(s.id);
+    } else if (message.type === 'ended') {
+      x.cw_ahead_finish(s.id);
     }
   }
 
@@ -199,10 +221,27 @@ class CubedAhead {
     this.streams = this.streams.filter((s) => !s.gone);
   }
 
-  /** The workers are gone: what they played ends with what is there. */
+  /** The workers are gone: what they played fades out and ends. A song that waits for a worker which never ran is
+   *  played here, unless a voice waits for it already. */
   dropWorkers() {
-    for (const s of this.streams) this.mixer.exports.cw_ahead_finish(s.id);
+    const x = this.mixer.exports;
+    const { alive } = this;
     this.workers = [];
+    this.alive = new Set();
+    for (const s of this.streams) {
+      x.cw_ahead_finish(s.id);
+      s.notes = [];
+      s.shown = null;
+      s.held = false;
+      const { asked } = s;
+      if (!asked || s.gone) continue;
+      if (alive.has(s.worker) || x.cw_ahead_started(s.id) === 1) {
+        this.answer(s, false, 'its worker is gone');
+      } else {
+        s.asked = null;
+        this.mixer.receiveInOrder(asked);
+      }
+    }
   }
 
   // ---- the render callback ----
@@ -215,6 +254,7 @@ class CubedAhead {
       const played = x.cw_ahead_step(s.id);
       if (played >>> 0 === GONE) {
         s.gone = true;
+        this.answer(s, false, 'it was stopped or replaced before it was built');
         s.worker.postMessage({ type: 'close', id: s.id });
         continue;
       }

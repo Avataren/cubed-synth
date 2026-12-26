@@ -95,7 +95,7 @@ pub extern "C" fn cw_ahead_close(id: u32) {
     s.ahead.open.retain(|stream| stream.id != id);
 }
 
-/// No chunk will come any more for stream `id`: its voice ends with what there is.
+/// No chunk will come any more for stream `id`: it fades out and its voice ends.
 #[no_mangle]
 pub extern "C" fn cw_ahead_finish(id: u32) {
     with(id, (), Queue::finish);
@@ -138,6 +138,12 @@ pub extern "C" fn cw_ahead_step(id: u32) -> u32 {
         return GONE;
     }
     queue.take_played()
+}
+
+/// 1 once a voice plays the stream.
+#[no_mangle]
+pub extern "C" fn cw_ahead_started(id: u32) -> u32 {
+    with(id, 0, |queue| queue.is_started() as u32)
 }
 
 /// Frames heard since the song started, or since it was last moved.

@@ -14,6 +14,9 @@ const SLOW = 8;
 const QUANTUM = 128;
 // Below this nothing sounds (-100 dB).
 const SILENCE = 1e-5;
+// Quanta (2.7 ms each at 48 kHz) in which what still rings of a song that was moved comes in. The notes of the new place
+// begin after them, with all of their attack.
+const LEAD_IN = 2;
 // The most of a song that was stopped and moved that is made for nothing until it is silent (seconds).
 const DRAIN = 4;
 // Of a song's status: that it plays, or a previewed note does.
@@ -39,12 +42,18 @@ export class AheadSongs {
     if (message.type === 'empty') {
       song.buffers.push(message.buffer);
     } else if (message.type === 'commands') {
+      const moved = message.epoch !== song.epoch;
+      // (There is no way back from its end: the voice is gone.)
+      if (moved && song.ended) this.post({ type: 'ended', id: song.id });
+      song.moved ||= moved;
       song.epoch = message.epoch;
       song.buffers.push(...message.buffers);
       song.still = 0;
       song.idle = false;
       song.drain = message.drain ? Math.ceil((DRAIN * song.rate) / song.frames) : 0;
-      song.processor.receive({ type: 'commands', bytes: message.bytes });
+      song.commands.push(message.bytes);
+      // While it sounds, a move waits for the next chunk (see `leadIn`).
+      if (message.drain || !(song.moved && song.sounds)) this.follow(song);
     } else if (message.type === 'close') {
       this.songs.delete(message.id);
     }
@@ -69,6 +78,10 @@ export class AheadSongs {
       still: 0,
       idle: !!asked.stopped,
       drain: 0,
+      // It was moved, and no chunk was made since; the last one was not silent; commands it has not followed yet.
+      moved: false,
+      sounds: false,
+      commands: [],
       // What the page is to know of the chunk that is being made, and the frame it is at.
       notes: [],
       at: 0,
@@ -128,21 +141,46 @@ export class AheadSongs {
     return true;
   }
 
-  render(song, chunk) {
+  follow(song) {
+    for (const bytes of song.commands.splice(0)) song.processor.receive({ type: 'commands', bytes });
+  }
+
+  render(song, chunk, from = 0, to = song.frames) {
     const { processor, frames } = song;
-    for (let at = 0; at < frames; at += QUANTUM) {
+    for (let at = from; at < to; at += QUANTUM) {
       // (What it posts after a quantum is for when that was heard.)
       song.at = at + QUANTUM;
       processor.process([], [[chunk.subarray(at, at + QUANTUM), chunk.subarray(frames + at, frames + at + QUANTUM)]]);
     }
   }
 
+  /** The first chunk after a move: if the song sounded, it goes on for LEAD_IN, fading in, and moves then. Its notes would
+   *  lose their attack in a fade, and without one what rings of the old place would begin with a click. Returns the frames
+   *  that were made. */
+  leadIn(song, chunk) {
+    const frames = song.moved && song.sounds ? LEAD_IN * QUANTUM : 0;
+    if (frames > 0) {
+      this.render(song, chunk, 0, frames);
+      for (let i = 0; i < frames; i++) {
+        const gain = 0.5 - 0.5 * Math.cos((Math.PI * i) / frames);
+        chunk[i] *= gain;
+        chunk[song.frames + i] *= gain;
+      }
+      // (Where that was is not for the page: it left there.)
+      song.notes = [];
+    }
+    song.moved = false;
+    this.follow(song);
+    return frames;
+  }
+
   make(song) {
     const from = performance.now();
     const buffer = song.buffers.pop();
     const chunk = new Float32Array(buffer);
-    this.render(song, chunk);
-    if (song.playing || !silent(chunk)) song.still = 0;
+    this.render(song, chunk, this.leadIn(song, chunk));
+    song.sounds = !silent(chunk);
+    if (song.playing || song.sounds) song.still = 0;
     // (A song says that it plays only every `songEvery` quanta.)
     else if (++song.still * (song.frames / QUANTUM) > song.processor.songEvery) song.idle = true;
     const took = performance.now() - from;
@@ -156,7 +194,8 @@ export class AheadSongs {
   /** The song was stopped, faded out there, and moved: what still rings here is made and thrown away. */
   drain(song) {
     this.render(song, song.scratch);
-    song.drain = silent(song.scratch) ? 0 : song.drain - 1;
+    song.sounds = !silent(song.scratch);
+    song.drain = song.sounds ? song.drain - 1 : 0;
     this.tellNow(song);
   }
 
