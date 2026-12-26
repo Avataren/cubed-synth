@@ -48,41 +48,49 @@ const B_KEYED: usize = 13;
 const LEVEL_A: usize = 14;
 const NOISE_LEVEL: usize = 16;
 const CUTOFF: usize = 17;
-const RESONANCE: usize = 18;
-const SWEEP: usize = 19;
-const FILTER_KEYS: usize = 20;
-const FILTER_KIND: usize = 21;
-const FILTER_ENV: usize = 22;
-const VOLUME_ENV: usize = 26;
-const BUS_ENV: usize = 30;
-const BUS_OSC: usize = 31;
-const BUS_PITCH: usize = 32;
-const BUS_WIDTH: usize = 33;
-const BUS_FILTER: usize = 34;
-const LFO_RATE: usize = 35;
-const LFO_SAW_ON: usize = 36;
-const LFO_TRIANGLE_ON: usize = 37;
-const LFO_SQUARE_ON: usize = 38;
-const WHEEL: usize = 39;
-const WHEEL_MIX: usize = 40;
-const WHEEL_A: usize = 41;
-const WHEEL_B: usize = 42;
-const WHEEL_WIDTH_A: usize = 43;
-const WHEEL_WIDTH_B: usize = 44;
-const WHEEL_FILTER: usize = 45;
-const TOUCH_FILTER: usize = 46;
-const TOUCH_VOLUME: usize = 47;
-const SPREAD: usize = 48;
-const UNISON: usize = 49;
-const DETUNE: usize = 50;
-const GAIN: usize = 51;
-const PARAMS: usize = 52;
+const BRIGHT: usize = 18;
+const RESONANCE: usize = 19;
+const SWEEP: usize = 20;
+const FILTER_KEYS: usize = 21;
+const FILTER_KIND: usize = 22;
+const FILTER_ENV: usize = 23;
+const VOLUME_ENV: usize = 27;
+const BUS_ENV: usize = 31;
+const BUS_OSC: usize = 32;
+const BUS_PITCH: usize = 33;
+const BUS_WIDTH: usize = 34;
+const BUS_FILTER: usize = 35;
+const LFO_RATE: usize = 36;
+const LFO_SAW_ON: usize = 37;
+const LFO_TRIANGLE_ON: usize = 38;
+const LFO_SQUARE_ON: usize = 39;
+const WHEEL: usize = 40;
+const HAND: usize = 41;
+const WHEEL_MIX: usize = 42;
+const WHEEL_A: usize = 43;
+const WHEEL_B: usize = 44;
+const WHEEL_WIDTH_A: usize = 45;
+const WHEEL_WIDTH_B: usize = 46;
+const WHEEL_FILTER: usize = 47;
+const TOUCH_FILTER: usize = 48;
+const TOUCH_VOLUME: usize = 49;
+const SPREAD: usize = 50;
+const UNISON: usize = 51;
+const DETUNE: usize = 52;
+const INTERVALS: usize = 53;
+const GAIN: usize = 57;
+const PARAMS: usize = 58;
 
 /// A knob goes a little past 10: the stored settings have 127 steps, 12 to a mark.
 const KNOB: f64 = 10.6;
 
 const fn knob(key: &'static str, label: &'static str, default: f64) -> ParamSpec {
     ParamSpec::float(key, label, 0.0, KNOB, default)
+}
+
+/// Where a voice of a stack is above the first.
+const fn interval(key: &'static str, label: &'static str) -> ParamSpec {
+    ParamSpec::int(key, label, -24.0, 48.0, 0.0).unit("st")
 }
 
 /// The LFO, which is one for the whole instrument: every voice counts the same time.
@@ -124,11 +132,12 @@ pub struct Polymod {
     set: [f32; PARAMS],
     a_width: Lane,
     cutoff: Lane,
+    bright: Lane,
     resonance: Lane,
     sweep: Lane,
     bus_env: Lane,
     bus_osc: Lane,
-    wheel: Lane,
+    hand: Lane,
     gain: Lane,
     /// The mixer, once a segment.
     levels: [Glide; 3],
@@ -157,10 +166,9 @@ impl Polymod {
         let on = |index: usize| self.set[index] != 0.0;
         let switch = |index: usize, value: f32| if on(index) { value } else { 0.0 };
         let set = &self.set;
-        // Of the wheel's knob the square: its pot is not in the parts list as anything special,
-        // but "up slightly, 1/8 to 1/4", is a vibrato on the maker's sheets, and in a straight
-        // line it would be a third.
-        let wheel = (self.wheel.at(at) * 0.1).powi(2);
+        // The square of the knob, and of the wheel the cube. In a straight line a wheel "up
+        // slightly, 1/8 to 1/4", which is a vibrato on the maker's sheets, would be a third.
+        let wheel = (set[WHEEL] * 0.1).powi(2) + self.hand.at(at).powi(3);
         let ahead = (lfo_hz(set[LFO_RATE]) * SEGMENT as f32 / self.rate) as f64;
         let waves = self.lfo.at(
             ahead,
@@ -192,7 +200,10 @@ impl Polymod {
             pitch_b: b_semi * (1.0 / 12.0) + pitched(WHEEL_B),
             width_a: width(self.a_width.at(at)) + widened(WHEEL_WIDTH_A),
             width_b: width(set[B_WIDTH]) + widened(WHEEL_WIDTH_B),
-            cutoff: self.cutoff.at(at) + above * set[FILTER_KEYS] * (1.0 / 12.0) + filter,
+            cutoff: self.cutoff.at(at)
+                + (self.bright.at(at) - 0.5) * BRIGHT_OCTAVES
+                + above * set[FILTER_KEYS] * (1.0 / 12.0)
+                + filter,
         };
         let [level_a, level_b, noise] = &mut self.levels;
         Controls {
@@ -239,6 +250,11 @@ impl Polymod {
     }
 }
 
+/// What the brightness does from one end to the other, in octaves of the filter. (The
+/// instrument has no such control; a MIDI controller has to have something to turn that does
+/// the same to every sound.)
+const BRIGHT_OCTAVES: f32 = 8.0;
+
 /// From the volts of the filter's output to a sample: a saw at full level peaks near 0.5.
 const OUT: f32 = 1.0 / 3.0;
 
@@ -257,8 +273,9 @@ impl VoiceModule for Polymod {
             modulated(PortId::CutoffMod, "Cutoff"),
             modulated(PortId::ResonanceMod, "Resonance"),
             modulated(PortId::EnvelopeMod, "Filter envelope amount"),
-            modulated(PortId::ParamMod1, "Wheel"),
-            modulated(PortId::ParamMod2, "Poly mod: oscillator B"),
+            modulated(PortId::ParamMod1, "Modulation wheel"),
+            modulated(PortId::ParamMod2, "Brightness"),
+            modulated(PortId::ModIndex, "Poly mod: oscillator B"),
             modulated(PortId::ParamMod3, "Poly mod: filter envelope"),
             modulated(PortId::ParamMod4, "A pulse width"),
         ],
@@ -270,7 +287,7 @@ impl VoiceModule for Polymod {
             ParamSpec::float("a_semi", "A semitones", -36.0, 36.0, 0.0)
                 .unit("st")
                 .step(1.0),
-            knob("a_width", "A pulse width", 4.8).modulated_by(PortId::ParamMod4),
+            knob("a_width", "A pulse width", 5.0).modulated_by(PortId::ParamMod4),
             ParamSpec::boolean("sync", "Sync A to B", false),
             ParamSpec::boolean("b_saw", "B saw", true),
             ParamSpec::boolean("b_triangle", "B triangle", false),
@@ -279,13 +296,14 @@ impl VoiceModule for Polymod {
                 .unit("st")
                 .step(1.0),
             ParamSpec::float("b_fine", "B fine", 0.0, 100.0, 6.0).unit("cents"),
-            knob("b_width", "B pulse width", 4.8),
+            knob("b_width", "B pulse width", 5.0),
             ParamSpec::boolean("b_low", "B low frequency", false),
             ParamSpec::boolean("b_keyed", "B follows the keys", true),
             knob("level_a", "Mix A", 7.0),
             knob("level_b", "Mix B", 7.0),
             knob("noise", "Mix noise", 0.0),
             knob("cutoff", "Cutoff", 3.0).modulated_by(PortId::CutoffMod),
+            ParamSpec::float("bright", "Brightness", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod2),
             knob("resonance", "Resonance", 2.0).modulated_by(PortId::ResonanceMod),
             knob("sweep", "Filter envelope amount", 4.0).modulated_by(PortId::EnvelopeMod),
             ParamSpec::float("filter_keys", "Filter follows the keys", 0.0, 1.0, 1.0),
@@ -299,7 +317,7 @@ impl VoiceModule for Polymod {
             knob("v_sustain", "Volume sustain", 8.0),
             knob("v_release", "Volume release", 5.0),
             knob("pm_env", "Poly mod: filter envelope", 0.0).modulated_by(PortId::ParamMod3),
-            knob("pm_osc", "Poly mod: oscillator B", 0.0).modulated_by(PortId::ParamMod2),
+            knob("pm_osc", "Poly mod: oscillator B", 0.0).modulated_by(PortId::ModIndex),
             ParamSpec::boolean("pm_pitch", "Poly mod to pitch A", false),
             ParamSpec::boolean("pm_width", "Poly mod to width A", false),
             ParamSpec::boolean("pm_filter", "Poly mod to filter", false),
@@ -307,7 +325,9 @@ impl VoiceModule for Polymod {
             ParamSpec::boolean("lfo_saw", "LFO saw", false),
             ParamSpec::boolean("lfo_triangle", "LFO triangle", true),
             ParamSpec::boolean("lfo_square", "LFO square", false),
-            knob("wheel", "Wheel", 0.0).modulated_by(PortId::ParamMod1),
+            knob("wheel", "Wheel mod, always there", 0.0),
+            ParamSpec::float("hand", "Modulation wheel", 0.0, 1.0, 0.0)
+                .modulated_by(PortId::ParamMod1),
             knob("wheel_mix", "Wheel: LFO to noise", 0.0),
             ParamSpec::boolean("wheel_a", "Wheel to pitch A", true),
             ParamSpec::boolean("wheel_b", "Wheel to pitch B", true),
@@ -319,6 +339,10 @@ impl VoiceModule for Polymod {
             ParamSpec::float("spread", "Voices differ", 0.0, 1.0, 0.4),
             ParamSpec::int("unison", "Voices to a key", 1.0, STACK as f64, 1.0),
             ParamSpec::float("detune", "Unison detune", 0.0, 50.0, 0.0).unit("cents"),
+            interval("interval_2", "Second voice of a key"),
+            interval("interval_3", "Third voice of a key"),
+            interval("interval_4", "Fourth voice of a key"),
+            interval("interval_5", "Fifth voice of a key"),
             ParamSpec::float("gain", "Gain", 0.0, 1.0, 0.5).modulated_by(PortId::GainMod),
         ],
     );
@@ -338,11 +362,12 @@ impl VoiceModule for Polymod {
             set: [0.0; PARAMS],
             a_width: lane(A_WIDTH),
             cutoff: lane(CUTOFF),
+            bright: lane(BRIGHT),
             resonance: lane(RESONANCE),
             sweep: lane(SWEEP),
             bus_env: lane(BUS_ENV),
             bus_osc: lane(BUS_OSC),
-            wheel: lane(WHEEL),
+            hand: lane(HAND),
             gain: lane(GAIN),
             levels: [level(), level(), level()],
             pitch: Pitch::new(ctx),
@@ -366,11 +391,12 @@ impl VoiceModule for Polymod {
         match index {
             A_WIDTH => self.a_width.set(value),
             CUTOFF => self.cutoff.set(value),
+            BRIGHT => self.bright.set(value),
             RESONANCE => self.resonance.set(value),
             SWEEP => self.sweep.set(value),
             BUS_ENV => self.bus_env.set(value),
             BUS_OSC => self.bus_osc.set(value),
-            WHEEL => self.wheel.set(value),
+            HAND => self.hand.set(value),
             GAIN => self.gain.set(value),
             LEVEL_A..=NOISE_LEVEL => self.levels[index - LEVEL_A].set(value),
             _ => {}
@@ -395,11 +421,12 @@ impl VoiceModule for Polymod {
         for lane in [
             &mut self.a_width,
             &mut self.cutoff,
+            &mut self.bright,
             &mut self.resonance,
             &mut self.sweep,
             &mut self.bus_env,
             &mut self.bus_osc,
-            &mut self.wheel,
+            &mut self.hand,
             &mut self.gain,
         ] {
             lane.fill(inputs, frames);
@@ -479,11 +506,10 @@ impl VoiceModule for Polymod {
 }
 
 impl Polymod {
-    /// A new segment for every voice of the stack, each at its place in the detuning, with the
-    /// level of one.
+    /// A new segment for every voice of the stack, each at its place in the detuning and in the
+    /// chord. They add up, as they do in the instrument.
     fn begin(&mut self, mut controls: Controls) {
         let stack = self.sounding;
-        controls.volume /= (stack as f32).sqrt();
         let apart = self.set[DETUNE] * (1.0 / 1200.0);
         for (i, voice) in self.voices[..stack].iter_mut().enumerate() {
             let place = if stack > 1 {
@@ -491,7 +517,11 @@ impl Polymod {
             } else {
                 0.0
             };
-            controls.detune = apart * place;
+            let above = match i {
+                0 => 0.0,
+                _ => self.set[INTERVALS + i - 1] * (1.0 / 12.0),
+            };
+            controls.detune = apart * place + above;
             voice.begin(&controls);
         }
     }

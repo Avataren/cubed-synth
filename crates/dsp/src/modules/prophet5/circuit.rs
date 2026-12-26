@@ -117,10 +117,11 @@ pub fn lfo_hz(knob: f32) -> f32 {
 /// Oscillator B at low frequency is 7.5 V lower, in semitones.
 pub const LOW: f32 = -90.0;
 
-/// How long a pulse is, in cycles, at a setting of its knob: the comparator takes 5 V as a
-/// whole cycle and gets 0.523 of the knob.
+/// How long a pulse is, in cycles, at a setting of its knob: 1 to 99 %, says the owner's manual.
+/// (By the drawing the comparator, which takes 5 V as a whole cycle, gets 0.523 of the knob:
+/// within the parts' 5 % the same.)
 pub fn width(knob: f32) -> f32 {
-    knob * (0.523 / 5.0)
+    0.01 + 0.098 * knob
 }
 
 #[cfg(test)]
@@ -142,8 +143,8 @@ mod tests {
         assert!((4.7..5.3).contains(&lfo_hz(92.0 / 12.0)));
         // Service manual: oscillation from 7 to 9.5.
         assert!(feedback(7.0) < 4.0 && feedback(9.5) > 4.0 && feedback(0.0) == 0.0);
-        // A square is near the middle of the knob.
-        assert!((width(4.8) - 0.5).abs() < 0.01);
+        // A square is in the middle of the knob.
+        assert!((width(5.0) - 0.5).abs() < 1e-6);
     }
 
     #[test]

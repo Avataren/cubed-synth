@@ -355,6 +355,8 @@ fn a_note_does_not_depend_on_the_blocks() {
         ("pm_pitch", 1.0),
         ("noise", 3.0),
         ("wheel", 6.0),
+        ("hand", 0.3),
+        ("bright", 0.6),
         ("spread", 1.0),
         ("resonance", 7.0),
         ("sweep", 5.0),
@@ -396,14 +398,15 @@ fn voices_differ_as_much_as_they_are_told() {
 }
 
 #[test]
-fn a_stack_is_about_as_loud_as_one_and_beats() {
+fn a_stack_is_as_loud_as_its_voices_together() {
     let level = |voices: f32| {
         let mut player = Player::new();
         player.set("unison", voices).set("detune", 12.0);
         rms(&player.on(220.0).play(4.0)[4_800..])
     };
     let (one, five) = (level(1.0), level(5.0));
-    assert!((db(five) - db(one)).abs() < 2.0, "{one} and {five}");
+    let more = db(five) - db(one);
+    assert!((more - 7.0).abs() < 2.0, "{more} dB");
 }
 
 #[test]
@@ -458,4 +461,37 @@ fn the_poly_mod_reaches_as_far_as_the_circuit_lets_it() {
     let want = 55.0 * 2f64.powf(BUS_MOST as f64 / 3.01);
     let (hz, _) = loudest(&out[4_800..], want * 0.95, want * 1.05);
     assert!(cents(hz, want).abs() < 3.0, "{hz} Hz, not {want}");
+}
+
+#[test]
+fn a_setting_is_where_it_is_looked_for() {
+    for (index, key) in [
+        (NOISE_LEVEL, "noise"),
+        (BRIGHT, "bright"),
+        (FILTER_ENV, "f_attack"),
+        (VOLUME_ENV + 3, "v_release"),
+        (BUS_FILTER, "pm_filter"),
+        (HAND, "hand"),
+        (WHEEL_FILTER, "wheel_filter"),
+        (UNISON, "unison"),
+        (INTERVALS + STACK - 2, "interval_5"),
+        (GAIN, "gain"),
+    ] {
+        assert_eq!(Polymod::SPEC.param_index(key), Some(index), "{key}");
+    }
+    assert_eq!(Polymod::SPEC.params.len(), PARAMS);
+}
+
+#[test]
+fn a_stack_plays_a_chord() {
+    let mut player = Player::new();
+    player
+        .set("unison", 3.0)
+        .set("interval_2", 4.0)
+        .set("interval_3", 7.0);
+    let out = player.on(440.0).play(0.6);
+    for semitones in [0.0, 4.0, 7.0] {
+        let hz = 440.0 * 2f64.powf(semitones / 12.0);
+        assert!(at_hz(&out[4_800..], hz, RATE) > 0.05, "{semitones}");
+    }
 }

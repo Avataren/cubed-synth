@@ -18578,7 +18578,7 @@
           "default_modulation": "additive",
           "id": 28,
           "kind": "control",
-          "label": "Wheel",
+          "label": "Modulation wheel",
           "modulatable": true,
           "port": "ParamMod1",
           "system": false
@@ -18587,9 +18587,18 @@
           "default_modulation": "additive",
           "id": 29,
           "kind": "control",
-          "label": "Poly mod: oscillator B",
+          "label": "Brightness",
           "modulatable": true,
           "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 14,
+          "kind": "control",
+          "label": "Poly mod: oscillator B",
+          "modulatable": true,
+          "port": "ModIndex",
           "system": false
         },
         {
@@ -18653,7 +18662,7 @@
         {
           "automation": "smooth",
           "curve": "linear",
-          "default": 4.8,
+          "default": 5,
           "key": "a_width",
           "kind": "float",
           "label": "A pulse width",
@@ -18711,7 +18720,7 @@
         {
           "automation": "smooth",
           "curve": "linear",
-          "default": 4.8,
+          "default": 5,
           "key": "b_width",
           "kind": "float",
           "label": "B pulse width",
@@ -18770,6 +18779,17 @@
           "max": 10.6,
           "min": 0,
           "modulated_by": "CutoffMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "bright",
+          "kind": "float",
+          "label": "Brightness",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
         },
         {
           "automation": "smooth",
@@ -18913,7 +18933,7 @@
           "label": "Poly mod: oscillator B",
           "max": 10.6,
           "min": 0,
-          "modulated_by": "ParamMod2"
+          "modulated_by": "ModIndex"
         },
         {
           "default": false,
@@ -18967,8 +18987,18 @@
           "default": 0,
           "key": "wheel",
           "kind": "float",
-          "label": "Wheel",
+          "label": "Wheel mod, always there",
           "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "hand",
+          "kind": "float",
+          "label": "Modulation wheel",
+          "max": 1,
           "min": 0,
           "modulated_by": "ParamMod1"
         },
@@ -19062,6 +19092,50 @@
           "max": 50,
           "min": 0,
           "unit": "cents"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_2",
+          "kind": "int",
+          "label": "Second voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_3",
+          "kind": "int",
+          "label": "Third voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_4",
+          "kind": "int",
+          "label": "Fourth voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_5",
+          "kind": "int",
+          "label": "Fifth voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
         },
         {
           "automation": "smooth",

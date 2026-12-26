@@ -7,7 +7,7 @@ use crate::midi::presets::KitRow;
 
 #[rustfmt::skip]
 pub(super) const SOUNDS: &[SoundRow] = &[
-    SoundRow { id: "stand-in", name: "Stand-in", category: "Stand-ins", note: 60, held: true, macros: 0b0001, tags: &[] },
+    SoundRow { id: "stand-in", name: "Stand-in", category: "Stand-ins", note: 60, held: true, macros: 0b1111, tags: &[] },
 ];
 
 #[rustfmt::skip]
