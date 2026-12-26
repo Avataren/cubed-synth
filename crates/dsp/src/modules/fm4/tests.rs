@@ -527,36 +527,6 @@ fn keys_and_velocities_move_the_levels() {
             "velocity {velocity} at {sense}: {is:.2} dB"
         );
     }
-    // The level scaling: nothing at the bottom, and at 99 28.5 dB... at C6.
-    assert_eq!(laws::up_the_keys(99.0, 26.0), 0.0);
-    let c6 = 6.02 * laws::up_the_keys(99.0, 84.0);
-    assert!((c6 - 0.376 * 67.0).abs() < 0.5, "{c6:.2} dB");
-    // Rates go up with the key by as much as the scaling says.
-    assert_eq!(laws::rate(10.0, 0.0, laws::place(108.0)), 23);
-    assert_eq!(laws::rate(10.0, 3.0, laws::place(108.0)), 51);
-    assert_eq!(laws::rate(0.0, 3.0, laws::place(108.0)), laws::NEVER);
-}
-
-/// The detuning of the highest setting in the chip's units, up the keyboard. (The table is in
-/// ymfm and in Yamaha's manual of the YM2151.)
-#[test]
-fn detuning_grows_half_as_fast_as_the_pitch() {
-    let unit = CHIP_RATE / (1 << 20) as f64;
-    let units =
-        |setting: f32, place: f32| (laws::detune(setting, place) as f64 / unit).round() as i32;
-    let most = [
-        2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19,
-        20, 22, 22, 22, 22,
-    ];
-    for (place, most) in most.into_iter().enumerate() {
-        assert_eq!(units(3.0, place as f32), most, "place {place}");
-        assert_eq!(units(-3.0, place as f32), -most);
-    }
-    assert_eq!([units(1.0, 28.0), units(2.0, 28.0)], [8, 16]);
-    assert_eq!(units(0.0, 20.0), 0);
-    // The manual has 2.6 cents at C3.
-    let cents = 1_200.0 * (1.0 + laws::detune(3.0, laws::place(60.0)) / hz(60.0)).log2();
-    assert!((2.0..3.0).contains(&cents), "{cents:.2}");
 }
 
 #[test]

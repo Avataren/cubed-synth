@@ -344,8 +344,7 @@ impl Voice {
     fn offset(&self, k: usize, note: f32) -> f32 {
         let op = &self.ops[k];
         op.level
-            + laws::up_the_keys(op.key_level, note)
-            + laws::for_velocity(op.vel, self.velocity)
+            + laws::by_the_key(op.key_level, note, op.vel, self.velocity)
             + if self.is_carrier(k) {
                 laws::for_carriers(self.wires.0)
             } else {

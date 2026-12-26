@@ -54,9 +54,16 @@ pub fn for_carriers(algorithm: usize) -> f32 {
     }
 }
 
-/// What an operator loses up the keyboard at a level scaling of 0 to 99. It goes in steps of
-/// three keys from C1 on, by little at first and then twice as much for every octave.
-pub fn up_the_keys(scaling: f32, note: f32) -> f32 {
+/// What an operator loses by the key and how hard it is struck, in octaves: both are whole
+/// steps of 0.375 dB in the instrument and their sum goes to the chip in steps of 0.75 dB.
+pub fn by_the_key(scaling: f32, note: f32, sense: f32, velocity: f32) -> f32 {
+    let steps = up_the_keys(scaling, note) + for_velocity(sense, velocity);
+    (steps * 0.5).trunc() * 0.125
+}
+
+/// The steps an operator loses up the keyboard at a level scaling of 0 to 99. It goes by
+/// groups of three keys from C1 on, by little at first and then twice as much for every octave.
+fn up_the_keys(scaling: f32, note: f32) -> f32 {
     if scaling <= 0.0 {
         return 0.0;
     }
@@ -64,24 +71,26 @@ pub fn up_the_keys(scaling: f32, note: f32) -> f32 {
     let curve = if group <= 8.0 {
         group
     } else {
-        (2.09 * kit::exp2(0.25 * group)).min(255.0)
+        (2.09 * kit::exp2(0.25 * group) + 0.1).min(255.0).trunc()
     };
-    scaling * (165.0 / 64.0 / 256.0) * curve * (1.0 / 16.0)
+    ((scaling * (165.0 / 64.0) + 0.001).trunc() * curve * (1.0 / 256.0)).trunc()
 }
 
-/// What an operator loses to a velocity of 0 to 1 at a sensitivity of 0 to 7. Every one but 0
-/// takes something even from the hardest key.
-pub fn for_velocity(sense: f32, velocity: f32) -> f32 {
+/// The steps an operator loses to a velocity of 0 to 1 at a sensitivity of 0 to 7. Every one
+/// but 0 takes something even from the hardest key.
+fn for_velocity(sense: f32, velocity: f32) -> f32 {
     if sense <= 0.0 {
         return 0.0;
     }
-    let softer = 54.0 * log2(139.5 / (127.0 * velocity.max(0.0) + 12.5)).max(0.0);
+    // Within two steps, times an eighth of the sensitivity, of the instrument's own curve.
+    let v = velocity.max(1.0 / 127.0).min(1.0);
+    let softer = (216.3 - 288.4 * v.sqrt() + 72.1 * v).trunc();
     let always = if sense < 1.0 {
         13.0 * sense
     } else {
         15.0 - 2.0 * sense
     };
-    (always + softer * sense * 0.125) * (1.0 / 16.0)
+    always + (softer.max(0.0) * sense * 0.125).trunc()
 }
 
 // ---------------------------------------------------------------------------
@@ -271,15 +280,18 @@ pub fn lfo_wait(delay: f32) -> f32 {
     (65_536 / step) as f32 * TICK
 }
 
-/// How much of the pitch depth is there, 0 to 1, at a setting of 0 to 99.
+/// How much of the pitch depth is there, 0 to 1, at a setting of 0 to 99. The chip has 127
+/// steps of it.
 pub fn lfo_to_pitch(setting: f32) -> f32 {
-    (setting * (1.0 / 99.0)).min(1.0)
+    let x = (setting * (165.0 / 64.0)).max(0.0).min(255.0);
+    (x.trunc() * 0.5).trunc() * (1.0 / 127.0)
 }
 
 /// The same for the levels. It is steep: at half the setting it is an eighth.
 pub fn lfo_to_level(setting: f32) -> f32 {
-    let x = (setting * (165.0 / 64.0)).max(0.0).min(255.0);
-    (16.0 * log2(256.0 / (256.0 - x)) * (1.0 / 127.0)).min(1.0)
+    let x = (setting * (165.0 / 64.0)).max(0.0).min(255.0).trunc();
+    let steps = 16.0 * log2(256.0 / (256.0 - x)) + 0.35;
+    steps.trunc().min(127.0) * (1.0 / 127.0)
 }
 
 /// Octaves the pitch goes at most, up and down, at each sensitivity.
@@ -295,3 +307,65 @@ pub const PITCH_SENSE: [f32; 8] = [
 ];
 /// Octaves an operator's level falls at most: 24, 48 and 96 dB.
 pub const LEVEL_SENSE: [f32; 4] = [0.0, 3.98, 7.97, 15.94];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// From the instrument's program, in its steps of 0.375 dB.
+    #[test]
+    fn the_key_and_its_velocity_take_what_the_instrument_takes() {
+        for (scaling, note, steps) in [
+            (99.0, 26.0, 0.0),
+            (99.0, 48.0, 7.0),
+            (99.0, 84.0, 66.0),
+            (50.0, 84.0, 33.0),
+            (99.0, 108.0, 254.0),
+        ] {
+            let is = up_the_keys(scaling, note);
+            assert!((is - steps).abs() <= 1.0, "{scaling} at {note}: {is}");
+        }
+        for (sense, velocity, steps) in [
+            (1.0, 127.0, 13.0),
+            (7.0, 127.0, 1.0),
+            (7.0, 100.0, 15.0),
+            (7.0, 64.0, 43.0),
+            (4.0, 32.0, 51.0),
+            (0.0, 1.0, 0.0),
+        ] {
+            let is = for_velocity(sense, velocity / 127.0);
+            assert!((is - steps).abs() <= 2.0, "{velocity} at {sense}: {is}");
+        }
+        // Their sum in the chip's steps.
+        assert_eq!(by_the_key(0.0, 60.0, 1.0, 1.0), 0.75);
+    }
+
+    #[test]
+    fn rates_go_up_with_the_key() {
+        assert_eq!(rate(10.0, 0.0, place(108.0)), 23);
+        assert_eq!(rate(10.0, 3.0, place(108.0)), 51);
+        assert_eq!(rate(0.0, 3.0, place(108.0)), NEVER);
+    }
+
+    /// The detuning of the highest setting in the chip's units, up the keyboard. (The table is in
+    /// ymfm and in Yamaha's manual of the YM2151.)
+    #[test]
+    fn detuning_grows_half_as_fast_as_the_pitch() {
+        let unit = CHIP_RATE / (1 << 20) as f64;
+        let units =
+            |setting: f32, place: f32| (detune(setting, place) as f64 / unit).round() as i32;
+        let most = [
+            2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+            19, 20, 22, 22, 22, 22,
+        ];
+        for (place, most) in most.into_iter().enumerate() {
+            assert_eq!(units(3.0, place as f32), most, "place {place}");
+            assert_eq!(units(-3.0, place as f32), -most);
+        }
+        assert_eq!([units(1.0, 28.0), units(2.0, 28.0)], [8, 16]);
+        assert_eq!(units(0.0, 20.0), 0);
+        // The manual has 2.6 cents at C3.
+        let cents = 1_200.0 * (1.0 + detune(3.0, place(60.0)) / 261.63).log2();
+        assert!((2.0..3.0).contains(&cents), "{cents:.2}");
+    }
+}
