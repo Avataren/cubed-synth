@@ -1432,6 +1432,22 @@ file as the instrument sends them, a DX7's too, whichever it is; `midi::classic_
 Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes the files. Its patches are written by
 `cargo run --release -p cubed-mixer --features songs --example classics` (a file for each synth), its list by the test `presets_table` with `PRESETS_WRITE=1`.
 
+What a voice costs for a second of sound at 48 kHz, all of them measured alike: the MIDI player on a desktop processor, less the same song without its notes; and in the worklet's module in node, as a share of the time there is.
+A held voice, or a drum struck twice a second, with what still rings of the stroke before:
+
+| | million instructions | million cycles | worklet |
+|---|---|---|---|
+| DX7, `fm6` | 28 to 31 | 12 to 13 | 0.4 % |
+| General MIDI's saw lead, three oscillators | 35 | 14 | 0.4 % |
+| Juno-106 | 25 to 37 | 11 to 24 | 0.2 to 0.5 % |
+| CZ-101 | 30 to 34 | 11 to 12 | 0.3 % |
+| Prophet-5 | 46 to 50 | 27 to 34 | 0.8 to 1.0 % |
+| TX81Z, one voice; two together | 26 to 33; 61 | 11 to 17; 33 | 0.5; 0.9 % |
+| TB-303, its only voice | 51 to 87 | 29 to 42 | 0.8 % |
+| TR-808: closed hat, snare, bass drum | 19, 36, 42 | 11, 20, 30 | 0.4, 0.7, 0.9 % |
+| TR-808: open hat, cymbal | 61, 206 | 39, 98 | 1.0, 3.5 % |
+| the kit "Analog": bass drum, cymbal | 29, 54 | 12, 20 | cymbal 0.6 % |
+
 #### CZ-101
 
 The Casio CZ-101 and its kin (CZ-1000, 3000, 5000, 1 and 230S) have one format. 47 sounds of our own: basses, leads, brass, strings, pads, keys, bells, plucked strings and effects. All of it is one
@@ -1468,8 +1484,7 @@ What differs on purpose: the velocity goes to the level by half of General MIDI'
 LFO's delay starts with every note and not only with the first after a rest; a key is heard at once and not up to 4 ms later. The chorus's hiss is there and turned off. A filter that sings above hearing
 stops at 25 kHz.
 
-A voice costs 24 million instructions and 19 million cycles for a second of sound (15 and 7 million without resonance), against 8 and 2 of a DX7's with six operators: each sample of a filter that feeds back
-waits for the one before, and here each of its stages bends. The chorus costs 18 million instructions and 6 million cycles for each part that has one.
+A voice whose filter has resonance takes some 60 % more instructions than one without: each sample of it waits for the one before, and here each of its stages bends. The chorus costs 18 million instructions and 6 million cycles for each part that has one.
 
 #### Prophet-5
 
@@ -1492,7 +1507,7 @@ A program in unison is mono, legato and glides if its knob says so; of two keys 
 each voice glides from the note it played before. The modulation wheel does what the panel routes it to and nothing else, as far as the
 instrument's does (a vibrato of an octave and a half at its end) or, in our own sounds, as far as their `reach` says; the shorter the reach, the straighter
 the way there. Brightness and resonance follow controllers 74 and 71. The two switches of 2020 that send the keys' pressure to the filter and to the LFO are
-read and not played: pressure is the wheel here, as with every other sound. A voice costs 44 to 47 million instructions a second at 48 kHz, 25 to 27 million cycles, five on a key 190 million instructions.
+read and not played: pressure is the wheel here, as with every other sound. Five voices on a key cost as much as five keys.
 
 #### TB-303
 
@@ -1517,7 +1532,7 @@ The parts are those of Roland's service notes of 1982. The filter was held again
 The whole was then held against a recording of an instrument ("The Sound of Roland TB-303 for Wikipedia" on Wikimedia Commons, measured only): with nothing but the knobs fitted, the first twelve to sixteen partials over the first 0.3 to 0.4 s of a note are 0.8 to 2.1 dB apart, saw and square, plain and accented.
 The simulation had the square a twentieth of a period too narrow; its width is the recording's (0.52 of a period at 76 Hz, 0.50 at 109, 0.45 at 215).
 What is a choice: the resonance stops just short of singing (beyond 1 it sings), and the instrument's delay of 4 ms before each note is left out.
-A voice costs 51 million instructions for a second of sound, five times an `fm6`, nearly all of it in the filter, which runs at twice the rate; a whole sound costs about what General MIDI's synth leads do.
+Nearly all that the voice costs is its filter, which runs at twice the rate.
 
 #### TR-808
 
