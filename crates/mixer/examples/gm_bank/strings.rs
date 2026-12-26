@@ -61,16 +61,16 @@ fn solo(bank: &mut Bank) {
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.475, instrument: "Violin", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.035, accent: 0.5, release: 0.14, rate: 5.5, depth: 17.0, stroke: 3.0, dynamics: 1.0 },
+        Solo { program: 40, gain: 0.455, instrument: "Violin", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.035, accent: 0.5, release: 0.14, rate: 5.5, depth: 17.0, stroke: 3.0, dynamics: 1.0 },
         Solo { program: 41, gain: 0.337, instrument: "Viola", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.038, accent: 0.6, release: 0.14, rate: 5.2, depth: 15.0, stroke: 3.0, dynamics: 0.95 },
-        Solo { program: 42, gain: 0.298, instrument: "Cello", size: 1.0, brightness: 0.36, hair: 0.35, bite: 0.3, attack: 0.03, accent: 0.25, release: 0.16, rate: 5.3, depth: 15.0, stroke: 3.2, dynamics: 0.85 },
-        Solo { program: 43, gain: 0.396, instrument: "Bass", size: 0.8, brightness: 0.5, hair: 0.45, bite: 0.3, attack: 0.028, accent: 0.2, release: 0.16, rate: 4.8, depth: 12.0, stroke: 2.8, dynamics: 0.8 },
+        Solo { program: 42, gain: 0.277, instrument: "Cello", size: 1.0, brightness: 0.36, hair: 0.35, bite: 0.3, attack: 0.03, accent: 0.25, release: 0.16, rate: 5.3, depth: 15.0, stroke: 3.2, dynamics: 0.78 },
+        Solo { program: 43, gain: 0.353, instrument: "Bass", size: 0.8, brightness: 0.5, hair: 0.45, bite: 0.3, attack: 0.028, accent: 0.2, release: 0.16, rate: 4.8, depth: 12.0, stroke: 2.8, dynamics: 0.68 },
     ];
     for s in &solos {
         bank.program(solo_program(s, &patch));
     }
     let slow = Solo {
-        gain: 0.455,
+        gain: 0.45,
         attack: 0.3,
         bite: 0.1,
         accent: 0.15,
@@ -129,7 +129,7 @@ fn plucked(bank: &mut Bank) {
     );
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 45, "patch": patch, "gain": 2.2, "polyphony": 10, "reverb": 1.2,
+        json!({"program": 45, "patch": patch, "gain": 2.05, "polyphony": 10, "reverb": 1.2,
         "chorus": 0.5}),
     );
     let harp = json!({"position": 0.31, "hardness": 0.67, "vel_hardness": 0.8, "vel_level": 0.0,
@@ -195,7 +195,10 @@ fn timpani(bank: &mut Bank) {
 fn players(name: &str, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
     let players = p.add("ensemble", "Players", settings);
-    p.set(&players, json!({"velocity": 0.0, "brightness": 0.39}));
+    p.set(
+        &players,
+        json!({"velocity": 0.0, "brightness": 0.39, "spread": 9.0}),
+    );
     p.knob(knob::WHEEL, &players, PortId::ParamMod2, By::Add, 0.16);
     p.knob(knob::BRIGHTNESS, &players, PortId::ParamMod1, By::Add, 0.4);
     p.out(&players, 1.0);
@@ -234,15 +237,15 @@ fn section(bank: &mut Bank) {
         ["Players", "size", 0.85],
         ["Players", "brightness", 0.25]
     ]);
-    bank.program(variation(program(48, 0.48, sixties), "60s Strings", 8, 2));
+    bank.program(variation(program(48, 0.43, sixties), "60s Strings", 8, 2));
 }
 
 /// The same section with short strokes, uneven and at every desk at another moment.
 fn tremolo(bank: &mut Bank) {
     let (p, _) = players(
         "strings_tremolo",
-        json!({"players": 12, "attack": 0.02, "release": 0.53, "bite": 0.15, "tremolo": 0.8,
-            "strokes": 11.0, "vibrato": 6.0, "width": 0.45}),
+        json!({"players": 12, "attack": 0.02, "release": 0.53, "bite": 0.15, "tremolo": 0.75,
+            "strokes": 12.5, "vibrato": 6.0, "width": 0.45}),
     );
     let patch = bank.patch(p);
     bank.program(

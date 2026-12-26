@@ -301,3 +301,48 @@ fn no_setting_and_no_pitch_breaks_it() {
         assert!(after < -90.0, "corner {corner}: {after} dB after it");
     }
 }
+
+/// How far the level of a held note goes up and down, in dB: steps of 50 ms, the mean of a few
+/// notes.
+fn wandering(set: &[(usize, f32)]) -> f32 {
+    let mut all = 0.0;
+    for seed in 0..4 {
+        let sides = Rig::new(RATE, seed, set).note(67.0, 0.7, 5.0, 0.0);
+        let steps: Vec<f32> = (0..80)
+            .map(|step| 0.8 + step as f32 * 0.05)
+            .map(|from| level(&sides, RATE, from, from + 0.05))
+            .collect();
+        let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+        let square = steps.iter().map(|x| (x - mean).powi(2)).sum::<f32>();
+        all += (square / steps.len() as f32).sqrt() / 4.0;
+    }
+    all
+}
+
+#[test]
+fn players_who_breathe_together_and_do_not_heed_each_other_move_more() {
+    let still = wandering(&[(HEED, 1.0), (BREATH, 0.0)]);
+    let alive = wandering(&[(HEED, 0.0), (BREATH, 1.0)]);
+    assert!(alive > still + 0.3, "{alive} dB against {still}");
+    // It is a section, and no tremolo.
+    assert!(alive < 4.0, "{alive} dB up and down");
+}
+
+#[test]
+fn a_note_is_there_soon_after_its_key() {
+    // With an arm of 80 ms: half as loud as it gets within twice that, at the top and at the
+    // bottom.
+    for key in [36.0, 60.0, 88.0] {
+        let late = (0..4)
+            .map(|seed| {
+                let sides = Rig::new(RATE, seed, &[(ATTACK, 0.08)]).note(key, 0.7, 1.2, 0.0);
+                level(&sides, RATE, 0.1, 0.16) - level(&sides, RATE, 0.4, 1.2)
+            })
+            .sum::<f32>()
+            / 4.0;
+        assert!(
+            late > -6.0,
+            "key {key}: {late} dB after a tenth of a second"
+        );
+    }
+}

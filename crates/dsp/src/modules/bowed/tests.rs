@@ -341,3 +341,26 @@ fn a_note_may_slide_down_by_octaves() {
         assert!(apart.abs() < 12.0, "{from} to {to}: {apart} dB");
     }
 }
+
+#[test]
+fn a_bow_that_leans_in_is_loudest_a_tenth_of_a_second_into_the_note() {
+    // One player, whose arm takes 30 ms: with and without the swell after that.
+    let swell = |accent: f32| {
+        let one = [(COUNT, 1.0), (VIBRATO, 0.0), (DRIFT, 0.0)];
+        let mut rig = Rig::new(RATE, 5, &one);
+        rig.node.set_param(ATTACK, 0.03);
+        rig.node.set_param(BITE, 0.0);
+        rig.node.set_param(ACCENT, accent);
+        let sides = rig.note(67.0, 0.7, 1.5, 0.0);
+        level(&sides, RATE, 0.08, 0.16) - level(&sides, RATE, 0.9, 1.4)
+    };
+    let (still, leaning) = (swell(0.0), swell(1.0));
+    assert!(
+        still.abs() < 2.0,
+        "{still} dB over the rest without a swell"
+    );
+    assert!(
+        leaning > still + 2.0,
+        "{leaning} dB with it, {still} without"
+    );
+}

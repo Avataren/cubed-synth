@@ -395,7 +395,8 @@ impl VoiceModule for Ensemble {
                     self.players
                         .begin(&self.manner, hz[at], |ahead| wave.sum(ahead, count));
                 }
-                self.wave.draw(&self.desk, &self.players, self.heed);
+                let heed = self.players.heed(self.heed);
+                self.wave.draw(&self.desk, &self.players, heed);
                 let thick = self.players.deep.min(1.5) * (1.0 / 1.5);
                 self.noise = std::array::from_fn(|band| {
                     let dark = DARK[band];

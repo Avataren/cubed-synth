@@ -25,6 +25,9 @@ const SHUT: f32 = 0.55;
 /// How quickly the breath they share does.
 const BREATH: f32 = 0.35;
 
+/// Seconds until a note that was begun together is half its players' own.
+const TOGETHER: f32 = 0.25;
+
 /// How long the bow's noise takes to come and the turn of a bow to pass, in seconds.
 const TURN: f32 = 0.03;
 
@@ -250,6 +253,12 @@ impl Players {
                 break;
             }
         }
+    }
+
+    /// How much they listen to each other, who heed each other by `heed` later on: a note is
+    /// begun together, and as loud as the last one.
+    pub fn heed(&self, heed: f32) -> f32 {
+        heed + (1.0 - heed) * exp2(-self.age / TOGETHER)
     }
 
     pub fn release(&mut self, manner: &Manner) {

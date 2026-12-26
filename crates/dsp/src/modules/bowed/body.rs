@@ -64,8 +64,8 @@ const INSTRUMENTS: [Instrument; 4] = [
         low: [152.0, 1.0],
         alone: [1.0, 1.0],
         wood: [327.0, 1.2, -3.6],
-        hollow: [1330.0, 1.8, -1.8],
-        hill: [2220.0, 1.2, 5.5],
+        hollow: [1330.0, 1.8, -3.6],
+        hill: [2350.0, 1.2, 4.6],
         top: 5650.0,
         past: 0.159,
         middle: 62.0,
@@ -76,9 +76,9 @@ const INSTRUMENTS: [Instrument; 4] = [
         alone: [1.0, 1.0],
         wood: [496.0, 1.0, -2.2],
         hollow: [1420.0, 1.5, -6.6],
-        hill: [2300.0, 0.9, 7.8],
+        hill: [2850.0, 1.1, 7.6],
         top: 13080.0,
-        past: 0.11,
+        past: 0.085,
         middle: 74.0,
         modes: [275.0, 405.0, 468.0, 545.0, 710.0, 880.0],
     },
@@ -431,10 +431,10 @@ impl Body {
         }
         let power = power.to_array();
         // The lowest strings are the weakest: 3 dB down an octave under the cellos' lowest.
-        // High on the violins a line soars: 3 dB up an octave over the staff. (And a note below
+        // High on the violins a line soars: 1.5 dB up an octave over the staff. (And a note below
         // all resonances stays quiet: 12 dB is the most.)
         let deep = (hz * (1.0 / 70.0)).min(1.0).sqrt();
-        let soar = (hz * (1.0 / 600.0)).max(1.0).min(5.0).sqrt();
+        let soar = (hz * (1.0 / 600.0)).max(1.0).min(5.0).sqrt().sqrt();
         for (desk, power) in power.into_iter().enumerate() {
             self.voice.level[desk] = deep * soar * (1.0 / power.sqrt()).min(4.0);
             self.voice.power[desk] = power;
