@@ -11,6 +11,7 @@
 use cubed_dsp::AutomationFrame;
 
 use super::bank::Vibrato;
+use super::recordings::{Head, Key};
 use super::strip::{Strip, MACROS};
 use super::BLOCK;
 
@@ -93,10 +94,29 @@ pub(crate) enum Stage {
     Released,
 }
 
+/// Where a voice's sound comes from.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum Source {
+    /// Its patch.
+    #[default]
+    Live,
+    /// Its patch, which a [`Library`](super::recordings::Library) keeps as the take of this
+    /// number, for as long as the note stays what it began as.
+    Kept(u32, Key),
+    /// A take. Its patch stays at rest.
+    Played(Head, Key),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Voice {
     pub stage: Stage,
     pub start: NoteStart,
+    pub source: Source,
+    /// The frame of this block its gate closed at: [`BLOCK`] for the first of the next.
+    pub closed_at: Option<usize>,
+    /// A played voice is off the pitch it began at: its frequency lane holds how many times as
+    /// high it is.
+    pub bent: bool,
     /// Counts up over all notes of the synth: which is older.
     pub order: u64,
     /// Frames since the start.
@@ -124,6 +144,8 @@ pub(crate) struct Voice {
     /// Where the pitch is from there, in semitones: the channel's part, and what
     /// is left of a glide.
     bend: f32,
+    /// The frequency and the bend it began with.
+    first: (f32, f32),
     glide: f32,
     glide_step: f32,
     vibrato_phase: f32,
@@ -154,6 +176,9 @@ impl Voice {
         Voice {
             stage: Stage::Free,
             start: AT_REST,
+            source: Source::Live,
+            closed_at: None,
+            bent: false,
             order: 0,
             age: 0,
             fresh: false,
@@ -168,6 +193,7 @@ impl Voice {
             level: 0.0,
             base: 440.0,
             bend: 0.0,
+            first: (440.0, 0.0),
             glide: 0.0,
             glide_step: 0.0,
             vibrato_phase: 0.0,
@@ -210,6 +236,19 @@ impl Voice {
         self.level
     }
 
+    pub(crate) fn is_played(&self) -> bool {
+        matches!(self.source, Source::Played(..))
+    }
+
+    /// Whether its patch still does what it did when the note began: no glide, no bend, no
+    /// aftertouch.
+    pub(crate) fn holds_still(&self) -> bool {
+        self.glide == 0.0
+            && (self.base, self.bend) == self.first
+            && self.pressure == (0.0, 0.0)
+            && self.pressure_target == 0.0
+    }
+
     /// Starts a note on a voice at rest.
     pub(crate) fn begin(
         &mut self,
@@ -236,6 +275,7 @@ impl Voice {
             level: start.level,
             base: frequency(start.note),
             bend: strip.pitch_now(),
+            first: (frequency(start.note), strip.pitch_now()),
             glide: start.glide,
             glide_step: start.glide.abs() / start.glide_frames.max(1.0),
             written,
@@ -280,6 +320,7 @@ impl Voice {
             self.gate_left = self.gate_left.min(left);
             if left == 0 {
                 self.stage = Stage::Released;
+                self.closed_at = Some(self.filled);
             }
         }
     }
@@ -298,6 +339,7 @@ impl Voice {
     /// The voice is at rest: its lanes stay as they are written here.
     pub(crate) fn rest(&mut self, v: usize, lanes: &mut AutomationFrame) {
         self.stage = Stage::Free;
+        self.source = Source::Live;
         self.fade = 1.0;
         self.fade_step = 0.0;
         self.filled = 0;
@@ -309,6 +351,8 @@ impl Voice {
     pub(crate) fn next_block(&mut self, pace: &Pace) {
         self.filled = 0;
         self.fresh = false;
+        self.closed_at = None;
+        self.bent = false;
         let now = self.pressure.1;
         let next = self.pressure_target + (now - self.pressure_target) * pace.block_keep;
         self.pressure = (now, if next < 1e-5 { 0.0 } else { next });
@@ -337,27 +381,41 @@ impl Voice {
         debug_assert!(strip.filled >= to);
         self.filled = to;
         let at = v * BLOCK;
-        self.fill_gate(&mut lanes.gates_mut()[at + from..at + to]);
+        if self.is_played() {
+            // The patch must not hear the gate.
+            self.open_for(from, to - from);
+            let pitch = &mut lanes.frequencies_mut()[at..at + to];
+            self.fill_ratio(from, pitch, strip, pace);
+        } else {
+            self.fill_gate(from, &mut lanes.gates_mut()[at + from..at + to]);
+            let pitch = &mut lanes.frequencies_mut()[at + from..at + to];
+            self.fill_pitch(from, pitch, strip, vibrato, pace);
+        }
         self.fill_gain(from, &mut lanes.gain_lane_mut(v)[from..to], strip, pace);
-        let pitch = &mut lanes.frequencies_mut()[at + from..at + to];
-        self.fill_pitch(from, pitch, strip, vibrato, pace);
         self.age = self.age.saturating_add((to - from) as u32);
     }
 
-    fn fill_gate(&mut self, gate: &mut [f32]) {
-        let open = match (self.stage, self.gate_left) {
-            (Stage::Open, HELD) => gate.len(),
-            (Stage::Open, left) => gate.len().min(left as usize),
-            _ => 0,
-        };
+    fn fill_gate(&mut self, from: usize, gate: &mut [f32]) {
+        let open = self.open_for(from, gate.len());
         gate[..open].fill(1.0);
         gate[open..].fill(0.0);
+    }
+
+    /// How many of the next frames the gate is open for, which are over then.
+    fn open_for(&mut self, from: usize, frames: usize) -> usize {
+        let open = match (self.stage, self.gate_left) {
+            (Stage::Open, HELD) => frames,
+            (Stage::Open, left) => frames.min(left as usize),
+            _ => 0,
+        };
         if self.stage == Stage::Open && self.gate_left != HELD {
             self.gate_left -= open as u32;
             if self.gate_left == 0 {
                 self.stage = Stage::Released;
+                self.closed_at = Some(from + open);
             }
         }
+        open
     }
 
     fn fill_gain(&mut self, from: usize, gain: &mut [f32], strip: &Strip, pace: &Pace) {
@@ -387,6 +445,35 @@ impl Voice {
                 self.fade = (self.fade - self.fade_step).max(0.0);
                 *x *= self.fade;
             }
+        }
+    }
+
+    /// How many times as high as at its start a played note is by now, over the block up to the
+    /// end of `ratio`; nothing is written while it is where it began. (The program's own vibrato
+    /// is in the take.)
+    fn fill_ratio(&mut self, from: usize, ratio: &mut [f32], strip: &Strip, pace: &Pace) {
+        let bends = &strip.pitch[from..ratio.len()];
+        let still = self.glide == 0.0 && bends.iter().all(|b| *b == self.bend);
+        let (first, first_bend) = self.first;
+        if still && (self.base, self.bend) == self.first {
+            if self.bent {
+                ratio[from..].fill(1.0);
+            }
+            return;
+        }
+        if !self.bent {
+            ratio[..from].fill(1.0);
+            self.bent = true;
+        }
+        let base = self.base / first;
+        for (x, target) in ratio[from..].iter_mut().zip(bends) {
+            self.bend = target + (self.bend - target) * pace.pitch_keep;
+            self.glide -= self.glide.clamp(-self.glide_step, self.glide_step);
+            *x = base * exp2((self.bend - first_bend + self.glide) / 12.0);
+        }
+        let last = bends[bends.len() - 1];
+        if (self.bend - last).abs() < 1e-4 {
+            self.bend = last;
         }
     }
 

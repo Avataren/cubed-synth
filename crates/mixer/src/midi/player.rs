@@ -7,6 +7,7 @@ use cubed_midi::{LoopRegion, Message, MidiFile, Sequence, Sequencer, CHANNELS};
 
 use super::bank::MidiBank;
 use super::desk::Desk;
+use super::recordings::Recordings;
 use super::sends::peak;
 use super::synth::{Instrument, MidiSynth, MissingSounds, SynthOptions};
 use super::BLOCK;
@@ -83,7 +84,10 @@ impl MidiSongPlayer {
         rate: f32,
         options: &SynthOptions,
     ) -> Result<MidiSongPlayer, String> {
-        let synth = MidiSynth::new(bank, sequence.patches(), rate, options)?;
+        let mut synth = MidiSynth::new(bank, sequence.patches(), rate, options)?;
+        if let Recordings::On { megabytes } = options.recordings {
+            synth.rehearse(&sequence, megabytes);
+        }
         let mut sequencer = Sequencer::new(sequence, rate as f64);
         sequencer.set_looped(true);
         Ok(MidiSongPlayer {
@@ -126,6 +130,10 @@ impl MidiSongPlayer {
     /// Plays this much faster than written.
     pub fn set_tempo_scale(&mut self, scale: f64) {
         self.sequencer.set_tempo_scale(scale);
+        let speed = self.sequencer.tempo_scale();
+        self.desk
+            .synth
+            .follow_song(speed, self.sequencer.looped().is_some());
     }
 
     /// The tick a row of a bar starts at.
@@ -164,6 +172,10 @@ impl MidiSongPlayer {
         if region.is_none() || !self.sequencer.set_loop(region) {
             self.sequencer.set_looped(self.looped);
         }
+        let speed = self.sequencer.tempo_scale();
+        self.desk
+            .synth
+            .follow_song(speed, self.sequencer.looped().is_some());
     }
 
     /// The bar and row the song is at, and the tick of the row.
@@ -221,7 +233,9 @@ impl SongPlayer for MidiSongPlayer {
                 if std::mem::take(cut) {
                     synth.silence();
                 } else {
-                    sequencer.advance(BLOCK, |frame, event| synth.event(frame, event));
+                    sequencer.advance_numbered(BLOCK, |frame, number, event| {
+                        synth.song_event(frame, number, event);
+                    });
                 }
                 synth.render(left, right);
                 loudest = loudest.max(peak(left, right));
@@ -297,7 +311,7 @@ impl SongPlayer for MidiSongPlayer {
                 } else {
                     tempo as f64 / written
                 };
-                self.sequencer.set_tempo_scale(scale);
+                self.set_tempo_scale(scale);
             }
             _ => {}
         }

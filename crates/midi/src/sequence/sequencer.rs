@@ -347,10 +347,22 @@ impl Sequencer {
     /// order, with its frame in the block (less than `frames`; 0 for what is
     /// due even in a block of none).
     pub fn advance(&mut self, frames: usize, mut sink: impl FnMut(usize, Event<'_>)) {
+        self.advance_numbered(frames, |frame, _, event| sink(frame, event));
+    }
+
+    /// As [`advance`](Self::advance), and `sink` is told which event of the song each one is: its
+    /// place in [`Sequence::events`], for a host that has worked something out for every event
+    /// beforehand. `None` is what the sequencer itself hands out, a jump or a release.
+    pub fn advance_numbered(
+        &mut self,
+        frames: usize,
+        mut sink: impl FnMut(usize, Option<u32>, Event<'_>),
+    ) {
         if std::mem::take(&mut self.jumped) {
             self.release = 0;
             sink(
                 0,
+                None,
                 Event::Jump {
                     state: &self.state,
                     cut: true,
@@ -359,7 +371,7 @@ impl Sequencer {
         }
         let channels = std::mem::take(&mut self.release);
         if channels != 0 {
-            sink(0, Event::Release { channels });
+            sink(0, None, Event::Release { channels });
         }
         if !self.playing {
             return;
@@ -383,6 +395,7 @@ impl Sequencer {
                     self.frame = stop;
                     return;
                 }
+                let number = u32::try_from(self.next).ok();
                 self.next += 1;
                 let event = self.sequence.event(event);
                 if let Event::Message(Message::NoteOn { channel, .. }) = event {
@@ -390,7 +403,7 @@ impl Sequencer {
                         continue;
                     }
                 }
-                sink(frame.max(start).abs_diff(start) as usize, event);
+                sink(frame.max(start).abs_diff(start) as usize, number, event);
             }
 
             let frame = self.frame_of(end);
@@ -405,7 +418,7 @@ impl Sequencer {
                 self.origin = end;
                 self.offset = 0.0;
                 self.frame = 0;
-                sink(at, Event::Release { channels: u16::MAX });
+                sink(at, None, Event::Release { channels: u16::MAX });
                 return;
             };
             self.loops = self.loops.wrapping_add(1);
@@ -420,6 +433,7 @@ impl Sequencer {
             stop -= whole as i64;
             sink(
                 at,
+                None,
                 Event::Jump {
                     state: &l.state,
                     cut: false,
