@@ -24,6 +24,10 @@ const SCOOP: f32 = 22.0;
 const MISS_SECONDS: f32 = 0.03;
 /// How long a bow takes to turn round.
 const TURN_SECONDS: f32 = 0.075;
+/// How slow it is in the middle of that, and how light: a good player hides the turn, so that a
+/// long note only dips. (In a tremolo it all but stops.)
+const SLOWEST: f32 = 0.7;
+const LIGHTEST: f32 = 0.75;
 
 /// How long the scrape of a note's beginning lasts, and how long it is stronger and brighter
 /// than the rest of it, in seconds to a third.
@@ -256,7 +260,10 @@ impl Players {
             self.hand[k] = self.rng.unit();
             self.hand_rate[k] = 1.0 + 0.12 * self.rng.bipolar();
             self.hand_width[k] = 1.0 + 0.4 * self.rng.bipolar();
-            self.left[k] = self.length(k, manner, now.tremolo) * (0.4 + 0.6 * self.rng.unit());
+            // (Who plays alone has a whole bow for the note. Of many, each is somewhere in his.)
+            let ahead = 0.4 + 0.6 * self.rng.unit();
+            let ahead = if n == 1 { 1.0 } else { ahead };
+            self.left[k] = self.length(k, manner, now.tremolo) * ahead;
             self.turning[k] = 1.0;
             self.strength[k] = 1.0;
         }
@@ -491,7 +498,7 @@ impl Players {
                 // turns the wave upside down, which nobody hears; to have the string really start
                 // anew is what beginners do.)
                 let way = sin_cycle(0.5 * self.turning[k] - 0.25).abs();
-                let least = 0.3 - 0.25 * now.tremolo;
+                let least = SLOWEST - (SLOWEST - 0.05) * now.tremolo;
                 let speed = (least + (1.0 - least) * way) * self.strength[k];
                 let arm = self.arm[1][k] * (1.0 + 0.1 * self.sway[k]).max(0.3);
                 let arm = arm * (1.0 + self.accent);
@@ -503,7 +510,7 @@ impl Players {
                 bow.speed[lane] = arm * speed * on;
                 // The hair is pressed as hard as the bow is quick: a string takes neither
                 // without the other. As it turns it is lifted, so that the string rings on.
-                bow.force[lane] = now.force * arm * on * (0.5 + 0.5 * way);
+                bow.force[lane] = now.force * arm * on * (LIGHTEST + (1.0 - LIGHTEST) * way);
                 bow.hair[lane] = (now.hair + 0.15 * manner.bite * self.catch).min(0.95);
                 // A bow near the bridge moves the string more.
                 let come = ((since - self.wait[k]) * lift + 0.1).max(0.0).min(1.0);

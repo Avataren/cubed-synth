@@ -127,7 +127,7 @@ fn plucked(bank: &mut Bank) {
     );
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 45, "patch": patch, "gain": 2.05, "polyphony": 10, "reverb": 1.2,
+        json!({"program": 45, "patch": patch, "gain": 1.83, "polyphony": 10, "reverb": 1.2,
         "chorus": 0.5}),
     );
 }
@@ -223,11 +223,13 @@ fn section(bank: &mut Bank) {
 
 /// The same section with short strokes, uneven and at every desk at another moment.
 fn tremolo(bank: &mut Bank) {
-    let (p, _) = players(
+    let (mut p, players) = players(
         "strings_tremolo",
         json!({"players": 12, "attack": 0.02, "release": 0.53, "bite": 0.15, "tremolo": 0.75,
             "strokes": 12.5, "vibrato": 6.0, "width": 0.45}),
     );
+    // (So many short strokes bring the highs out by themselves.)
+    p.set(&players, json!({"brightness": 0.29}));
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 44, "patch": patch, "gain": 0.58, "polyphony": 12, "reverb": 1.2,

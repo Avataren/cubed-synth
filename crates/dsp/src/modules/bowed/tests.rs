@@ -364,3 +364,28 @@ fn a_bow_that_leans_in_is_loudest_a_tenth_of_a_second_into_the_note() {
         "{leaning} dB with it, {still} without"
     );
 }
+
+/// Where the bow of a player ends, the turn is heard as a dip and not as a hole.
+#[test]
+fn a_long_note_only_dips_where_the_bow_turns() {
+    let alone = [
+        (COUNT, 1.0),
+        (SPREAD, 0.0),
+        (DRIFT, 0.0),
+        (VIBRATO, 0.0),
+        (STROKE, 2.0),
+    ];
+    for (instrument, key) in [(1.0, 64.0), (1.0, 80.0), (2.0, 60.0), (3.0, 45.0)] {
+        for seed in 1..=3 {
+            let mut rig = Rig::new(RATE, seed, &[&alone[..], &[(KIND, instrument)]].concat());
+            let sides = rig.note(key, 0.7, 5.0, 0.0);
+            let level = |at: usize| level(&sides, RATE, 0.02 * at as f32, 0.02 * (at + 2) as f32);
+            let held: Vec<f32> = (25..247).map(level).collect();
+            let mut middle = held.clone();
+            middle.sort_by(f32::total_cmp);
+            let middle = middle[middle.len() / 2];
+            let deepest = held.iter().fold(f32::INFINITY, |a, x| a.min(*x)) - middle;
+            assert!(deepest > -5.0, "key {key}, seed {seed}: {deepest} dB");
+        }
+    }
+}
