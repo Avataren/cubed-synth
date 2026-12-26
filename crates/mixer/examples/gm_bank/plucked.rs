@@ -84,10 +84,10 @@ fn guitars(bank: &mut Bank) {
     // that is deep at first.
     let pick = strung(
         "plucked_pick",
-        json!({"body_type": "Flat-top", "hardness": 0.75, "position": 0.225, "damping": 0.175,
-            "decay": 13.9, "decay_key": 0.0, "load": 0.115, "knock": 0.73, "body": 0.985,
-            "body_size": 0.78, "noise": 0.6, "angle": 0.24, "stiffness": 0.35, "release": 0.2,
-            "release_noise": 0.07, "tension": 0.16, "prompt": 0.68}),
+        json!({"body_type": "Flat-top", "hardness": 0.85, "position": 0.225, "damping": 0.18,
+            "decay": 14.9, "decay_key": 0.0, "load": 0.106, "knock": 1.39, "body": 1.0,
+            "body_size": 0.82, "noise": 0.6, "angle": 0.26, "stiffness": 0.37, "release": 0.2,
+            "release_noise": 0.12, "tension": 0.157, "prompt": 0.66}),
     );
     let pick = bank.patch(pick.0);
     // What the variations are made of: the same, on tops that hold a note evenly.
@@ -111,7 +111,7 @@ fn guitars(bank: &mut Bank) {
             "vibrato": {"wheel": 0.6}})
     };
     bank.program(guitar(24, &fingers, 1.25));
-    bank.program(guitar(25, &pick, 1.82));
+    bank.program(guitar(25, &pick, 1.74));
     let other = |program: Value, gs: u8, gm2: u8, name: &str, set: Value| {
         with(
             program,

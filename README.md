@@ -203,7 +203,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
-| `plucked` | plucked and hammered strings by their partials: finger, pick, hammer or the wind; one to four strings on a bridge that gives way; guitar, lute, banjo, shamisen, gourd, plank, cone or harp as the body; a curved bridge that the string grazes, as a sitar's and a tanpura's |
+| `plucked` | plucked and hammered strings by their partials: finger, pick, hammer or the wind; one to four strings on a bridge that gives way, so that a note falls fast at first and rings on slowly; guitar, lute, banjo, shamisen, gourd, plank, cone or harp as the body; a curved bridge that the string grazes, as a sitar's and a tanpura's |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `coupled` | two bodies that ring together and give each other their energy, both ways: a bar over its tube, a tongue on a box, a bowl, a glass, a steel pan's shell, a steel drum that opens after the stroke, a gong; struck, plucked, or rubbed by a bow, a wet finger, a stick or a hinge for as long as the key is held |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
@@ -211,7 +211,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
 | `brass` | lips on a mouthpiece, a tube as long as the note and a bell: trumpet to tuba, alphorn and didgeridoo, one to four players; slurs over the partials, growl, flutter, and mutes that open and shut |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
-| `fretted` | an electric guitar or a bass: a string that swings in two directions over frets or bare wood and hits them, a finger, a plectrum or a thumb, a palm, hammer-ons and slides, one or two magnetic pickups, and an amplifier that feeds it back |
+| `fretted` | an electric guitar or a bass: a string that swings in two directions over frets or bare wood and hits them, a finger, a plectrum or a thumb, a palm, hammer-ons and slides, one or two magnetic pickups, a drive for each note alone (a chord keeps its notes), and an amplifier that feeds it back; a note can fall fast at first and slowly behind it, deeper the harder it is played |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
 | `drum` | a drum with skins, as physics: two heads with air between them or one over a kettle, struck by a stick, a beater or a brush; snare wires that the head throws off; slap and click |
 | `metal` | hi-hats, rides, crashes, a china, cowbells, triangles, jingles and small bells: hundreds of modes that each ring for themselves, struck from the bell to the edge |
