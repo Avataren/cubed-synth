@@ -33,6 +33,8 @@ pub struct Settings {
     pub course: usize,
     pub spread: f32,
     pub low: f32,
+    pub prompt: f32,
+    pub drive: f32,
 }
 
 /// How many semitones up the neck a note is: the lowest is an open string, those of the lowest
@@ -106,6 +108,15 @@ impl Losses {
             apart: -(rate / hz * apart).min(0.8),
         }
     }
+}
+
+/// What the neck and the bridge take of the motion up and down in the first moments of a note, in
+/// 1/s, for a string that swings as wide as `swings` (1: plucked as hard as it can be). They give
+/// way to it all along, and a wide swing loses more yet: it brushes the frets and pulls at its
+/// ends. (Measured on four basses: a soft stroke falls 2 to 3 dB in its first sixth of a second,
+/// a hard one 10 to 15, and from there all go on alike, sideways. That is about a half here.)
+pub fn at_first(prompt: f32, swings: f32) -> f32 {
+    prompt * (3.0 + 27.0 * swings * swings)
 }
 
 /// The inharmonicity `B` of the string: thick low strings and short pieces of a string are

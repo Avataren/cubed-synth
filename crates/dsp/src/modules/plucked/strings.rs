@@ -63,6 +63,8 @@ pub struct Make {
     pub edge_at: f32,
     pub edge: bool,
     pub variation: f32,
+    /// How much the wood gives way at every pitch, beside its modes.
+    pub prompt: f32,
     pub rate: f32,
 }
 
@@ -129,6 +131,15 @@ fn given(re: f32, im: f32) -> (f32, f32) {
     let down = (1.0 + re) * (1.0 + re) + im * im;
     let late = im.atan2(1.0 + re) + im.atan2((1.0 - re).max(1e-6));
     (0.5 * (down / up).ln().max(0.0), late)
+}
+
+/// What a string loses in 1/s because all of the wood gives way a little, also between its
+/// modes: a part of each round trip, so the same for all partials of a string, and more for a
+/// thick low one than its pitch would have it. Under the lowest modes the body stands still.
+/// (Measured on guitars: 20 to 60 dB a second at the start of a note, while the swing along the
+/// top, which the bridge resists, hardly feels it: Woodhouse 2004.)
+fn everywhere(string: f32, hz: f32) -> f32 {
+    16.0 * (string / 220.0).max(0.05).min(20.0).powf(0.25) * hz * hz / (hz * hz + 8_100.0)
 }
 
 /// The square root of a complex number.
@@ -221,7 +232,8 @@ impl Strings {
             let high = T60 * (hz * 0.001).powf(power);
             let of_felt = felt * (1.0 + 1.5 * hz * 0.001);
             let of_palm = 45.0 + 60.0 * (hz * 0.001).min(6.0);
-            let dies = make.hz * takes;
+            let first = make.prompt * everywhere(make.hz, hz);
+            let dies = make.hz * takes + first;
             let mut mode = |at: usize, turn: f32, loss: f32| {
                 let (chunk, i) = (&mut chunks[at / WIDE], at % WIDE);
                 chunk.hz[i] = turn / TAU;
@@ -235,7 +247,8 @@ impl Strings {
                 if n < ALONG {
                     // Along the top: a little apart, as no string is perfectly round.
                     let apart = 1.0 + 0.000_35 * (1.0 + 0.4 * rng.bipolar());
-                    mode(PARTIALS + n, turn * apart, low + 0.1 * dies);
+                    let dies = 0.1 * make.hz * takes + 0.04 * first;
+                    mode(PARTIALS + n, turn * apart, low + dies);
                 }
             } else if n < BESIDE {
                 // Two strings, as far apart as they were tuned, on one bridge.

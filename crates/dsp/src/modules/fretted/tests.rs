@@ -247,6 +247,21 @@ fn a_note_falls_fast_and_then_slowly() {
 /// Neither the frets, nor the palm, nor a thumb that hits as hard as it can give the string
 /// more than they take.
 #[test]
+fn a_hard_stroke_falls_deeper_at_first_than_a_soft_one() {
+    let falls = |prompt: f32, velocity: f32| {
+        let set = [&BASS[..], &[(PROMPT, prompt), (ANGLE, 0.7)]].concat();
+        let x = Rig::new(RATE, 1, &set).note(38.0, velocity, 2.6, 0.0);
+        let level = |at: f32| level(&x, RATE, at, at + 0.1);
+        (level(0.02) - level(0.2), level(2.2) - level(2.38))
+    };
+    let (without, _) = falls(0.0, 1.0);
+    let ((soft, _), (hard, late)) = (falls(0.5, 0.2), falls(0.5, 1.0));
+    assert!(hard > without + 2.5, "{hard} dB, without {without}");
+    assert!(hard > soft + 1.0, "{hard} dB when hard, {soft} when soft");
+    assert!(late < 0.5 * hard, "{late} dB late, {hard} at first");
+}
+
+#[test]
 fn what_touches_the_string_only_takes() {
     for wood in [0.0, 1.0] {
         for strike in [0.0, 1.0] {
@@ -485,6 +500,31 @@ fn settings_change_the_tone_and_not_the_level() {
                 let it = loud(&[(index, *value)], key);
                 assert!((it - bare).abs() < 4.5, "{index} at {value}: {it} {bare}");
             }
+        }
+    }
+}
+
+#[test]
+fn a_drive_of_its_own_thickens_a_note_and_holds_it() {
+    let play = |drive: f32, key: f32| {
+        let set = [(DRIVE, drive), (TONE, 2_600.0), (SCRATCH, 0.0)];
+        Rig::new(RATE, 1, &set).note(key, 0.75, 1.6, 0.0)
+    };
+    for key in [45.0, 64.0, 84.0] {
+        let (clean, driven) = (play(0.0, key), play(0.7, key));
+        let falls = |x: &[f32]| level(x, RATE, 0.05, 0.15) - level(x, RATE, 1.3, 1.4);
+        assert!(falls(&driven) < falls(&clean) - 2.0, "key {key}");
+        let louder = level(&driven, RATE, 0.05, 0.4) - level(&clean, RATE, 0.05, 0.4);
+        assert!(louder.abs() < 4.0, "key {key}: {louder} dB");
+        // It brings overtones, and nothing beside them that folds back or stands still.
+        let at = |x: &[f32], n: f32| line_at(x, RATE, 0.3, 0.5, n * hz(key)).0 as f32;
+        assert!(at(&driven, 5.0) / at(&driven, 1.0) > 1.5 * at(&clean, 5.0) / at(&clean, 1.0));
+        for beside in [0.5, 1.5, 2.5, 3.5, 0.02] {
+            let apart = 20.0 * (at(&driven, beside) / at(&driven, 1.0)).log10();
+            assert!(
+                apart < -45.0,
+                "key {key}, {beside} times its pitch: {apart} dB"
+            );
         }
     }
 }

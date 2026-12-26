@@ -19,9 +19,11 @@
 //! pickup of an electric guitar", 2009), through the resonance of the coil with its cable.
 //! An upright bass has a body of wood instead ([`super::wood`]). A loud amplifier holds the string
 //! in motion: it pushes in step with one of its partials, as hard as it takes to keep it ringing
-//! (so does an electric bow). The amplifier itself is an effect behind all strings.
+//! (so does an electric bow). The amplifier itself is an effect behind all strings; a note can
+//! have one of its own besides ([`drive`]).
 
 mod core;
+mod drive;
 mod frets;
 mod hand;
 mod knobs;
@@ -80,6 +82,8 @@ const LOW: usize = 33;
 const SEMI: usize = 34;
 const CENTS: usize = 35;
 const GAIN: usize = 36;
+const PROMPT: usize = 37;
+const DRIVE: usize = 38;
 
 pub struct Fretted {
     pitch: Pitch,
@@ -198,6 +202,8 @@ impl VoiceModule for Fretted {
             ParamSpec::int("detune_semi", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("detune_cents", "Fine tune", -100.0, 100.0, 0.0).unit("cents"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::float("prompt", "Falls at first", 0.0, 1.0, 0.0),
+            ParamSpec::float("drive", "Drive of its own", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -242,6 +248,8 @@ impl VoiceModule for Fretted {
             BLOOM => set.bloom = value,
             COURSE => set.course = value as usize,
             SPREAD => set.spread = value,
+            PROMPT => set.prompt = value,
+            DRIVE => set.drive = value,
             LOW => set.low = value,
             SEMI => {
                 self.semi = value;

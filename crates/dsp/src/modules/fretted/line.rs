@@ -92,6 +92,9 @@ pub struct Line {
 
     pub losses: Way,
     pub(super) losses_goal: Way,
+    /// What is left of the motion up and down after a round trip beside that: the wood of the
+    /// neck takes it while a note is young.
+    pub kept: f32,
     slow: f32x4,
 
     pub(super) stages: usize,
@@ -168,6 +171,7 @@ impl Line {
             rest: None,
             losses: Way::default(),
             losses_goal: Way::default(),
+            kept: 1.0,
             slow: still,
             stages: 0,
             bend: [0.0; 2],
@@ -432,7 +436,7 @@ impl Line {
         let all = |a: [Two; 2]| f32x4::from_array([a[0][0], a[0][1], a[1][0], a[1][1]]);
         let (mut gain, mut lost) = (four(is.gain), all(is.lost));
         let corner = pairs(goal.corner);
-        let gain_step = (four(goal.gain) - gain) * part;
+        let gain_step = (four([goal.gain[0] * self.kept, goal.gain[1]]) - gain) * part;
         let lost_step = (all(goal.lost) - lost) * part;
         let [sin, cos] = is.turn;
         let mut bend = four(self.bend);

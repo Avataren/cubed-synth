@@ -458,6 +458,34 @@ fn the_edge_never_gives_more_than_it_takes() {
 
 /// A string on a curved bridge: its highs last, and it stays in tune and as loud.
 #[test]
+fn a_bridge_that_gives_way_takes_the_first_sound_and_leaves_the_second() {
+    // The fall of a note in dB, in its first quarter of a second and in one much later.
+    let falls = |prompt: f32, key: f32| {
+        let mut rig = Rig::new(RATE, &[(PROMPT, prompt), (DECAY, 14.0), (KNOCK, 0.0)]);
+        let x = mono(&rig.note(key, 0.7, 2.6));
+        let level = |from: f32| {
+            let from = (from * RATE) as usize;
+            db(rms(&x[from..from + RATE as usize / 10]))
+        };
+        let brisk = at(&x[..RATE as usize / 4], hz(key), RATE);
+        (level(0.03) - level(0.28), level(2.0) - level(2.25), brisk)
+    };
+    for key in [45.0, 57.0, 69.0] {
+        let ((old, _, was), (new, late, is)) = (falls(0.0, key), falls(0.7, key));
+        assert!(
+            new > old + 2.0,
+            "key {key}: {new} dB at first, without {old}"
+        );
+        assert!(
+            late < 0.6 * new,
+            "key {key}: {late} dB late, {new} at first"
+        );
+        // The strokes stay about as loud.
+        assert!(db(is / was).abs() < 5.0, "key {key}: {}", db(is / was));
+    }
+}
+
+#[test]
 fn a_curved_bridge_makes_it_buzz() {
     let settings = [
         (DAMPING, 0.3),

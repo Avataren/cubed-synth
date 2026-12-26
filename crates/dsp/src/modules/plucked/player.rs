@@ -48,6 +48,7 @@ pub struct Settings {
     pub load: f32,
     pub knock: f32,
     pub variation: f32,
+    pub prompt: f32,
 }
 
 /// The controls over a block, a value per frame.
@@ -194,6 +195,7 @@ impl Core {
             edge_at: set.buzz_at,
             edge: set.buzz > 0.0,
             variation: set.variation,
+            prompt: set.prompt,
             rate: self.rate,
         }
     }

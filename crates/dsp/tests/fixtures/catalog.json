@@ -16412,6 +16412,26 @@
           "max": 2,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "prompt",
+          "kind": "float",
+          "label": "Falls at first",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "drive",
+          "kind": "float",
+          "label": "Drive of its own",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -16929,6 +16949,16 @@
           "max": 100,
           "min": -100,
           "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "prompt",
+          "kind": "float",
+          "label": "Falls at first",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
