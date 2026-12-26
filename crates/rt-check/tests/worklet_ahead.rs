@@ -17,6 +17,7 @@ const CHUNKS: usize = 8;
 const PLAYING: u32 = 4;
 const IDLE: u32 = 2;
 const ENDED: u32 = 1;
+const SLOW: u32 = 8;
 
 fn send(command: Command) {
     let mut bytes = Vec::new();
@@ -187,6 +188,20 @@ fn a_queue_of_chunks_is_a_voice() {
     assert_eq!(block(id).0, numbered(40_000));
     assert_eq!(ahead::cw_ahead_heard(id), 128.0);
 
+    // Moved again, to where the worker is slow: it waits for half of the queue.
+    control(to);
+    assert_eq!(told(id).0, [SourceEvent::Song(to)]);
+    for _ in 0..8 {
+        block(id);
+    }
+    worker.next = 80_000;
+    for _ in 0..CHUNKS / 2 {
+        assert!(silent(&block(id).0));
+        assert!(worker.chunk(2, PLAYING | SLOW));
+    }
+    assert_eq!(block(id).0, numbered(80_000));
+    assert_eq!(ahead::cw_ahead_misses(id), 0);
+
     // Stopped and then moved, which the worker is told then.
     control(SongControl::Stop);
     control(to);
@@ -196,7 +211,7 @@ fn a_queue_of_chunks_is_a_voice() {
     control(SongControl::Play);
     assert_eq!(told(id).0, [SourceEvent::Song(SongControl::Play)]);
     worker.next = 0;
-    worker.fill(2);
+    worker.fill(3);
     while ahead::cw_ahead_queued(id) > 0 {
         block(id);
     }
@@ -212,16 +227,16 @@ fn a_queue_of_chunks_is_a_voice() {
     }
     assert_eq!(ahead::cw_ahead_misses(id), 1);
     assert_eq!(ahead::cw_ahead_least(id), 0);
-    worker.chunk(2, PLAYING);
-    worker.chunk(2, PLAYING);
+    worker.chunk(3, PLAYING);
+    worker.chunk(3, PLAYING);
     assert!(silent(&block(id).0));
-    worker.chunk(2, PLAYING);
+    worker.chunk(3, PLAYING);
     block(id);
     block(id);
     assert_eq!(block(id).0, numbered(end + 256));
 
     // A song that has stopped by itself: silence, and no miss. Play starts it again.
-    worker.chunk(2, IDLE);
+    worker.chunk(3, IDLE);
     while ahead::cw_ahead_queued(id) > 0 {
         block(id);
     }
@@ -232,7 +247,7 @@ fn a_queue_of_chunks_is_a_voice() {
     assert_eq!(told(id).0, [SourceEvent::Song(SongControl::Play)]);
 
     // The end of a song is the end of its voice.
-    worker.chunk(2, ENDED);
+    worker.chunk(3, ENDED);
     let mut steps: Vec<u32> = (0..4).map(|_| block(id).1).collect();
     assert_eq!(steps.iter().sum::<u32>(), 1);
     steps.push(block(id).1);

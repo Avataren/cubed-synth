@@ -10,6 +10,7 @@
 const ENDED = 1;
 const IDLE = 2;
 const PLAYING = 4;
+const SLOW = 8;
 const QUANTUM = 128;
 // Below this nothing sounds (-100 dB).
 const SILENCE = 1e-5;
@@ -144,10 +145,12 @@ export class AheadSongs {
     if (song.playing || !silent(chunk)) song.still = 0;
     // (A song says that it plays only every `songEvery` quanta.)
     else if (++song.still * (song.frames / QUANTUM) > song.processor.songEvery) song.idle = true;
-    const flags = (song.ended ? ENDED : 0) | (song.idle ? IDLE : 0) | (song.playing ? PLAYING : 0);
+    const took = performance.now() - from;
+    const slow = took * sampleRate > 500 * song.frames;
+    const flags = (song.ended ? ENDED : 0) | (song.idle ? IDLE : 0) | (song.playing ? PLAYING : 0) | (slow ? SLOW : 0);
     const { id, epoch, notes } = song;
     song.notes = [];
-    this.post({ type: 'chunk', id, epoch, flags, took: performance.now() - from, buffer, notes }, [buffer]);
+    this.post({ type: 'chunk', id, epoch, flags, took, buffer, notes }, [buffer]);
   }
 
   /** The song was stopped, faded out there, and moved: what still rings here is made and thrown away. */

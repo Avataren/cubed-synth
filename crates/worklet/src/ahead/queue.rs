@@ -11,6 +11,9 @@
 //!   number (`epoch`), and chunks that still come with the old one are thrown away.
 //! * **A queue that runs dry** is a miss: the last [`DRY_FADE`] is played backwards and fading, so
 //!   that the sound does not break off, and the song goes on when `prime` chunks are there again.
+//!
+//! A song starts, and goes on, with `prime` chunks if the last of them was made quickly. While they
+//! are [`SLOW`] it waits for more, up to half of what the queue holds.
 
 use std::sync::{Arc, Mutex};
 
@@ -26,6 +29,9 @@ pub const ENDED: u8 = 1;
 pub const IDLE: u8 = 2;
 /// Of a chunk: the song's transport ran when it was made.
 pub const PLAYING: u8 = 4;
+/// Of a chunk: it took more than half as long to make as it plays. A song starts slowly: its code is
+/// not compiled at its best yet, and its notes begin together.
+pub const SLOW: u8 = 8;
 
 /// Seconds.
 const STOP_FADE: f32 = 0.04;
@@ -158,6 +164,7 @@ pub struct Queue {
     /// Of the last chunk that came.
     ended: bool,
     idle: bool,
+    slow: bool,
     fades: Fades,
     /// Frames left of the fade a song comes back with.
     fade_in: usize,
@@ -198,6 +205,7 @@ impl Queue {
             playing: false,
             ended: false,
             idle: false,
+            slow: false,
             fades: Fades {
                 stop: frames(STOP_FADE),
                 seek: frames(SEEK_FADE),
@@ -240,6 +248,7 @@ impl Queue {
         self.ring.write += self.ring.chunk as u64;
         self.ended = flags & ENDED != 0;
         self.idle = flags & IDLE != 0;
+        self.slow = flags & SLOW != 0;
     }
 
     /// No chunk will come any more: the song could not be built, or its worker is gone.
@@ -360,6 +369,15 @@ impl Queue {
         self.tail.add(n, |i| ring.frame(ring.read - 1 - i as u64));
     }
 
+    /// The frames that start the song.
+    fn wanted(&self) -> usize {
+        if self.slow {
+            self.prime.max(self.ring.slots * self.ring.chunk / 2)
+        } else {
+            self.prime
+        }
+    }
+
     /// Whether what the queue lacks will come.
     fn is_running(&self) -> bool {
         !self.ended && !self.idle
@@ -368,7 +386,7 @@ impl Queue {
     /// The next frames of the queue; returns how many there were.
     fn take(&mut self, left: &mut [f32], right: &mut [f32]) -> usize {
         if self.waiting {
-            if self.is_running() && self.queued() < self.prime || self.queued() == 0 {
+            if self.is_running() && self.queued() < self.wanted() || self.queued() == 0 {
                 return left.len();
             }
             self.waiting = false;

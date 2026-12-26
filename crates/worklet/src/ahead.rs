@@ -113,7 +113,8 @@ pub extern "C" fn cw_ahead_room(id: u32, epoch: u32) -> *mut f32 {
 }
 
 /// Takes the chunk that was written at `cw_ahead_room`. `flags`: 1 the song ended in it, 2 nothing
-/// sounds any more and none follows until the song is told something, 4 the song plays.
+/// sounds any more and none follows until the song is told something, 4 the song plays, 8 it took more
+/// than half as long to make as it plays.
 #[no_mangle]
 pub extern "C" fn cw_ahead_push(id: u32, flags: u32) {
     with(id, (), |queue| queue.push(flags as u8));
