@@ -5,6 +5,7 @@ use super::net::{step_at, uf, Net, Part};
 use super::parts::{exp, voicing, Load, Rng, Swing, DIODE, SUPPLY, VT};
 use super::tee::{LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
+use cubed_simd::fast::Bounded;
 use Part::{Amp, Gain, C, R};
 
 /// The six Schmitt triggers of a machine with its nominal parts, in hertz (Werner, Abel and
@@ -56,7 +57,7 @@ impl Cluster {
             let to = *phase + step;
             let round = if to >= 1.0 { 1.0 } else { 0.0 };
             let left = to - round;
-            *up = (left.min(DUTY) + round * DUTY - phase.min(DUTY)) * per;
+            *up = (left.at_most(DUTY) + round * DUTY - phase.at_most(DUTY)) * per;
             *phase = left;
         }
         up
@@ -174,15 +175,19 @@ impl Hat {
         self.slow = 1.0 / (0.47e-6 * s.decay * self.rate);
     }
 
-    /// `soft` is what a stroke has that is softer than the machine's softest: it fills the
-    /// envelope that far. One that is lower than what still rings changes nothing.
-    pub fn hit(&mut self, volts: f32, soft: f32) {
-        let height = (voicing(volts) - DIODE) * soft;
+    /// One that is lower than what still rings changes nothing.
+    pub fn hit(&mut self, volts: f32) {
+        let height = voicing(volts) - DIODE;
         if self.opened {
             (self.envelope, self.age) = (self.envelope.max(height), 0.0);
         } else if height > self.out.held(0) {
             self.out.charge(0, height);
         }
+    }
+
+    /// How much is left in the envelope, of 1 for a stroke without an accent.
+    pub fn left(&self) -> f32 {
+        self.envelope.max(self.out.held(0)) * (1.0 / 6.4)
     }
 
     #[inline(always)]
@@ -194,13 +199,14 @@ impl Hat {
             // A transistor that opens as its base charges, and lets the envelope go.
             self.age += 1.0 / self.rate;
             let base = SUPPLY * self.age / self.hold;
-            let on = 1.0 / (1.0 + exp(((DIODE - base) / VT).max(-40.0)));
+            let on = 1.0 / (1.0 + exp(((DIODE - base) / VT).at_least(-40.0)));
             self.envelope -= self.envelope * self.slow * (1e-6 + on * 1e-5);
-            u[0] = (self.envelope - DIODE).max(0.0);
+            u[0] = (self.envelope - DIODE).at_least(0.0);
         }
-        let most = self.load.most(self.out.open(&u));
+        let (sum, open) = self.out.open(&u);
+        let most = self.load.most(open);
         let taken = self.swing.next([signal], most);
-        self.out.step(&u, &taken)[0]
+        self.out.close(sum, &taken)[0]
     }
 
     pub fn tick(&mut self) -> bool {
@@ -216,14 +222,15 @@ impl Hat {
 }
 
 /// The last of an envelope leaves through a diode ever more slowly and is never gone. Below
-/// a third of a volt, 60 dB under the hit, it is helped along (once in 16 samples).
+/// a third of a volt, 60 dB under a hard hit, it is helped along, and more where nothing of any is
+/// left (once in 16 samples).
 pub fn sink<const S: usize, const U: usize, const P: usize, const O: usize>(
     net: &mut Net<S, U, P, O>,
     k: usize,
 ) {
     let held = net.held(k);
     if held < 0.33 {
-        net.charge(k, held * 0.998);
+        net.charge(k, held * if held < 0.15 { 0.97 } else { 0.998 });
     }
 }
 
@@ -283,12 +290,17 @@ impl Cowbell {
         self.load = Load::new([-self.out.ohms(0, 0), -self.out.ohms(1, 1)]);
     }
 
-    pub fn hit(&mut self, volts: f32, soft: f32) {
+    pub fn hit(&mut self, volts: f32) {
         // A kilohm and a diode: in the millisecond of the trigger most of the way.
-        let (to, held) = ((voicing(volts) - DIODE) * soft, self.out.held(0));
+        let (to, held) = (voicing(volts) - DIODE, self.out.held(0));
         if to > held {
             self.out.charge(0, held + (to - held) * 0.88);
         }
+    }
+
+    /// How much is left in the envelope, of 1 for a stroke without an accent.
+    pub fn left(&self) -> f32 {
+        self.out.held(0) * (1.0 / 6.4)
     }
 
     #[inline(always)]
@@ -296,10 +308,11 @@ impl Cowbell {
         let up = self.cluster.next();
         const DRIVE: f32 = HIGH * 2.2 / 35.2;
         // The two hang on one envelope and one filter but take next to nothing from each other.
-        let most = self.load.most(self.out.open(&[]));
+        let (sum, open) = self.out.open(&[]);
+        let most = self.load.most(open);
         let signals = [(up[4] - DUTY) * DRIVE, (up[5] - DUTY) * DRIVE];
         let taken = self.swings.next(signals, most);
-        self.out.step(&[], &taken)[0]
+        self.out.close(sum, &taken)[0]
     }
 
     pub fn tick(&mut self) -> bool {

@@ -202,13 +202,13 @@ impl Tom {
     pub fn next(&mut self) -> f32 {
         self.trigger.next();
         let u = [self.spike.next()];
-        let [open] = self.net.open(&u);
+        let (sum, [open]) = self.net.open(&u);
         // A swing of the foot opens the diodes. The foot of a drum tuned higher or ringing longer
         // swings less; the diodes are given what it would be in the machine.
         let ohms = self.series - self.net.ohms(0, 0);
         let (tune, by) = (self.tune, self.tune * self.ring);
         let current = self.bend * tune * diodes(open * by, ohms * tune * by);
-        let ring = self.net.step(&u, &[current])[0];
+        let ring = self.net.close(sum, &[current])[0];
         // The noise: a transistor that conducts as much as the envelope's capacitor gives its
         // base through 2.2 megohms, into 4.7 kilohms.
         let hiss = if self.level > 0.0 && self.held > DIODE {

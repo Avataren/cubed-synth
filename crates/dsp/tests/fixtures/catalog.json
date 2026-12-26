@@ -18663,7 +18663,7 @@
           "default": 0.5,
           "key": "snappy",
           "kind": "float",
-          "label": "Snappy",
+          "label": "Snappy, noise",
           "max": 1,
           "min": 0,
           "modulated_by": "ParamMod4"
@@ -18674,7 +18674,7 @@
           "default": 1,
           "key": "bend",
           "kind": "float",
-          "label": "Pitch fall",
+          "label": "Bend, spread",
           "max": 2,
           "min": 0,
           "unit": "x"

@@ -69,7 +69,8 @@ impl Tee {
 /// semitones of a tuning knob and not for a tune on the keys, and twice as long is twice as loud.
 #[inline(always)]
 pub fn strike(tune: f32, ring: f32) -> f32 {
-    1.0 / (tune * tune * ring)
+    // (Three octaves down and cut short there is only the pulse itself left to be louder.)
+    (1.0 / (tune * tune * ring)).min(100.0)
 }
 
 /// Carries the ring of a bridged T over to another tuning and length, `from` and `to` being the

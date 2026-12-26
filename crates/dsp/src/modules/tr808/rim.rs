@@ -121,9 +121,10 @@ impl Rim {
                     .charge(0, held + (to - held) * fall(1.0 / (self.rate * 0.47e-3)));
             }
         }
-        let most = self.load.most(self.out.open(&[0.0]));
+        let (sum, open) = self.out.open(&[0.0]);
+        let most = self.load.most(open);
         let taken = self.swing.next([0.303 * high + 0.0303 * low], most);
-        self.out.step(&[0.0], &taken)[0]
+        self.out.close(sum, &taken)[0]
     }
 
     pub fn tick(&mut self) -> bool {
@@ -131,7 +132,8 @@ impl Rim {
         self.low.flush();
         self.out.flush();
         let quiet = self.high.rests(1e-4) && self.low.rests(1e-4);
-        self.trigger.is_up() || !quiet || (!self.claves && self.out.held(0) > 0.12)
+        // (The rim shot's envelope outlasts them and has nothing left to chop.)
+        self.trigger.is_up() || !quiet
     }
 
     /// What rings, `by` times as loud.

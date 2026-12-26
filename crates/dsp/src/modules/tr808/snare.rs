@@ -141,9 +141,10 @@ impl Snare {
         let volts = volts * self.strike;
         let low = self.low.step(&[volts * self.share[0] + edge], &[0.0])[0];
         let high = self.high.step(&[volts * self.share[1]], &[0.0])[0];
-        let most = self.load.most(self.snap.open(&[]));
+        let (sum, open) = self.snap.open(&[]);
+        let most = self.load.most(open);
         let taken = self.swing.next([self.noise.white()], most);
-        let snap = self.snap.step(&[], &taken)[0];
+        let snap = self.snap.close(sum, &taken)[0];
         self.mix.step(&[low, high, snap], &[])[0]
     }
 

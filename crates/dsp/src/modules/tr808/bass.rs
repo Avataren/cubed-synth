@@ -179,7 +179,7 @@ impl Bass {
             self.second += kick * (t / 0.033).min(1.0);
         }
         let u = [u, kick];
-        let [foot] = self.net.open(&u);
+        let (sum, [foot]) = self.net.open(&u);
         // The short: as much of it as the transistor's base gets, a volt being enough.
         let on = ((collector - 0.65) * 2.0).max(0.0).min(1.0);
         let short = on * self.bend * (1.0 / FOOT - 1.0 / (FOOT + SHORTED));
@@ -192,14 +192,15 @@ impl Bass {
         let x = -SHARP * (foot - KNEE);
         let soft = if x > 12.0 { x } else { ln(1.0 + exp(x)) };
         let leak = -self.bend * SLOPE / SHARP * soft * (SHORTED / (FOOT + SHORTED));
-        self.net.step(&u, &[foot * short + leak])[0]
+        self.net.close(sum, &[foot * short + leak])[0]
     }
 
     pub fn tick(&mut self) -> bool {
         self.net.flush();
         self.ringing &= self.left > 0.0 || self.base < 0.7 || {
             let quiet = (self.net.held(0).abs() + self.net.held(1).abs()) < 1e-4;
-            !(quiet && self.second.abs() < 1e-2)
+            // (What is left in that capacitor is what a saturated transistor leaves it.)
+            !(quiet && self.second.abs() < 0.06)
         };
         self.ringing
     }

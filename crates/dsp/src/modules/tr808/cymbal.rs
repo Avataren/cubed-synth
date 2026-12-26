@@ -6,6 +6,7 @@ use super::net::{uf, Net, Part};
 use super::parts::{voicing, Load, Swing, DIODE};
 use super::tee::{LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
+use cubed_simd::fast::Bounded;
 use Part::{Amp, Gain, C, R};
 
 #[derive(Clone, Debug)]
@@ -21,6 +22,7 @@ pub struct Cymbal {
     long: f32,
     long_keep: f32,
     high: Net<6, 0, 1, 1>,
+    high_rings: bool,
     middle: Net<5, 1, 1, 1>,
     low: Net<3, 1, 1, 1>,
     mix: Net<6, 3, 0, 1>,
@@ -37,6 +39,7 @@ impl Cymbal {
             long: 0.0,
             long_keep: 0.0,
             high: Net::default(),
+            high_rings: false,
             middle: Net::default(),
             low: Net::default(),
             mix: Net::default(),
@@ -133,15 +136,21 @@ impl Cymbal {
         self.mix.wire(&mix, t, [], [(13, 0)]);
     }
 
-    pub fn hit(&mut self, volts: f32, soft: f32) {
-        let height = (voicing(volts) - 2.0 * DIODE) * soft;
+    pub fn hit(&mut self, volts: f32) {
+        let height = voicing(volts) - 2.0 * DIODE;
         self.long = self.long.max(height);
         if height > self.high.held(0) {
             self.high.charge(0, height);
+            self.high_rings = true;
         }
         if height > self.middle.held(0) {
             self.middle.charge(0, height);
         }
+    }
+
+    /// How much is left in the longest envelope, of 1 for a stroke without an accent.
+    pub fn left(&self) -> f32 {
+        self.long * (1.0 / 5.8)
     }
 
     #[inline(always)]
@@ -150,19 +159,24 @@ impl Cymbal {
         let [dark] = self.bands[0].step(&[sum], &[]);
         let [bright] = self.bands[1].step(&[sum], &[]);
         self.long *= self.long_keep;
-        let long = [(self.long - DIODE).max(0.0)];
-        let open = [
-            self.high.open(&[])[0],
-            self.middle.open(&long)[0],
-            self.low.open(&long)[0],
-            0.0,
-        ];
-        let taken = self
-            .swings
-            .next([bright, bright, dark, 0.0], self.load.most(open));
-        let high = self.high.step(&[], &[taken[0]])[0];
-        let middle = self.middle.step(&long, &[taken[1]])[0];
-        let low = self.low.step(&long, &[taken[2]])[0];
+        let long = [(self.long - DIODE).at_least(0.0)];
+        // The high band is over long before the others.
+        let (high, [a]) = if self.high_rings {
+            self.high.open(&[])
+        } else {
+            Default::default()
+        };
+        let (middle, [b]) = self.middle.open(&long);
+        let (low, [c]) = self.low.open(&long);
+        let most = self.load.most([a, b, c, 0.0]);
+        let taken = self.swings.next([bright, bright, dark, 0.0], most);
+        let [high] = if self.high_rings {
+            self.high.close(high, &[taken[0]])
+        } else {
+            [0.0]
+        };
+        let [middle] = self.middle.close(middle, &[taken[1]]);
+        let [low] = self.low.close(low, &[taken[2]]);
         self.mix.step(&[high, middle, low], &[])[0]
     }
 
@@ -179,10 +193,10 @@ impl Cymbal {
         sink(&mut self.middle, 0);
         sink(&mut self.middle, 1);
         sink(&mut self.low, 0);
-        self.long > DIODE + 0.02
-            || (self.high.held(0))
-                .max(self.middle.held(0))
-                .max(self.low.held(0))
-                > 0.02
+        self.high_rings = self.high.held(0).max(self.high.held(1)) > 0.02;
+        // (With so little over a diode's voltage the long one lets nothing through.)
+        self.high_rings
+            || self.long > DIODE + 0.2
+            || self.middle.held(0).max(self.low.held(0)) > 0.02
     }
 }

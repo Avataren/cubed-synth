@@ -68,9 +68,8 @@ const TURN: usize = 4;
 const ACCENT: f32 = 14.0;
 const PLAIN: f32 = 4.0;
 /// How hard a stroke is, of 1, that the machine has without an accent. Softer ones it does not
-/// have: they are that one, turned down by this power of how much softer they are.
+/// have: they are that one, turned down by the square of how much softer they are.
 const MIDDLE: f32 = 64.0 / 127.0;
-const SOFTER: f32 = 1.5;
 /// The hardest bass drum has a peak near 0.8 at the usual gain.
 const SCALE: f32 = 0.25;
 
@@ -205,30 +204,18 @@ impl Circuit {
         }
     }
 
-    /// Strikes it: `volts` high is the trigger. A stroke `soft`er than the machine's softest fills
-    /// the metal's envelopes only so far. (The others are turned down outside.)
-    fn hit(&mut self, volts: f32, soft: f32) {
-        match self {
-            Circuit::Bass(x) => x.hit(volts),
-            Circuit::Snare(x) => x.hit(volts),
-            Circuit::Tom(x) => x.hit(volts),
-            Circuit::Rim(x) => x.hit(volts),
-            Circuit::Clap(x) => x.hit(volts),
-            Circuit::Maracas(x) => x.hit(volts),
-            Circuit::Cowbell(x) => x.hit(volts, soft),
-            Circuit::Cymbal(x) => x.hit(volts, soft),
-            Circuit::Hat(x) => x.hit(volts, soft),
-        }
-    }
-
-    /// How much of the last stroke is left in the envelope of one that is all noise, of 1: the
-    /// next one does not turn that down.
+    /// How much of the last stroke is left in the envelope of one that is an envelope over a
+    /// noise or the metal, of 1: the next one does not turn that down.
     fn left(&self) -> f32 {
-        match self {
+        let left = match self {
             Circuit::Clap(x) => x.left(),
             Circuit::Maracas(x) => x.left(),
+            Circuit::Cowbell(x) => x.left(),
+            Circuit::Cymbal(x) => x.left(),
+            Circuit::Hat(x) => x.left(),
             _ => 0.0,
-        }
+        };
+        left.min(1.0)
     }
 
     /// Makes what still rings in a resonator `by` times as loud.
@@ -286,8 +273,9 @@ impl VoiceModule for Tr808 {
                 .modulated_by(PortId::ParamMod1),
             ParamSpec::float("tone", "Tone", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod2),
             ParamSpec::float("decay", "Decay", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod3),
-            ParamSpec::float("snappy", "Snappy", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod4),
-            ParamSpec::float("bend", "Pitch fall", 0.0, 2.0, 1.0).unit("x"),
+            ParamSpec::float("snappy", "Snappy, noise", 0.0, 1.0, 0.5)
+                .modulated_by(PortId::ParamMod4),
+            ParamSpec::float("bend", "Bend, spread", 0.0, 2.0, 1.0).unit("x"),
             ParamSpec::enumeration("values", "Built", &["Later", "First lots"], 0),
             ParamSpec::int("machine", "Machine", 0.0, 99.0, 0.0),
             ParamSpec::enumeration("play", "Play", &["One shot", "Damped"], 0),
@@ -526,9 +514,9 @@ impl Core {
         self.turn(knobs, i);
         let force = 1.0 - self.set[VELOCITY] * (1.0 - velocity.max(0.0).min(1.0));
         let accent = ((force - MIDDLE) / (1.0 - MIDDLE)).max(0.0);
-        let soft = (force / MIDDLE).min(1.0).powf(SOFTER).max(1e-3);
-        let level = SCALE * MIXED[0] / MIXED[which];
-        let level = level * if Circuit::is_metal(which) { 1.0 } else { soft };
+        let soft = (force / MIDDLE).min(1.0);
+        let soft = (soft * soft).max(1e-3);
+        let level = SCALE * MIXED[0] / MIXED[which] * soft;
         self.level = if self.sounding {
             // What still rings stays as loud as it is.
             let level = level.max(self.level * self.circuit.left());
@@ -537,7 +525,8 @@ impl Core {
         } else {
             level
         };
-        self.circuit.hit(PLAIN + (ACCENT - PLAIN) * accent, soft);
+        let volts = PLAIN + (ACCENT - PLAIN) * accent;
+        each!(&mut self.circuit, x => x.hit(volts));
         self.sounding = true;
         self.damped = false;
         self.fade = 1.0;

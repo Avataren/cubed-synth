@@ -116,10 +116,16 @@ impl Spike {
 pub struct Swing<const N: usize = 1> {
     /// What the coupling capacitor holds, over what opens the transistor for a milliampere.
     held: [f32; N],
-    /// Ohms: a sample's worth of the capacitor, that and what stands in series, the emitter's.
+    /// Ohms: a sample's worth of the capacitor.
     step: f32,
-    series: f32,
-    emitter: f32,
+    /// What the current through the junction meets in the loop from the signal to the ground, in
+    /// ohms: while the collector gives what is asked of it, and once it does not; and what of
+    /// that the collector's current does not meet then.
+    free: f32,
+    full: f32,
+    lost: f32,
+    /// The logarithms of the first two, over the spread and in [`MILLI`].
+    logs: [f32; 2],
     /// The trickle, in amperes.
     bias: f32,
 }
@@ -131,6 +137,9 @@ pub const FORWARD: f32 = 300.0;
 const REVERSE: f32 = 1.0;
 /// Currents are counted in this.
 const MILLI: f32 = 1e-3;
+/// What the base takes of the current through the junction, and of what the collector lacks.
+const F: f32 = 1.0 / FORWARD;
+const R: f32 = 1.0 / REVERSE;
 
 impl<const N: usize> Swing<N> {
     /// `farads` before the base, `ohms` from the supply to it, `series` in the signal's way,
@@ -140,57 +149,78 @@ impl<const N: usize> Swing<N> {
         let step = 1.0 / (farads * rate);
         let bias = (SUPPLY - DIODE) / ohms;
         // Without an envelope and without a signal the trickle is all that flows.
-        let through = bias / (1.0 / FORWARD + 1.0 / REVERSE);
+        let through = bias / (F + R);
         let held = loud - VT * (through / MILLI).ln() - (emitter + series) * bias;
+        let series = series + step;
+        let (free, full) = (
+            emitter * (1.0 + F) + series * F,
+            (emitter + series) * (F + R),
+        );
         Swing {
             held: [held; N],
             step,
-            series: series + step,
-            emitter,
+            free,
+            full,
+            lost: emitter - (emitter + series) * R,
+            logs: [free, full].map(|ohms| (ohms * MILLI / VT).ln()),
             bias,
         }
     }
 
     /// The current each takes, at a `signal` in volts, if its load can give at most `most`.
     #[inline(always)]
-    pub fn next(&mut self, signal: [f32; N], most: [f32; N]) -> [f32; N] {
-        const F: f32 = 1.0 / FORWARD;
-        const R: f32 = 1.0 / REVERSE;
+    pub fn next(&mut self, signal: [f32; N], most: Most<N>) -> [f32; N] {
+        const PER: f32 = 1.0 / VT;
+        // With `through` amperes through the junction, no more than `most` of them from the
+        // collector, the loop is
+        //   VT ln(through / MILLI) + emitter (collector + base) + series base = volts,
+        // on either side of `most` a multiple of `through` beside its logarithm.
         let trickle = self.step * self.bias;
-        let volts: [f32; N] = lanes(|k| signal[k] - self.held[k] + trickle);
-        // The current through the junction, as a logarithm: from above, where the curve that
-        // is to be solved bends towards the solution and Newton's steps cannot overshoot. It is
-        // no more than the resistors let into the base, were there no junction in the way.
-        let into = 1.0 / (self.emitter + self.series);
-        let bound: [f32; N] = lanes(|k| {
-            let base = volts[k].at_least(0.0) * into;
-            ln(1.0 + (base + most[k] * R) * (1.0 / ((F + R) * MILLI)))
+        let volts: [f32; N] = lanes(|k| (signal[k] - self.held[k] + trickle) * PER);
+        // Over zero where the collector is empty.
+        let Most { most, log } = most;
+        let empty: [f32; N] = lanes(|k| volts[k] - log[k] - most[k] * (self.free * PER));
+        let x: [f32; N] = lanes(|k| {
+            if empty[k] > 0.0 {
+                volts[k] - most[k] * (self.lost * PER) + self.logs[1]
+            } else {
+                volts[k] + self.logs[0]
+            }
         });
-        let mut j: [f32; N] = lanes(|k| (volts[k] / VT).at_most(bound[k]));
-        let mut through: [f32; N] = lanes(|k| exp(j[k]));
-        for _ in 0..3 {
-            j = lanes(|k| {
-                let (through, most) = (MILLI * through[k], most[k]);
-                let full = through > most;
-                let over = (through - most).at_least(0.0);
-                let collector = through.at_most(most);
-                let base = through * F + over * R;
-                let slope = through * if full { F + R } else { F };
-                let moves = if full { 0.0 } else { through };
-                let off =
-                    VT * j[k] + self.emitter * (collector + base) + self.series * base - volts[k];
-                let by = VT + self.emitter * (slope + moves) + self.series * slope;
-                j[k] - off / by
-            });
-            through = lanes(|k| exp(j[k]));
-        }
+        let y = omega(x);
+        let (free, full) = (VT / self.free, VT / self.full);
+        let through: [f32; N] = lanes(|k| y[k] * if empty[k] > 0.0 { full } else { free });
         self.held = lanes(|k| {
-            let through = MILLI * through[k];
-            let over = (through - most[k]).at_least(0.0);
-            self.held[k] + self.step * (through * F + over * R - self.bias)
+            let over = (through[k] - most[k]).at_least(0.0);
+            self.held[k] + self.step * (through[k] * F + over * R - self.bias)
         });
-        lanes(|k| (MILLI * through[k]).at_most(most[k]))
+        lanes(|k| through[k].at_most(most[k]))
     }
+}
+
+/// The y whose sum with its own logarithm is x: what flows through a junction and some ohms.
+/// One step of the fourth order (Fritsch, Shafer and Crowley, "Algorithm 443", CACM 16, 1973)
+/// from a guess that is a quarter off makes it right to a hundred-thousandth.
+#[inline(always)]
+pub fn omega<const N: usize>(x: [f32; N]) -> [f32; N] {
+    let x: [f32; N] = lanes(|k| x[k].at_least(-20.0));
+    let guess: [f32; N] = lanes(|k| {
+        // Below, e^x over one more, and that read from the number's bits, 3 % off; above, a line.
+        let bits = (x[k].at_most(4.0) * std::f32::consts::LOG2_E + 126.957) * 8_388_608.0;
+        #[cfg(target_arch = "wasm32")]
+        let bits = bits as i32;
+        // SAFETY: from -20 to 4 it is 8e8 to 1.2e9, and `x` is no NaN after `at_least`.
+        #[cfg(not(target_arch = "wasm32"))]
+        let bits = unsafe { bits.to_int_unchecked::<i32>() };
+        let e = f32::from_bits(bits as u32);
+        (e / (1.0 + e)).at_least(0.35 + 0.77 * x[k])
+    });
+    let log: [f32; N] = lanes(|k| ln(guess[k]));
+    lanes(|k| {
+        let (y, off) = (guess[k], x[k] - log[k] - guess[k]);
+        let q = 2.0 * (1.0 + y) * (1.0 + y + off * (2.0 / 3.0));
+        y * (1.0 + off * (q - off) / ((1.0 + y) * (q - 2.0 * off)))
+    })
 }
 
 /// One number for each lane. (Every step by itself for all lanes is what the compiler turns
@@ -204,6 +234,13 @@ fn lanes<const N: usize>(f: impl Fn(usize) -> f32) -> [f32; N] {
     x
 }
 
+/// What a [`Load`] can give at most, in amperes, and the logarithm of that in [`MILLI`].
+#[derive(Clone, Copy, Debug)]
+pub struct Most<const N: usize> {
+    pub most: [f32; N],
+    log: [f32; N],
+}
+
 /// The most a swinging transistor's load can give: what flows through some ohms and a
 /// small-signal silicon diode. When the envelope has fallen to the diode's own voltage this
 /// falls ever more slowly, which is the tail of the hats and of the snare's noise.
@@ -211,8 +248,9 @@ fn lanes<const N: usize>(f: impl Fn(usize) -> f32) -> [f32; N] {
 pub struct Load<const N: usize = 1> {
     /// The logarithm of what the diode leaks through the ohms, over its spread.
     leak: [f32; N],
-    /// Its spread over the ohms.
+    /// Its spread over the ohms, and the logarithm of that in [`MILLI`].
     per: [f32; N],
+    log: [f32; N],
 }
 
 impl<const N: usize> Default for Load<N> {
@@ -230,21 +268,21 @@ impl<const N: usize> Load<N> {
         Load {
             leak: ohms.map(|ohms| (ohms * (Self::LEAK / Self::SPREAD)).ln()),
             per: ohms.map(|ohms| Self::SPREAD / ohms),
+            log: ohms.map(|ohms| (Self::SPREAD / ohms / MILLI).ln()),
         }
     }
 
     /// The current at so many `volts` before the ohms.
     #[inline(always)]
-    pub fn most(&self, volts: [f32; N]) -> [f32; N] {
-        // y + ln(y) = x, by one step of Newton's from a guess that is right at both ends.
-        let x: [f32; N] = lanes(|k| volts[k] * (1.0 / Self::SPREAD) + self.leak[k]);
-        let soft: [f32; N] = lanes(|k| ln(1.0 + exp(x[k].at_most(12.0))));
-        let guess: [f32; N] = lanes(|k| if x[k] > 12.0 { x[k] } else { soft[k] }.at_least(1e-12));
-        let log: [f32; N] = lanes(|k| ln(guess[k]));
-        lanes(|k| {
-            let y = guess[k] * (1.0 + x[k] - log[k]) / (1.0 + guess[k]);
-            y.at_least(0.0) * self.per[k]
-        })
+    pub fn most(&self, volts: [f32; N]) -> Most<N> {
+        let x: [f32; N] =
+            lanes(|k| (volts[k] * (1.0 / Self::SPREAD) + self.leak[k]).at_least(-20.0));
+        let y = omega(x);
+        Most {
+            most: lanes(|k| y[k] * self.per[k]),
+            // (The one is the other's logarithm: that is what was solved.)
+            log: lanes(|k| x[k] - y[k] + self.log[k]),
+        }
     }
 }
 

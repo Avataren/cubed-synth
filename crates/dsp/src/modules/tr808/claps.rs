@@ -274,9 +274,10 @@ impl Maracas {
             self.held *= self.keeps[1];
         }
         let u = [self.held];
-        let most = self.load.most(self.out.open(&u));
+        let (sum, open) = self.out.open(&u);
+        let most = self.load.most(open);
         let taken = self.swing.next([self.noise.white()], most);
-        self.out.step(&u, &taken)[0]
+        self.out.close(sum, &taken)[0]
     }
 
     /// How much is left of the last stroke, of 1.

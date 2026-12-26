@@ -29,7 +29,7 @@ const TAKE: Take<'static> = Take {
 };
 
 impl Take<'_> {
-    /// The sound, and whether the node had said all it had to.
+    /// The sound, and whether the node rests at the end of it.
     fn play(&self) -> (Vec<f32>, bool) {
         let mut node = with_deterministic(1, || modules::build("tr808", self.rate, BLOCK).unwrap());
         let module = node.as_module().unwrap();
@@ -63,7 +63,9 @@ impl Take<'_> {
             outputs.insert(PortId::AudioOutput0, &mut out[block]);
             node.process(&inputs, &mut outputs, BLOCK);
         }
-        (out, !node.keeps_sounding())
+        // (A node that rests writes zeros, and nothing that rings is one for a whole block.)
+        let over = out[frames - BLOCK..].iter().all(|x| *x == 0.0);
+        (out, over)
     }
 
     fn sound(&self) -> Vec<f32> {
@@ -430,6 +432,48 @@ fn a_hand_on_it_stops_it_if_it_is_told_to() {
     };
     assert!(open("play=1 damp_time=0.03") < 1e-4);
     assert!(open("") > 0.01);
+}
+
+/// A voice that has died away costs nothing: it says so soon after the last that is heard of it.
+#[test]
+fn each_is_over_when_nothing_is_left_of_it() {
+    // Seconds; at the machine's middle settings and the hardest stroke.
+    let over = [
+        (0, 1.6),
+        (1, 0.8),
+        (2, 0.9),
+        (5, 0.6),
+        (8, 0.1),
+        (9, 0.2),
+        (11, 0.1),
+        (12, 0.7),
+        (13, 4.6),
+        (14, 0.7),
+        (15, 0.3),
+    ];
+    for (instrument, seconds) in over {
+        let take = Take {
+            instrument,
+            seconds,
+            hits: &[(0.0, 1.0, 0.05)],
+            ..TAKE
+        };
+        let name = INSTRUMENTS[instrument];
+        assert!(take.play().1, "{name} is not over after {seconds} s");
+    }
+}
+
+/// What the transistors and the diodes are solved by, from no current to a hundred volts.
+#[test]
+fn a_junction_and_a_resistor_are_solved() {
+    for i in 0..4_000 {
+        let x = i as f32 * 0.25 - 20.0;
+        let [y] = parts::omega([x]);
+        let off = y / (f64::from(x) - f64::from(y).ln()) as f32;
+        // (Far below, y is only the difference of two numbers near x.)
+        let off = if x < 1.0 { y / (x - y).exp() } else { off };
+        assert!((off - 1.0).abs() < 1e-4, "{x}: {y}");
+    }
 }
 
 #[test]

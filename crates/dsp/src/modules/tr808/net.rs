@@ -40,43 +40,36 @@ pub fn step_at(hz: f64, rate: f64) -> f64 {
     half.tan() / (std::f64::consts::PI * hz)
 }
 
+/// What one state, input or current adds to everything that is worked out in a sample: half the
+/// change of each state, then the outputs, then the voltages at the ports. Whole vectors of four,
+/// which is why it is all in one row.
+pub type Row = [f32; 12];
+
 /// `S` capacitors, `U` inputs, `P` ports, `O` outputs.
 #[derive(Clone, Debug)]
 pub struct Net<const S: usize, const U: usize, const P: usize, const O: usize> {
     /// A state is what its capacitor would hold if no current had flowed: at rest, its voltage.
     w: [f32; S],
-    /// Half the change of the states: by the states, the inputs, the currents.
-    ww: [[f32; S]; S],
-    wu: [[f32; S]; U],
-    wi: [[f32; S]; P],
-    /// The outputs.
-    ow: [[f32; O]; S],
-    ou: [[f32; O]; U],
-    oi: [[f32; O]; P],
-    /// The ports' voltages with no current through them, and what a current makes of them.
-    pw: [[f32; P]; S],
-    pu: [[f32; P]; U],
-    pi: [[f32; P]; P],
+    by_w: [Row; S],
+    by_u: [Row; U],
+    by_i: [Row; P],
 }
 
 impl<const S: usize, const U: usize, const P: usize, const O: usize> Default for Net<S, U, P, O> {
     fn default() -> Self {
         Net {
             w: [0.0; S],
-            ww: [[0.0; S]; S],
-            wu: [[0.0; S]; U],
-            wi: [[0.0; S]; P],
-            ow: [[0.0; O]; S],
-            ou: [[0.0; O]; U],
-            oi: [[0.0; O]; P],
-            pw: [[0.0; P]; S],
-            pu: [[0.0; P]; U],
-            pi: [[0.0; P]; P],
+            by_w: [[0.0; 12]; S],
+            by_u: [[0.0; 12]; U],
+            by_i: [[0.0; 12]; P],
         }
     }
 }
 
 impl<const S: usize, const U: usize, const P: usize, const O: usize> Net<S, U, P, O> {
+    /// As much of a [`Row`] as is used.
+    const LANES: usize = (S + O + P).next_multiple_of(4);
+
     /// Takes the parts, for steps of `step` seconds; what the capacitors hold stays. A current
     /// through a port flows from its first node to its second, an output is the voltage of its
     /// first node over its second. False, and nothing changed, if the parts make no circuit.
@@ -177,86 +170,70 @@ impl<const S: usize, const U: usize, const P: usize, const O: usize> Net<S, U, P
             None => f64::from(input(x) == Some(column)),
         };
         let over = |(a, b): (usize, usize), column: usize| node(a, column) - node(b, column);
-        for (k, plates) in plates.into_iter().enumerate() {
-            for j in 0..S {
-                self.ww[j][k] = (over(plates, n + j) - f64::from(j == k)) as f32;
+        let ends = plates.into_iter().chain(outputs).chain(ports);
+        for (k, ends) in ends.enumerate() {
+            for (j, row) in self.by_w.iter_mut().enumerate() {
+                // (Of a state what changes, of the others what is there.)
+                let own = f64::from(j == k);
+                row[k] = (over(ends, n + j) - own) as f32;
             }
-            for j in 0..U {
-                self.wu[j][k] = over(plates, at_u + j) as f32;
+            for (j, row) in self.by_u.iter_mut().enumerate() {
+                row[k] = over(ends, at_u + j) as f32;
             }
-            for j in 0..P {
-                self.wi[j][k] = over(plates, at_i + j) as f32;
-            }
-        }
-        for (k, ends) in outputs.into_iter().enumerate() {
-            for j in 0..S {
-                self.ow[j][k] = over(ends, n + j) as f32;
-            }
-            for j in 0..U {
-                self.ou[j][k] = over(ends, at_u + j) as f32;
-            }
-            for j in 0..P {
-                self.oi[j][k] = over(ends, at_i + j) as f32;
-            }
-        }
-        for (k, ends) in ports.into_iter().enumerate() {
-            for j in 0..S {
-                self.pw[j][k] = over(ends, n + j) as f32;
-            }
-            for j in 0..U {
-                self.pu[j][k] = over(ends, at_u + j) as f32;
-            }
-            for j in 0..P {
-                self.pi[j][k] = over(ends, at_i + j) as f32;
+            for (j, row) in self.by_i.iter_mut().enumerate() {
+                row[k] = over(ends, at_i + j) as f32;
             }
         }
         true
     }
 
-    /// The voltages at the ports if nothing flowed through them.
+    /// The first half of a sample: all that the states and the inputs' voltages make of it, for
+    /// [`Net::close`], and the voltages at the ports if nothing flowed through them.
     #[inline(always)]
-    pub fn open(&self, u: &[f32; U]) -> [f32; P] {
-        let mut v = [0.0; P];
-        for (column, w) in self.pw.iter().zip(&self.w) {
-            for (v, c) in v.iter_mut().zip(column) {
-                *v += c * w;
-            }
+    pub fn open(&self, u: &[f32; U]) -> (Row, [f32; P]) {
+        let mut sum = [0.0; 12];
+        for (row, w) in self.by_w.iter().zip(&self.w) {
+            Self::add(&mut sum, row, *w);
         }
-        for (column, u) in self.pu.iter().zip(u) {
-            for (v, c) in v.iter_mut().zip(column) {
-                *v += c * u;
-            }
+        for (row, u) in self.by_u.iter().zip(u) {
+            Self::add(&mut sum, row, *u);
         }
-        v
+        let mut ports = [0.0; P];
+        ports.copy_from_slice(&sum[S + O..S + O + P]);
+        (sum, ports)
+    }
+
+    /// The second half: the ports' currents in, the outputs' voltages out.
+    #[inline(always)]
+    pub fn close(&mut self, mut sum: Row, i: &[f32; P]) -> [f32; O] {
+        for (row, i) in self.by_i.iter().zip(i) {
+            Self::add(&mut sum, row, *i);
+        }
+        for (w, change) in self.w.iter_mut().zip(&sum) {
+            *w += 2.0 * change;
+        }
+        let mut out = [0.0; O];
+        out.copy_from_slice(&sum[S..S + O]);
+        out
+    }
+
+    /// Both, for a net whose ports' currents are known.
+    #[inline(always)]
+    pub fn step(&mut self, u: &[f32; U], i: &[f32; P]) -> [f32; O] {
+        let (sum, _) = self.open(u);
+        self.close(sum, i)
+    }
+
+    #[inline(always)]
+    fn add(sum: &mut Row, row: &Row, by: f32) {
+        for (sum, x) in sum[..Self::LANES].iter_mut().zip(&row[..Self::LANES]) {
+            *sum += x * by;
+        }
     }
 
     /// What a current through port `by` does to the voltage of port `at`: ohms, below zero.
-    #[inline(always)]
     pub fn ohms(&self, at: usize, by: usize) -> f32 {
-        self.pi[by][at]
-    }
-
-    /// One sample: the inputs' voltages and the ports' currents in, the outputs' voltages out.
-    #[inline(always)]
-    pub fn step(&mut self, u: &[f32; U], i: &[f32; P]) -> [f32; O] {
-        let mut out = [0.0; O];
-        let mut change = [0.0; S];
-        for ((dw, dout), w) in self.ww.iter().zip(&self.ow).zip(&self.w) {
-            add(&mut change, dw, *w);
-            add(&mut out, dout, *w);
-        }
-        for ((dw, dout), u) in self.wu.iter().zip(&self.ou).zip(u) {
-            add(&mut change, dw, *u);
-            add(&mut out, dout, *u);
-        }
-        for ((dw, dout), i) in self.wi.iter().zip(&self.oi).zip(i) {
-            add(&mut change, dw, *i);
-            add(&mut out, dout, *i);
-        }
-        for (w, change) in self.w.iter_mut().zip(&change) {
-            *w += 2.0 * change;
-        }
-        out
+        self.by_i[by][S + O + at]
     }
 
     /// What capacitor `k` holds.
@@ -284,13 +261,6 @@ impl<const S: usize, const U: usize, const P: usize, const O: usize> Net<S, U, P
     /// Takes out what is no number, and what is too small to be one that costs nothing.
     pub fn flush(&mut self) {
         super::super::kit::flush(&mut self.w);
-    }
-}
-
-#[inline(always)]
-fn add<const N: usize>(to: &mut [f32; N], column: &[f32; N], by: f32) {
-    for (to, c) in to.iter_mut().zip(column) {
-        *to += c * by;
     }
 }
 
