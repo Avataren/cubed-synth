@@ -236,7 +236,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `shaper` | clipping, folding and an octave rectifier for one voice, oversampled |
 | `polymod` | a whole voice of an analog polyphonic: two oscillators with sync, a filter of four poles in two makes, two envelopes, and oscillator B and the filter's envelope at audio rate onto the pitch of A, its pulse width and the filter (poly mod), without their aliasing; up to five of them on a key (unison or a chord), each a little out of the others' step |
 | `ring_mod` | one sound times another |
-| `stages` | an envelope with up to eight corners that may loop, or a row of steps |
+| `stages` | an envelope with up to eight corners that may loop, or a row of steps, at a rate of its own or as notes of the song |
 | `acid` | the one voice of a TB-303: a saw or its hollow square, a ladder of diodes solved as a whole, an envelope that only falls, accents that pile up in a capacitor, slides, and a pattern of sixteen steps while a key is held |
 | `performance` | what a player adds: a vibrato that waits and is never quite even, a value of the note's own, the key, slow drift |
 | `combine` | arithmetic for signals: two made one, curves, thresholds, steps on a scale, sample and hold, slew |
@@ -274,6 +274,40 @@ beside `default`).
 | `compressor` | `mode` Smooth | a soft knee, honest attack and release times, no distortion of bass notes |
 | `limiter` | `mode` True peak | nothing passes the ceiling, between the samples neither |
 | `freeverb`, `saturation`, `bitcrusher` | `rate_free`, `oversampling`, `quantizer` | the same decay at every sample rate; harmonics that do not fold back; silence that stays silent |
+### Keeping time with the song
+
+What has a speed of its own can take the song's in its place. The parameter is called `tempo_sync` wherever there is one, and `division` is
+the length as a note: `cubed_dsp::NOTE_VALUES`, one list in one order for all of them, from 8 bars of four quarters to a thirty-second,
+plain, dotted and as a triplet. Entries are only added at its end.
+
+| node | with `tempo_sync` |
+|---|---|
+| `stages`, its row of steps | a step lasts a `division` (a sixteenth), in the place of `rate`. With `restart` the row begins with the key; without, it stands on the song's beat: the first step is where the song begins, and all voices are at the same one |
+
+A stored patch that says nothing of it sounds as it did; a node that `PatchDoc` or an editor adds starts with it on, where that is what one
+expects of it (the catalogue's `fresh`).
+
+A step is found from the beat each time it is asked for and nothing is added up, so it is within a frame of where it belongs after ten minutes, at any
+block size and sample rate. A tempo that changes inside a step counts from that frame on, for what is left of the step. On the song's beat a loop, a jump
+or a seek takes the steps along; a key that comes up to a quarter of a step early is taken for the next step, and one that comes later plays the rest
+of the step that is on. While no song runs the steps begin with the key.
+
+**Where the beat comes from.** A `cubed_dsp::Beat` says it for a block: beats (quarters) a minute as they are heard, how many of them lie between
+the start of the song and the block's first frame, whether the song runs, and one turn inside the block, where the tempo changes or the song goes elsewhere.
+
+- *An engine alone*: `AutomationFrame::set_beat(Beat)` before a block, `setBeat(bpm, place, runs, sampleRate)` in the DAW's bindings. It holds until
+  it is said again: the place goes on by itself. An engine that is told nothing is at 120.
+- *The mixer* does it for all that is in it: the song that plays (of several, the one started last) says where it is with `Source::beat`, and
+  every other source and every insert on a bus is told (`Source::follow`, `Insert::beat`). A native song and a MIDI file give their beat, with the
+  tempo changes inside them and the tempo that a person set on top; a module (MOD, XM, S3M) gives its tempo and no place.
+- *`Command::SetTempo(bpm)`* (wire tag 37, a `f32`) is the tempo while there is no song. A song that is there but stopped gives its own.
+- `Mixer::beat()` is the beat over the block that comes next, for a synth that is built to take over in a song: `SynthSource::from_patch_on(json, rate,
+  &build, Some(&beat))` warms it up in time. The worklet does so by itself. `cw_beat()` points to seven numbers for the quantum that was rendered last
+  (`Beat::to_words`: beats a minute, place, whether it runs, the frame of a turn and the same three from there on), or is 0 if no song gives a beat.
+- A song made ahead by a worker brings its beat along with its chunks.
+
+A patch whose notes follow the tempo is never played from memory (`PatchDoc::notes_follow_tempo`): the recording would be of another one.
+
 ## Game sounds
 
 `cubed_dsp::game_sounds` has 110 finished patches for a game: vehicles, weapons, struck things by material,

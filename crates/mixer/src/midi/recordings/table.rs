@@ -222,8 +222,10 @@ impl Patch {
                     && number("lfo_sync") == 0.0
                     && (number("lfo_pitch") > 0.0 || number("lfo_level") > 0.0))
         });
+        // (A recording is of one tempo.)
+        let live = sways || doc.notes_follow_tempo();
         Patch {
-            takes: if sways {
+            takes: if live {
                 0
             } else if law.is_none() {
                 TAKES as u8

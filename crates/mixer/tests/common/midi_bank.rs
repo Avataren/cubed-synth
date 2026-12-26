@@ -77,13 +77,32 @@ impl Patch {
                 .set_macro_route(index, &mixer, PortId::GainMod, 1.0, 0, 0)
                 .unwrap();
         }
-        let (osc, env, mixer) = (patch.osc.clone(), patch.env.clone(), patch.mixer.clone());
-        let mut value = patch.json();
+        let env = patch.env.clone();
+        patch.hear(&env)
+    }
+
+    /// A row of two steps heard in place of the oscillator, while a key is held: a level of 1, then
+    /// one of 0, at the song's tempo. `settings` are the row's.
+    pub fn steps(name: &str, settings: Value) -> Value {
+        let mut patch = Patch::new(name);
+        let row = patch.doc.add_node("stages").unwrap();
+        patch.set(
+            &row,
+            json!({"mode": 1, "count": 2, "level1": 1.0, "level2": 0.0}),
+        );
+        patch.set(&row, settings);
+        patch.hear(&row)
+    }
+
+    /// The patch with this node in place of the oscillator.
+    fn hear(self, node: &str) -> Value {
+        let (osc, mixer) = (self.osc.clone(), self.mixer.clone());
+        let mut value = self.json();
         // The editor would not connect a control signal to be heard.
         let connections = &mut value["synthState"]["layout"]["canonicalVoice"]["connections"];
         for connection in connections.as_array_mut().unwrap() {
             if connection["fromId"] == json!(osc) && connection["toId"] == json!(mixer) {
-                connection["fromId"] = json!(env);
+                connection["fromId"] = json!(node);
             }
         }
         value

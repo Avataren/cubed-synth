@@ -40,6 +40,7 @@ use serde_json::{json, Map, Value};
 mod assets;
 mod history;
 mod samples;
+mod tempo;
 mod wavetables;
 
 use crate::audio_engine::oversample;

@@ -86,8 +86,14 @@ impl Patch {
             .doc
             .add_node(kind)
             .unwrap_or_else(|e| panic!("{}: {name}: {e}", self.name));
-        let effect = catalog::node_spec(kind).is_some_and(|s| s.is_effect());
-        if effect {
+        let spec = catalog::node_spec(kind).expect("a type of the catalogue");
+        if spec.param("tempo_sync").is_some() {
+            // (New nodes follow the song's tempo; a sound of the bank does if it says so.)
+            self.doc
+                .set_param(&id, "tempo_sync", &json!(0))
+                .expect("it can be off");
+        }
+        if spec.is_effect() {
             self.effects.push(id.clone());
         } else {
             self.doc.rename_node(&id, name).expect("a node just added");

@@ -103,6 +103,12 @@ impl Patch {
     pub fn add(&mut self, kind: &str, name: &str, settings: Value) -> Node {
         let id = self.doc.add_node(kind).expect(kind);
         let spec = catalog::node_spec(kind).expect(kind);
+        if spec.param("tempo_sync").is_some() {
+            // (A new node follows the song's tempo, which a game has none of.)
+            self.doc
+                .set_param(&id, "tempo_sync", &json!(0))
+                .expect("it can be off");
+        }
         if spec.is_effect() {
             self.effects.push(id.clone());
         } else {

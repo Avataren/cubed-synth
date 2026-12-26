@@ -11407,6 +11407,42 @@
           "label": "Curve 8",
           "max": 10,
           "min": -10
+        },
+        {
+          "default": false,
+          "fresh": true,
+          "key": "tempo_sync",
+          "kind": "bool",
+          "label": "Sync to the tempo"
+        },
+        {
+          "default": 15,
+          "key": "division",
+          "kind": "enum",
+          "label": "A step is",
+          "options": [
+            "8 bars",
+            "4 bars",
+            "2 bars",
+            "1/1",
+            "1/1 dotted",
+            "1/1 triplet",
+            "1/2",
+            "1/2 dotted",
+            "1/2 triplet",
+            "1/4",
+            "1/4 dotted",
+            "1/4 triplet",
+            "1/8",
+            "1/8 dotted",
+            "1/8 triplet",
+            "1/16",
+            "1/16 dotted",
+            "1/16 triplet",
+            "1/32",
+            "1/32 dotted",
+            "1/32 triplet"
+          ]
         }
       ],
       "singleton": false,

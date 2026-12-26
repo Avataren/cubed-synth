@@ -14,12 +14,20 @@
 //! of a step that it takes to get there (on the step's curve), `length` the part it
 //! stays before it falls to zero.
 //!
+//! With `tempo_sync` a step lasts a note value (`division`) at the song's tempo, whatever that
+//! does, and `rate` counts for nothing. With `restart` the row begins with the key; without
+//! it stands on the song's beat: the first step is where the song begins, and again after
+//! every `count` steps, so that all keys, a loop and a seek agree on where it is. (While no
+//! song runs a key begins a step, and the row goes on from the one before.)
+//!
 //! The second output is a pulse at the start of each stage or step.
 
 use super::kit::{self, exp2, Edge, Gate, Lane, Rng};
+use super::steps::{any_but_the_last, pace_at, steps_at, EARLY, NEAR};
 use super::{Context, VoiceModule};
+use crate::beat::{Beat, NOTE_VALUES, SIXTEENTH};
 use crate::catalog::{control_out, modulated, system, Category, NodeSpec, ParamSpec};
-use crate::traits::{Inputs, Outputs, PortId};
+use crate::traits::{Inputs, Note, Outputs, PortId};
 
 const MODE: usize = 1;
 const COUNT: usize = 2;
@@ -39,7 +47,9 @@ const GAIN: usize = 15;
 const LEVEL: usize = 16;
 const TIME: usize = 24;
 const CURVE: usize = 32;
-const PARAMS: usize = 40;
+const SYNC: usize = 40;
+const DIVISION: usize = 41;
+const PARAMS: usize = 42;
 
 const STAGES: usize = 8;
 /// The parameters with a control input, in the order of [`Stages::lanes`].
@@ -232,6 +242,8 @@ impl VoiceModule for Stages {
             curve("curve6", "Curve 6"),
             curve("curve7", "Curve 7"),
             curve("curve8", "Curve 8"),
+            ParamSpec::boolean("tempo_sync", "Sync to the tempo", false).fresh(1.0),
+            ParamSpec::enumeration("division", "A step is", NOTE_VALUES, SIXTEENTH),
         ],
     );
 
@@ -252,6 +264,10 @@ impl VoiceModule for Stages {
         }
     }
 
+    fn note(&mut self, note: &Note<'_>) {
+        self.core.follow_beat(note.beat);
+    }
+
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
         let frames = frames.min(self.out.len());
         let mut edge = self.gate.next(inputs, PortId::CombinedGate, 0, frames);
@@ -269,7 +285,7 @@ impl VoiceModule for Stages {
         let mut at = 0;
         loop {
             let to = edge.map_or(frames, |(i, _)| i);
-            core.run(&knobs, out, pulses, at, to);
+            core.run_on(&knobs, out, pulses, at, to);
             at = to;
             let Some((i, what)) = edge else { break };
             match what {
@@ -278,6 +294,7 @@ impl VoiceModule for Stages {
             }
             edge = self.gate.next(inputs, PortId::CombinedGate, i + 1, frames);
         }
+        core.beat = core.beat.after(frames);
         if let Some(port) = outputs.get_mut(&PortId::AudioOutput0) {
             for ((port, out), gain) in port.iter_mut().zip(&*out).zip(knobs[4]) {
                 *port = out * gain;
@@ -336,6 +353,10 @@ struct Core {
     again: bool,
     /// How much nearer a frame gets to a level it follows.
     follow: f32,
+    /// Where the song's beat is, and the number of the step from the start of the song while
+    /// the row stands on it.
+    beat: Beat,
+    number: Option<i64>,
 }
 
 impl Core {
@@ -362,6 +383,8 @@ impl Core {
             pulse: 0,
             again: false,
             follow: kit::time_coef(0.005, ctx.sample_rate),
+            beat: Beat::default(),
+            number: None,
         }
     }
 
@@ -374,6 +397,7 @@ impl Core {
         self.left = 0;
         self.pulse = 0;
         self.again = false;
+        self.number = None;
     }
 
     fn count(&self) -> usize {
@@ -410,6 +434,11 @@ impl Core {
         self.through = 0.0;
         self.late = 0.0;
         if self.set[MODE] == STEPS {
+            self.number = None;
+            if let Some(steps) = self.steps_of_song(i) {
+                self.stand(knobs, i, steps, EARLY);
+                return;
+            }
             if self.set[RESTART] != 0.0 {
                 self.index = STAGES;
                 self.upwards = true;
@@ -536,13 +565,98 @@ impl Core {
         } else {
             (self.index + 1) % count
         };
+        self.set_out(knobs, i, 0.0);
+    }
+
+    /// The beat of the block that comes next, which went on from the last one or turned.
+    fn follow_beat(&mut self, beat: Beat) {
+        if self.is_synced() && !self.beat.begins_as(&beat) {
+            self.left = 0;
+        }
+        self.beat = beat;
+    }
+
+    /// Steps last a note value.
+    fn is_synced(&self) -> bool {
+        self.set[SYNC] != 0.0 && self.set[MODE] == STEPS
+    }
+
+    /// How many steps there are before frame `i` from the start of the song, if the row stands
+    /// on the song's beat.
+    fn steps_of_song(&self, i: usize) -> Option<f64> {
+        let stands = self.is_synced() && self.set[RESTART] == 0.0 && self.beat.runs(i);
+        stands.then(|| steps_at(&self.beat, i, self.set[DIVISION] as usize))
+    }
+
+    /// Goes to the step that the song is in, or that begins within the part `early` of one.
+    fn stand(&mut self, knobs: &Knobs, i: usize, steps: f64, early: f64) {
+        let number = (steps + early).floor();
+        let through = steps - number;
+        let index = self.place_of(number as i64);
+        // (A song that went round and is just as far in the same step again.)
+        let same = self.number.is_some()
+            && index == self.index
+            && (through - self.through).abs() < NEAR
+            && through > NEAR;
+        self.number = Some(number as i64);
+        self.through = through;
+        self.late = 0.0;
+        if !same {
+            self.index = index;
+            self.set_out(knobs, i, through);
+        }
+    }
+
+    /// Which level the step with this number has.
+    fn place_of(&mut self, number: i64) -> usize {
+        let count = self.count();
+        let round = |of: usize| number.rem_euclid(of as i64) as usize;
+        let order = self.set[ORDER];
+        if order == RANDOM {
+            any_but_the_last(number, count)
+        } else if order == BACKWARD {
+            count - 1 - round(count)
+        } else if order == BACK_AND_FORTH {
+            let there_and_back = (2 * (count - 1)).max(1);
+            let at = round(there_and_back);
+            self.upwards = at + 1 < count;
+            at.min(there_and_back - at)
+        } else {
+            round(count)
+        }
+    }
+
+    /// Looks where the song is: in the step that is on, or in another.
+    fn follow_song(&mut self, knobs: &Knobs, i: usize) {
+        let Some(steps) = self.steps_of_song(i) else {
+            // (It stopped: the steps go on by themselves.)
+            self.number = None;
+            return;
+        };
+        let near = NEAR * pace_at(&self.beat, i, self.set[DIVISION] as usize);
+        match self.number {
+            Some(number) if (-EARLY - near..1.0 - near).contains(&(steps - number as f64)) => {
+                self.through = steps - number as f64;
+                self.late = 0.0;
+            }
+            _ => self.stand(knobs, i, steps, near),
+        }
+    }
+
+    /// On to the level of the step, from this far through it.
+    fn set_out(&mut self, knobs: &Knobs, i: usize, from: f64) {
         let to = self.set[LEVEL + self.index];
         self.line = Line::new(self.value, to, self.set[CURVE + self.index]);
         self.now = Now::Step;
         self.cut = false;
         self.left = 0;
-        self.begins = 0.0;
-        self.way = knobs[2][i].max(EDGE * knobs[1][i]) as f64;
+        self.begins = from;
+        self.way = if self.is_synced() {
+            let a_second = pace_at(&self.beat, i, self.set[DIVISION] as usize) * self.rate as f64;
+            (knobs[2][i] as f64).max(EDGE as f64 * a_second)
+        } else {
+            knobs[2][i].max(EDGE * knobs[1][i]) as f64
+        };
         self.beat(PULSE);
     }
 
@@ -551,12 +665,17 @@ impl Core {
         if self.now == Now::Stay && self.held && self.set[MODE] == STEPS {
             self.step(knobs, i);
         }
+        let synced = self.is_synced();
+        if synced && self.now == Now::Step {
+            self.follow_song(knobs, i);
+        }
         self.pace = match self.now {
             Now::Stage => {
                 let seconds = self.set[TIME + self.index] * knobs[0][i];
                 1.0 / (seconds * self.rate).max(1.0) as f64
             }
             Now::Fade => 1.0 / (FADE * self.rate) as f64,
+            Now::Step if synced => pace_at(&self.beat, i, self.set[DIVISION] as usize),
             Now::Step => (knobs[1][i] / self.rate) as f64,
             Now::Rest | Now::Stay => 0.0,
         };
@@ -581,9 +700,24 @@ impl Core {
         !round && to_come.iter().any(|level| *level != 0.0)
     }
 
+    /// Renders frames `at..to`, and looks at the song anew where it turns.
+    fn run_on(&mut self, knobs: &Knobs, out: &mut [f32], pulses: &mut [f32], at: usize, to: usize) {
+        let mut at = at;
+        while self.is_synced() {
+            let Some(turn) = self.beat.next_turn(at).filter(|turn| *turn < to) else {
+                break;
+            };
+            self.run(knobs, out, pulses, at, turn);
+            self.left = 0;
+            at = turn;
+        }
+        self.run(knobs, out, pulses, at, to);
+    }
+
     /// Renders frames `at..to`.
     fn run(&mut self, knobs: &Knobs, out: &mut [f32], pulses: &mut [f32], at: usize, to: usize) {
         let mut at = at;
+        let synced = self.is_synced();
         while at < to {
             if self.is_still() {
                 out[at..to].fill(self.value * self.force);
@@ -601,8 +735,9 @@ impl Core {
             let moving = matches!(self.now, Now::Stage | Now::Fade | Now::Step);
             if moving {
                 let mut goal = 1.0;
+                let near = if synced { NEAR } else { 0.0 };
                 if self.now == Now::Step && !self.cut && self.length < 1.0 {
-                    if self.through >= self.length {
+                    if self.through + near * self.pace >= self.length {
                         self.cut = true;
                         self.line = Line::new(self.value, 0.0, 3.0);
                         self.begins = self.through;
@@ -611,7 +746,7 @@ impl Core {
                         goal = self.length;
                     }
                 }
-                let frames = ((goal - self.through) / self.pace).ceil().max(1.0);
+                let frames = ((goal - self.through) / self.pace - near).ceil().max(1.0);
                 ends = goal == 1.0 && frames <= n as f64;
                 n = n.min(frames as usize);
             }
@@ -638,8 +773,14 @@ impl Core {
             self.left -= n;
             self.through += self.pace * n as f64;
             at += n;
-            if ends {
-                self.late = ((self.through - 1.0) / self.pace).max(0.0);
+            if ends && self.number.is_some() {
+                // (Where the next one begins the song knows.)
+                self.left = 0;
+            } else if ends {
+                self.late = (self.through - 1.0) / self.pace;
+                if !synced {
+                    self.late = self.late.max(0.0);
+                }
                 self.through = 0.0;
                 match self.now {
                     Now::Stage => self.arrive(),
@@ -678,6 +819,9 @@ impl Core {
         }
     }
 }
+
+#[cfg(test)]
+mod on_beat_tests;
 
 #[cfg(test)]
 mod tests {
