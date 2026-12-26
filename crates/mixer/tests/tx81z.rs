@@ -107,7 +107,9 @@ fn no_held_note_beats_down_to_nothing() {
             let start = [cc(0, 91, 0), cc(0, 93, 0), on(key)].map(|m| (0, m));
             let sound = play(&mut synth, 6 * 48_000, &start);
             let levels: Vec<f32> = sound[2 * STEP..]
-                .chunks_exact(STEP)
+                .as_chunks::<STEP>()
+                .0
+                .iter()
                 .map(|x| 10.0 * (x.iter().map(|x| x * x).sum::<f32>() / STEP as f32 + 1e-9).log10())
                 .collect();
             let dip = dip(&levels);
