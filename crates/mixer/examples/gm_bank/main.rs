@@ -220,10 +220,12 @@ pub fn written(only: Option<&str>) -> String {
 /// of, and the brightness of a channel on how deep its operators bend each other.
 fn dx7() -> Patch {
     let mut p = Patch::new("dx7");
-    let fm = p.add("fm6", "DX7", json!({}));
+    // Loud inside, and as much softer after it (`INSIDE` in `dx7.rs`): a voice is over when it
+    // falls below a fixed level, and a DX7's releases are heard for longer than that.
+    let fm = p.add("fm6", "DX7", json!({ "gain": 1.0 }));
     let depth = cubed_dsp::PortId::ParamMod1;
     p.knob(patch::knob::BRIGHTNESS, &fm, depth, patch::By::Times, 2.0);
-    p.out(&fm, 1.0);
+    p.out(&fm, 4.0);
     p
 }
 
