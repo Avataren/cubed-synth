@@ -44,6 +44,7 @@ mod engine;
 mod equalizer;
 mod fm6;
 mod formant;
+mod fretted;
 mod hand_drum;
 mod harmonic;
 pub mod kit;
@@ -57,6 +58,7 @@ mod percussion;
 mod performance;
 mod piano;
 mod pipes;
+mod plucked;
 mod reed;
 mod ring_mod;
 mod rotary;
@@ -70,6 +72,7 @@ mod spectral_pad;
 mod stages;
 mod stereo_width;
 mod string;
+mod sympathetic;
 mod tape_delay;
 mod throat;
 mod tines;
@@ -120,6 +123,8 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<throat::Throat>(),
     Module::voice::<brass::Brass>(),
     Module::voice::<reed::Reed>(),
+    Module::voice::<fretted::Fretted>(),
+    Module::voice::<plucked::Plucked>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
@@ -132,6 +137,7 @@ pub const EFFECT_MODULES: &[Module] = &[
     Module::effect::<space::Space>(),
     Module::effect::<motion::Motion>(),
     Module::effect::<tape_delay::TapeDelay>(),
+    Module::effect::<sympathetic::Sympathetic>(),
 ];
 
 /// The key of the modules' states in `synthState`.

@@ -385,6 +385,15 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("four", &[("players", 4.0), ("parts", 2.0)]),
             set("shaken", &[("vibrato", 60.0), ("vibrato_delay", 0.1)]),
         ],
+        "plucked" => vec![
+            set("pairs", &[("strings", 2.0), ("tremolo", 9.0)]),
+            set(
+                "grazing",
+                &[("buzz", 0.6), ("gap", -0.02), ("exciter", 1.0)],
+            ),
+            set("wind", &[("exciter", 2.0), ("strings", 3.0)]),
+        ],
+        "sympathetic" => vec![set("buzzing", &[("buzz", 0.8), ("coupling", 0.8)])],
         "rotor" => vec![set(
             "geared",
             &[("gear", 0.7), ("start", 0.3), ("stop", 0.3)],
@@ -446,6 +455,25 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("bowed", &[("strike", 2.0), ("rub", 0.7), ("joint", 0.6)]),
             set("loose", &[("buzz", 0.8), ("body", 14.0), ("swing", 0.8)]),
             set("round", &[("body", 11.0), ("uneven", 3.0), ("joined", 0.0)]),
+        ],
+        "fretted" => vec![
+            set(
+                "low",
+                &[
+                    ("action", 0.35),
+                    ("board", 1.0),
+                    ("blend", 0.5),
+                    ("near", 0.8),
+                ],
+            ),
+            set(
+                "fed",
+                &[("feedback", 0.8), ("course", 2.0), ("humbucker", 1.0)],
+            ),
+            set(
+                "on wood",
+                &[("body", 1.0), ("strike", 0.6), ("harmonic", 2.0)],
+            ),
         ],
         "modal" => vec![set("damped", &[("damper", 1.0), ("beat", 3.0)])],
         "fm6" => vec![

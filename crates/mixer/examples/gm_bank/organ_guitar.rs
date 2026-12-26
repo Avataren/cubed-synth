@@ -1,4 +1,4 @@
-//! Organs and guitars: programs 16 to 31.
+//! Organs and free reeds: programs 16 to 23.
 
 use cubed_dsp::PortId;
 use serde_json::{json, Value};
@@ -9,7 +9,6 @@ use super::Bank;
 pub fn add(bank: &mut Bank) {
     organs(bank);
     reeds(bank);
-    guitars(bank);
 }
 
 /// The settings of one node that a program changes, as a bank's `set` has them.
@@ -17,21 +16,6 @@ fn set(node: &str, settings: Value) -> Vec<Value> {
     let settings = settings.as_object().expect("settings").clone();
     let change = |(key, value)| json!([node, key, value]);
     settings.into_iter().map(change).collect()
-}
-
-/// Brightness (controller 74) on a cutoff: from the filter's own setting up by twice
-/// `octaves`, so it rests that many above it. Resonance (71) goes from none to twice
-/// its own.
-fn tone_knobs(p: &mut Patch, filter: &Node, octaves: f32) {
-    let reach = 0.2 * octaves;
-    p.knob(knob::BRIGHTNESS, filter, PortId::CutoffMod, By::Add, reach);
-    p.knob(
-        knob::RESONANCE,
-        filter,
-        PortId::ResonanceMod,
-        By::Times,
-        2.0,
-    );
 }
 
 /// Brightness on the tilt of a spectrum: 3 dB an octave each way around 3 more than
@@ -183,178 +167,5 @@ fn free_reeds() -> Patch {
         p.wire(&reed, &mixer, PortId::AudioInput0, By::Add, left);
         p.wire(&reed, &mixer, PortId::AudioInput1, By::Add, right);
     }
-    p
-}
-
-// ---------------------------------------------------------------------------
-// Guitars
-
-fn guitars(bank: &mut Bank) {
-    let acoustic = bank.patch(acoustic());
-    let nylon = bank.patch(nylon());
-    let clean = json!({
-        "character": "Clean", "drive": 0.5, "bass": -3, "cabinet": "Open 1x12", "level": -8,
-    });
-    let clean = bank.patch(electric("guitar_electric", clean));
-    let overdriven =
-        json!({"character": "Crunch", "drive": 0.6, "treble": -2, "middle": -1.5, "level": -11.5});
-    let overdriven = bank.patch(electric("guitar_overdriven", overdriven));
-    let distorted = json!({"character": "Lead", "drive": 0.35, "tight": 110, "level": -12.5});
-    let distorted = bank.patch(electric("guitar_distorted", distorted));
-
-    let mut guitar =
-        |program: i32, patch: &str, gain: f64, string: Value, amp: Option<(f64, f64)>| {
-            let mut changes = set("String", string);
-            if let Some((cutoff, level)) = amp {
-                changes.push(json!(["Tone", "cutoff", cutoff]));
-                changes.push(json!(["amp", "level", level]));
-            }
-            bank.program(json!({
-                "program": program, "patch": patch, "gain": gain, "polyphony": 8,
-                "vibrato": {"wheel": 0.6}, "set": changes,
-            }));
-        };
-    let soft = json!({"buzz": 0.0, "pickup": 0.0, "mute": 0.0, "release": 0.05787, "release_noise": 0.2341, "decay": 10.5, "decay_key": 0.7, "damping": 0.44, "hardness": 0.78, "position": 0.3, "coupling": 0.1, "body": 0.45, "body_size": 0.85, "stiffness": 0.06, "knock": 0.25, "noise": 0.2, "vel_hardness": 0.9});
-    guitar(24, &nylon, 0.8435, soft, None);
-    guitar(25, &acoustic, 1.29, json!({}), None);
-    let jazz = json!({
-        "position": 0.25, "hardness": 0.45, "damping": 0.28, "decay": 9, "decay_key": 0.5,
-        "pickup": 0.09, "release": 0.08,
-    });
-    guitar(26, &clean, 1.0, jazz, Some((620.0, -10.0)));
-    guitar(27, &clean, 1.0, json!({}), Some((1050.0, -10.0)));
-    let muted = json!({
-        "position": 0.18, "hardness": 0.5, "vel_hardness": 0.9, "damping": 0.45, "decay": 5.5,
-        "decay_key": 0.36, "coupling": 0.5, "noise": 0.25, "knock": 0.2, "mute": 0.34,
-        "release_noise": 0.03,
-    });
-    guitar(28, &clean, 1.2, muted, Some((800.0, -11.5)));
-    // A loud amplifier holds a string for as long as it swings at all: notes last far
-    // longer than on their own, high ones too.
-    let held = json!({
-        "position": 0.07, "damping": 0.2, "decay": 25, "decay_key": 0.15, "coupling": 0.05,
-        "release": 0.1, "release_noise": 0.02,
-    });
-    guitar(29, &overdriven, 1.0, held.clone(), Some((1300.0, -11.5)));
-    guitar(30, &distorted, 1.0, held, Some((1300.0, -12.5)));
-    // A finger on the middle of a string that is stopped an octave lower: it sounds as written.
-    let harmonics = json!({"position": 0.13, "harmonic": 2, "detune_oct": -1, "decay": 14});
-    guitar(31, &clean, 0.85, harmonics, Some((1500.0, -5.0)));
-
-    // Variations of GS and GM2.
-    let mut other = |[program, gs, gm2]: [i32; 3], name: &str, patch: &str, gain: f64, string| {
-        let mut changes = set("String", string);
-        if patch == clean {
-            changes.push(json!(["amp", "level", -11.5]));
-        }
-        bank.program(json!({
-            "program": program, "bank": gs, "also": [[121, gm2]], "name": name, "patch": patch,
-            "gain": gain, "polyphony": 8, "vibrato": {"wheel": 0.6}, "set": changes,
-        }));
-    };
-    let ukulele = json!({
-        "position": 0.24, "hardness": 0.55, "damping": 0.45, "decay": 3.5, "noise": 0.12,
-        "body": 0.5, "body_size": 0.55, "vel_hardness": 0.9, "release": 0.15,
-    });
-    other([24, 8, 1], "Ukulele", &acoustic, 1.4, ukulele);
-    let twelve = json!({"strings": 2, "spread": 9});
-    other([25, 8, 1], "12-string Guitar", &acoustic, 1.55, twelve);
-    let mandolin = json!({
-        "strings": 2, "spread": 5, "position": 0.11, "decay": 4, "body": 0.4, "body_size": 0.6,
-        "release": 0.15,
-    });
-    other([25, 16, 2], "Mandolin", &acoustic, 1.6, mandolin);
-    let funk = json!({
-        "position": 0.2, "decay": 6, "mute": 0.15, "pickup": 0.08, "noise": 0.25,
-        "release_noise": 0.04,
-    });
-    other([28, 8, 1], "Funk Guitar", &clean, 1.2, funk);
-    let feedback = json!({
-        "harmonic": 2, "position": 0.12, "damping": 0.2, "decay": 60, "decay_key": 0, "coupling": 0,
-        "release": 0.1, "release_noise": 0.02,
-    });
-    other([31, 8, 1], "Guitar Feedback", &distorted, 0.8, feedback);
-}
-
-/// A plucked string, its tone in the hands of the brightness controller.
-fn plucked(p: &mut Patch, settings: Value) -> Node {
-    let string = p.add(
-        "string",
-        "String",
-        json!({"vel_level": 0, "vel_hardness": 0.7, "release_noise": 0.12}),
-    );
-    p.set(&string, settings);
-    // The controller rests at a half: what sounds is 0.2 more damped and 0.2 harder than
-    // the settings say.
-    p.knob_down(knob::BRIGHTNESS, &string, PortId::ParamMod2, By::Add, 0.4);
-    p.knob(knob::BRIGHTNESS, &string, PortId::ParamMod3, By::Add, 0.4);
-    string
-}
-
-/// The strings of a box guitar.
-fn boxed() -> Value {
-    json!({
-        "position": 0.14, "hardness": 0.85, "damping": 0.28, "decay": 13, "decay_key": 0.22,
-        "stiffness": 0.25, "coupling": 0.28, "noise": 0.28, "knock": 0.4, "body": 0.22,
-        "body_size": 0.88, "width": 0.3, "release": 0.25,
-    })
-}
-
-/// Box guitars.
-fn acoustic() -> Patch {
-    let mut p = Patch::new("guitar_acoustic");
-    let string = plucked(&mut p, boxed());
-    p.out(&string, 1.0);
-    p
-}
-
-/// A box guitar strung with nylon. The hand plucks nearer the middle of high strings, and
-/// thick low ones lose their overtones sooner.
-fn nylon() -> Patch {
-    let mut p = Patch::new("guitar_nylon");
-    let string = plucked(&mut p, boxed());
-    p.out(&string, 1.0);
-    let hand = p.add(
-        "performance",
-        "Hand",
-        json!({"depth": 0.0, "human": 0.0, "drift_amount": 0.0, "key_centre": 60}),
-    );
-    let key = PortId::AudioOutput2;
-    p.connect((&hand, key), (&string, PortId::ParamMod1), By::Add, 0.06, 0);
-    p.connect(
-        (&hand, key),
-        (&string, PortId::ParamMod2),
-        By::Add,
-        -0.21,
-        0,
-    );
-    p
-}
-
-/// A solid guitar, its pickup and the one amplifier all its strings share. A program's
-/// `gain` is how hard the strings drive it; the amplifier's `level` is how loud it is.
-fn electric(name: &str, amp: Value) -> Patch {
-    let mut p = Patch::new(name);
-    let string = plucked(
-        &mut p,
-        json!({
-            "position": 0.09, "hardness": 0.6, "damping": 0.3, "decay": 11, "decay_key": 0.25,
-            "coupling": 0.14, "stiffness": 0.4, "noise": 0.18, "knock": 0.03, "pickup": 0.15,
-            "release": 0.2, "body": 0, "width": 0, "gain": 0.7,
-        }),
-    );
-    // The coil of a pickup has a resonance.
-    let tone = p.add(
-        "zdf_filter",
-        "Tone",
-        json!({"model": "Clean 12 dB", "cutoff": 1050, "resonance": 0.3}),
-    );
-    tone_knobs(&mut p, &tone, 1.0);
-    // Over the string's own, up to an octave and a bit between a soft stroke and a hard one.
-    let velocity = p.velocity();
-    p.wire(&velocity, &tone, PortId::CutoffMod, By::Add, 0.12);
-    p.mono(&string, &tone, 1.0);
-    p.out_mono(&tone, 1.0);
-    p.add("amp", "Amplifier", amp);
     p
 }

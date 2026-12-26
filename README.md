@@ -203,6 +203,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
+| `plucked` | plucked and hammered strings by their partials: finger, pick, hammer or the wind; one to four strings on a bridge that gives way; guitar, lute, banjo, shamisen, gourd, plank, cone or harp as the body; a curved bridge that the string grazes, as a sitar's and a tanpura's |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
 | `coupled` | two bodies that ring together and give each other their energy, both ways: a bar over its tube, a tongue on a box, a bowl, a glass, a steel pan's shell, a gong; struck, plucked, or rubbed by a bow, a wet finger, a stick or a hinge for as long as the key is held |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
@@ -210,6 +211,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
 | `brass` | lips on a mouthpiece, a tube as long as the note and a bell: trumpet to tuba, alphorn and didgeridoo, one to four players; slurs over the partials, growl, flutter, and mutes that open and shut |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
+| `fretted` | an electric guitar or a bass: a string that swings in two directions over frets or bare wood and hits them, a finger, a plectrum or a thumb, a palm, hammer-ons and slides, one or two magnetic pickups, and an amplifier that feeds it back |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |
 | `drum` | a drum with skins, as physics: two heads with air between them or one over a kettle, struck by a stick, a beater or a brush; snare wires that the head throws off; slap and click |
 | `metal` | hi-hats, rides, crashes, a china, cowbells, triangles, jingles and small bells: hundreds of modes that each ring for themselves, struck from the bell to the edge |
@@ -236,6 +238,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `motion` | chorus, string ensemble, dimension, flanger, phaser; the dry sound is not touched |
 | `tape_delay` | an echo on tape, with its wow, its saturation and its pitch as the time changes, or a digital one |
 | `rotary` | a rotary speaker: horn and drum at their own speeds, amplifier, microphones |
+| `sympathetic` | up to sixteen free strings that ring with what is played, tuned to a chord, a scale, a guitar's open strings or a sitar's taraf, with a buzz if one likes |
 | `amp` | a guitar or bass amplifier and its cabinet, for a whole instrument |
 | `equalizer` | four bands and two cuts with the curves of analogue circuits at every sample rate |
 | `stereo_width` | width by mid and side, the bass in the middle |
@@ -1255,7 +1258,7 @@ one MIDI port has sixteen channels here: what plays on a second port moves to ch
 
 ### The bank of the crate
 
-`MidiBank::general_midi()` has all 128 programs, 74 of the variations of GS and GM2 and 164 drums in nine kits (Standard, Room, Power, Electronic,
+`MidiBank::general_midi()` has all 128 programs, 102 variations (those of GS and GM2, and electric guitars, basses, lutes, harps and zithers that these do not know) and 166 drums in nine kits (Standard, Room, Power, Electronic,
 Analog, Dance, Jazz, Brush, Orchestra), all synthesised: there is not a sample in it.
 It is written by a program, one module for each group of instruments (`crates/mixer/examples/gm_bank/`), and a test holds the file to it: change
 the source and run
@@ -1266,8 +1269,8 @@ cargo run --release -p cubed-mixer --features songs --example gm_bank -- out.jso
 ```
 
 The sounds were fitted by measurement, note by note, to a free sampled set (FluidR3, used for comparison only), and every program's level to its part in a
-mix (`BALANCE` in `main.rs`). Nobody's ears have been over them all. The furthest from the reference are the guitar harmonics (on purpose:
-these sound as written), the telephone, bird, helicopter and gunshot (124, 123, 125, 127), the glockenspiel, music box, clarinet and tubular bells.
+mix (`BALANCE` in `main.rs`). Nobody's ears have been over them all. The furthest from the reference are the telephone, bird, helicopter and gunshot (124, 123, 125, 127), the glockenspiel, music box, clarinet and tubular bells.
+The guitar harmonics (31) sound two octaves above what is written, as those of the old modules do.
 The wheel of the organs (16 to 18) is the lever of their rotary speaker. An organ's percussion sounds on every note, not only on the first of a phrase.
 
 `cargo run --release -p cubed-mixer --features songs --example midi_render -- song.mid out.wav [--bank bank.json]` renders a file and
