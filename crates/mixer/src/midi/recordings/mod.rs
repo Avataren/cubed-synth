@@ -24,9 +24,14 @@
 //! the last one again. There are two before the first one is played, and another is made each time
 //! those there are have all been played once.
 //!
+//! **Unisons.** Two notes from one take that start together are not two players but one, twice as
+//! loud and in the middle. So a take is not started again within 40 ms, another one is played, and
+//! a group that has unisons has takes for one player more.
+//!
 //! **Room.** All memory is taken when the song is loaded. When it is full, what fewer notes ask
 //! for makes room for what more ask for, and else a note stays live.
 
+mod laws;
 mod plan;
 mod play;
 mod store;
@@ -37,6 +42,8 @@ mod tests;
 pub(crate) use plan::{Key, PartSound, Rehearsal};
 pub(crate) use play::{Head, Lanes as TakeLanes};
 pub(crate) use table::Patch;
+#[cfg(test)]
+pub(crate) use tests::Laws;
 
 use super::BLOCK;
 use plan::{is_near, Need, Plan, FOREVER};
@@ -63,6 +70,8 @@ const LEAST: usize = 2;
 const RUNG_OUT: f32 = 1e-3;
 /// The end of a take that is this quiet (-80 dB) is not kept.
 const SILENT: f32 = 1e-4;
+/// Notes that start this near to each other are played at once.
+const TOGETHER_SECONDS: f32 = 0.04;
 /// How long a sound is guessed to ring on after its key, when it is asked whether there is room.
 const RING_SECONDS: f32 = 0.5;
 
@@ -101,13 +110,33 @@ struct Take {
     /// It was heard to its end.
     whole: bool,
     top: f32,
+    /// What it was after the last block that could be heard.
+    heard: Heard,
     strike: Strike,
-    /// The block it last sounded in.
+    /// The block it last sounded in, and the one a note last began in.
     used: u32,
+    started: u32,
     /// Takes of the same worth, the oldest first.
     worth: u8,
     before: u32,
     after: u32,
+}
+
+/// A take as long as it was after one of its blocks.
+#[derive(Clone, Copy, Debug)]
+struct Heard {
+    reel: Reel,
+    frames: u32,
+    /// Of the block.
+    slot: u32,
+}
+
+impl Heard {
+    const NOTHING: Heard = Heard {
+        reel: Reel::EMPTY,
+        frames: 0,
+        slot: NONE,
+    };
 }
 
 impl Take {
@@ -174,6 +203,8 @@ pub(crate) struct Library {
     shelves: [(u32, u32, u32); 64],
     /// Blocks played.
     clock: u32,
+    /// The blocks of [`TOGETHER_SECONDS`].
+    together: u32,
     /// The song goes round, so that every note comes again.
     looped: bool,
     /// How much faster than written it plays.
@@ -197,8 +228,10 @@ impl Library {
             gate_block: (0, NONE),
             whole: false,
             top: 0.0,
+            heard: Heard::NOTHING,
             strike: Strike::default(),
             used: 0,
+            started: 0,
             worth: 0,
             before: NONE,
             after: if n + 1 < pages { n as u32 + 1 } else { NONE },
@@ -218,7 +251,8 @@ impl Library {
             free: if pages > 0 { 0 } else { NONE },
             shelves: [(NONE, NONE, 0); 64],
             // So that nothing counts as used a moment ago.
-            clock: 8,
+            clock: 1 << 10,
+            together: (TOGETHER_SECONDS * rate) as u32 / BLOCK as u32,
             looped: true,
             speed: 1.0,
             status: RecordingsStatus {
@@ -305,6 +339,9 @@ impl Library {
                 continue;
             }
             fit += 1;
+            if self.clock.wrapping_sub(this.started) < self.together {
+                continue;
+            }
             let rested = |take: u32| {
                 let used = self.clock.wrapping_sub(self.takes[take as usize].used);
                 (take != group.last, used)
@@ -317,21 +354,23 @@ impl Library {
         let comes = note.returns || self.looped;
         let enough = fit >= LEAST.min(wanted as usize);
         let more = group.count < wanted && group.since >= group.count && comes;
-        if !enough || more {
+        let none = !enough || best == NONE;
+        if none || more {
             if comes {
                 if let Some(take) = self.make(&note, &need, wanted, strike) {
                     return Cue::Keep(take);
                 }
             }
-            if !enough {
+            if none {
                 return Cue::Live;
             }
         }
         let state = &mut self.groups[note.group as usize];
         state.since = state.since.saturating_add(1);
         state.last = best;
-        self.takes[best as usize].used = self.clock;
-        Cue::Play(Head::new(best, &self.takes[best as usize], strike))
+        let take = &mut self.takes[best as usize];
+        (take.used, take.started) = (self.clock, self.clock);
+        Cue::Play(Head::new(best, take, strike))
     }
 
     fn takes_of(&self, group: u32) -> impl Iterator<Item = u32> {
@@ -379,8 +418,10 @@ impl Library {
             gate_block: (0, NONE),
             whole: false,
             top: 0.0,
+            heard: Heard::NOTHING,
             strike: *strike,
             used: self.clock,
+            started: self.clock,
             worth: note.worth,
             before: NONE,
             after: NONE,
@@ -491,6 +532,13 @@ impl Library {
                     }
                     this.top = if top > this.top { top } else { this.top };
                     this.frames += BLOCK as u32;
+                    if top > this.top * SILENT {
+                        this.heard = Heard {
+                            reel: this.reel,
+                            frames: this.frames,
+                            slot,
+                        };
+                    }
                     return true;
                 }
                 Err(Refused::Full) if self.make_room(worth) => {}
@@ -505,31 +553,23 @@ impl Library {
     /// The voice that made a take is done with it. `rang_out` if nothing cut it short.
     pub(crate) fn kept(&mut self, take: u32, rang_out: bool) {
         let mut this = self.takes[take as usize];
-        if this.frames == 0 {
+        if this.frames == 0 || this.top == 0.0 {
             return self.drop(take);
         }
         self.unlink(take);
         let mut last = self.store.end(&this.reel);
         this.making = false;
         this.whole = rang_out || self.store.peak(last) <= this.top * RUNG_OUT;
-        // (A one-shot is watched for a while after it has rung out.)
-        while this.whole && self.store.peak(last) <= this.top * SILENT {
-            let before = self.store.block_before(last);
-            if before == NONE || this.frames <= BLOCK as u32 {
-                break;
-            }
-            last = before;
-            this.frames -= BLOCK as u32;
+        if this.whole {
+            // (A one-shot is watched for a while after it has rung out.)
+            self.store.cut(&mut this.reel, &this.heard.reel);
+            (this.frames, last) = (this.heard.frames, this.heard.slot);
         }
-        self.store.cut(&mut this.reel, last);
         if this.gate != FOREVER && this.gate >= this.frames {
             this.gate = this.frames;
             this.gate_block = (this.frames - BLOCK as u32, last);
         }
         self.takes[take as usize] = this;
         self.link(take);
-        if this.top == 0.0 {
-            self.drop(take);
-        }
     }
 }

@@ -118,7 +118,7 @@ impl Part {
         .map_err(|e| format!("patch '{}': {e}", build.name))?;
         let has_effects = !engine.effect_ids().is_empty();
         let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
-        let mut recorded = Patch::of(build.name, &doc, build.playing.dynamics);
+        let mut recorded = Patch::of(build.name, build.patch, &doc);
         if engine.oversampling() > 1 {
             recorded.takes = 0;
         }

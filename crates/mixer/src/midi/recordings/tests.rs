@@ -30,10 +30,10 @@ fn sound(takes: u8) -> PartSound {
         sound: 0,
         patch: Patch {
             takes,
-            layer: 16,
+            layer: 0.2,
             macros: 0,
             rings: false,
-            power: 0.0,
+            law: (0.0, 0.0),
         },
     }
 }
@@ -115,7 +115,7 @@ fn play_through(library: &mut Library, notes: &[(u8, u64)]) -> Vec<(char, u32)> 
             Cue::Play(head) => ('p', head.take),
         });
         sing(library, cue, *held as usize);
-        for _ in 0..4 {
+        for _ in 0..20 {
             library.next_block();
         }
     }
@@ -143,6 +143,49 @@ fn one_take_is_enough_for_a_sound_that_is_always_the_same() {
     let became = play_through(&mut song(&notes, 1, 4), &notes);
     let became: String = became.iter().map(|b| b.0).collect();
     assert_eq!(became, "kpppp");
+}
+
+/// Two channels that strike the same note together, five times, one a hundredth of a second
+/// after the other.
+#[test]
+fn notes_struck_together_are_never_the_same_take() {
+    let strip = Strip::new(RATE);
+    let mut rehearsal = Rehearsal::new(RATE);
+    for i in 0..5 {
+        for channel in 0..2 {
+            rehearsal.now = i * 48_000 + channel as u64 * 480;
+            rehearsal.event = Some(i as u32 * 2 + channel as u32);
+            let part = (channel, &sound(1));
+            rehearsal.start(part, channel, &note(60, false), &strip, (2, 0.03));
+        }
+        rehearsal.now = i * 48_000 + 24_000;
+        rehearsal.release(0, 60, 1);
+        rehearsal.release(1, 60, 1);
+    }
+    let mut library = Library::new(rehearsal, RATE, 4);
+    let mut became = Vec::new();
+    for i in (0..10).step_by(2) {
+        let first = cue(&mut library, i, 60);
+        library.next_block();
+        let second = cue(&mut library, i + 1, 60);
+        for cue in [first, second] {
+            became.push(match &cue {
+                Cue::Live => ('l', 0),
+                Cue::Keep(take) => ('k', *take),
+                Cue::Play(head) => ('p', head.take),
+            });
+            sing(&mut library, cue, 24_000);
+        }
+        for _ in 0..20 {
+            library.next_block();
+        }
+    }
+    let how: String = became.iter().map(|b| b.0).collect();
+    // Three takes: for the two of them and one more.
+    assert_eq!(how, "kkppkppppp");
+    for pair in became.chunks(2) {
+        assert_ne!(pair[0].1, pair[1].1, "{became:?}");
+    }
 }
 
 #[test]
@@ -214,7 +257,7 @@ fn what_is_asked_for_more_often_makes_room_for_itself() {
     for (i, (key, held)) in notes.iter().enumerate() {
         let cue = cue(&mut library, i as u32, *key);
         sing(&mut library, cue, *held as usize);
-        for _ in 0..4 {
+        for _ in 0..20 {
             library.next_block();
         }
         let status = library.status();
@@ -257,4 +300,37 @@ fn a_voice_that_was_cut_short_leaves_a_take_for_notes_that_end_sooner() {
     // This one rings on: it is made anew, in the place of the other.
     assert!(matches!(cue(&mut library, 3, 60), Cue::Keep(_)));
     assert_eq!(library.status().takes, 1);
+}
+
+impl Library {
+    /// The energy of the first blocks of every take, by its number.
+    pub(crate) fn energies(&self, blocks: usize) -> Vec<f64> {
+        let takes = self.takes.iter().filter(|take| take.group != NONE);
+        let energy = |take: &Take| {
+            let (mut slot, mut sum) = (take.reel.start(), 0.0);
+            for _ in 0..blocks.min(take.frames as usize / BLOCK) {
+                let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+                self.store.read(slot, 0, &mut left, &mut right);
+                let power = |x: &f32| (*x as f64).powi(2);
+                sum += left.iter().chain(&right).map(power).sum::<f64>();
+                slot = self.store.next_block(slot);
+            }
+            sum
+        };
+        takes.map(energy).collect()
+    }
+}
+
+/// The table of laws, for the test that measures them.
+pub(crate) struct Laws;
+
+impl Laws {
+    pub(crate) fn print(patch: &str) -> u32 {
+        table::print(patch)
+    }
+
+    pub(crate) fn know(patch: &str) -> bool {
+        let print = table::print(patch);
+        laws::LAWS.binary_search_by_key(&print, |law| law.0).is_ok()
+    }
 }

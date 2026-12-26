@@ -1,9 +1,14 @@
 //! What a patch is to a recording: whether it can be recorded at all, how many takes it needs
 //! and what tells one of its notes from another.
+//!
+//! Most of it was measured, of the sounds of the bank in this crate. A sound that is not one of
+//! them ([`LAWS`]) is taken to vary as much as any, and as nobody knows how loud it is for
+//! another velocity, its recordings play notes of their own velocity only.
 
 use cubed_dsp::patch_edit::PatchDoc;
 use serde_json::Value;
 
+use super::laws::LAWS;
 use super::TAKES;
 
 /// Patches of the bank whose notes are the same each time, to the ear: the mean spectrum of the
@@ -118,15 +123,29 @@ const CLOSE: [&str; 78] = [
     "voice_synth",
 ];
 
-/// Patches whose sound follows the velocity so closely that a layer is 8 velocities and not 16.
-const FINE: [&str; 7] = [
+/// The logarithm of the velocities at the ends of a layer: 1.36 dB from one to the other, that is
+/// 109 to 127 or 50 to 57. A sound that follows the velocity follows its logarithm.
+const LAYER: f32 = 0.157;
+/// Patches whose sound follows the velocity so closely that their layers are half as wide.
+const FINE: [&str; 18] = [
+    "bass_synth",
+    "bass_torn",
+    "bass_upright",
     "brass_horn",
+    "brass_synth",
+    "brass_trombone",
     "brass_trumpet",
     "fm_piano",
+    "fretted_bass",
+    "fretted_direct",
     "fx_crystal",
     "plucked_banjo",
+    "plucked_nylon",
+    "reed_free",
     "struck_steel",
     "tine_piano",
+    "vibraphone",
+    "voice_synth",
 ];
 
 /// Nodes that sound for as long as a key is held, so that a short note is a long one let go early.
@@ -150,20 +169,30 @@ const RINGS: [&str; 2] = ["string", "percussion"];
 pub(crate) struct Patch {
     /// 0 if it has to be live.
     pub takes: u8,
-    /// Velocities to a layer.
-    pub layer: u8,
+    /// The width of a layer of velocities ([`LAYER`]); 0 if each is one of its own.
+    pub layer: f32,
     /// The macros that do something in it, a bit each.
     pub macros: u8,
     /// It dies away while its key is down.
     pub rings: bool,
-    /// How its own level goes with the velocity: the power of it.
-    pub power: f32,
+    /// How its own level goes with the velocity ([`loudness`](Self::loudness)).
+    pub law: (f32, f32),
+}
+
+/// The logarithm of the softest velocity that was measured, 15.
+const SOFTEST: f32 = -2.136;
+
+/// Tells one patch from another by its text (FNV-1a).
+pub(super) fn print(patch: &str) -> u32 {
+    let mix = |hash: u32, byte: u8| (hash ^ byte as u32).wrapping_mul(0x0100_0193);
+    patch.bytes().fold(0x811C_9DC5, mix)
 }
 
 impl Patch {
-    /// Looks at a patch, which the bank calls `name`. `dynamics` is what the program that plays it
-    /// leaves to the level outside: General MIDI's law for the velocity is what both make together.
-    pub(crate) fn of(name: &str, doc: &PatchDoc, dynamics: f32) -> Patch {
+    /// Looks at a patch, which the bank calls `name`: its text, and the same read.
+    pub(crate) fn of(name: &str, text: &str, doc: &PatchDoc) -> Patch {
+        let law = LAWS.binary_search_by_key(&print(text), |law| law.0);
+        let law = law.ok().map(|at| (LAWS[at].1, LAWS[at].2));
         let nodes = doc.nodes();
         let has = |kinds: &[&str]| nodes.iter().any(|n| kinds.contains(&n.type_name.as_str()));
         // An LFO runs on between the notes, one for all of a chord.
@@ -181,6 +210,8 @@ impl Patch {
         Patch {
             takes: if sways {
                 0
+            } else if law.is_none() {
+                TAKES as u8
             } else if ALIKE.contains(&name) {
                 1
             } else if CLOSE.contains(&name) {
@@ -188,17 +219,35 @@ impl Patch {
             } else {
                 TAKES as u8
             },
-            layer: if FINE.contains(&name) { 8 } else { 16 },
+            layer: match law {
+                None => 0.0,
+                _ if FINE.contains(&name) => LAYER * 0.5,
+                _ => LAYER,
+            },
             macros: (doc.macro_routes().iter())
                 .filter(|route| route.macro_index < 4)
                 .fold(0, |used, route| used | 1 << route.macro_index),
             rings: !has(&HOLDS) || has(&RINGS),
-            power: 2.0 * (1.0 - dynamics).max(0.0),
+            law: law.unwrap_or_default(),
         }
     }
 
-    /// How loud it is for a velocity (0 to 1), before the level its program gives it.
+    /// The layer of a velocity (0 to 1).
+    pub(super) fn layer(&self, velocity: f32) -> u8 {
+        if self.layer > 0.0 {
+            (-velocity.max(0.001).ln() / self.layer) as u8
+        } else {
+            (velocity * 127.0).round() as u8
+        }
+    }
+
+    /// How loud the patch is for a velocity (0 to 1), before the level its program gives it: a
+    /// power of the velocity that changes along the way, `exp(a ln v + b (ln v)^2)`, and that goes
+    /// on as it is below the softest that was measured.
     pub(crate) fn loudness(&self, velocity: f32) -> f32 {
-        velocity.max(0.01).powf(self.power)
+        let (a, b) = self.law;
+        let v = velocity.max(0.001).ln();
+        let at = v.max(SOFTEST);
+        (a * at + b * at * at + (a + 2.0 * b * at) * (v - at)).exp()
     }
 }

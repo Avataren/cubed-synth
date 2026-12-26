@@ -190,23 +190,14 @@ impl Store {
         *reel = Reel::EMPTY;
     }
 
-    /// Gives back the pages after the one a slot is in, which is the last block now.
-    pub(super) fn cut(&mut self, reel: &mut Reel, slot: u32) {
-        let last = match self.slots[slot as usize].side {
-            Side::Left => self.after(slot),
-            _ => slot,
-        };
-        let page = last / PAGE as u32;
-        reel.used = last % PAGE as u32 + 1;
-        while reel.last != page {
-            let gone = reel.last;
-            reel.last = self.links[gone as usize].before;
-            self.links[gone as usize].next = self.free;
-            self.free = gone;
-            self.free_pages += 1;
-            reel.pages -= 1;
+    /// Makes a recording as short as it was, and gives back the pages it has had since.
+    pub(super) fn cut(&mut self, reel: &mut Reel, was: &Reel) {
+        if reel.last != was.last {
+            let more = std::mem::replace(&mut self.links[was.last as usize].next, NONE);
+            self.links[reel.last as usize].next = std::mem::replace(&mut self.free, more);
+            self.free_pages += (reel.pages - was.pages) as usize;
         }
-        self.links[page as usize].next = NONE;
+        *reel = *was;
     }
 
     fn after(&self, slot: u32) -> u32 {
@@ -396,6 +387,7 @@ mod tests {
         let mut store = Store::new(8);
         let mut reel = Reel::EMPTY;
         let mut slots = Vec::new();
+        let mut was = Vec::new();
         // Equal sides and others in turn, louder and quieter.
         let sides = |n: usize| {
             let left = block(n, 0.8f32.powi(n as i32 * 3));
@@ -409,6 +401,7 @@ mod tests {
         for n in 0..60 {
             let (left, right) = sides(n);
             slots.push(store.push(&mut reel, &left, &right).unwrap().0);
+            was.push(reel);
         }
         assert_eq!(reel.pages, 7, "20 blocks of one slot and 40 of two");
         assert_eq!(store.free_pages(), 1);
@@ -445,8 +438,11 @@ mod tests {
             }
             slot = store.next_block(slot);
         }
-        store.cut(&mut reel, slots[20]);
+        store.cut(&mut reel, &was[59]);
+        assert_eq!((reel.pages, store.free_pages()), (7, 1));
+        store.cut(&mut reel, &was[20]);
         assert_eq!(reel.pages as usize + store.free_pages(), 8);
+        assert_eq!(store.end(&reel), slots[20]);
         let again = store
             .push(&mut reel, &block(1, 1.0), &block(2, 1.0))
             .unwrap();
@@ -454,6 +450,12 @@ mod tests {
         assert_eq!(store.block_before(again.0), slots[20]);
         store.clear(&mut reel);
         assert_eq!(store.free_pages(), 8);
+        // All of them are to be had again.
+        for n in 0..8 * PAGE {
+            let x = block(n, 1.0);
+            store.push(&mut reel, &x, &x).unwrap();
+        }
+        assert_eq!((reel.pages, store.free_pages()), (8, 0));
     }
 
     #[test]

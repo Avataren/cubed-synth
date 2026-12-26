@@ -10,6 +10,7 @@ use cubed_midi::CHANNELS;
 
 use super::store::NONE;
 use super::table::Patch;
+use super::{TAKES, TOGETHER_SECONDS};
 use crate::midi::strip::{Strip, MACROS};
 use crate::midi::voice::NoteStart;
 
@@ -49,7 +50,7 @@ impl Key {
     pub(crate) fn of(part: &PartSound, note: &NoteStart, strip: &Strip) -> Option<Key> {
         let mut key = Key {
             sound: part.sound,
-            layer: (note.velocity * 127.0).round() as u8 / part.patch.layer.max(1),
+            layer: part.patch.layer(note.velocity),
             pitch: ((note.note + strip.pitch_now()) * 100.0).round() as i32,
             macros: [-1; MACROS],
             vibrato: strip.vibrato(),
@@ -304,6 +305,20 @@ impl Rehearsal {
         }
     }
 
+    /// How many of these notes, in order, start at once at most.
+    fn together(&self, notes: &[usize]) -> u8 {
+        let near = (TOGETHER_SECONDS * self.rate) as u64;
+        let mut from = 0;
+        let mut most = 1;
+        for (i, note) in notes.iter().enumerate() {
+            while self.notes[*note].at - self.notes[notes[from]].at > near {
+                from += 1;
+            }
+            most = most.max(i - from + 1);
+        }
+        most.min(TAKES) as u8
+    }
+
     /// What was heard, in order.
     pub(super) fn plan(self) -> Plan {
         let mut plan = Plan::default();
@@ -330,7 +345,12 @@ impl Rehearsal {
         plan.of_event = vec![NONE; events.unwrap_or(0)];
         for under in order {
             let members = &groups[&under];
-            let takes = self.notes[members[0]].part.patch.takes.clamp(1, 4);
+            let own = self.notes[members[0]].part.patch.takes.max(1);
+            // (One more than a unison has players, or it would be the same pair each time.)
+            let takes = match self.together(members) {
+                1 => own,
+                players => own.max(players + 1).min(TAKES as u8),
+            };
             let group = plan.groups.len() as u32;
             plan.groups.push(Group {
                 key: under.0,

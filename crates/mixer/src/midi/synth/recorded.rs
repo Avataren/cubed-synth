@@ -10,9 +10,9 @@ use crate::midi::recordings::{Cue, Key, Library, RecordingsStatus, Rehearsal, St
 use crate::midi::strip::Strip;
 use crate::midi::voice::{frequency, NoteStart};
 
-/// Frames the sequencer goes at a time: more than 20 seconds. How a song is cut into blocks makes
-/// no difference to any event.
-const STRETCH: usize = 1 << 20;
+/// Frames the sequencer goes at a time: some hours, so that a file that is mostly a pause is soon
+/// gone through. How a song is cut into blocks makes no difference to any event.
+const STRETCH: usize = 1 << 30;
 
 impl MidiSynth {
     /// Sends the events of a song to where its notes start, with nothing rendered, and takes the
@@ -88,5 +88,7 @@ impl MidiSynth {
     }
 }
 
+#[cfg(test)]
+mod laws;
 #[cfg(test)]
 mod tests;
