@@ -1441,14 +1441,25 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 
 The Yamaha TX81Z of 1987: FM with four operators, each with one of eight waves. All of it is in the node `fm4`, which runs at the rate of the chip
 (55,930 Hz, a YM2414) and turns that into the host's, so that what folds back does so where it does in the instrument; `clean` runs it at twice the
-rate. A voice in `classics/tx81z/sounds.json` has the numbers of the instrument's panel, and two voices may sound together, one on each side
-(`"both"`, `"apart"` in cents), as two instruments of a performance do. A file of the instrument is read whether it is a bulk dump of 32 voices (`VMEM`)
-or single ones (`ACED` and `VCED`); a DX21's, DX27's or DX100's is one too, all sines.
+rate. With `converter`, as here, it counts as coarsely as the chip and its converter (a YM3012) do, and its treble falls as at the instrument's outputs. A voice in
+`classics/tx81z/sounds.json` has the numbers of the instrument's panel, how far the pitch wheel bends it and which of its notes glide among them, and two
+voices may sound together, one on each side (`"both"`, `"apart"` in cents).
 
-Next to a model of the chip that counts in its whole numbers, 128 voices of the instrument at three keys and three velocities are 0.12 dB apart at the median over
-third octaves and all of a note's time (0.4 dB for a bank of effects, whose LFO is noise). Next to two recordings of the real one, the first half second is 0.2 to
-0.3 dB apart at the median. What differs: the noise of its converter is left out, a voice that still sounds is not cut to begin again, and the breath
-controller is taken to be blown. Of the performances only the layers are there; their echo, their panning and their chords are not.
+A file of the instrument is read whether it is a bulk dump of 32 voices (`VMEM`) or single ones (`ACED` and `VCED`); a DX21's, DX27's or DX100's is one too,
+all sines. A dump of its performances (`PMEM`) is read if their voices are in the same file, the first 32 as its own bank, the ones after them as the
+instrument's A to D: up to eight voices with their keys, detuning, volumes and outputs, together or in turns.
+
+Next to a model of the chip that counts in its whole numbers, 128 voices of the instrument at three keys and three velocities are 0.11 dB apart at the median
+over third octaves and all of a note's time (0.4 dB for a bank of effects, whose LFO is noise). Next to two recordings of the real one, the first 0.2 s are
+0.2 to 0.3 dB apart at the median, and so is the brighter one to its half second. The other is a tone that darkens: from 0.2 s on its partials above the first
+few are under the noise of its recording, some 68 dB below the peak, and there the two are 11 dB apart. What differs: that noise is left out; every note has
+an LFO of its own, where the instrument has one for all notes of a voice, which a new key begins anew; a voice that still sounds is not cut to begin again;
+and the breath controller is taken to be blown. Of a performance its effects (echo, panning, chords, whose settings are in no dump), the tuning tables and the
+number of notes of each voice are left out, and the first voice says for all how notes glide and bend.
+
+What is known of it is from the owner's manual, ymfm (Aaron Giles), nukeykt's study of the chip's die, raybellis' disassembly of the instrument's program
+(github.com/raybellis/TX81Z) and the two recordings by cesaref (github.com/cesaref/TX81Z). Facts only: no code, no table and no sample of these is here, and
+none of Yamaha's voices.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 
