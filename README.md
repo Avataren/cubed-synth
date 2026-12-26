@@ -2063,3 +2063,7 @@ repository.
 ## Licences
 
 MIT. The OPL chip derives from ymfm (BSD-3-Clause, notice in `crates/opl/src/lib.rs`).
+
+`crates/mixer/src/midi/dx7/factory.syx` is not covered by that: it holds the settings of the 256 voices that Yamaha delivered with
+the DX7 (cartridges 1A to 4B). They have been passed around freely since the eighties and are called public domain where
+[this copy](https://homepages.abdn.ac.uk/d.j.benson/pages/html/dx7.html) is from; no statement of Yamaha's is known here.
