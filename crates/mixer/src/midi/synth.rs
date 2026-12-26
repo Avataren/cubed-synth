@@ -42,8 +42,8 @@ pub struct SynthOptions {
     pub max_voices: usize,
     /// A note that was let go is given up once it has died away to this many dB under the mix.
     /// `None` lets every voice ring to its end. For a computer that is too slow otherwise: at 72,
-    /// where nothing of it can be heard, it saves 2 % of what a song costs, at 66 3 %, and at 54,
-    /// where a quiet moment after a loud one may lose its tails, 6 to 9 %.
+    /// where by a model of masking nobody hears it, it saves 2 % of what a song costs, at 66 3 %,
+    /// and at 54, where quiet moments lose their tails, 6 to 9 %.
     pub unheard_db: Option<f32>,
     /// Two synths built from the same bank, sounds and seed play the same
     /// samples.

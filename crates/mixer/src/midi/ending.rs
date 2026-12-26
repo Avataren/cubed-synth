@@ -13,8 +13,8 @@ const ONE_SHOT_OVER_SECONDS: f32 = 0.25;
 const HELD_OVER_SECONDS: f32 = 3.0;
 
 /// What a voice was at is forgotten at so many dB a second. Most sounds die away more slowly, so
-/// it is only for the pauses there are in one, between the strokes of a scratch or in a tremolo
-/// that opens and closes: the louder it was, the longer it may pause.
+/// it is only for the pauses there are in one, as in a tremolo that opens and closes: the louder
+/// it was, the longer it may pause.
 const FALL_DB: f32 = 100.0;
 /// How long a voice has to be lost until it is given up, and how long it then takes to fade.
 const LOST_SECONDS: f32 = 0.02;
