@@ -26,8 +26,8 @@ pub fn convert(out: &mut [f32], full: f32) {
     }
 }
 
-/// Takes from the top what the instrument's output does: nothing up to 3 kHz, 0.8 dB at 6 kHz,
-/// 1.5 at 9 kHz, 4 at 13 kHz and 9 at 17 kHz. A second-order low pass has this within 0.2 dB
+/// Takes from the top what the instrument's output does: 0.1 dB at 3 kHz, 0.5 at 6 kHz, 1.3 at
+/// 9 kHz, 3.8 at 13 kHz and 8.5 at 17 kHz. A second-order low pass has this within 0.2 dB
 /// (rms) of the noise in two recordings of a TX81Z against the chip's own arithmetic.
 #[derive(Clone, Copy)]
 pub struct Darken {

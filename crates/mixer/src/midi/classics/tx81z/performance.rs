@@ -98,7 +98,7 @@ impl Instrument {
         put("key_low", json!(self.low));
         put("key_high", json!(self.high));
         // The program turns a step into (159 - note) / 16 of a 256th of a semitone, more in the
-        // bass than in the treble: 2.5 cents at middle C.
+        // bass than in the treble: some 2.5 cents at middle C.
         put("detune_cents", json!(2.5 * (self.detune as f64 - 7.0)));
         let semitones = self.voice.transpose.min(48) as i32 + self.shift as i32 - 48;
         let octaves = match semitones {
