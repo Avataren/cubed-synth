@@ -281,7 +281,7 @@ impl Lfo {
             since_gate: u32::MAX,
             depth: 1.0,
             has_reached_loop_end_once: false, // Start before the loop point is hit
-            time: InTime::new(),
+            time: InTime::new(sample_rate),
             // Initialize scratch buffers
             gate_buffer: vec![0.0; initial_capacity],
             scratch_freq_add: vec![0.0; initial_capacity],

@@ -42,6 +42,8 @@ pub(super) const SOUNDS: &[SoundRow] = &[
     SoundRow { id: "shore", name: "Shore", category: "Effects", note: 60, held: true, macros: 0b0011, tags: &["effect", "noise", "sea"] },
     SoundRow { id: "coin-door", name: "Coin Door", category: "Effects", note: 72, held: true, macros: 0b0011, tags: &["effect", "arcade", "game"] },
     SoundRow { id: "hull-knock", name: "Hull Knock", category: "Effects", note: 48, held: true, macros: 0b0011, tags: &["drum", "tom", "metal"] },
+    SoundRow { id: "loom-of-wood", name: "Loom of Wood", category: "Arpeggios", note: 60, held: true, macros: 0b0011, tags: &["arpeggio", "mallet", "rests"] },
+    SoundRow { id: "night-gallop", name: "Night Gallop", category: "Arpeggios", note: 36, held: true, macros: 0b0011, tags: &["arpeggio", "bass", "rests"] },
 ];
 
 #[rustfmt::skip]

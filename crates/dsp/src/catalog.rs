@@ -1008,7 +1008,7 @@ impl NodeSpec {
         )
     }
 
-    const fn singleton(mut self) -> NodeSpec {
+    pub(crate) const fn singleton(mut self) -> NodeSpec {
         self.singleton = true;
         self
     }

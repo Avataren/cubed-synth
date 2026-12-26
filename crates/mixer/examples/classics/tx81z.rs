@@ -4,12 +4,16 @@
 use cubed_dsp::PortId;
 use serde_json::json;
 
+use super::arpeggio;
 use super::patch::{knob, By, Node, Patch};
 
 pub fn patches() -> Vec<Patch> {
-    let mut one = Patch::new("tx81z");
-    let fm = instrument(&mut one, "TX81Z");
-    one.out(&fm, 4.0);
+    let one = |name: &str| {
+        let mut one = Patch::new(name);
+        let fm = instrument(&mut one, "TX81Z");
+        one.out(&fm, 4.0);
+        one
+    };
 
     // Two voices, as two instruments of a performance play them: one on each side.
     let mut two = Patch::new("tx81z-two");
@@ -28,7 +32,7 @@ pub fn patches() -> Vec<Patch> {
         let fm = instrument(&mut eight, &format!("TX81Z {nth}"));
         eight.out(&fm, 4.0);
     }
-    vec![one, two, eight]
+    vec![one("tx81z"), two, eight, arpeggio(one("tx81z-arpeggio"))]
 }
 
 /// The node, loud inside (`INSIDE` in `src/midi/classics/tx81z/mod.rs`), with the brightness of

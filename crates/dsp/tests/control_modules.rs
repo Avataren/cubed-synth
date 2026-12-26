@@ -394,3 +394,34 @@ fn a_phrase_through_all_of_them_is_clean() {
         assert!(rms(part(x, 4.8, 5.0)) < 1e-4, "it ends");
     }
 }
+
+/// Added to a patch it plays at once: every note strikes the envelope again, at its own pitch, at
+/// the tempo the host says; taken away again, the key is a key.
+#[test]
+fn an_arpeggiator_plays_as_soon_as_it_is_there() {
+    let mut patch = Patch::new(0);
+    let env = patch.id("envelope");
+    for (key, value) in [("decay", 0.05), ("sustain", 0.0), ("release", 0.02)] {
+        patch.set(&env, key, json!(value));
+    }
+    let plain = patch.play(&[note(0.0, 1.9, 220.0, 1.0)], 2.0);
+    let arp = patch.add("arpeggiator", &[("chord", json!(3)), ("octaves", json!(1))]);
+    // (120 beats a minute where nobody says more: an eighth of a second for a sixteenth.)
+    let [left, _] = patch.play(&[note(0.0, 1.9, 220.0, 1.0)], 2.0);
+    for (i, semitones) in [0.0f32, 3.0, 7.0, 0.0, 3.0, 7.0].into_iter().enumerate() {
+        let from = i as f32 * 0.125;
+        let struck = widest(part(&left, from, from + 0.03));
+        let before = widest(part(&left, from + 0.11, from + 0.124));
+        assert!(
+            struck > 0.1 && before < 0.1 * struck,
+            "{i}: {before} {struck}"
+        );
+        let hz = 220.0 * (semitones / 12.0).exp2();
+        let cents = cents(part(&left, from + 0.01, from + 0.05), hz);
+        assert!(mean(&cents).abs() < 3.0, "{i}: {cents:?}");
+    }
+    // A voice has one, and the gate mixer's input is the engine's own to wire.
+    assert!(patch.doc.add_node("arpeggiator").is_err());
+    patch.doc.remove_node(&arp).unwrap();
+    assert_eq!(patch.play(&[note(0.0, 1.9, 220.0, 1.0)], 2.0), plain);
+}

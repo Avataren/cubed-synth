@@ -408,8 +408,9 @@ impl PatchDoc {
     /// Adds a node of the catalogue's type `type_name` with its default state and
     /// returns its id. A voice node also gets the wires the engine makes for it
     /// (the glide's pitch into an oscillator, the gate mixer's gate into an
-    /// envelope); an effect goes to the end of the chain. A type that a patch
-    /// has once (noise, the arpeggiator) is refused a second time.
+    /// envelope), and an arpeggiator those that make it play; an effect goes to the
+    /// end of the chain. A type that a patch has once (noise, the arpeggiator) is
+    /// refused a second time.
     pub fn add_node(&mut self, type_name: &str) -> Res<String> {
         self.insert_node(type_name, true)
     }
@@ -435,6 +436,9 @@ impl PatchDoc {
             self.set_chain(chain);
         } else if wire {
             self.wire_system_inputs(spec, &id);
+            if type_name == "arpeggiator" {
+                self.wire_arpeggiator(&id);
+            }
         }
         Ok(id)
     }
@@ -552,6 +556,27 @@ impl PatchDoc {
                 modulation_type: catalog::ModulationType::Additive.value(),
                 transform: 0,
             });
+        }
+    }
+
+    /// An arpeggiator plays as soon as it is there: its pitch moves the voice's, and its gate goes to
+    /// the gate mixer, where a person cannot connect anything.
+    fn wire_arpeggiator(&mut self, id: &str) {
+        for (from, to_type, to) in [
+            (PortId::AudioOutput0, "global_frequency", PortId::DetuneMod),
+            (PortId::ArpGate, "gatemixer", PortId::ArpGate),
+        ] {
+            if let Some(to_id) = self.first_of(to_type) {
+                self.push_connection(&ConnectionInfo {
+                    from_id: id.to_string(),
+                    from_port: Some(from),
+                    to_id,
+                    to_port: to,
+                    amount: 1.0,
+                    modulation_type: catalog::ModulationType::Additive.value(),
+                    transform: 0,
+                });
+            }
         }
     }
 

@@ -5,7 +5,7 @@ use rustc_hash::FxHashMap;
 
 use super::copy_input;
 use super::effect_kit::{held, ramp_frames, smooth, Ramp};
-use crate::beat::{echo_seconds, Beat, DOTTED_EIGHTH};
+use crate::beat::{echo_seconds, Beat, DEFAULT_BPM, DOTTED_EIGHTH};
 use crate::traits::{AudioNode, PortId, StereoEffect};
 
 /// The most samples handled in one go.
@@ -74,8 +74,8 @@ impl Delay {
             delay_ms,
             tempo_sync: false,
             division: DOTTED_EIGHTH,
-            beat: Beat::default(),
-            bpm: Beat::default().bpm(0),
+            beat: Beat::untold(sample_rate),
+            bpm: DEFAULT_BPM,
         };
         delay.set_delay_ms(delay_ms);
         delay.set_feedback(feedback);

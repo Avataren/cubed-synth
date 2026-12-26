@@ -383,7 +383,7 @@ impl Core {
             pulse: 0,
             again: false,
             follow: kit::time_coef(0.005, ctx.sample_rate),
-            beat: Beat::default(),
+            beat: Beat::untold(ctx.sample_rate),
             number: None,
         }
     }

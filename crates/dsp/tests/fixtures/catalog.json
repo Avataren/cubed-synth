@@ -23632,6 +23632,351 @@
       "state_shape": "map",
       "title": "FM, four operators",
       "type": "fm4"
+    },
+    {
+      "category": "modulator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 8,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "GlobalGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Rate",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Note length",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "control",
+          "label": "Pitch",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 25,
+          "kind": "control",
+          "label": "Gate",
+          "port": "ArpGate"
+        },
+        {
+          "id": 5,
+          "kind": "control",
+          "label": "Accent",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": 2,
+          "key": "chord",
+          "kind": "enum",
+          "label": "Chord",
+          "options": [
+            "One note",
+            "Fifth",
+            "Major",
+            "Minor",
+            "Suspended second",
+            "Suspended fourth",
+            "Diminished",
+            "Augmented",
+            "Sixth",
+            "Minor sixth",
+            "Seventh",
+            "Major seventh",
+            "Minor seventh",
+            "Half diminished",
+            "Added ninth",
+            "Major ninth",
+            "Minor ninth",
+            "Own steps"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 2,
+          "key": "octaves",
+          "kind": "int",
+          "label": "Octaves",
+          "max": 4,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "order",
+          "kind": "enum",
+          "label": "Order",
+          "options": [
+            "Up",
+            "Down",
+            "Up and down",
+            "Random",
+            "As written"
+          ]
+        },
+        {
+          "default": true,
+          "key": "tempo_sync",
+          "kind": "bool",
+          "label": "Sync to the tempo"
+        },
+        {
+          "default": 15,
+          "key": "division",
+          "kind": "enum",
+          "label": "A note is",
+          "options": [
+            "8 bars",
+            "4 bars",
+            "2 bars",
+            "1/1",
+            "1/1 dotted",
+            "1/1 triplet",
+            "1/2",
+            "1/2 dotted",
+            "1/2 triplet",
+            "1/4",
+            "1/4 dotted",
+            "1/4 triplet",
+            "1/8",
+            "1/8 dotted",
+            "1/8 triplet",
+            "1/16",
+            "1/16 dotted",
+            "1/16 triplet",
+            "1/32",
+            "1/32 dotted",
+            "1/32 triplet"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 8,
+          "key": "rate",
+          "kind": "float",
+          "label": "Rate",
+          "max": 40,
+          "min": 0.1,
+          "modulated_by": "ParamMod1",
+          "unit": "Hz"
+        },
+        {
+          "default": true,
+          "key": "restart",
+          "kind": "bool",
+          "label": "Restart with the key"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.6,
+          "key": "gate",
+          "kind": "float",
+          "label": "Note length",
+          "max": 1,
+          "min": 0.05,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "swing",
+          "kind": "float",
+          "label": "Swing",
+          "max": 0.6,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 4,
+          "key": "accent",
+          "kind": "int",
+          "label": "Accent every",
+          "max": 16,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 4,
+          "key": "steps",
+          "kind": "int",
+          "label": "Steps",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note1",
+          "kind": "int",
+          "label": "Note 1",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note2",
+          "kind": "int",
+          "label": "Note 2",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note3",
+          "kind": "int",
+          "label": "Note 3",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note4",
+          "kind": "int",
+          "label": "Note 4",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note5",
+          "kind": "int",
+          "label": "Note 5",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note6",
+          "kind": "int",
+          "label": "Note 6",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note7",
+          "kind": "int",
+          "label": "Note 7",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "note8",
+          "kind": "int",
+          "label": "Note 8",
+          "max": 24,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": true,
+          "key": "on1",
+          "kind": "bool",
+          "label": "Step 1 plays"
+        },
+        {
+          "default": true,
+          "key": "on2",
+          "kind": "bool",
+          "label": "Step 2 plays"
+        },
+        {
+          "default": true,
+          "key": "on3",
+          "kind": "bool",
+          "label": "Step 3 plays"
+        },
+        {
+          "default": true,
+          "key": "on4",
+          "kind": "bool",
+          "label": "Step 4 plays"
+        },
+        {
+          "default": true,
+          "key": "on5",
+          "kind": "bool",
+          "label": "Step 5 plays"
+        },
+        {
+          "default": true,
+          "key": "on6",
+          "kind": "bool",
+          "label": "Step 6 plays"
+        },
+        {
+          "default": true,
+          "key": "on7",
+          "kind": "bool",
+          "label": "Step 7 plays"
+        },
+        {
+          "default": true,
+          "key": "on8",
+          "kind": "bool",
+          "label": "Step 8 plays"
+        }
+      ],
+      "singleton": true,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Arpeggiator",
+      "type": "arpeggiator"
     }
   ],
   "patch": {

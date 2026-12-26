@@ -18,6 +18,7 @@
 //! | `tags` | more words to find it by |
 //! | `voice` | the sound in the instrument's numbers, in whatever form [`Classic::program`] reads |
 //! | `db` | how much louder it is made, 0 if it is left out |
+//! | `arpeggio` | an arpeggiator plays it: its settings, over those it has by itself. The patch is then the one of the voice's name and `-arpeggio` |
 //!
 //! and any key of a program of a [`MidiBank`] (`patch`, `set`, `mono`, `glide`, `polyphony`, ..),
 //! which goes over what the voice says. So a sound without a `voice` names a patch and what it
@@ -121,7 +122,7 @@ fn bank_of_file(classics: &[&Classic], name: &str, file: &[u8]) -> Result<MidiBa
 }
 
 /// The keys of a sound that are not for the bank.
-const OF_A_SOUND: [&str; 6] = ["id", "category", "note", "tags", "voice", "db"];
+const OF_A_SOUND: [&str; 7] = ["id", "category", "note", "tags", "voice", "db", "arpeggio"];
 const OF_A_DRUM: [&str; 2] = ["voice", "db"];
 
 impl Classic {
@@ -150,6 +151,16 @@ impl Classic {
             let db = db.as_f64().ok_or_else(|| at("'db' is a number"))?;
             let gain = entry.get("gain").and_then(Value::as_f64).unwrap_or(1.0);
             entry.insert("gain".into(), json!(gain * 10f64.powf(db / 20.0)));
+        }
+        if let Some(arpeggio) = said.get("arpeggio") {
+            let settings = arpeggio.as_object();
+            let settings = settings.ok_or_else(|| at("'arpeggio' is an object"))?;
+            let patch = entry.get("patch").and_then(Value::as_str);
+            let patch = patch.ok_or_else(|| at("an arpeggio needs a voice"))?;
+            entry.insert("patch".into(), json!(format!("{patch}-arpeggio")));
+            let set = entry.entry("set").or_insert_with(|| json!([]));
+            let set = set.as_array_mut().ok_or_else(|| at("'set' is a list"))?;
+            set.extend((settings.iter()).map(|(key, to)| json!(["Arpeggiator", key, to])));
         }
         Ok(entry)
     }

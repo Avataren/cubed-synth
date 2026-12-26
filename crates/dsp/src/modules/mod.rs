@@ -105,6 +105,8 @@ mod tr808;
 // tx81z
 mod fm4;
 
+mod arpeggiator;
+
 use std::any::Any;
 
 use rustc_hash::FxHashMap;
@@ -167,6 +169,8 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<tr808::Tr808>(),
     // tx81z
     Module::voice::<fm4::Fm4>(),
+    // What plays by itself.
+    Module::voice::<arpeggiator::Arpeggiator>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

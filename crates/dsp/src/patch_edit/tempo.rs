@@ -41,6 +41,10 @@ mod tests {
     fn a_patch_says_whether_its_notes_follow_the_tempo() {
         let mut doc = PatchDoc::new("steps");
         assert!(!doc.notes_follow_tempo());
+        // An arpeggiator does from the start.
+        let id = doc.add_node("arpeggiator").unwrap();
+        assert!(doc.notes_follow_tempo());
+        doc.remove_node(&id).unwrap();
         for (kind, use_it) in [("stages", "mode"), ("acid", "pattern")] {
             let id = doc.add_node(kind).unwrap();
             // As an envelope, and as a bass that plays its keys, it has no steps.

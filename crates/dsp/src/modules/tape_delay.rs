@@ -18,7 +18,7 @@ use cubed_simd::num::SimdFloat;
 use super::kit::{self, sin_cycle, time_coef};
 use super::lines::{self, Ramp, SincLine, CHUNK, COUNT};
 use super::{Context, EffectModule};
-use crate::beat::{echo_seconds, Beat, DOTTED_EIGHTH, NOTE_VALUES};
+use crate::beat::{echo_seconds, Beat, DEFAULT_BPM, DOTTED_EIGHTH, NOTE_VALUES};
 use crate::catalog::{Category, NodeSpec, ParamSpec};
 
 const MODE: usize = 1;
@@ -250,8 +250,8 @@ impl EffectModule for TapeDelay {
             smooth: time_coef(0.012, rate / CHUNK as f32),
             silence: 0,
             blank: true,
-            beat: Beat::default(),
-            bpm: Beat::default().bpm(0),
+            beat: Beat::untold(rate),
+            bpm: DEFAULT_BPM,
         }
     }
 

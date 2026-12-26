@@ -639,6 +639,19 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ],
             ),
         ],
+        "arpeggiator" => vec![
+            set("fast", &[("tempo_sync", 0.0), ("rate", 30.0)]),
+            set(
+                "own",
+                &[
+                    ("chord", 17.0),
+                    ("note2", 5.0),
+                    ("note3", 9.0),
+                    ("on4", 0.0),
+                    ("gate", 1.0),
+                ],
+            ),
+        ],
         "performance" => vec![set(
             "soon",
             &[("delay", 0.05), ("fade", 0.1), ("bias", 0.3)],

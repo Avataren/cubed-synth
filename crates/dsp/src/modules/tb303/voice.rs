@@ -137,7 +137,7 @@ impl Core {
             rate,
             set,
             pattern: Pattern::new(),
-            beat: Beat::default(),
+            beat: Beat::untold(rate),
             // (The oscillator of the instrument never stops: a note finds it anywhere.)
             wave: Wave::new(2.0 * rate, Rng::new(ctx.seed).unit()),
             ladder: Ladder::new(2.0 * rate),

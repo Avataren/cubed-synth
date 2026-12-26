@@ -18,7 +18,8 @@ mod tx81z;
 
 use std::path::PathBuf;
 
-use patch::Patch;
+use cubed_dsp::PortId;
+use patch::{By, Patch};
 use serde_json::json;
 
 const SYNTHS: [(&str, fn() -> Vec<Patch>); 6] = [
@@ -29,6 +30,15 @@ const SYNTHS: [(&str, fn() -> Vec<Patch>); 6] = [
     ("prophet5", prophet5::patches),
     ("tx81z", tx81z::patches),
 ];
+
+/// The patch played by an arpeggiator, which a sound sets (its `arpeggio`), at the song's tempo.
+/// An accented note is 3 dB louder.
+fn arpeggio(mut p: Patch) -> Patch {
+    let arp = p.add("arpeggiator", "Arpeggiator", json!({ "tempo_sync": true }));
+    let (mixer, accent) = (p.mixer(), PortId::AudioOutput1);
+    p.connect((&arp, accent), (&mixer, PortId::GainMod), By::Add, 0.4, 0);
+    p
+}
 
 /// The files and what is in each: a line for every patch.
 pub fn written() -> Vec<(PathBuf, String)> {

@@ -33,7 +33,10 @@
   {"id": "distant-surf", "name": "Distant Surf", "category": "Effects", "note": 60, "tags": ["noise", "sea", "slow"], "voice": "020000007f5410002c004d40507f5a000211"},
   {"id": "night-helicopter", "name": "Night Helicopter", "category": "Effects", "note": 48, "tags": ["noise", "rotor"], "voice": "4a000000303014006000513c3c7f463c4119"},
   {"id": "signal-tower", "name": "Signal Tower", "category": "Effects", "note": 72, "tags": ["siren", "alarm"], "voice": "20006e0000521e0000284e023c7f1e000a09"},
-  {"id": "falling-lantern", "name": "Falling Lantern", "category": "Effects", "note": 72, "tags": ["sweep", "whistle", "fall"], "voice": "46000000091e7f3e06284000560056000211"}
+  {"id": "falling-lantern", "name": "Falling Lantern", "category": "Effects", "note": 72, "tags": ["sweep", "whistle", "fall"], "voice": "46000000091e7f3e06284000560056000211"},
+  {"id": "rain-ladder", "name": "Rain Ladder", "category": "Arpeggios", "note": 60, "tags": ["arpeggio", "pluck", "up"], "db": -3.1, "voice": "0000000000321e34004674003a003a001209", "arpeggio": {"chord": "Minor seventh", "octaves": 2, "gate": 0.6}},
+  {"id": "carousel-lamps", "name": "Carousel Lamps", "category": "Arpeggios", "note": 60, "tags": ["arpeggio", "soft", "triplet"], "db": -3.5, "voice": "0000000000305820006070002c002c464411", "arpeggio": {"chord": "Major", "octaves": 2, "order": "Up and down", "division": "1/8 triplet", "gate": 0.7, "accent": 3}},
+  {"id": "scattered-stars", "name": "Scattered Stars", "category": "Arpeggios", "note": 60, "tags": ["arpeggio", "random", "short"], "db": -8.0, "voice": "0000001e0036102400466400200020001a11", "arpeggio": {"chord": "Added ninth", "octaves": 3, "order": "Random", "restart": false, "gate": 0.5}}
 ],
 "kits": []
 }

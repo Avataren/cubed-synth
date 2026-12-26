@@ -3,11 +3,16 @@
 use cubed_dsp::PortId;
 use serde_json::json;
 
+use super::arpeggio;
 use super::patch::{knob, By, Patch};
 
 pub fn patches() -> Vec<Patch> {
     // In the second the lines work on each other, and there is one more thing to turn.
-    vec![lines("lines", false), lines("modulated", true)]
+    vec![
+        lines("lines", false),
+        lines("modulated", true),
+        arpeggio(lines("lines-arpeggio", false)),
+    ]
 }
 
 /// Octaves of brightness that the knob goes up or down, and what that is of the setting's sixteen.

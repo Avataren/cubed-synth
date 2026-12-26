@@ -114,13 +114,23 @@ fn turning_a_knob_of_an_echo_does_not_cut_what_still_sounds() {
     let cases: [(&str, &[(&str, f64)], &str, f64); 4] = [
         (
             "delay",
-            &[("wetMix", 0.5), ("feedback", 0.8), ("delayMs", 100.0)],
+            &[
+                ("wetMix", 0.5),
+                ("feedback", 0.8),
+                ("delayMs", 100.0),
+                ("tempo_sync", 0.0),
+            ],
             "wetMix",
             0.55,
         ),
         (
             "delay",
-            &[("wetMix", 0.5), ("feedback", 0.8), ("delayMs", 100.0)],
+            &[
+                ("wetMix", 0.5),
+                ("feedback", 0.8),
+                ("delayMs", 100.0),
+                ("tempo_sync", 0.0),
+            ],
             "feedback",
             0.85,
         ),

@@ -33,10 +33,10 @@ pub(super) struct InTime {
 }
 
 impl InTime {
-    pub fn new() -> InTime {
+    pub fn new(rate: f32) -> InTime {
         InTime {
             cycle: None,
-            beat: Beat::default(),
+            beat: Beat::untold(rate),
             turns: 0.0,
             first: 0,
             mend: 0.0,

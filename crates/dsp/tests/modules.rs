@@ -220,7 +220,9 @@ fn check(name: &str, what: &str, out: &[f32]) {
         out.iter().all(|s| s.is_finite()),
         "{name}: not finite with {what}"
     );
-    assert!(peak <= 32.0, "{name}: a peak of {peak} with {what}");
+    // (A pitch in semitones: two octaves, and three more above them.)
+    let most = if name == "arpeggiator" { 60.0 } else { 32.0 };
+    assert!(peak <= most, "{name}: a peak of {peak} with {what}");
 }
 
 #[test]

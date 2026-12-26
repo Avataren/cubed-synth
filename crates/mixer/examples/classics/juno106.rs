@@ -3,16 +3,17 @@
 use cubed_dsp::PortId;
 use serde_json::json;
 
+use super::arpeggio;
 use super::patch::{knob, By, Patch};
 
 pub fn patches() -> Vec<Patch> {
-    vec![juno()]
+    vec![juno("juno"), arpeggio(juno("juno-arpeggio"))]
 }
 
 /// The whole instrument: a voice with all its sliders, and the chorus behind the voices. A
 /// sound is what a program sets of it.
-fn juno() -> Patch {
-    let mut p = Patch::new("juno");
+fn juno(name: &str) -> Patch {
+    let mut p = Patch::new(name);
     let voice = p.add("dco_voice", "Juno-106", json!({ "gain": 1 }));
     // Eight times as loud as a program is heard (`INSIDE` in `classics/juno106/mod.rs`): a voice
     // ends where it falls below a fixed level, and a long release is heard for longer than that.

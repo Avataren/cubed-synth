@@ -148,6 +148,11 @@ impl Beat {
         }
     }
 
+    /// What a node goes by until it is told a beat.
+    pub(crate) fn untold(rate: f32) -> Beat {
+        Beat::standing(DEFAULT_BPM, rate)
+    }
+
     /// From this frame of the block on it is `next`, whose place is counted there. One turn
     /// fits in a block: the first one asked for stays.
     pub fn then(mut self, frame: usize, next: Beat) -> Beat {

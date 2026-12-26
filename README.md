@@ -238,6 +238,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `ring_mod` | one sound times another |
 | `stages` | an envelope with up to eight corners that may loop, or a row of steps, at a rate of its own or as notes of the song |
 | `acid` | the one voice of a TB-303: a saw or its hollow square, a ladder of diodes solved as a whole, an envelope that only falls, accents that pile up in a capacitor, slides, and a pattern of sixteen steps while a key is held, at the song's tempo or its own |
+| `arpeggiator` | plays the notes of a chord one after the other from the one key a voice has: seventeen chords or up to eight steps of one's own with rests, over up to four octaves, up, down, both, at random or as written; note length, swing and accents, at the song's tempo unless it is told not to. Adding it wires it: its pitch moves the voice's, its gate strikes the envelopes. (`arpeggiator_generator` is an older node with one fixed pattern and no settings) |
 | `performance` | what a player adds: a vibrato that waits and is never quite even, a value of the note's own, the key, slow drift |
 | `combine` | arithmetic for signals: two made one, curves, thresholds, steps on a scale, sample and hold, slew |
 
@@ -286,6 +287,7 @@ plain, dotted and as a triplet. Entries are only added at its end.
 | `acid`, its pattern | the song's tempo in the place of `tempo`, for steps of a sixteenth or a triplet: from the key on, or on the song's beat, the pattern as it would be had it begun with the song |
 | `lfo` | a cycle lasts a `division` (a bar), in the place of `frequency`, and what modulates the frequency does nothing. The start modes keep their meaning: one that begins with the key does so, one that keeps going stands on the song's beat, so that all voices and a seek agree. Off in a new one too: an LFO is as often a vibrato |
 | `delay`, `tape_delay` | an echo comes a `division` later (a dotted eighth), in the place of the time in milliseconds; `right_time` and `ping_pong` do what they did. What is longer than the two seconds of the line is halved until it fits. A new tempo is gone to as a new time is: the tape's motor glides there in about a second, a digital echo and the older delay fade over in some hundredths of one |
+| `arpeggiator` | on by itself: a note of the arpeggio lasts a `division` (a sixteenth), in the place of `rate`; `restart` as in `stages` |
 
 A stored patch that says nothing of it sounds as it did; a node that `PatchDoc` or an editor adds starts with it on, where that is what one
 expects of it (the catalogue's `fresh`).
@@ -1466,6 +1468,10 @@ its name for a person, `is_ready` says whether it is in the lists) with original
 file as the instrument sends them, a DX7's too, whichever it is; `midi::classic_bank("juno106")` is a synth's own sounds as a bank, a program each, and
 `midi_render song.mid out.wav --bank juno106` plays a file on them (or on `--bank voices.syx`).
 
+Eight of the sounds are arpeggios, the last in the lists of four of the synths (none of the instruments had an arpeggiator): Rain Ladder, Carousel
+Lamps and Scattered Stars (Juno-106), Stair Runner and Octave Engine (Prophet-5), Glass Escalator (CZ-101), Loom of Wood and Night Gallop (TX81Z). A sound of
+any of them becomes one with an `arpeggio` in its `sounds.json`.
+
 Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes the files. Its patches are written by
 `cargo run --release -p cubed-mixer --features songs --example classics` (a file for each synth), its list by the test `presets_table` with `PRESETS_WRITE=1`.
 
@@ -1487,7 +1493,7 @@ A held voice, or a drum struck twice a second, with what still rings of the stro
 
 #### CZ-101
 
-The Casio CZ-101 and its kin (CZ-1000, 3000, 5000, 1 and 230S) have one format. 47 sounds of our own: basses, leads, brass, strings, pads, keys, bells, plucked strings and effects. All of it is one
+The Casio CZ-101 and its kin (CZ-1000, 3000, 5000, 1 and 230S) have one format. 48 sounds of our own: basses, leads, brass, strings, pads, keys, bells, plucked strings and effects. All of it is one
 node, `phase_distortion`, whose settings are the numbers of the instrument's panel. The arithmetic of the waves, the envelopes, the vibrato and the noise is that of its sound chip (NEC's µPD933, as MAME's
 model describes it, and the firmware's annotated listing for what the keys do), corrected in two places where recordings of a CZ-1 say otherwise. A number of a level is 0.5 dB, 64 dB from the loudest to
 silence, where MAME has 78. A resonance goes `(depth + 8) / 64` times through the cosine in a cycle, at most `limit / 64` (the limit is where the chip stops bending on that key), where MAME has one turn more.
@@ -1503,7 +1509,7 @@ bends on that key; resonance (71) is how much one line does to the other where t
 
 A voice is the 18 bytes the instrument stores and sends for a patch: sixteen sliders and two bytes of switches. `midi::voice_bank` reads its dumps (`F0 41 30 ..`, one patch each, any number
 in a file, and `F0 41 31 ..`, the panel), calls them by their places (A11 to B88: the format has no names) and plays them on the patch `juno`: a `dco_voice`, whose parameters are those sliders,
-and a `bbd_chorus` behind the voices. There are 34 sounds of our own, in the same form. The factory's patches are not here: they are Roland's.
+and a `bbd_chorus` behind the voices. There are 37 sounds of our own, in the same form. The factory's patches are not here: they are Roland's.
 
 The laws from slider to hertz and seconds are in `crates/dsp/src/modules/juno106_voice/laws.rs`, each with where it is from: Roland's Service Notes (July 1984: specification, adjustments, circuit
 diagrams); how the voice processor's program goes about it, by the unofficial listing in [ErroneousBosh/j106roms](https://github.com/ErroneousBosh/j106roms) (fits of our own to what comes out of it;
@@ -1525,7 +1531,7 @@ A voice whose filter has resonance takes some 60 % more instructions than one wi
 
 #### Prophet-5
 
-After the instrument of Sequential Circuits (1978), with 42 sounds of our own. A voice is one node, `polymod`, because in this instrument
+After the instrument of Sequential Circuits (1978), with 44 sounds of our own. A voice is one node, `polymod`, because in this instrument
 the parts act on each other within a cycle: oscillator B starts A anew, bends its pitch and width and opens the filter at audio rate. The node runs at twice
 the rate, draws every corner of a wave band-limited at its place between two samples, also the ones that sync and poly mod make, and solves the filter with
 its resonance in the same sample. The strongest false tone with a synchronised saw at 1 kHz is 91 dB under the loudest true one, with oscillator B's saw full
