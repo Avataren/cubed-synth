@@ -400,7 +400,7 @@ fn a_net_is_the_circuit_it_was_wired_as() {
     assert!(volts.abs() < 1e-3, "{volts}");
     // A bridged T rings at the frequency that is written beside it, also near the top.
     let mut tee: Net<2, 1, 1, 1> = Net::default();
-    let (foot, bridge, c) = (1_000.0, 820e3, uf(0.0022));
+    let (foot, bridge, c) = (1_000.0f64, 820e3, uf(0.0022));
     let f = 1.0 / (std::f64::consts::TAU * c * (foot * bridge).sqrt());
     let parts = [
         C(2, 3, c),
