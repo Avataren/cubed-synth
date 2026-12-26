@@ -323,3 +323,53 @@ fn no_setting_makes_it_run_away() {
         }
     }
 }
+
+/// A bottle without a tone's unsteadiness, and how loud its puff is.
+fn puffs(rate: f32, key: f32, puff: f32, from: f32, seconds: f32) -> Vec<f32> {
+    let set: Vec<_> = BOTTLE
+        .iter()
+        .copied()
+        .chain([("chiff", 0.0), ("puff", puff)])
+        .collect();
+    let mut rig = rig(rate, &set, key);
+    rig.blow(0.8, from);
+    rig.hold(seconds)
+}
+
+#[test]
+fn a_puff_rings_beside_the_note_and_is_gone() {
+    for rate in [44_100.0, 48_000.0, 96_000.0] {
+        for key in [55.0, 67.0, 79.0] {
+            // Loudest after two fifths of its length, which is shorter for higher notes.
+            let long = 0.18 * hz(60.0) / hz(key);
+            let at = |puff: f32, from: f32| {
+                let x = puffs(rate, key, puff, from * long, 0.5 * long.max(0.1));
+                over(part(&x, 3.5 * hz(key), rate), part(&x, hz(key), rate))
+            };
+            let (with, without) = (at(0.9, 0.2), at(0.0, 0.2));
+            assert!(
+                with > without + 12.0,
+                "{rate} {key}: {with} over {without} dB"
+            );
+            let (later, never) = (at(0.9, 6.0), at(0.0, 6.0));
+            assert!(
+                later < never + 3.0,
+                "{rate} {key}: later {later}, else {never} dB"
+            );
+        }
+    }
+}
+
+#[test]
+fn without_a_puff_nothing_changes() {
+    let render = |set: &[(&str, f32)]| {
+        let all: Vec<_> = BOTTLE.iter().chain(set).copied().collect();
+        let mut rig = rig(RATE, &all, 62.0);
+        rig.blow(0.8, 0.2);
+        rig.hold(0.2)
+    };
+    assert_eq!(
+        render(&[]),
+        render(&[("puff_pitch", 7.0), ("puff_time", 0.9)])
+    );
+}

@@ -376,7 +376,10 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("mouth organ", &[("reed", 2.0), ("tube", 0.8), ("air", 0.6)]),
         ],
         "flute" => vec![
-            set("stopped", &[("pipe", 1.0), ("aim", 0.05), ("chiff", 1.0)]),
+            set(
+                "stopped",
+                &[("pipe", 1.0), ("aim", 0.05), ("chiff", 1.0), ("puff", 1.0)],
+            ),
             set(
                 "rolled",
                 &[

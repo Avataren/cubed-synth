@@ -60,15 +60,16 @@ pub fn add(bank: &mut Bank) {
             "chiff_time": 0.082, "attack": 0.012, "tongue": 0.31, "accent": 0.22, "settle": 0.5,
             "scoop": 54, "waver": 0.25, "vibrato": 0.12, "vibrato_delay": 0.35, "release": 0.04}),
     );
-    // A bottle is stopped as well, and has a wide mouth: much air, then a hollow tone.
+    // A bottle is stopped as well, and has a wide mouth. Its next resonance is no partial of the
+    // note: the breath rings there for a moment, out of tune, and then the hollow tone stands.
     program(
         76,
-        (0.800, 0.83),
-        json!({"pipe": "Stopped", "lowest": 45, "breath": 0.7, "velocity": 0.44, "gap": 0.15,
-            "focus": 0.49, "aim": 0.3, "purer": 0.62, "holes": 250, "ring": 0.0, "lows": 0.27,
-            "brightness": 0.78, "air": 0.031, "hiss": 2040, "chiff": 0.64, "chiff_time": 0.076,
-            "attack": 0.04, "tongue": 0.2, "accent": 0.72, "settle": 0.14, "scoop": -56,
-            "waver": 0.25, "vibrato": 0.12, "vibrato_delay": 0.4, "release": 0.12}),
+        (1.437, 0.55),
+        json!({"pipe": "Stopped", "lowest": 45, "breath": 0.426, "velocity": 0.731, "gap": 0.05, "focus": 0.349,
+            "aim": 0.0247, "purer": -0.232, "holes": 200, "ring": 0, "lows": 0.966, "brightness": 0.721, "air": 0.0601,
+            "hiss": 300, "beside": 0, "chiff": 0.869, "chiff_time": 0.0501, "attack": 0.0587, "tongue": 0.419,
+            "accent": 0.254, "settle": 0.564, "scoop": -21.1, "puff": 0.707, "puff_pitch": 3.5, "puff_time": 0.15,
+            "key_level": 1.02, "waver": 0.25, "vibrato": 0.12, "vibrato_delay": 0.4, "release": 0.0981}),
     );
     // Blown freely over a sharp edge: a breath first, then the note, which is never quite
     // steady, with a slow vibrato from the shaken head.
