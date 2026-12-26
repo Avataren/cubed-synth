@@ -3,7 +3,7 @@
 
 use super::metal::{band, sink, swing, Band, Cluster};
 use super::net::{uf, Net, Part};
-use super::parts::{load, Swing, Trigger, DIODE};
+use super::parts::{Load, Swing, Trigger, DIODE};
 use super::tee::{LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
@@ -14,7 +14,10 @@ pub struct Cymbal {
     trigger: Trigger,
     cluster: Cluster,
     bands: [Band; 2],
-    swings: [Swing; 3],
+    /// Of the high, the middle and the low band. (The fourth has nothing to do; four at once
+    /// cost less than three.)
+    swings: Swing<4>,
+    load: Load<4>,
     /// The long envelope, that of the low band, and what it keeps of a sample.
     long: f32,
     long_keep: f32,
@@ -31,7 +34,8 @@ impl Cymbal {
             trigger: Trigger::default(),
             cluster: Cluster::new(seed),
             bands: [Net::default(), Net::default()],
-            swings: [swing(rate); 3],
+            swings: swing(rate),
+            load: Load::default(),
             long: 0.0,
             long_keep: 0.0,
             high: Net::default(),
@@ -99,6 +103,12 @@ impl Cymbal {
             Gain(6, 5, 1.0),
         ];
         self.low.wire(&low, t, [(3, 0)], [(6, 0)]);
+        let [high, middle, low] = [
+            self.high.ohms(0, 0),
+            self.middle.ohms(0, 0),
+            self.low.ohms(0, 0),
+        ];
+        self.load = Load::new([-high, -middle, -low, 1e6]);
         // 1 the high, 2 the middle, 3 the low band; 5 and 7 the ends of the tone knob, whose
         // wiper is grounded; 11 where they meet, 12 the last amplifier's input, 13 its output.
         let tone = f64::from(s.tone);
@@ -145,15 +155,18 @@ impl Cymbal {
         let [bright] = self.bands[1].step(&[sum], &[]);
         self.long *= self.long_keep;
         let long = [(self.long - DIODE).max(0.0)];
-        let most = load(self.high.open(&[])[0], -self.high.ohms(0, 0));
-        let taken = self.swings[0].next(bright, most);
-        let high = self.high.step(&[], &[taken])[0];
-        let most = load(self.middle.open(&long)[0], -self.middle.ohms(0, 0));
-        let taken = self.swings[1].next(bright, most);
-        let middle = self.middle.step(&long, &[taken])[0];
-        let most = load(self.low.open(&long)[0], -self.low.ohms(0, 0));
-        let taken = self.swings[2].next(dark, most);
-        let low = self.low.step(&long, &[taken])[0];
+        let open = [
+            self.high.open(&[])[0],
+            self.middle.open(&long)[0],
+            self.low.open(&long)[0],
+            0.0,
+        ];
+        let taken = self
+            .swings
+            .next([bright, bright, dark, 0.0], self.load.most(open));
+        let high = self.high.step(&[], &[taken[0]])[0];
+        let middle = self.middle.step(&long, &[taken[1]])[0];
+        let low = self.low.step(&long, &[taken[2]])[0];
         self.mix.step(&[high, middle, low], &[])[0]
     }
 

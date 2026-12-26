@@ -63,6 +63,20 @@ impl Tee {
     }
 }
 
+/// Carries the ring of a bridged T over to another tuning, `from` and `to` times its own. Its
+/// first capacitor lies over the foot, where the swing goes with the root of the ohms, and
+/// the two together are the output. In a circuit a foot that is changed at once makes
+/// the ring that much louder or softer; here a slide keeps its level.
+pub fn slide<const S: usize, const U: usize, const P: usize, const O: usize>(
+    net: &mut Net<S, U, P, O>,
+    from: f32,
+    to: f32,
+) {
+    let (foot, by) = (net.held(0), from / to);
+    net.charge(0, foot * by);
+    net.charge(1, net.held(1) + foot * (1.0 - by));
+}
+
 /// `1 - e^-x`.
 #[inline(always)]
 pub fn fall(x: f32) -> f32 {

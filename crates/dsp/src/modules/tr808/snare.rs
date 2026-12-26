@@ -1,8 +1,8 @@
 //! The snare drum.
 
 use super::net::{uf, Net, Part};
-use super::parts::{load, Noise, Spike, Swing, Trigger, DIODE};
-use super::tee::{Tee, TeeNet, LEVEL_FARADS, LEVEL_OHMS};
+use super::parts::{Load, Noise, Spike, Swing, Trigger, DIODE};
+use super::tee::{slide, Tee, TeeNet, LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
 
@@ -11,6 +11,7 @@ use Part::{Amp, Gain, C, R};
 #[derive(Clone, Debug)]
 pub struct Snare {
     rate: f32,
+    tune: f32,
     trigger: Trigger,
     low: TeeNet,
     high: TeeNet,
@@ -19,6 +20,7 @@ pub struct Snare {
     share: [f32; 2],
     noise: Noise,
     swing: Swing,
+    load: Load,
     /// The envelope, the transistor's collector and the high-pass behind it.
     snap: Net<5, 0, 1, 1>,
     snappy: f32,
@@ -29,6 +31,7 @@ impl Snare {
     pub fn new(rate: f32, seed: u64) -> Snare {
         Snare {
             rate,
+            tune: 1.0,
             trigger: Trigger::default(),
             low: Net::default(),
             high: Net::default(),
@@ -36,6 +39,7 @@ impl Snare {
             share: [0.0; 2],
             noise: Noise::new(seed, rate),
             swing: Swing::new(0.022e-6, 2.2e6, 0.0, 100.0, 0.197, rate),
+            load: Load::default(),
             snap: Net::default(),
             snappy: 0.5,
             mix: Net::default(),
@@ -64,6 +68,9 @@ impl Snare {
             c: [uf(0.0068) * s.part(60), uf(c61) * s.part(61)],
             back: None,
         };
+        slide(&mut self.low, self.tune, s.tune);
+        slide(&mut self.high, self.tune, s.tune);
+        self.tune = s.tune;
         low.wire(&mut self.low, rate);
         high.wire(&mut self.high, rate);
         self.share = [(680.0 / 100_680.0), (220.0 / (r191 + 220.0)) as f32];
@@ -84,6 +91,7 @@ impl Snare {
             Gain(6, 5, 1.0),
         ];
         self.snap.wire(&snap, 1.0 / rate, [(3, 0)], [(6, 0)]);
+        self.load = Load::new([-self.snap.ohms(0, 0)]);
         // 1 the low, 2 the high resonator, 3 the noise; 4 and 5 the ends of the tone knob, 6 its
         // wiper, 7 the last amplifier's input, 8 its output, 9 the noise's way in.
         let tone = f64::from(s.tone);
@@ -124,11 +132,9 @@ impl Snare {
         let edge = self.spike.next();
         let low = self.low.step(&[volts * self.share[0] + edge], &[0.0])[0];
         let high = self.high.step(&[volts * self.share[1]], &[0.0])[0];
-        let noise = self.noise.white();
-        let open = self.snap.open(&[])[0];
-        let most = load(open, -self.snap.ohms(0, 0));
-        let taken = self.swing.next(noise, most);
-        let snap = self.snap.step(&[], &[taken])[0];
+        let most = self.load.most(self.snap.open(&[]));
+        let taken = self.swing.next([self.noise.white()], most);
+        let snap = self.snap.step(&[], &taken)[0];
         self.mix.step(&[low, high, snap], &[])[0]
     }
 

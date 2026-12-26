@@ -2,7 +2,7 @@
 //! the open hat and the cowbell make of them. These circuits run at twice the rate.
 
 use super::net::{step_at, uf, Net, Part};
-use super::parts::{exp, load, Rng, Swing, Trigger, DIODE, SUPPLY, VT};
+use super::parts::{exp, Load, Rng, Swing, Trigger, DIODE, SUPPLY, VT};
 use super::tee::{LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
@@ -94,7 +94,7 @@ pub fn band(net: &mut Band, high: bool, s: &Settings, rate: f32) {
 }
 
 /// The swinging transistor as the hats and the cymbal have it.
-pub fn swing(rate: f32) -> Swing {
+pub fn swing<const N: usize>(rate: f32) -> Swing<N> {
     Swing::new(0.022e-6, 2e6, 0.0, 100.0, 0.045, rate)
 }
 
@@ -112,6 +112,7 @@ pub struct Hat {
     age: f32,
     hold: f32,
     slow: f32,
+    load: Load,
     out: Net<6, 1, 1, 1>,
 }
 
@@ -128,6 +129,7 @@ impl Hat {
             age: 0.0,
             hold: 0.0,
             slow: 1.0,
+            load: Load::default(),
             out: Net::default(),
         }
     }
@@ -168,6 +170,7 @@ impl Hat {
         ];
         self.out
             .wire(&parts, 1.0 / f64::from(self.rate), [(3, 0)], [(9, 0)]);
+        self.load = Load::new([-self.out.ohms(0, 0)]);
         // The decay knob: 0.1 to 2.1 megohms fill 10 microfarads up to a junction's voltage.
         self.hold = (0.1e6 + 2e6 * s.knob) * 10e-6 * s.decay;
         self.slow = 1.0 / (0.47e-6 * s.decay * self.rate);
@@ -197,10 +200,9 @@ impl Hat {
             self.envelope -= self.envelope * self.slow * (1e-6 + on * 1e-5);
             u[0] = (self.envelope - DIODE).max(0.0);
         }
-        let [open] = self.out.open(&u);
-        let most = load(open, -self.out.ohms(0, 0));
-        let taken = self.swing.next(signal, most);
-        self.out.step(&u, &[taken])[0]
+        let most = self.load.most(self.out.open(&u));
+        let taken = self.swing.next([signal], most);
+        self.out.step(&u, &taken)[0]
     }
 
     pub fn tick(&mut self) -> bool {
@@ -234,7 +236,8 @@ pub struct Cowbell {
     rate: f32,
     trigger: Trigger,
     cluster: Cluster,
-    swings: [Swing; 2],
+    swings: Swing<2>,
+    load: Load<2>,
     out: Net<7, 0, 2, 1>,
 }
 
@@ -244,7 +247,8 @@ impl Cowbell {
             rate,
             trigger: Trigger::default(),
             cluster: Cluster::new(seed),
-            swings: [Swing::new(10e-6, 470e3, 2.06e3, 100.0, 0.14, rate); 2],
+            swings: Swing::new(10e-6, 470e3, 2.06e3, 100.0, 0.14, rate),
+            load: Load::default(),
             out: Net::default(),
         }
     }
@@ -280,6 +284,7 @@ impl Cowbell {
         ];
         let step = 1.0 / f64::from(self.rate);
         self.out.wire(&parts, step, [(3, 0), (4, 0)], [(11, 0)]);
+        self.load = Load::new([-self.out.ohms(0, 0), -self.out.ohms(1, 1)]);
     }
 
     pub fn hit(&mut self, volts: f32) {
@@ -296,13 +301,10 @@ impl Cowbell {
         self.trigger.next();
         let up = self.cluster.next();
         const DRIVE: f32 = HIGH * 2.2 / 35.2;
-        let [a, b] = self.out.open(&[]);
         // The two hang on one envelope and one filter but take next to nothing from each other.
-        let most = [load(a, -self.out.ohms(0, 0)), load(b, -self.out.ohms(1, 1))];
-        let taken = [
-            self.swings[0].next((up[4] - DUTY) * DRIVE, most[0]),
-            self.swings[1].next((up[5] - DUTY) * DRIVE, most[1]),
-        ];
+        let most = self.load.most(self.out.open(&[]));
+        let signals = [(up[4] - DUTY) * DRIVE, (up[5] - DUTY) * DRIVE];
+        let taken = self.swings.next(signals, most);
         self.out.step(&[], &taken)[0]
     }
 

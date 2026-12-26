@@ -2,7 +2,7 @@
 
 use super::net::{step_at, uf, Net, Part};
 use super::parts::{exp, keep, ln, Noise, Spike, Trigger, DIODE, VT};
-use super::tee::{loss, LEVEL_OHMS};
+use super::tee::{loss, slide, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
 
@@ -12,6 +12,7 @@ use Part::{Amp, Gain, C, R};
 #[derive(Clone, Debug)]
 pub struct Tom {
     rate: f32,
+    tune: f32,
     kind: &'static TomParts,
     trigger: Trigger,
     net: Net<2, 1, 1, 1>,
@@ -113,6 +114,7 @@ impl Tom {
         let envelope = kind.noise.map_or(0.03, |n| n.0);
         Tom {
             rate,
+            tune: 1.0,
             kind,
             trigger: Trigger::default(),
             net: Net::default(),
@@ -159,6 +161,8 @@ impl Tom {
             Gain(5, 4, -1.0),
         ];
         self.net.wire(&tee, step_at(hz, rate), [(3, 6)], [(4, 0)]);
+        slide(&mut self.net, self.tune, s.tune);
+        self.tune = s.tune;
         self.bend = s.bend;
         self.series = ((500.0 - turned) * by) as f32;
         self.level = match self.kind.noise {

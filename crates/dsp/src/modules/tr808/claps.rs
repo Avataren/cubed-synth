@@ -1,7 +1,7 @@
 //! The hand clap and the maracas, which are both made of the noise alone.
 
 use super::net::{uf, Net, Part};
-use super::parts::{exp, keep, load, Noise, Swing, Trigger, DIODE, FORWARD, SUPPLY, VT};
+use super::parts::{exp, keep, Load, Noise, Swing, Trigger, DIODE, FORWARD, SUPPLY, VT};
 use super::tee::{fall, LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
@@ -163,6 +163,7 @@ pub struct Maracas {
     trigger: Trigger,
     noise: Noise,
     swing: Swing,
+    load: Load,
     /// How far the capacitor of the envelope has fallen below the supply, the seconds it still
     /// falls, and what it keeps of a sample while it falls and while it comes back.
     held: f32,
@@ -179,6 +180,7 @@ impl Maracas {
             trigger: Trigger::default(),
             noise: Noise::new(seed, rate),
             swing: Swing::new(0.047e-6, 1e6, 6.8e3, 0.0, 0.156, rate),
+            load: Load::default(),
             held: 0.0,
             left: 0.0,
             keeps: [0.0; 2],
@@ -213,6 +215,7 @@ impl Maracas {
         ];
         self.out
             .wire(&parts, 1.0 / f64::from(self.rate), [(2, 0)], [(10, 0)]);
+        self.load = Load::new([-self.out.ohms(0, 0)]);
     }
 
     pub fn hit(&mut self, volts: f32) {
@@ -233,10 +236,9 @@ impl Maracas {
             self.held *= self.keeps[1];
         }
         let u = [self.held];
-        let [open] = self.out.open(&u);
-        let most = load(open, -self.out.ohms(0, 0));
-        let taken = self.swing.next(self.noise.white(), most);
-        self.out.step(&u, &[taken])[0]
+        let most = self.load.most(self.out.open(&u));
+        let taken = self.swing.next([self.noise.white()], most);
+        self.out.step(&u, &taken)[0]
     }
 
     pub fn tick(&mut self) -> bool {

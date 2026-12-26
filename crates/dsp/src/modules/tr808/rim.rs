@@ -1,8 +1,8 @@
 //! The rim shot and the claves.
 
 use super::net::{uf, Net, Part};
-use super::parts::{load, Spike, Swing, Trigger, DIODE};
-use super::tee::{fall, Tee, TeeNet, LEVEL_OHMS};
+use super::parts::{Load, Spike, Swing, Trigger, DIODE};
+use super::tee::{fall, slide, Tee, TeeNet, LEVEL_OHMS};
 use super::Settings;
 use Part::{Amp, Gain, C, R};
 
@@ -11,12 +11,14 @@ use Part::{Amp, Gain, C, R};
 #[derive(Clone, Debug)]
 pub struct Rim {
     rate: f32,
+    tune: f32,
     claves: bool,
     trigger: Trigger,
     high: TeeNet,
     low: TeeNet,
     spikes: [Spike; 2],
     swing: Swing,
+    load: Load,
     /// The envelope, the high-pass and the last amplifier.
     out: Net<5, 1, 1, 1>,
 }
@@ -25,6 +27,7 @@ impl Rim {
     pub fn new(rate: f32, claves: bool) -> Rim {
         Rim {
             rate,
+            tune: 1.0,
             claves,
             trigger: Trigger::default(),
             high: Net::default(),
@@ -32,6 +35,7 @@ impl Rim {
             // 0.001 uF into 22 and 43 kilohms; 0.01 into 100 and 57.
             spikes: [Spike::new(14.6e-6, rate), Spike::new(363e-6, rate)],
             swing: Swing::new(10e-6, 2.2e6, 6_670.0, 0.0, 0.0, rate),
+            load: Load::default(),
             out: Net::default(),
         }
     }
@@ -57,6 +61,9 @@ impl Rim {
             c: [uf(0.0047) * s.part(116), uf(0.0047) * s.part(115)],
             back: None,
         };
+        slide(&mut self.low, self.tune, s.tune);
+        slide(&mut self.high, self.tune, s.tune);
+        self.tune = s.tune;
         high.wire(&mut self.high, rate);
         low.wire(&mut self.low, rate);
         let slow = f64::from(s.decay);
@@ -84,6 +91,7 @@ impl Rim {
             Amp(9, 0, 10),
         ];
         self.out.wire(&parts, 1.0 / rate, [(3, 0)], [(9, 0)]);
+        self.load = Load::new([-self.out.ohms(0, 0)]);
     }
 
     pub fn hit(&mut self, volts: f32) {
@@ -109,10 +117,9 @@ impl Rim {
                     .charge(0, held + (to - held) * fall(1.0 / (self.rate * 0.47e-3)));
             }
         }
-        let open = self.out.open(&[0.0])[0];
-        let most = load(open, -self.out.ohms(0, 0));
-        let taken = self.swing.next(0.303 * high + 0.0303 * low, most);
-        self.out.step(&[0.0], &[taken])[0]
+        let most = self.load.most(self.out.open(&[0.0]));
+        let taken = self.swing.next([0.303 * high + 0.0303 * low], most);
+        self.out.step(&[0.0], &taken)[0]
     }
 
     pub fn tick(&mut self) -> bool {

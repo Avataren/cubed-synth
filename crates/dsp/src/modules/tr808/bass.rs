@@ -2,7 +2,7 @@
 
 use super::net::{step_at, uf, Net, Part};
 use super::parts::{exp, ln, Trigger, DIODE, SUPPLY, VT};
-use super::tee::{fall, taper};
+use super::tee::{fall, slide, taper};
 use super::Settings;
 use Part::{Amp, C, R};
 
@@ -25,6 +25,7 @@ pub struct Bass {
     /// Both go with the foot, so that a tuned drum starts as far above its pitch as the
     /// machine's.
     tuned: f32,
+    tune: f32,
     ringing: bool,
 }
 
@@ -42,13 +43,15 @@ impl Bass {
             second: 0.0,
             bend: 1.0,
             tuned: 1.0,
+            tune: 1.0,
             ringing: false,
         }
     }
 
     pub fn set(&mut self, s: &Settings) {
         self.bend = s.bend;
-        self.tuned = s.tune * s.tune;
+        slide(&mut self.net, self.tune, s.tune);
+        (self.tune, self.tuned) = (s.tune, s.tune * s.tune);
         // The pitch by the foot: all that goes from it to the ground.
         let by = 1.0 / f64::from(s.tune * s.tune);
         let foot = f64::from(FOOT + SHORTED);

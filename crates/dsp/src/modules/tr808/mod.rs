@@ -225,7 +225,7 @@ impl VoiceModule for Tr808 {
             ParamSpec::float("decay", "Decay", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod3),
             ParamSpec::float("snappy", "Snappy", 0.0, 1.0, 0.5).modulated_by(PortId::ParamMod4),
             ParamSpec::float("bend", "Pitch fall", 0.0, 2.0, 1.0).unit("x"),
-            ParamSpec::enumeration("values", "Built", &["Later", "1981"], 0),
+            ParamSpec::enumeration("values", "Built", &["Later", "Of 1981"], 0),
             ParamSpec::int("machine", "Machine", 0.0, 99.0, 0.0),
             ParamSpec::enumeration("play", "Play", &["One shot", "Damped"], 0),
             ParamSpec::float("damp_time", "Damping time", 0.005, 5.0, 0.05)

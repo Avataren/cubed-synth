@@ -2,6 +2,7 @@
 //! that is an amplifier swinging between its envelope and ground, the noise.
 
 pub use super::super::kit::{exp2, Rng};
+use cubed_simd::fast::Bounded;
 
 /// The thermal voltage of a junction at 27 °C.
 pub const VT: f32 = 0.025_85;
@@ -101,10 +102,12 @@ impl Spike {
 ///
 /// What a loud signal pushes into the base stays in the capacitor: then only the signal's
 /// peaks open the transistor.
+///
+/// `N` of them that are alike are worked out side by side.
 #[derive(Clone, Copy, Debug)]
-pub struct Swing {
+pub struct Swing<const N: usize = 1> {
     /// What the coupling capacitor holds, over what opens the transistor for a milliampere.
-    held: f32,
+    held: [f32; N],
     /// Ohms: a sample's worth of the capacitor, that and what stands in series, the emitter's.
     step: f32,
     series: f32,
@@ -121,18 +124,18 @@ const REVERSE: f32 = 1.0;
 /// Currents are counted in this.
 const MILLI: f32 = 1e-3;
 
-impl Swing {
+impl<const N: usize> Swing<N> {
     /// `farads` before the base, `ohms` from the supply to it, `series` in the signal's way,
     /// `emitter` from the emitter to the ground. `loud` is how much the signal that is there
     /// before a hit has charged the capacitor, in volts.
-    pub fn new(farads: f32, ohms: f32, series: f32, emitter: f32, loud: f32, rate: f32) -> Swing {
+    pub fn new(farads: f32, ohms: f32, series: f32, emitter: f32, loud: f32, rate: f32) -> Self {
         let step = 1.0 / (farads * rate);
         let bias = (SUPPLY - DIODE) / ohms;
         // Without an envelope and without a signal the trickle is all that flows.
         let through = bias / (1.0 / FORWARD + 1.0 / REVERSE);
         let held = loud - VT * (through / MILLI).ln() - (emitter + series) * bias;
         Swing {
-            held,
+            held: [held; N],
             step,
             series: series + step,
             emitter,
@@ -140,60 +143,101 @@ impl Swing {
         }
     }
 
-    /// The current it takes, at a `signal` in volts, if its load can give at most `most`.
+    /// The current each takes, at a `signal` in volts, if its load can give at most `most`.
     #[inline(always)]
-    pub fn next(&mut self, signal: f32, most: f32) -> f32 {
+    pub fn next(&mut self, signal: [f32; N], most: [f32; N]) -> [f32; N] {
         const F: f32 = 1.0 / FORWARD;
         const R: f32 = 1.0 / REVERSE;
-        let volts = signal - self.held + self.step * self.bias;
+        let trickle = self.step * self.bias;
+        let volts: [f32; N] = lanes(|k| signal[k] - self.held[k] + trickle);
         // The current through the junction, as a logarithm: from above, where the curve that
-        // is to be solved bends towards the solution and Newton's steps cannot overshoot.
-        let mut j = volts / VT;
-        if j > 0.0 {
-            // No more than the resistors let into the base, were there no junction in the way.
-            let base = volts / (self.emitter + self.series);
-            j = j.min(ln(1.0 + (base + most * R) * (1.0 / ((F + R) * MILLI))));
+        // is to be solved bends towards the solution and Newton's steps cannot overshoot. It is
+        // no more than the resistors let into the base, were there no junction in the way.
+        let into = 1.0 / (self.emitter + self.series);
+        let bound: [f32; N] = lanes(|k| {
+            let base = volts[k].at_least(0.0) * into;
+            ln(1.0 + (base + most[k] * R) * (1.0 / ((F + R) * MILLI)))
+        });
+        let mut j: [f32; N] = lanes(|k| (volts[k] / VT).at_most(bound[k]));
+        let mut through: [f32; N] = lanes(|k| exp(j[k]));
+        for _ in 0..3 {
+            j = lanes(|k| {
+                let (through, most) = (MILLI * through[k], most[k]);
+                let full = through > most;
+                let over = (through - most).at_least(0.0);
+                let collector = through.at_most(most);
+                let base = through * F + over * R;
+                let slope = through * if full { F + R } else { F };
+                let moves = if full { 0.0 } else { through };
+                let off =
+                    VT * j[k] + self.emitter * (collector + base) + self.series * base - volts[k];
+                let by = VT + self.emitter * (slope + moves) + self.series * slope;
+                j[k] - off / by
+            });
+            through = lanes(|k| exp(j[k]));
         }
-        let (mut through, mut base);
-        let mut round = 0;
-        loop {
-            through = MILLI * exp(j);
-            let over = (through - most).max(0.0);
-            base = through * F + over * R;
-            if round == 3 {
-                break;
-            }
-            let full = over > 0.0;
-            let collector = if full { most } else { through };
-            let slope = through * (F + if full { R } else { 0.0 });
-            let off = VT * j + self.emitter * (collector + base) + self.series * base - volts;
-            let by = VT
-                + self.emitter * (slope + if full { 0.0 } else { through })
-                + self.series * slope;
-            j -= off / by;
-            round += 1;
-        }
-        self.held += self.step * (base - self.bias);
-        through.min(most)
+        self.held = lanes(|k| {
+            let through = MILLI * through[k];
+            let over = (through - most[k]).at_least(0.0);
+            self.held[k] + self.step * (through * F + over * R - self.bias)
+        });
+        lanes(|k| (MILLI * through[k]).at_most(most[k]))
     }
 }
 
-/// The most a swinging transistor's load can give: what flows from `volts` through `ohms` and a
+/// One number for each lane. (Every step by itself for all lanes is what the compiler turns
+/// into vectors.)
+#[inline(always)]
+fn lanes<const N: usize>(f: impl Fn(usize) -> f32) -> [f32; N] {
+    let mut x = [0.0; N];
+    for (k, x) in x.iter_mut().enumerate() {
+        *x = f(k);
+    }
+    x
+}
+
+/// The most a swinging transistor's load can give: what flows through some ohms and a
 /// small-signal silicon diode. When the envelope has fallen to the diode's own voltage this
 /// falls ever more slowly, which is the tail of the hats and of the snare's noise.
-#[inline(always)]
-pub fn load(volts: f32, ohms: f32) -> f32 {
+#[derive(Clone, Copy, Debug)]
+pub struct Load<const N: usize = 1> {
+    /// The logarithm of what the diode leaks through the ohms, over its spread.
+    leak: [f32; N],
+    /// Its spread over the ohms.
+    per: [f32; N],
+}
+
+impl<const N: usize> Default for Load<N> {
+    fn default() -> Self {
+        Load::new([1e6; N])
+    }
+}
+
+impl<const N: usize> Load<N> {
     // The 1N4148's figures; the machine's 1S2473 is of the same kind.
     const LEAK: f32 = 2.5e-9;
     const SPREAD: f32 = 1.8 * VT;
-    // y + ln(y) = x, by one step of Newton's from a guess that is right at both ends.
-    let x = volts / SPREAD + ln(ohms * (LEAK / SPREAD));
-    let guess = if x > 12.0 {
-        x
-    } else {
-        ln(1.0 + exp(x)).max(1e-12)
-    };
-    (guess * (1.0 + x - ln(guess)) / (1.0 + guess)).max(0.0) * SPREAD / ohms
+
+    pub fn new(ohms: [f32; N]) -> Load<N> {
+        Load {
+            leak: ohms.map(|ohms| (ohms * (Self::LEAK / Self::SPREAD)).ln()),
+            per: ohms.map(|ohms| Self::SPREAD / ohms),
+        }
+    }
+
+    /// The current at so many `volts` before the ohms.
+    #[inline(always)]
+    pub fn most(&self, volts: [f32; N]) -> [f32; N] {
+        // y + ln(y) = x, by one step of Newton's from a guess that is right at both ends.
+        let x: [f32; N] = lanes(|k| volts[k] * (1.0 / Self::SPREAD) + self.leak[k]);
+        let soft: [f32; N] = lanes(|k| ln(1.0 + exp(x[k].at_most(12.0))));
+        let guess: [f32; N] = lanes(|k| if x[k] > 12.0 { x[k] } else { soft[k] }.at_least(1e-12));
+        let log: [f32; N] = lanes(|k| ln(guess[k]));
+        lanes(|k| {
+            let y = guess[k] * (1.0 + x[k] - log[k]) / (1.0 + guess[k]);
+            y.at_least(0.0) * self.per[k]
+        })
+    }
 }
 
 /// The machine's noise: a transistor in breakdown and an amplifier that loses its highs above
