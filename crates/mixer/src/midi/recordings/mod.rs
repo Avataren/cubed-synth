@@ -185,7 +185,7 @@ impl Library {
     pub(crate) fn new(rehearsal: Rehearsal, rate: f32, megabytes: u16) -> Library {
         let plan = rehearsal.plan();
         let each = PAGE_BYTES + size_of::<Take>();
-        let pages = megabytes as usize * 1_000_000 / each;
+        let pages = (megabytes as u64 * 1_000_000 / each as u64) as usize;
         let take = |n: usize| Take {
             reel: Reel::EMPTY,
             group: NONE,

@@ -1276,7 +1276,8 @@ Of all the instructions the songs take without it, this is saved (the median of 
 
 Songs with few long notes that vary gain the most, slow music for a full string section next to nothing. The worklet saves the same share.
 
-* **It does not lower the peaks.** The dearest block of the first round costs what it costs without. What a machine can play only just, it still can only just.
+* **It is no cure for peaks.** The dearest block of a round is 13 % cheaper the first time and 28 % the second in the middle one of these songs, but nothing and 7 % in the worst.
+  What a machine can only just play, it still can only just.
 * **Memory** is taken once, when the song is loaded, by every song that has the option: 64 MB is good in a program of its own, 32 MB in a browser, where a
   module never gives memory back and the song is built on the audio thread (it takes 20 to 35 ms more). When it is full, notes that come often make room for themselves, and the others are made as always.
 * **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and of the macros the patch uses, and 16 velocities next to each other (8 where the
