@@ -14,8 +14,8 @@
 //!
 //! More force opens the corner of the string's wave, so a loud note is a bright one.
 //!
-//! One cycle of the sum is drawn every five milliseconds and read in between, so a dozen
-//! players cost little more than four.
+//! One cycle of the sum is drawn every five milliseconds (every three for higher notes) and
+//! read in between, so a dozen players cost little more than four.
 
 mod body;
 mod hair;

@@ -1,4 +1,5 @@
-//! The sound of all players on a note as one cycle of a wave, drawn anew 187 times a second.
+//! The sound of all players on a note as one cycle of a wave, drawn anew 187 times a second,
+//! and twice as often for higher notes.
 //!
 //! A partial of a section is not a line but a crowd of lines a few cents apart: a sine whose
 //! strength and phase drift by themselves, unlike those of every other partial. That drift is
