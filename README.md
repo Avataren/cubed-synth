@@ -1271,12 +1271,12 @@ Of all the instructions the songs take without it, this is saved (the median of 
 
 | | first time through | second | third |
 |---|---:|---:|---:|
-| 64 MB | 19 % (0 to 54) | 43 % (9 to 80) | 50 % (11 to 85) |
-| 32 MB | 17 % (0 to 54) | 36 % (6 to 80) | 39 % (7 to 85) |
+| 64 MB | 18 % (0 to 52) | 42 % (8 to 80) | 47 % (11 to 85) |
+| 32 MB | 17 % (0 to 52) | 33 % (5 to 80) | 37 % (6 to 85) |
 
 Songs with few long notes that vary gain the most, slow music for a full string section next to nothing. The worklet saves the same share.
 
-* **It is no cure for peaks.** The dearest block of a round is 13 % cheaper the first time and 28 % the second in the middle one of these songs, but nothing and 7 % in the worst.
+* **It is no cure for peaks.** The dearest block of a round is 10 % cheaper the first time and 26 % the second in the middle one of these songs, but nothing and 4 % in the worst.
   What a machine can only just play, it still can only just.
 * **Memory** is taken once, when the song is loaded, by every song that has the option: 64 MB is good in a program of its own, 32 MB in a browser, where a
   module never gives memory back and the song is built on the audio thread (it takes 20 to 35 ms more). When it is full, notes that come often make room for themselves, and the others are made as always.
@@ -1284,8 +1284,8 @@ Songs with few long notes that vary gain the most, slow music for a full string 
   tone follows them closely; the level is corrected). Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live. A note may be shorter than its recording: it goes
   over to the recorded release within 8 ms.
 * **It is not the same sound twice.** Patches that vary from note to note have two or four recordings of a note, which take turns. Still, the same file, bank and seed give other samples than without
-  the option (and the same ones each time). Of 372 channels of these songs, in the first and the second round, 360 are as near to the live ones as two live performances with different seeds are to each other
-  (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, string sections, choirs, basses and low brass, are up to 1.2 dB further away in the spectrum. Nobody has listened to them yet.
+  the option (and the same ones each time). Of 372 channels of these songs, in the first and the second round, 365 are as near to the live ones as two live performances with different seeds are to each other
+  (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, strings, basses and low brass, are up to 0.6 dB further away in the spectrum. Nobody has listened to them yet.
 * **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent or get aftertouch, programs that play one note at a time, patches
   with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, and a part from the moment its engine is edited. A held note whose patch or
   controllers are moved by hand goes over to its patch in 6 ms, from the start of the note.
