@@ -90,6 +90,7 @@ mod zdf_filter;
 // juno106
 
 // prophet5
+mod prophet5;
 
 // tb303
 
@@ -149,6 +150,7 @@ pub const VOICE_MODULES: &[Module] = &[
     // cz101
     // juno106
     // prophet5
+    Module::voice::<prophet5::Polymod>(),
     // tb303
     // tr808
     // tx81z
