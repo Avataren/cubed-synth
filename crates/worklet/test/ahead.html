@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <title>ahead</title>
 <!-- One song in the real AudioWorklet, made by a worker ahead of the sound (?ahead=0.171) or there (?ahead=0), for ?seconds=20;
-     then stopped, played on and moved. ahead_browser.mjs opens it and reads window.result. -->
+     then stopped, played on and moved. ?ahead=none: the processor with nothing to play. ahead_browser.mjs opens it and reads window.result. -->
 <script type="module">
 import { connectAhead } from '../js/ahead-page.js';
 import { commands, playSource, setBus, songMessage, songPlay, songSeek, songStop } from './wire.mjs';
@@ -30,6 +30,22 @@ try {
   node.port.postMessage({ type: 'init', wasm, maxVoices: 0, maxBuses: 0, maxClips: 0, seedLo: 1, seedHi: 0 }, [wasm]);
   await context.resume();
   await first((m) => m.type === 'ready');
+  const mean = (x) => x.reduce((a, b) => a + b, 0) / Math.max(1, x.length);
+  const marked = async () => {
+    const mark = await first((m) => m.type === 'telemetry');
+    heard.length = 0;
+    await fetch('/mark', { method: 'POST' });
+    await wait(seconds * 1000);
+    await fetch('/unmark', { method: 'POST' });
+    const told = heard.filter((m) => m.type === 'telemetry');
+    const loads = told.map((m) => m.load);
+    return { mark, told, result: { load: mean(loads), most: Math.max(...loads), dropouts: told.at(-1).dropouts - mark.dropouts } };
+  };
+  if (asked.get('ahead') === 'none') {
+    await wait(1000);
+    window.result = { ok: true, ...(await marked()).result };
+    throw null;
+  }
   const from = performance.now();
   node.port.postMessage(songMessage(new Uint8Array(song), { ahead }));
   const reply = await first((m) => m.type === 'song');
@@ -40,18 +56,10 @@ try {
   const begun = tell(setBus(1, 0), playSource(5, 0, 1), songPlay(5));
   const sounds = (await first(loud)).at - begun;
   await wait(1000);
-  const mark = await first((m) => m.type === 'telemetry');
-  heard.length = 0;
-  await fetch('/mark', { method: 'POST' });
-  await wait(seconds * 1000);
-  await fetch('/unmark', { method: 'POST' });
-  const told = heard.filter((m) => m.type === 'telemetry');
-  const loads = told.map((m) => m.load);
-  const mean = (x) => x.reduce((a, b) => a + b, 0) / Math.max(1, x.length);
-  const result = {
-    ahead: reply.ahead ?? 0, built, sounds, load: mean(loads), most: Math.max(...loads), dropouts: told.at(-1).dropouts - mark.dropouts,
-    peak: Math.max(...told.map((m) => m.meters[1])), latency: (context.baseLatency + (context.outputLatency || 0)) * 1000,
-  };
+  const { mark, told, result } = await marked();
+  Object.assign(result, {
+    ahead: reply.ahead ?? 0, built, sounds, peak: Math.max(...told.map((m) => m.meters[1])), latency: (context.baseLatency + (context.outputLatency || 0)) * 1000,
+  });
   if (ahead > 0) {
     const queue = told.map((m) => m.ahead[0]);
     Object.assign(result, { misses: queue.at(-1).misses - mark.ahead[0].misses, least: Math.min(...queue.map((q) => q.least)) * 1000, worker: mean(queue.map((q) => q.load)) });
@@ -69,6 +77,6 @@ try {
   if (ahead > 0) result.missesAtLast = (await first((m) => m.type === 'telemetry')).ahead[0].misses;
   window.result = { ok: errors.length === 0, ...result, errors };
 } catch (error) {
-  window.result = { ok: false, error: String(error?.stack || error) };
+  if (error) window.result = { ok: false, error: String(error?.stack || error) };
 }
 </script>

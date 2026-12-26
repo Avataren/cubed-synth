@@ -4,7 +4,7 @@
 //   cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
 //   node crates/worklet/test/ahead_browser.mjs song.mid [...]
 //
-// RUNS (1) of SECONDS (20) each, turn about, AHEAD the leads to try ("0 0.171"; 0: in the audio thread). HOLD=<ms> holds the page's
+// RUNS (1) of SECONDS (20) each, turn about, AHEAD the leads to try ("0 0.171"; 0: in the audio thread; none: no song at all). HOLD=<ms> holds the page's
 // own thread up that long once a second. BROWSER (brave), PROFILE (the folder for profiles, else the system's for temporary files).
 // Of each: the load the worklet reports (mean, and the most of a quarter of a second), the processor time of the thread itself, how
 // often sound was lost, how often the queue was dry and the least that was in it, how much of its time the worker needs, and how
@@ -66,14 +66,17 @@ async function run(query) {
   browser = spawn(BROWSER, [
     '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-gpu', 'about:blank',
   ], { stdio: 'ignore' });
-  const over = new Promise((r) => browser.on('exit', r));
+  const mine = browser;
+  const over = new Promise((r) => mine.on('exit', r));
   const work = drive(profile, query);
   try {
     return await Promise.race([work, over.then((code) => { throw new Error(`${BROWSER} ended (${code})`); })]);
   } finally {
     work.catch(() => {});
-    browser.kill();
-    await Promise.race([over, sleep(4000).then(() => browser.kill('SIGKILL'))]);
+    mine.kill();
+    const late = setTimeout(() => mine.kill('SIGKILL'), 4000);
+    await over;
+    clearTimeout(late);
     await sleep(200);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }
@@ -114,6 +117,10 @@ for (let i = 0; i < Number(RUNS); i++) {
       song = resolve(path);
       const r = await run(`ahead=${ahead}&seconds=${SECONDS}&hold=${HOLD}`).catch((error) => ({ ok: false, error: String(error) }));
       const name = `${path.split('/').pop()}, ${Number(ahead) ? `${(r.ahead ?? 0).toFixed(3)} s ahead` : 'there'}`;
+      if (r.ok && ahead === 'none') {
+        console.log(`no song: load ${percent(r.load)}, most ${percent(r.most)}, thread ${percent(r.thread)}, lost ${r.dropouts}`);
+        continue;
+      }
       if (!r.ok) {
         failed = true;
         console.log(`${name}: FAILED ${r.error ?? r.errors}`);
