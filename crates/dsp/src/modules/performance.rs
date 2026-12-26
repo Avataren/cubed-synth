@@ -524,6 +524,7 @@ impl VoiceModule for Performance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::beat::Beat;
     use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
     use crate::modules::{ModuleNode, VoiceNode};
     use crate::traits::AudioNode;
@@ -574,6 +575,7 @@ mod tests {
                     frequency: &frequency,
                     key: None,
                     count: 0,
+                    beat: Beat::default(),
                 });
                 let source = [ModulationSource {
                     buffer: &level,

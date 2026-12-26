@@ -385,6 +385,10 @@ pub enum Command {
         voice: VoiceId,
         amount: f32,
     },
+    /// The tempo, in beats (quarter notes) a minute, of what follows one (a synced sequencer, LFO
+    /// or echo) while no song is there to say it: a song's own counts as long as its voice is
+    /// there, stopped or not, and stays when it goes. 120 until a host or a song says another.
+    SetTempo(f32),
 }
 
 impl std::fmt::Debug for Command {
@@ -392,6 +396,7 @@ impl std::fmt::Debug for Command {
         match self {
             Command::SetBus(bus, settings) => write!(f, "SetBus({bus:?}, {settings:?})"),
             Command::RemoveBus(bus) => write!(f, "RemoveBus({bus:?})"),
+            Command::SetTempo(bpm) => write!(f, "SetTempo({bpm})"),
             Command::SetBusGain(bus, db) => write!(f, "SetBusGain({bus:?}, {db})"),
             Command::SetBusPan(bus, pan) => write!(f, "SetBusPan({bus:?}, {pan})"),
             Command::SetBusMute(bus, on) => write!(f, "SetBusMute({bus:?}, {on})"),

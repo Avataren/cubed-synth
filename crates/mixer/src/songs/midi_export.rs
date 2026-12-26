@@ -372,6 +372,7 @@ impl<'a> Writer<'a> {
                 wrap: false,
                 sec_per_row: 0.125,
                 sec_per_tick: 0.125 / 6.0,
+                ticks: 0,
             },
             tick: 0,
             clock: 0,

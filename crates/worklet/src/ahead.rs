@@ -112,6 +112,13 @@ pub extern "C" fn cw_ahead_room(id: u32, epoch: u32) -> *mut f32 {
     })
 }
 
+/// Where the song's beat over the chunk goes that is taken next: what `cw_beat` said after each 128
+/// frames of it. (A chunk without one leaves what follows the tempo to the host's own.)
+#[no_mangle]
+pub extern "C" fn cw_ahead_beats(id: u32) -> *mut f64 {
+    with(id, std::ptr::null_mut(), |queue| queue.beats().as_mut_ptr())
+}
+
 /// Takes the chunk that was written at `cw_ahead_room`. `flags`: 1 the song ended in it, 2 nothing
 /// sounds any more and none follows until the song is told something, 4 the song plays, 8 it took more
 /// than half as long to make as it plays.

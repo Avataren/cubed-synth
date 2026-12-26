@@ -1,3 +1,4 @@
+use crate::beat::Beat;
 use rustc_hash::FxHashMap;
 use std::any::Any;
 // src/traits/mod.rs
@@ -177,6 +178,9 @@ pub struct Note<'a> {
     pub key: Option<f32>,
     /// How many notes the instrument began before it, if the host says so.
     pub count: u32,
+    /// Where the song's beat is, at the voice's own rate (a patch that is oversampled has
+    /// more frames in the same time).
+    pub beat: Beat,
 }
 
 pub trait AudioNode: Any {
@@ -269,6 +273,10 @@ pub trait StereoEffect {
     fn memory_samples(&self) -> Option<usize> {
         None
     }
+
+    /// Where the song's beat is in the block that comes next, whether the effect is run for it or
+    /// not.
+    fn beat(&mut self, _beat: &Beat) {}
 
     /// Time that passed while the host was not running the effect.
     fn skip(&mut self, _samples: usize) {}

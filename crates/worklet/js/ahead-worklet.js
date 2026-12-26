@@ -20,7 +20,8 @@
 //   {type: 'empty', id, buffer}  room for one more chunk
 //   {type: 'close', id}
 // and from it:
-//   {type: 'chunk', id, epoch, flags, took (ms), buffer, notes: [{at (frame in the chunk), message}, ...]}
+//   {type: 'chunk', id, epoch, flags, took (ms), buffer, notes: [{at (frame in the chunk), message}, ...], beats}
+//     `beats`: a Float64Array with what cw_beat said of each quantum, or null
 //   {type: 'notes', id, epoch, notes}  what the page should know, without sound
 //   {type: 'song', id, ok, error?}
 //   {type: 'ended', id}  the song was moved, but its voice has ended there
@@ -196,7 +197,7 @@ class CubedAhead {
     }
   }
 
-  takeChunk(x, s, { epoch, flags, took, buffer, notes }) {
+  takeChunk(x, s, { epoch, flags, took, buffer, notes, beats }) {
     s.took += took;
     s.made += 1;
     const room = x.cw_ahead_room(s.id, epoch);
@@ -205,6 +206,7 @@ class CubedAhead {
       return;
     }
     new Float32Array(x.memory.buffer, room, CHUNK * 2).set(new Float32Array(buffer));
+    if (beats) new Float64Array(x.memory.buffer, x.cw_ahead_beats(s.id), beats.length).set(beats);
     x.cw_ahead_push(s.id, flags);
     s.buffers.push(buffer);
     for (const note of notes) {

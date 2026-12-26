@@ -59,4 +59,4 @@ pub mod sequence;
 pub use channel::{Channel, Channels, KeyEvent, Keys, Receiver, System, CHANNELS, DRUM_CHANNEL};
 pub use file::{Division, EventKind, Format, Meta, MidiFile, ParseError, TextKind, Track};
 pub use message::{Message, Parsed, StreamParser};
-pub use sequence::{Event, LoopRegion, Sequence, Sequencer, TempoMap};
+pub use sequence::{Beats, Event, LoopRegion, Sequence, Sequencer, TempoMap};

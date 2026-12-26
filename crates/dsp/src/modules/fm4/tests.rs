@@ -1,5 +1,6 @@
 use super::laws::{self, CHIP_RATE};
 use super::*;
+use crate::beat::Beat;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
 use std::f64::consts::TAU;
 

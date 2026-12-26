@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use cubed_dsp::live::ParamEdit;
+use cubed_dsp::Beat;
 
 use crate::clip::ClipVoice;
 use crate::engine::EngineVoice;
@@ -47,6 +48,22 @@ pub trait Source: Send {
     /// before handing the source to the mixer. `None` for everything else.
     fn song_reader(&self) -> Option<Arc<dyn SongReader>> {
         None
+    }
+
+    /// The beat of a song over the frames `render` wrote last, or the tempo it has while it is
+    /// stopped. The mixer hands that of the song that plays to everything else it renders
+    /// ([`follow`](Self::follow), `Insert::beat`). `None` for what is no song, or one without a
+    /// tempo to tell.
+    fn beat(&self) -> Option<Beat> {
+        None
+    }
+
+    /// Where the beat is, from the next frame `render` writes on: that of the song that plays
+    /// beside the source, or the tempo the host has set. The mixer calls it before every
+    /// `render` of a source that is not the song itself. A synth plays what follows the tempo in
+    /// its patch by it.
+    fn follow(&mut self, beat: &Beat) {
+        let _ = beat;
     }
 }
 
@@ -118,6 +135,13 @@ impl SourceVoice {
             fade: None,
             ramp: None,
             spatial: spatial.map(|(params, frame)| SpatialVoice::new(params, frame)),
+        }
+    }
+
+    /// See [`Source::follow`].
+    pub(crate) fn follow(&mut self, beat: &Beat) {
+        if let Some(Generator::Boxed(source)) = &mut self.source {
+            source.follow(beat);
         }
     }
 
@@ -194,6 +218,16 @@ impl SourceVoice {
 }
 
 impl Voice {
+    pub(crate) fn source(&self) -> Option<&(dyn Source + 'static)> {
+        match self {
+            Voice::Source(v) => match v.source.as_ref()? {
+                Generator::Boxed(source) => Some(source.as_ref()),
+                Generator::Sfx(_) | Generator::Engine(_) => None,
+            },
+            Voice::Clip(_) => None,
+        }
+    }
+
     /// The source playing on this voice, if it is one.
     pub(crate) fn source_mut(&mut self) -> Option<&mut (dyn Source + 'static)> {
         match self {

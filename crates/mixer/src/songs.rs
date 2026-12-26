@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use cubed_ahx::player::AhxPlayer;
+use cubed_dsp::Beat;
 use cubed_opl::a2::player::A2Player;
 use cubed_sid::{SidSong, SidSongPlayer};
 use cubed_tracker::{Loop, Player, PlayerOptions, Probe};
@@ -582,6 +583,7 @@ struct ModuleSong {
     probe: Arc<Probe>,
     /// Under transport control: the voice never ends by itself.
     controlled: bool,
+    rate: f32,
 }
 
 impl ModuleSong {
@@ -612,6 +614,7 @@ impl ModuleSong {
             player,
             probe,
             controlled: stopped,
+            rate: sample_rate,
         }
     }
 
@@ -698,6 +701,12 @@ impl Source for ModuleSong {
 
     fn song_reader(&self) -> Option<Arc<dyn SongReader>> {
         Some(self.probe.clone())
+    }
+
+    /// (A module says how fast it goes, not where its bars are.)
+    fn beat(&self) -> Option<Beat> {
+        let tempo = self.probe.status().tempo as f64;
+        Some(Beat::standing(tempo, self.rate))
     }
 }
 

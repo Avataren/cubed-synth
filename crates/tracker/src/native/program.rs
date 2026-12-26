@@ -28,6 +28,10 @@
 //! 8. A macro step carries a ramp when the row starts a range of the same
 //!    macro that ends later.
 
+mod ticks;
+
+pub use ticks::{PatternTicks, TICKS_PER_BEAT};
+
 use super::cell::{NativeCell, NativeNote, ParsedEffect};
 use super::model::{InterpKind, NativePattern, NativeSong, MAX_PATTERN_ROWS, MIN_PATTERN_ROWS};
 use crate::profile::{Effect, EffectType};
@@ -139,6 +143,8 @@ pub struct PatternSummary {
     pub last_tempo: Option<(u32, u8, u8)>,
     /// Per track: the row and instrument of the last step that had one.
     pub track_instrument: Vec<Option<(u32, u8)>>,
+    /// How long it is.
+    pub ticks: PatternTicks,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -262,6 +268,7 @@ impl ProgPattern {
                 }
             }
         }
+        summary.ticks = self.count_ticks();
         self.summary = summary;
     }
 }

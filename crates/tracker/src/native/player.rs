@@ -112,6 +112,10 @@ pub struct RowInfo {
     pub wrap: bool,
     pub sec_per_row: f64,
     pub sec_per_tick: f64,
+    /// The ticks of the song before it ([`NativeProgram::ticks_to`]), those of a row that is held
+    /// before it included. They go on from row to row as the song is played, and are counted anew
+    /// where it goes back.
+    pub ticks: u64,
 }
 
 /// Where a command comes from.
@@ -357,6 +361,8 @@ pub struct NativePlayer {
     wrap_pending: bool,
     rows_started: u32,
     wrapped_at: Option<u64>,
+    /// The song's ticks before the row that starts next.
+    ticks: u64,
 
     // The row playing.
     row: usize,
@@ -432,6 +438,7 @@ impl NativePlayer {
             wrap_pending: false,
             rows_started: 0,
             wrapped_at: None,
+            ticks: 0,
             row: 0,
             row_time: 0.0,
             row_bpm: 120.0,
@@ -624,6 +631,7 @@ impl NativePlayer {
         self.prime_instrument_latches(order, row);
         self.fresh_seek = true;
         self.wrap_pending = false;
+        self.ticks = self.program.ticks_to(order, row);
         self.position = Position {
             order,
             pattern: self.program.pattern_at(order).unwrap_or(0),
@@ -879,8 +887,7 @@ impl NativePlayer {
                         } else {
                             first
                         };
-                        self.last_row = row as isize - 1;
-                        self.wrap_pending = true;
+                        self.go_back(row);
                     }
                     continue;
                 }
@@ -903,6 +910,7 @@ impl NativePlayer {
                         self.order = target;
                         self.load_pattern();
                         self.last_row = -1;
+                        self.ticks = self.program.ticks_to(target, 0);
                     }
                     PositionCommand::Break(target) => {
                         self.order += 1;
@@ -912,6 +920,9 @@ impl NativePlayer {
                         self.load_pattern();
                         let row = target.min(self.length - 1);
                         self.last_row = row as isize - 1;
+                        if self.wrap_pending {
+                            self.ticks = self.program.ticks_to(self.order, row);
+                        }
                     }
                 }
                 continue;
@@ -921,8 +932,7 @@ impl NativePlayer {
                 // The row after the loop's last goes back to its first. A row
                 // sought to beyond the loop plays once first.
                 if !self.fresh_seek && current > last as isize {
-                    self.last_row = first as isize - 1;
-                    self.wrap_pending = true;
+                    self.go_back(first);
                     self.loop_start = 0;
                     self.loop_count = 0;
                     self.loop_pending = false;
@@ -955,6 +965,7 @@ impl NativePlayer {
             if self.loop_pending {
                 self.loop_pending = false;
                 self.last_row = self.loop_start as isize - 1;
+                self.ticks = self.program.ticks_to(self.order, self.loop_start);
                 self.next_row_time += self.sec_per_row();
                 return;
             }
@@ -963,6 +974,13 @@ impl NativePlayer {
             self.last_row = current;
             return;
         }
+    }
+
+    /// The transport's loop goes back to a row of its pattern.
+    fn go_back(&mut self, row: usize) {
+        self.last_row = row as isize - 1;
+        self.wrap_pending = true;
+        self.ticks = self.program.ticks_to(self.order, row);
     }
 
     /// The rows (first and last, both played) that repeat while the song is at
@@ -984,6 +1002,7 @@ impl NativePlayer {
     fn wrap_or_finish(&mut self, observer: &mut dyn NativeObserver) -> bool {
         if self.options.looped {
             self.order = 0;
+            self.ticks = 0;
             self.wrap_pending = true;
             let time = self.next_row_time;
             observer.all_notes_off(time);
@@ -1114,7 +1133,9 @@ impl NativePlayer {
             wrap: std::mem::take(&mut self.wrap_pending),
             sec_per_row,
             sec_per_tick: self.sec_per_tick,
+            ticks: self.ticks,
         });
+        self.ticks += self.speed as u64;
 
         // Second pass: each track's step.
         for (t, step) in steps.iter().enumerate().take(track_count) {

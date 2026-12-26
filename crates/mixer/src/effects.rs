@@ -8,7 +8,7 @@ use cubed_dsp::catalog::{NodeSpec, ParamKind};
 use cubed_dsp::nodes::{
     Bitcrusher, Chorus, Compressor, Delay, Freeverb, Limiter, LimiterMode, Saturation,
 };
-use cubed_dsp::{modules, AudioNode, StereoEffect};
+use cubed_dsp::{modules, AudioNode, Beat, StereoEffect};
 
 use crate::eq::EqInsert;
 use crate::insert::Insert;
@@ -458,6 +458,10 @@ impl<N: AudioNode + StereoEffect + Send> Insert for NodeInsert<N> {
         AudioNode::reset(&mut self.node);
     }
 
+    fn beat(&mut self, beat: &Beat) {
+        self.node.beat(beat);
+    }
+
     fn set_param(&mut self, index: usize, value: f32) {
         if index < self.kind.params().len() {
             (self.set)(&mut self.node, index, clamp_param(self.kind, index, value));
@@ -490,6 +494,12 @@ impl Insert for ModuleInsert {
 
     fn reset(&mut self) {
         self.0.reset();
+    }
+
+    fn beat(&mut self, beat: &Beat) {
+        if let Some(effect) = self.0.as_stereo_effect() {
+            effect.beat(beat);
+        }
     }
 
     fn set_param(&mut self, index: usize, value: f32) {

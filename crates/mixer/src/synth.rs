@@ -23,7 +23,7 @@
 //! by the tracker crate, so with the `songs` feature.)
 
 use cubed_dsp::audio_engine::native::AudioEngine;
-use cubed_dsp::AutomationFrame;
+use cubed_dsp::{AutomationFrame, Beat};
 
 use crate::command::{Command, PlaySource, VoiceId};
 use crate::source::{Source, SourceEvent};
@@ -210,6 +210,9 @@ pub struct SynthSource {
     /// End once every note is released and the sound has died away.
     one_shot: bool,
     silent_frames: usize,
+    /// Where the beat of the song beside it is at the next frame that is handed out, if there is
+    /// a word of it.
+    beat: Option<Beat>,
     /// Where the output rests: not zero behind a bitcrusher, which has no zero.
     rest: [f32; 2],
     sample_rate: f32,
@@ -233,9 +236,23 @@ impl SynthSource {
         sample_rate: f32,
         build: &SynthBuild,
     ) -> Result<SynthSource, String> {
+        SynthSource::from_patch_on(json, sample_rate, build, None)
+    }
+
+    /// The same for a patch that follows the tempo: `beat` is where the beat is now
+    /// (`Mixer::beat`), when the synth is about to be swapped in. The warm-up ends there, so that
+    /// a sequence the patch plays goes on where the old synth's is.
+    pub fn from_patch_on(
+        json: &str,
+        sample_rate: f32,
+        build: &SynthBuild,
+        beat: Option<&Beat>,
+    ) -> Result<SynthSource, String> {
         let mut engine = AudioEngine::new_for_patch(sample_rate, 8, ENGINE_BLOCK);
         let voices = engine.init_with_patch(json)?;
         let mut source = SynthSource::idle(engine, voices, sample_rate);
+        let warm = build.warm_blocks.max(1) as usize * ENGINE_BLOCK;
+        source.beat = beat.map(|beat| beat.before(warm));
         source.one_shot = build.one_shot;
         source.play_as(json);
         for held in &build.held {
@@ -243,7 +260,7 @@ impl SynthSource {
         }
         // The first block (effects and all) sizes the engine's buffers and plans
         // its graphs; the warm-up blocks go on from there.
-        source.render_block();
+        source.pass_block();
         let rest = build.warm_blocks.saturating_sub(1);
         source.advance(rest, EFFECT_TAIL_BLOCKS);
         source.read = ENGINE_BLOCK;
@@ -259,11 +276,11 @@ impl SynthSource {
         let bypassed = blocks.saturating_sub(effect_tail);
         self.engine.set_effects_bypassed(true);
         for _ in 0..bypassed {
-            self.render_block();
+            self.pass_block();
         }
         self.engine.set_effects_bypassed(false);
         for _ in bypassed..blocks {
-            self.render_block();
+            self.pass_block();
         }
         self.read = ENGINE_BLOCK;
     }
@@ -273,7 +290,7 @@ impl SynthSource {
     /// buffers and plans its graphs before the audio thread runs it.
     pub fn new(engine: AudioEngine, voices: usize, sample_rate: f32) -> SynthSource {
         let mut source = SynthSource::idle(engine, voices, sample_rate);
-        source.render_block();
+        source.render_block(0);
         source.read = ENGINE_BLOCK;
         source
     }
@@ -294,6 +311,7 @@ impl SynthSource {
             read: ENGINE_BLOCK,
             one_shot: false,
             silent_frames: 0,
+            beat: None,
             rest: [0.0; 2],
             sample_rate: sample_rate.max(1.0),
         }
@@ -386,8 +404,18 @@ impl SynthSource {
         }
     }
 
-    /// Renders the next engine block into `left`/`right`.
-    fn render_block(&mut self) {
+    /// Renders the next engine block, which nobody hears.
+    fn pass_block(&mut self) {
+        self.render_block(0);
+        self.beat = self.beat.map(|beat| beat.after(ENGINE_BLOCK));
+    }
+
+    /// Renders the next engine block into `left`/`right`. Its first frame is number `at` of
+    /// those that are asked for.
+    fn render_block(&mut self, at: usize) {
+        if let Some(beat) = &self.beat {
+            self.frame.set_beat(beat.after(at));
+        }
         for (i, voice) in self.voices.iter_mut().enumerate() {
             let (frequency, velocity) = match voice.fading {
                 Some(old) => (old.frequency, old.velocity),
@@ -436,13 +464,17 @@ impl SynthSource {
 }
 
 impl Source for SynthSource {
+    fn follow(&mut self, beat: &Beat) {
+        self.beat = Some(*beat);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
         let n = left.len().min(right.len());
         let mut at = 0;
         let mut moved = false;
         while at < n {
             if self.read >= ENGINE_BLOCK {
-                self.render_block();
+                self.render_block(at);
             }
             let k = (n - at).min(ENGINE_BLOCK - self.read);
             let (l, r) = (
@@ -462,6 +494,7 @@ impl Source for SynthSource {
             self.read += k;
             at += k;
         }
+        self.beat = self.beat.map(|beat| beat.after(n));
         if !self.one_shot {
             return true;
         }

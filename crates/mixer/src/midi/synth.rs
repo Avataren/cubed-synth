@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
+use cubed_dsp::{Beat, BeatClock};
 use cubed_midi::sequence::PatchUse;
 use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
 use cubed_tracker::native::Glides;
@@ -242,6 +243,7 @@ impl MissingSounds {
 pub struct MidiSynth {
     rate: f32,
     pace: Pace,
+    clock: BeatClock,
     receiver: Receiver,
     strips: Vec<Strip>,
     routes: [Route; CHANNELS],
@@ -338,6 +340,7 @@ impl MidiSynth {
         let mut synth = MidiSynth {
             rate,
             pace,
+            clock: BeatClock::new(rate),
             receiver,
             strips: vec![Strip::new(rate); CHANNELS],
             routes: [Route::NONE; CHANNELS],
@@ -526,6 +529,11 @@ impl MidiSynth {
         }
     }
 
+    /// The beat of the block that was rendered last.
+    pub fn beat(&self) -> Beat {
+        self.pace.beat
+    }
+
     /// The recent peak of the note being previewed, while it sounds.
     pub fn preview(&self) -> Option<f32> {
         self.parts.iter().filter(|p| p.is_awake()).find_map(|part| {
@@ -538,6 +546,18 @@ impl MidiSynth {
 
     /// Renders the next block over `left` and `right`.
     pub fn render(&mut self, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+        self.render_on(None, left, right);
+    }
+
+    /// The same with the song's beat over the block, for the patches that follow it. Without a
+    /// word of it (`None`) it goes on from where it was, at the tempo it had.
+    pub fn render_on(
+        &mut self,
+        beat: Option<Beat>,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+    ) {
+        self.pace.beat = self.clock.tell(beat, BLOCK);
         left.fill(0.0);
         right.fill(0.0);
         for channel in 0..CHANNELS {

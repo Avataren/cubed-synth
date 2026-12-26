@@ -2,6 +2,9 @@
 
 use std::sync::Arc;
 
+use cubed_dsp::beat::DEFAULT_BPM;
+use cubed_dsp::{Beat, BeatClock};
+
 use crate::clip::{Clip, ClipVoice};
 use crate::command::{
     BusId, BusSettings, Capture, ClipId, Command, Event, Play, PlayEngine, PlaySfx, PlaySource,
@@ -291,6 +294,11 @@ pub struct Mixer {
     listener: Listener,
     /// The frame of the listener's last update.
     listener_updated_at: u64,
+    /// The tempo that was set, or that the last song had.
+    tempo: f64,
+    clock: BeatClock,
+    /// The beat over the last block, how many frames that had, and whether it is a song's.
+    beat: (Beat, usize, bool),
     // Scratch for rebuilding the order.
     indegree: Vec<u16>,
     stack: Vec<usize>,
@@ -329,6 +337,9 @@ impl Mixer {
             stats: Stats::default(),
             listener: Listener::default(),
             listener_updated_at: 0,
+            tempo: DEFAULT_BPM,
+            clock: BeatClock::new(config.sample_rate),
+            beat: (BeatClock::new(config.sample_rate).next(), 0, false),
             indegree: Vec::with_capacity(config.max_buses),
             stack: Vec::with_capacity(config.max_buses),
             new_order: Vec::with_capacity(config.max_buses),
@@ -560,6 +571,11 @@ impl Mixer {
                         state.occlusion.set(amount);
                     }
                 });
+            }
+            Command::SetTempo(bpm) => {
+                if bpm.is_finite() && bpm > 0.0 {
+                    self.tempo = bpm as f64;
+                }
             }
             Command::Capture(mut capture) => {
                 capture.filled = 0;
@@ -1087,6 +1103,34 @@ impl Mixer {
 
     // --- Rendering -----------------------------------------------------
 
+    /// Where the song's beat will be at the next frame, if nothing changes: what a synth that is
+    /// built to take the place of one that plays is told
+    /// (`SynthSource::from_patch_on`).
+    pub fn beat(&self) -> Beat {
+        let (beat, frames, _) = self.beat;
+        beat.after(frames)
+    }
+
+    /// The beat over the block that was rendered last (of a longer `process`, over its last block
+    /// of `MixerConfig::max_block` frames), if there was a song to say it.
+    pub fn beat_of_song(&self) -> Option<Beat> {
+        let (beat, _, of_song) = self.beat;
+        of_song.then_some(beat)
+    }
+
+    /// The voice whose song everything else follows in a block of `n` frames: the last one
+    /// started of those that play, else of those that are there.
+    fn conductor(&self, n: usize) -> Option<usize> {
+        let voices = self.voices.iter().enumerate();
+        let songs = voices.filter_map(|(i, slot)| {
+            let v = slot.as_ref()?;
+            let sounds = v.start_frame < self.frame + n as u64;
+            let beat = v.voice.source().filter(|_| sounds)?.beat()?;
+            Some(((beat.runs(usize::MAX), v.serial), i))
+        });
+        songs.max().map(|(_, i)| i)
+    }
+
     fn render_block(&mut self, out_left: &mut [f32], out_right: &mut [f32]) {
         let n = out_left.len();
         let sample_rate = self.config.sample_rate;
@@ -1102,6 +1146,7 @@ impl Mixer {
             frame: self.frame,
             sample_rate,
         };
+        let conductor = self.conductor(n);
         let Mixer {
             buses,
             order,
@@ -1113,6 +1158,9 @@ impl Mixer {
             returned,
             stats,
             frame,
+            tempo,
+            clock,
+            beat: last_beat,
             ..
         } = self;
 
@@ -1122,9 +1170,17 @@ impl Mixer {
             bus.has_input = false;
         }
 
-        // Voices into their buses.
+        // Voices into their buses. A song goes before the others: it knows where its beat is
+        // when its block is made, and they follow it.
         let mut playing = 0;
-        for slot in voices.iter_mut() {
+        let stands = Beat::standing(*tempo, sample_rate);
+        let mut beat = match conductor {
+            None => clock.tell(Some(stands), n),
+            Some(_) => stands,
+        };
+        let others = (0..voices.len()).filter(|i| Some(*i) != conductor);
+        for i in conductor.into_iter().chain(others) {
+            let slot = &mut voices[i];
             let Some(v) = slot else { continue };
             let offset = v.start_frame.saturating_sub(*frame) as usize;
             if offset >= n {
@@ -1145,14 +1201,25 @@ impl Mixer {
                     // Unreachable: a clip's voices end when it goes.
                     None => false,
                 },
-                Voice::Source(voice) => voice.render(
-                    &mut bus.left[offset..n],
-                    &mut bus.right[offset..n],
-                    (&mut scratch[..n - offset], &mut scratch_right[..n - offset]),
-                    coeff,
-                    &hearing,
-                ),
+                Voice::Source(voice) => {
+                    if Some(i) != conductor {
+                        voice.follow(&beat.after(offset));
+                    }
+                    voice.render(
+                        &mut bus.left[offset..n],
+                        &mut bus.right[offset..n],
+                        (&mut scratch[..n - offset], &mut scratch_right[..n - offset]),
+                        coeff,
+                        &hearing,
+                    )
+                }
             };
+            if Some(i) == conductor {
+                if let Some(song) = v.voice.source().and_then(|song| song.beat()) {
+                    beat = clock.tell(Some(stands.then(offset, song)), n);
+                    *tempo = beat.bpm(n - 1);
+                }
+            }
             bus.has_input = true;
             if alive {
                 playing += 1;
@@ -1164,6 +1231,7 @@ impl Mixer {
             }
         }
         stats.voices = playing;
+        *last_beat = (beat, n, conductor.is_some());
 
         // Ducking follows the key bus's level in the last block, so it does
         // not depend on which of the two renders first.
@@ -1222,6 +1290,7 @@ impl Mixer {
                 keep_finite(&mut bus.right[..n]);
                 let playing = bus.heard;
                 for slot in bus.inserts.iter_mut().flatten() {
+                    slot.insert.beat(&beat);
                     slot.process(&mut bus.left[..n], &mut bus.right[..n], playing);
                 }
                 let heard = bus.left[..n]

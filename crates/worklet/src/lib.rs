@@ -51,6 +51,7 @@ pub mod ahead;
 mod follow;
 mod swap;
 
+use cubed_dsp::beat::BEAT_WORDS;
 use cubed_mixer::effects::MAX_PARAMS;
 use cubed_mixer::{
     wire, BusId, Clip, ClipId, Command, Effect, EffectKind, HeldNote, Mixer, MixerConfig, Returned,
@@ -102,6 +103,8 @@ struct State {
     /// Objects the mixer let go of during rendering, freed by the next
     /// message instead of in the render callback.
     released: Vec<Returned>,
+    /// The song's beat over the last block, for `cw_beat`.
+    beat: Option<[f64; BEAT_WORDS]>,
     /// Command batches that did not decode fully.
     bad_batches: u32,
     /// The buses' taps the page switched on, and what `cw_taps_prepare` cut from
@@ -203,6 +206,7 @@ pub extern "C" fn cw_init(
         events: Vec::with_capacity(MAX_EVENTS * wire::EVENT_SIZE),
         meters: vec![0.0; buses * METER_FIELDS],
         released: Vec::with_capacity(released),
+        beat: None,
         bad_batches: 0,
         taps: TapSet::new(buses),
         tap_buses: Vec::with_capacity(buses),
@@ -237,10 +241,12 @@ pub extern "C" fn cw_process(frames: u32) {
         events,
         meters,
         released,
+        beat,
         ..
     } = state();
     let n = (frames as usize).min(BLOCK);
     mixer.process(&mut left[..n], &mut right[..n]);
+    *beat = mixer.beat_of_song().map(|beat| beat.to_words());
     left[n..].fill(0.0);
     right[n..].fill(0.0);
     mixer.drain_events(|event| {
@@ -1025,7 +1031,10 @@ fn prepare_synth(source: u32, one_shot: u32, warm_blocks: u32, held_count: u32) 
     };
     let result = std::str::from_utf8(&s.file)
         .map_err(|e| format!("the patch is not UTF-8: {e}"))
-        .and_then(|json| SynthSource::from_patch_with(json, s.mixer.config().sample_rate, &build));
+        .and_then(|json| {
+            let beat = s.mixer.beat();
+            SynthSource::from_patch_on(json, s.mixer.config().sample_rate, &build, Some(&beat))
+        });
     match result {
         Ok(synth) => {
             s.mixer.apply(Command::PrepareSource(
@@ -1111,7 +1120,12 @@ pub extern "C" fn cw_swap_begin(
     };
     let built = std::str::from_utf8(&s.file)
         .map_err(|e| format!("the patch is not UTF-8: {e}"))
-        .and_then(|json| SynthSource::from_patch_with(json, s.mixer.config().sample_rate, &build));
+        .and_then(|json| {
+            // (Its notes are that old already; the first block is rendered here.)
+            let age = warm_blocks.saturating_sub(1) as usize * BLOCK;
+            let beat = s.mixer.beat().before(age);
+            SynthSource::from_patch_on(json, s.mixer.config().sample_rate, &build, Some(&beat))
+        });
     match built {
         Ok(synth) => {
             s.swaps.begin(
@@ -1357,6 +1371,15 @@ pub extern "C" fn cw_meter_count() -> u32 {
 #[no_mangle]
 pub extern "C" fn cw_frame() -> f64 {
     state().mixer.frame() as f64
+}
+
+/// The song's beat over the frames of the last `cw_process`, as `Beat::to_words` has it (seven
+/// `f64`), or null if no song said one.
+#[no_mangle]
+pub extern "C" fn cw_beat() -> *const f64 {
+    let beat = &state().beat;
+    beat.as_ref()
+        .map_or(std::ptr::null(), |words| words.as_ptr())
 }
 
 #[no_mangle]

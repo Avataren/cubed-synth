@@ -66,8 +66,8 @@ pub use player::{
 };
 pub use playing::{Glides, GmProgram, Kit, KitKey, Playing, Vibrato, WheelSetting, MAX_POLYPHONY};
 pub use program::{
-    pattern_key, MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, RampKind, MAX_CELLS,
-    MAX_TRACKS,
+    pattern_key, MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, PatternTicks,
+    RampKind, MAX_CELLS, MAX_TRACKS, TICKS_PER_BEAT,
 };
 
 pub use crate::profile::{Effect, EffectType, ExtSub};

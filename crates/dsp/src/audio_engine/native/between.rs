@@ -27,6 +27,7 @@ impl AudioEngine {
         output_left: &mut [f32],
         output_right: &mut [f32],
     ) {
+        self.take_beat(frame);
         self.process_audio_internal(
             frame.gates(),
             frame.frequencies(),

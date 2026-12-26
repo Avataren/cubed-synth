@@ -1,5 +1,9 @@
 //! The playback cursor.
 
+mod beats;
+
+pub use beats::Beats;
+
 use std::sync::Arc;
 
 use super::{BarPosition, LoopRegion, Sequence};

@@ -1,6 +1,8 @@
 //! A [`MidiSynth`] as a player drives it: blocks of any length, mute and solo,
 //! levels and scopes.
 
+use cubed_dsp::Beat;
+
 use super::synth::MidiSynth;
 use super::BLOCK;
 use crate::song::SongControl;
@@ -12,6 +14,8 @@ pub(super) struct Desk {
     right: [f32; BLOCK],
     /// How much of the block has been handed out.
     read: usize,
+    /// The song's beat over the frames that were handed out last.
+    pub beat: Beat,
     mutes: u32,
     solos: u32,
     /// What each channel made of the frames handed out last, while the scopes
@@ -29,6 +33,7 @@ impl Desk {
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
             read: BLOCK,
+            beat: Beat::default(),
             mutes: 0,
             solos: 0,
             scopes: vec![[0.0; PLAYER_CHUNK]; cubed_midi::CHANNELS],
@@ -39,22 +44,27 @@ impl Desk {
     }
 
     /// Hands out the next frames, `PLAYER_CHUNK` at most; `block` renders a block
-    /// whenever one is needed.
+    /// whenever one is needed, the first of whose frames is that one of those asked for.
     pub(super) fn render(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
-        mut block: impl FnMut(&mut MidiSynth, &mut [f32; BLOCK], &mut [f32; BLOCK]),
+        mut block: impl FnMut(&mut MidiSynth, usize, &mut [f32; BLOCK], &mut [f32; BLOCK]),
     ) {
         let n = left.len().min(right.len()).min(PLAYER_CHUNK);
         let mut at = 0;
         while at < n {
             if self.read == BLOCK {
-                block(&mut self.synth, &mut self.left, &mut self.right);
+                block(&mut self.synth, at, &mut self.left, &mut self.right);
                 self.read = 0;
             }
             let k = (n - at).min(BLOCK - self.read);
             let from = self.read..self.read + k;
+            let beat = self.synth.beat().after(self.read);
+            self.beat = match at {
+                0 => beat,
+                _ => self.beat.and_then(at, beat),
+            };
             left[at..at + k].copy_from_slice(&self.left[from.clone()]);
             right[at..at + k].copy_from_slice(&self.right[from.clone()]);
             if self.scopes_on {

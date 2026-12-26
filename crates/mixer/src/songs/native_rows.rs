@@ -6,7 +6,8 @@
 //! ([`RowSpans::within`]) and on which frame a tick of one is ([`RowSpan::frame_of`]). A
 //! note on a row starts on the frame a cell of that row does.
 
-use cubed_tracker::native::RowInfo;
+use cubed_dsp::Beat;
+use cubed_tracker::native::{RowInfo, TICKS_PER_BEAT};
 
 /// Ticks of a row, whatever the song's speed (`cubed_tracker::native::TICKS_PER_ROW`).
 pub const TICKS_PER_ROW: u32 = cubed_tracker::native::TICKS_PER_ROW;
@@ -33,6 +34,9 @@ pub struct RowSpan {
     pub held: bool,
     /// A loop came back to it: what sounded is let go, and what covers the row starts anew.
     pub wrap: bool,
+    /// The song's tempo, and its ticks before the row (`RowInfo::ticks`).
+    pub bpm: f64,
+    pub ticks: u64,
 }
 
 impl RowSpan {
@@ -59,6 +63,14 @@ impl RowSpan {
         }
         let since = frame as f64 / rate - self.time;
         (since / self.sec_per_row * whole).clamp(0.0, whole)
+    }
+
+    /// The song's beat from a frame of the row on. The row's first frame is as far past the
+    /// beat as it is past the row's time.
+    fn beat_at(&self, frame: u64, rate: f64) -> Beat {
+        let since = frame as f64 / rate - self.time;
+        let place = self.ticks as f64 / TICKS_PER_BEAT as f64 + since * self.bpm / 60.0;
+        Beat::running(self.bpm, place, rate as f32)
     }
 }
 
@@ -96,6 +108,8 @@ impl RowSpans {
             row: place(info.row),
             held: info.repeat,
             wrap: info.wrap,
+            bpm: info.bpm,
+            ticks: info.ticks,
         };
         if !info.repeat {
             self.clock += TICKS_PER_ROW as u64;
@@ -145,6 +159,23 @@ impl RowSpans {
         })
     }
 
+    /// The song's beat over `frames` frames from `from` on; where there is no row, only the
+    /// tempo: `bpm`.
+    pub fn beat(&self, from: u64, frames: usize, bpm: f64) -> Beat {
+        let stands = Beat::standing(bpm, self.rate as f32);
+        let mut beat = None;
+        for span in self.within(from, from + frames as u64) {
+            let at = span.frame_of(0.0, self.rate).max(from);
+            let here = span.beat_at(at, self.rate);
+            let frame = (at - from) as usize;
+            beat = Some(match beat {
+                Some(before) => Beat::and_then(before, frame, here),
+                None => stands.then(frame, here),
+            });
+        }
+        beat.unwrap_or(stands)
+    }
+
     /// The row a frame is in.
     pub fn at(&self, frame: u64) -> Option<&RowSpan> {
         self.iter()
@@ -172,6 +203,7 @@ mod tests {
             wrap,
             sec_per_row,
             sec_per_tick: sec_per_row / 6.0,
+            ticks: 6 * row as u64,
         }
     }
 

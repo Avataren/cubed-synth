@@ -123,6 +123,23 @@ impl TempoMap {
         }
     }
 
+    /// How many quarter notes there are before this time, with the part of the one that is on.
+    pub fn quarters_at(&self, seconds: f64) -> f64 {
+        // (`max` also turns NaN into 0.)
+        let units = seconds.max(0.0) * self.units_per_second;
+        let after = self.spans.partition_point(|s| s.units as f64 <= units);
+        let span = &self.spans[after.max(1) - 1];
+        let ticks = (units - span.units as f64) / span.units_per_tick as f64;
+        (span.tick as f64 + ticks) / self.quarter as f64
+    }
+
+    /// When the tempo changes next after this time, in seconds.
+    pub fn next_change(&self, seconds: f64) -> Option<f64> {
+        let start = |span: &Span| span.units as f64 / self.units_per_second;
+        let after = self.spans.partition_point(|span| start(span) <= seconds);
+        self.spans.get(after).map(start)
+    }
+
     /// The tempo at a tick, in microseconds per quarter note.
     pub fn tempo_at(&self, tick: u64) -> u32 {
         self.span_at(tick).tempo

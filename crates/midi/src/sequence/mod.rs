@@ -8,7 +8,7 @@ mod merge;
 mod sequencer;
 mod time;
 
-pub use sequencer::{Event, Position, Sequencer};
+pub use sequencer::{Beats, Event, Position, Sequencer};
 pub use time::{BarMap, BarPosition, TempoMap};
 
 use crate::channel::Channels;

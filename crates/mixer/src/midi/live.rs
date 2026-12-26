@@ -1,5 +1,6 @@
 //! A MIDI synth that is played: by a keyboard, or by a game.
 
+use cubed_dsp::Beat;
 use cubed_midi::message::cc;
 use cubed_midi::sequence::PatchUse;
 use cubed_midi::{Message, CHANNELS, DRUM_CHANNEL};
@@ -160,6 +161,8 @@ pub struct MidiLivePlayer {
     desk: Desk,
     /// Frames until each key of channel 0 comes up by itself; 0 is not at all.
     release_in: [u32; 128],
+    /// Where the beat of the song beside it is at the next frame, if there is a word of it.
+    beat: Option<Beat>,
 }
 
 impl MidiLivePlayer {
@@ -201,6 +204,7 @@ impl MidiLivePlayer {
         Ok(MidiLivePlayer {
             desk: Desk::new(synth),
             release_in: [0; 128],
+            beat: None,
         })
     }
 
@@ -251,13 +255,19 @@ impl SongPlayer for MidiLivePlayer {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let release_in = &mut self.release_in;
+        let beat = self.beat;
         self.desk
-            .render(left, right, |synth: &mut MidiSynth, left, right| {
+            .render(left, right, |synth: &mut MidiSynth, at, left, right| {
                 if release_in.iter().any(|left| *left != 0) {
                     release_due(release_in, synth);
                 }
-                synth.render(left, right);
+                synth.render_on(beat.map(|b| b.after(at)), left, right);
             });
+        self.beat = beat.map(|b| b.after(left.len()));
+    }
+
+    fn follow(&mut self, beat: &Beat) {
+        self.beat = Some(*beat);
     }
 
     fn ended(&self) -> bool {

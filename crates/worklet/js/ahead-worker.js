@@ -22,6 +22,8 @@ const DRAIN = 4;
 // Of a song's status: that it plays, or a previewed note does.
 const SOUNDING = 3;
 const EVENT_SIZE = 9;
+// What `cw_beat` says of a quantum (Beat::to_words).
+const BEAT_WORDS = 7;
 
 /** The songs of one worker. `Processor` is cubed-worklet.js's, `post(message, transfer)` goes to the audio thread. */
 export class AheadSongs {
@@ -85,6 +87,9 @@ export class AheadSongs {
       // What the page is to know of the chunk that is being made, and the frame it is at.
       notes: [],
       at: 0,
+      // Where the song's beat is in each of its quanta, if the song has one.
+      beats: new Float64Array(Math.ceil(frames / QUANTUM) * BEAT_WORDS),
+      hasBeat: false,
       scratch: new Float32Array(frames * 2),
     };
     this.songs.set(id, song);
@@ -151,6 +156,10 @@ export class AheadSongs {
       // (What it posts after a quantum is for when that was heard.)
       song.at = at + QUANTUM;
       processor.process([], [[chunk.subarray(at, at + QUANTUM), chunk.subarray(frames + at, frames + at + QUANTUM)]]);
+      const { exports } = processor;
+      const beat = exports.cw_beat();
+      song.hasBeat = beat !== 0;
+      if (song.hasBeat) song.beats.set(new Float64Array(exports.memory.buffer, beat, BEAT_WORDS), (at / QUANTUM) * BEAT_WORDS);
     }
   }
 
@@ -188,7 +197,8 @@ export class AheadSongs {
     const flags = (song.ended ? ENDED : 0) | (song.idle ? IDLE : 0) | (song.playing ? PLAYING : 0) | (slow ? SLOW : 0);
     const { id, epoch, notes } = song;
     song.notes = [];
-    this.post({ type: 'chunk', id, epoch, flags, took, buffer, notes }, [buffer]);
+    const beats = song.hasBeat ? song.beats.slice() : null;
+    this.post({ type: 'chunk', id, epoch, flags, took, buffer, notes, beats }, [buffer]);
   }
 
   /** The song was stopped, faded out there, and moved: what still rings here is made and thrown away. */

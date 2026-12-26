@@ -95,6 +95,7 @@
 //! 59 (B-3) and every higher note at 245.22 Hz, a bug of its Amiga period model since fixed
 //! (`NativeBuild::daw_pitch` plays the old numbers, for comparison).
 
+use cubed_dsp::{Beat, BeatClock};
 use cubed_tracker::native::{
     read_cmod, unpack, NativeCommand, NativeCtx, NativeObserver, NativePlayer, NativeProgram,
     NativeSong, Output, PackedCell, RowInfo, VolumeEnd, MAX_TRACKS,
@@ -414,6 +415,11 @@ pub struct NativeSongPlayer {
     log: PositionLog,
     /// The rows around the audio in time, for what plays between them.
     spans: RowSpans,
+    /// The song's beat, which goes on while the song is stopped; over the staged block; and over
+    /// the frames the last `render` handed out.
+    clock: BeatClock,
+    staged: Beat,
+    heard: Beat,
     /// Where the sequencer wrapped a looped song to its top lately (forgotten by `Play` and `Seek`;
     /// a stopped song is not advanced, so `Stop` has nothing to forget).
     wraps: WrapLog,
@@ -543,6 +549,9 @@ impl NativeSongPlayer {
             read: BLOCK,
             log: PositionLog::new(),
             spans: RowSpans::new(sample_rate),
+            clock: BeatClock::new(sample_rate),
+            staged: Beat::default(),
+            heard: Beat::default(),
             wraps: WrapLog::new(),
             rest: Mark::default(),
             rows: 0,
@@ -831,6 +840,22 @@ impl NativeSongPlayer {
         beats
     }
 
+    /// The song's beat over the block that is rendered next: that of the rows the sequencer has
+    /// started, up to the end of the song.
+    fn beat_ahead(&self) -> Beat {
+        let bpm = self.seq.timing().0;
+        let stands = Beat::standing(bpm, self.rate);
+        let ended = self.end.map(|end| end.saturating_sub(self.head) as usize);
+        if !self.running || self.counting.is_some() || ended == Some(0) {
+            return stands;
+        }
+        let beat = self.spans.beat(self.head, BLOCK, bpm);
+        match ended.filter(|end| *end < BLOCK) {
+            Some(end) => beat.then(end, stands),
+            None => beat,
+        }
+    }
+
     /// Runs the sequencer ahead of the audio, then renders the next block.
     fn next_block(&mut self) {
         let counted = self.count();
@@ -865,6 +890,10 @@ impl NativeSongPlayer {
             }
             self.settle();
         }
+        let told = self.beat_ahead();
+        self.staged = self.clock.tell(Some(told), BLOCK);
+        self.bank.set_beat(self.staged);
+        self.deck.set_beat(self.staged);
         let (left, right) = (&mut self.out_l, &mut self.out_r);
         if self.mixing {
             let (deck, bank, strips) = (&mut self.deck, &mut self.bank, &mut self.strips);
@@ -1181,6 +1210,11 @@ impl SongPlayer for NativeSongPlayer {
                 self.next_block();
             }
             let k = (n - at).min(BLOCK - self.read);
+            let beat = self.staged.after(self.read);
+            self.heard = match at {
+                0 => beat,
+                _ => self.heard.and_then(at, beat),
+            };
             left[at..at + k].copy_from_slice(&self.out_l[self.read..self.read + k]);
             right[at..at + k].copy_from_slice(&self.out_r[self.read..self.read + k]);
             self.read += k;
@@ -1188,6 +1222,10 @@ impl SongPlayer for NativeSongPlayer {
         }
         self.played += n as u64;
         self.update_levels(n);
+    }
+
+    fn beat(&self) -> Option<Beat> {
+        Some(self.heard)
     }
 
     fn ended(&self) -> bool {

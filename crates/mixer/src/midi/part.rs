@@ -614,6 +614,7 @@ impl Part {
             self.look_at_recordings(library, strip, pace);
         }
         self.follow_wheel(strip.macros[0].at[BLOCK - 1]);
+        self.lanes.set_beat(pace.beat);
         let (left, right) = (&mut self.left, &mut self.right);
         if let Some(library) = library.as_deref_mut() {
             self.sound_with(library, pace);

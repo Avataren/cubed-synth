@@ -1,4 +1,6 @@
-use crate::{audio_engine::WasmModulationType, graph::ModulationTransformation, traits::PortId};
+use crate::{
+    audio_engine::WasmModulationType, beat::Beat, graph::ModulationTransformation, traits::PortId,
+};
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 use crate::audio_engine::AudioEngine;
@@ -33,6 +35,8 @@ pub struct AutomationFrame {
     /// See [`AutomationFrame::struck`].
     struck: Vec<(Option<f32>, u32)>,
     strikes: u32,
+    /// See [`AutomationFrame::set_beat`].
+    beat: Option<Beat>,
     /// Per voice, the gate and the macros the last block ended with.
     #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
     last: Vec<f32>,
@@ -61,6 +65,7 @@ impl AutomationFrame {
             gain_lanes: Vec::new(),
             struck: vec![(None, 0); num_voices],
             strikes: 0,
+            beat: None,
             #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
             last: vec![0.0; num_voices * (macro_count + 1)],
         }
@@ -141,6 +146,18 @@ impl AutomationFrame {
         if let Some(struck) = self.struck.get_mut(voice_index) {
             struck.0 = Some(key);
         }
+    }
+
+    /// Says where the song's beat is in the next block, for the nodes and effects that follow
+    /// it: call it before every block of a song that runs, and when no song runs with the tempo
+    /// that is set ([`Beat::standing`]). A host that never does plays at 120 beats a minute.
+    pub fn set_beat(&mut self, beat: Beat) {
+        self.beat = Some(beat);
+    }
+
+    /// What the host said of the beat, if anything.
+    pub fn beat(&self) -> Option<Beat> {
+        self.beat
     }
 
     /// Per voice, the key its note was struck with, and how many notes the instrument began
@@ -608,6 +625,21 @@ impl AutomationFrame {
             .ok_or_else(|| JsValue::from_str("Expected parameter map object"))?;
         self.populate_from_js_object(object, self.gate_buffer_len)
     }
+
+    /// Where the song's beat is in the next block: beats a minute, quarter notes from the start of
+    /// the song to its first frame, and whether the song runs. For what follows the tempo in a
+    /// patch; call it before every block. While no song runs only the tempo counts.
+    #[cfg_attr(
+        all(feature = "wasm", target_arch = "wasm32"),
+        wasm_bindgen(js_name = "setBeat")
+    )]
+    pub fn set_beat_js(&mut self, bpm: f64, place: f64, runs: bool, sample_rate: f32) {
+        self.set_beat(if runs {
+            Beat::running(bpm, place, sample_rate)
+        } else {
+            Beat::standing(bpm, sample_rate)
+        });
+    }
 }
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -780,6 +812,21 @@ impl AutomationAdapter {
             .populate_from_js_object(object, output_left.len())?;
         engine.process_with_frame(&self.frame, master_gain, output_left, output_right);
         Ok(())
+    }
+
+    /// Where the song's beat is in the next block: beats a minute, quarter notes from the start of
+    /// the song to its first frame, and whether the song runs. For what follows the tempo in a
+    /// patch; call it before every block. While no song runs only the tempo counts.
+    #[cfg_attr(
+        all(feature = "wasm", target_arch = "wasm32"),
+        wasm_bindgen(js_name = "setBeat")
+    )]
+    pub fn set_beat_js(&mut self, bpm: f64, place: f64, runs: bool, sample_rate: f32) {
+        self.frame.set_beat(if runs {
+            Beat::running(bpm, place, sample_rate)
+        } else {
+            Beat::standing(bpm, sample_rate)
+        });
     }
 
     #[cfg_attr(

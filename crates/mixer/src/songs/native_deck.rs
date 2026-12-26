@@ -22,6 +22,7 @@
 
 use std::sync::Arc;
 
+use cubed_dsp::Beat;
 use cubed_tracker::native::clip::{MAX_BEND, MAX_NOTE_LEN};
 use cubed_tracker::native::{NativePlayer, Note, Strip, MAX_TRACKS};
 use cubed_tracker::Loop;
@@ -1477,6 +1478,11 @@ impl Deck {
             engine.run_params();
         }
         block.bank.run_params();
+    }
+
+    /// Says where the song's beat is in the block that is rendered next.
+    pub(super) fn set_beat(&mut self, beat: Beat) {
+        self.pace.beat = beat;
     }
 
     /// Renders the block, each engine through its track's strip, over what is there. The

@@ -6,6 +6,7 @@ use super::patch_loader::{
     port_id_from_u32, source_port,
 };
 use crate::automation::AutomationFrame;
+use crate::beat::{Beat, BeatClock};
 use crate::biquad::FilterType;
 use crate::effect_stack::EffectStack;
 use crate::graph::{Connection, ModulationTransformation, ModulationType, NodeId};
@@ -214,6 +215,9 @@ pub struct AudioEngine {
     wavetable_synthbank: Rc<RefCell<WavetableSynthBank>>,
     wavetable_banks: Arc<FxHashMap<Waveform, Arc<WavetableBank>>>,
     effect_stack: EffectStack,
+    /// Where the song's beat is, and what the host said of it for the next block.
+    clock: BeatClock,
+    told: Option<Beat>,
     ir_generator: ImpulseResponseGenerator,
     cpu_time_accum: f64,   // accumulated processing time (seconds)
     audio_time_accum: f64, // accumulated quantum time (seconds)
@@ -363,6 +367,8 @@ impl AudioEngine {
             wavetable_synthbank: Rc::new(RefCell::new(WavetableSynthBank::new(sample_rate))),
             wavetable_banks: crate::nodes::basic_banks(sample_rate),
             effect_stack: EffectStack::new(buffer_size),
+            clock: BeatClock::new(sample_rate),
+            told: None,
             ir_generator: ImpulseResponseGenerator::new(sample_rate),
             cpu_time_accum: 0.0,
             audio_time_accum: 0.0,
@@ -402,7 +408,6 @@ impl AudioEngine {
     fn set_oversampling(&mut self, requested: usize) {
         let factor = oversample::factor_at(requested, self.sample_rate);
         self.oversampler = Oversampler::new(factor, self.block_size);
-        let voice_rate = self.sample_rate * factor as f32;
         if voice_rate != self.voice_rate {
             self.voice_rate = voice_rate;
             self.wavetable_banks = crate::nodes::basic_banks(voice_rate);
@@ -798,7 +803,10 @@ impl AudioEngine {
         };
         let voice_macro_stride = 4 * macro_buffer_len;
 
+        let beat = self.clock.tell(self.told.take(), block_len);
         let mut oversampler = self.oversampler.as_mut();
+        let factor = oversampler.as_deref().map_or(1, Oversampler::factor);
+        let voice_beat = beat.at_factor(factor);
         if let Some(oversampler) = oversampler.as_deref_mut() {
             oversampler.begin();
         }
@@ -836,6 +844,7 @@ impl AudioEngine {
             voice.current_gate = gate;
             voice.current_frequency = frequency;
             voice.current_velocity = velocity;
+            voice.beat = voice_beat;
 
             // Update macro values
             if macro_buffer_len > 0 && i < param_voice_count && oversampler.is_none() {
@@ -911,6 +920,7 @@ impl AudioEngine {
         }
 
         // Process through effect stack
+        self.effect_stack.set_beat(&beat);
         self.effect_stack
             .process_audio(&self.mix_left, &self.mix_right, output_left, output_right);
 
@@ -953,6 +963,7 @@ impl AudioEngine {
         output_left: &mut [f32],
         output_right: &mut [f32],
     ) {
+        self.told = frame.beat();
         self.process_audio(
             frame.gates(),
             frame.frequencies(),

@@ -70,7 +70,7 @@ use std::sync::Arc;
 use cubed_dsp::audio_engine::native::{AudioEngine, EditError};
 use cubed_dsp::live::{self, ParamEdit};
 use cubed_dsp::seed::with_deterministic;
-use cubed_dsp::AutomationFrame;
+use cubed_dsp::{AutomationFrame, Beat};
 use cubed_tracker::native::{
     InterpKind, MacroGlide, NativeCommand, NativeCtx, NativeObserver, NativeOptions, NativeProgram,
     NativeSong, PatchInfo, PitchEnd, RowInfo, VolumeEnd, MAX_TRACKS,
@@ -1088,6 +1088,8 @@ pub struct VoiceBank {
     master_buf: [f32; BLOCK],
     /// Tracks that are heard: bit `t` of track `t`.
     audible: u32,
+    /// Where the song's beat is in the block that is rendered next.
+    beat: Beat,
     rate: f64,
     gate_lead: u64,
     ramp_anchor: u64,
@@ -1139,6 +1141,7 @@ impl VoiceBank {
             master: Lane::new(1.0, 0.0, 1.0, 1e-4),
             master_buf: [1.0; BLOCK],
             audible: u32::MAX,
+            beat: Beat::default(),
             rate: rate as f64,
             gate_lead: gate_lead_frames(rate),
             ramp_anchor: ramp_anchor_frames(rate),
@@ -2069,6 +2072,11 @@ impl VoiceBank {
 
     // ---- rendering ---------------------------------------------------------
 
+    /// Says where the song's beat is in the block that is rendered next.
+    pub fn set_beat(&mut self, beat: Beat) {
+        self.beat = beat;
+    }
+
     /// Renders the block of frames `head..head + 128`: every awake engine's lanes
     /// into its frame, the engine, the mix, the global volume. A block of
     /// silence for a song with no engine. Allocates nothing.
@@ -2139,6 +2147,7 @@ impl VoiceBank {
                 continue;
             }
             inst.fill_frame(head, audible, strips.as_deref());
+            inst.frame.set_beat(self.beat);
             inst.ran = true;
             inst.engine
                 .process_with_frame(&inst.frame, 1.0, &mut inst.left, &mut inst.right);

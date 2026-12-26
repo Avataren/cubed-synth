@@ -378,6 +378,7 @@ impl Oversampler {
             left.fill(0.0);
             right.fill(0.0);
             voice.process_audio(gates, frequencies, left, right);
+            voice.beat = voice.beat.after(self.block);
 
             match input.gain_lane {
                 Some(lane) => {

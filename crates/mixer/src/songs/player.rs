@@ -13,6 +13,8 @@
 
 use std::sync::Arc;
 
+use cubed_dsp::Beat;
+
 use super::{LiveControl, SongData};
 use crate::probe::SongProbe;
 use crate::song::{SongControl, SongReader, SongStatus, SONG_LEVEL_SLOTS, SONG_MAX_CHANNELS};
@@ -36,6 +38,19 @@ pub trait SongPlayer: Send + 'static {
     /// Writes the next `left.len()` frames (`CHUNK` at most) over `left` and `right`:
     /// silence while the transport is stopped.
     fn render(&mut self, left: &mut [f32], right: &mut [f32]);
+
+    /// The song's beat over the frames `render` wrote last: where they are in the song and how
+    /// fast it goes, or the tempo it has while it is stopped. `None` for a format that has no
+    /// beat to tell: other sounds then play at the tempo the host has set.
+    fn beat(&self) -> Option<Beat> {
+        None
+    }
+
+    /// Where the beat of the song that plays beside it is, from the next frame on, for what is
+    /// no song itself.
+    fn follow(&mut self, beat: &Beat) {
+        let _ = beat;
+    }
 
     /// Whether the song has come to its end, or round once: with `Looped(false)` the song
     /// then stops at the top. Reset by a seek.
@@ -118,6 +133,8 @@ pub struct PlayerSong<P: SongPlayer> {
     scopes: bool,
     channels: usize,
     scratch: [f32; CHUNK],
+    /// The song's beat over the frames that were rendered last.
+    beat: Option<Beat>,
 }
 
 impl<P: SongPlayer> PlayerSong<P> {
@@ -130,6 +147,7 @@ impl<P: SongPlayer> PlayerSong<P> {
         let song = PlayerSong {
             // (A block may bring more channels.)
             probe: SongProbe::with_room(channels, player.most_channels()),
+            beat: player.beat(),
             player,
             controlled,
             looped,
@@ -172,6 +190,11 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
             let k = (n - at).min(CHUNK);
             self.player
                 .render(&mut left[at..at + k], &mut right[at..at + k]);
+            let beat = self.player.beat();
+            self.beat = match self.beat.filter(|_| at > 0).zip(beat) {
+                Some((before, beat)) => Some(before.and_then(at, beat)),
+                None => beat,
+            };
             if self.scopes {
                 self.write_scopes(k);
             }
@@ -222,6 +245,14 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
 
     fn song_reader(&self) -> Option<Arc<dyn SongReader>> {
         Some(self.probe.clone())
+    }
+
+    fn beat(&self) -> Option<Beat> {
+        self.beat
+    }
+
+    fn follow(&mut self, beat: &Beat) {
+        self.player.follow(beat);
     }
 }
 

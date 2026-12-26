@@ -1,6 +1,6 @@
 //! Effects on a bus.
 
-use cubed_dsp::AudioNode;
+use cubed_dsp::{AudioNode, Beat};
 
 /// An effect in a bus's insert chain. It processes the bus's stereo block in
 /// place and must not allocate, lock or block: it runs on the audio thread.
@@ -14,6 +14,12 @@ pub trait Insert: Send {
     /// insert without parameters ignores it.
     fn set_param(&mut self, index: usize, value: f32) {
         let _ = (index, value);
+    }
+
+    /// Where the song's beat is over the frames that are processed next (a block that comes in
+    /// pieces is told once), for an effect that follows the tempo.
+    fn beat(&mut self, beat: &Beat) {
+        let _ = beat;
     }
 }
 
@@ -43,5 +49,11 @@ impl Insert for DspInsert {
 
     fn reset(&mut self) {
         self.0.reset();
+    }
+
+    fn beat(&mut self, beat: &Beat) {
+        if let Some(effect) = self.0.as_stereo_effect() {
+            effect.beat(beat);
+        }
     }
 }

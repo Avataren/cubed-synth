@@ -18,6 +18,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use cubed_dsp::beat::{Beat, BEAT_WORDS};
 use cubed_mixer::{wire, Command, SongControl, Source, SourceEvent, VoiceId};
 
 /// The voice that plays the song in the worker's own mixer.
@@ -43,6 +44,8 @@ const FADE_IN: f32 = 0.005;
 /// The most sound a song waits for while its worker is slow.
 const SLOW_START: f32 = 0.171;
 
+/// Frames that the worker makes at a time.
+const QUANTUM: usize = 128;
 /// Room for the commands of a message to the worker.
 const OUT_BYTES: usize = 4096;
 
@@ -54,6 +57,8 @@ struct Ring {
     /// Each slot: a chunk's left frames, then its right ones.
     frames: Box<[f32]>,
     flags: Box<[u8]>,
+    /// The song's beat over each, if it said one.
+    beats: Box<[Option<Beat>]>,
     /// Frames read and written since the song was opened. `write` is always at the start of a slot.
     read: u64,
     write: u64,
@@ -72,6 +77,13 @@ impl Ring {
     fn frame(&self, at: u64) -> (f32, f32) {
         let base = self.slot_of(at) * self.chunk * 2 + (at % self.chunk as u64) as usize;
         (self.frames[base], self.frames[base + self.chunk])
+    }
+
+    /// The song's beat from the next frame to the end of its chunk.
+    fn beat(&self) -> Option<Beat> {
+        let into = self.read % self.chunk as u64;
+        let beat = self.beats[self.slot_of(self.read)]?;
+        Some(beat.after(into as usize))
     }
 
     /// Takes as many frames as there are, up to the end of a chunk. Returns how many, and the flags
@@ -185,6 +197,13 @@ pub struct Queue {
     least: usize,
     /// What the worker is to be told (`cubed_mixer::wire` commands).
     out: Vec<u8>,
+    rate: f32,
+    /// The beat over the chunk that comes next, as [`beats`](Self::beats) is given it, and
+    /// whether it was.
+    words: Box<[f64]>,
+    told: bool,
+    /// The song's beat over the frames that were rendered last.
+    beat: Option<Beat>,
     /// The song was stopped and then moved: what still rings of it in the worker is not for here.
     drain: bool,
 }
@@ -201,6 +220,7 @@ impl Queue {
                 slots,
                 frames: vec![0.0; slots * chunk * 2].into(),
                 flags: vec![0; slots].into(),
+                beats: vec![None; slots].into(),
                 read: 0,
                 write: 0,
             },
@@ -229,6 +249,10 @@ impl Queue {
             misses: 0,
             least: usize::MAX,
             out: Vec::with_capacity(OUT_BYTES),
+            rate,
+            words: vec![0.0; chunk.div_ceil(QUANTUM) * BEAT_WORDS].into(),
+            told: false,
+            beat: None,
             drain: false,
         }
     }
@@ -251,10 +275,27 @@ impl Queue {
         Some(&mut ring.frames[at..at + ring.chunk * 2])
     }
 
+    /// Where the beat over the chunk goes that is pushed next: `Beat::to_words` of every quantum.
+    pub fn beats(&mut self) -> &mut [f64] {
+        self.told = true;
+        &mut self.words
+    }
+
     /// The chunk was written to [`room`](Self::room).
     pub fn push(&mut self, flags: u8) {
         let slot = self.ring.slot_of(self.ring.write);
         self.ring.flags[slot] = flags;
+        let quanta = self.words.as_chunks::<BEAT_WORDS>().0.iter();
+        let beats = quanta.map(|words| Beat::from_words(words, self.rate));
+        let whole = beats.enumerate().reduce(|(_, beat), (i, next)| {
+            let joined = beat.and_then(i * QUANTUM, next);
+            (i, joined)
+        });
+        let told = std::mem::take(&mut self.told);
+        self.ring.beats[slot] = whole.filter(|_| told).map(|(_, beat)| beat);
+        // Before it is heard it has a tempo already.
+        let bpm = self.ring.beats[slot].map(|beat| beat.bpm(0));
+        self.beat = (self.beat).or(bpm.map(|bpm| Beat::standing(bpm, self.rate)));
         self.ring.write += self.ring.chunk as u64;
         self.ended = flags & ENDED != 0;
         self.idle = flags & IDLE != 0;
@@ -442,6 +483,12 @@ impl Queue {
         self.least = self.least.min(self.queued());
         let mut at = 0;
         while at < left.len() && self.queued() > 0 {
+            if let Some(beat) = self.ring.beat() {
+                self.beat = match self.beat.filter(|_| at > 0) {
+                    Some(before) => Some(before.and_then(at, beat)),
+                    None => Some(beat),
+                };
+            }
             let (n, end) = self.ring.take(&mut left[at..], &mut right[at..]);
             at += n;
             if let Some(flags) = end {
@@ -466,6 +513,9 @@ impl Queue {
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
+        // (Unless there are frames of the song in it.)
+        let bpm = self.beat.map(|beat| beat.bpm(usize::MAX));
+        self.beat = bpm.map(|bpm| Beat::standing(bpm, self.rate));
         self.started = true;
         self.touched = true;
         left.fill(0.0);
@@ -557,5 +607,9 @@ impl Source for AheadSource {
         if let Ok(mut queue) = self.0.try_lock() {
             queue.event(event);
         }
+    }
+
+    fn beat(&self) -> Option<Beat> {
+        self.0.try_lock().ok()?.beat
     }
 }

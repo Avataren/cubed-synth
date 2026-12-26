@@ -109,6 +109,7 @@ use std::any::Any;
 use rustc_hash::FxHashMap;
 use serde_json::{Map, Value};
 
+use crate::beat::Beat;
 use crate::catalog::{NodeSpec, ParamSpec};
 use crate::traits::{AudioNode, Inputs, Note, Outputs, PortId, StereoEffect};
 
@@ -290,6 +291,9 @@ pub trait EffectModule: Send + 'static {
     /// nothing. 1 for one whose output shows what it holds, such as a filter; `None`
     /// for one that always runs because it makes a sound of its own.
     fn memory_samples(&self) -> Option<usize>;
+
+    /// Where the song's beat is in the next block, for an effect that follows it.
+    fn beat(&mut self, _beat: &Beat) {}
 
     /// Time that passed while it was not run, for an LFO to stay in step.
     fn skip(&mut self, _samples: usize) {}
@@ -555,6 +559,10 @@ impl<T: EffectModule> StereoEffect for EffectNode<T> {
 
     fn memory_samples(&self) -> Option<usize> {
         self.module.memory_samples()
+    }
+
+    fn beat(&mut self, beat: &Beat) {
+        self.module.beat(beat);
     }
 
     fn skip(&mut self, samples: usize) {

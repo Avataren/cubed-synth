@@ -1,5 +1,6 @@
 use crate::nodes::effect_kit::{garbage, loudest, scrub, Ramp, CHUNK};
 use crate::{
+    beat::Beat,
     graph::{ModulationSource, ModulationTransformation, ModulationType},
     AudioNode, Inputs, Outputs, PortId, StereoEffect,
 };
@@ -171,6 +172,15 @@ impl EffectStack {
 
     pub fn get_effect_count(&self) -> usize {
         self.effects.len()
+    }
+
+    /// Tells the effects where the song's beat is in the block that comes next.
+    pub fn set_beat(&mut self, beat: &Beat) {
+        for effect in &mut self.effects {
+            if let Some(stereo) = effect.node.as_stereo_effect() {
+                stereo.beat(beat);
+            }
+        }
     }
 
     /// Runs the input through every active effect in order. Stereo effects

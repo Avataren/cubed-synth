@@ -9,7 +9,7 @@
 //! under a note. (But for an instrument whose one voice remembers the last note:
 //! [`Voice::again`].)
 
-use cubed_dsp::AutomationFrame;
+use cubed_dsp::{AutomationFrame, Beat};
 
 use super::bank::Vibrato;
 use super::ending::Presence;
@@ -32,7 +32,7 @@ const VIBRATO_DELAY_REACH: f32 = 1.0;
 /// A gate that stays open until the key comes up.
 pub(crate) const HELD: u32 = u32::MAX;
 
-/// The rates of a voice's glides, for a sample rate.
+/// The rates of a voice's glides, for a sample rate, and the song's beat.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Pace {
     pub rate: f32,
@@ -41,6 +41,8 @@ pub(crate) struct Pace {
     /// `level_keep` for a block.
     block_keep: f32,
     pub shortest_gate: u32,
+    /// Where the song's beat is in the block that is rendered next.
+    pub beat: Beat,
 }
 
 impl Pace {
@@ -51,6 +53,7 @@ impl Pace {
             level_keep: (-1.0 / (LEVEL_SECONDS * rate)).exp(),
             block_keep: (-(BLOCK as f32) / (LEVEL_SECONDS * rate)).exp(),
             shortest_gate: (SHORTEST_GATE_SECONDS * rate).ceil() as u32,
+            beat: Beat::default(),
         }
     }
 

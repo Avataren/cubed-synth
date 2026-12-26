@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use cubed_dsp::Beat;
 use cubed_midi::file::Format;
 use cubed_midi::{LoopRegion, Message, MidiFile, Sequence, Sequencer, CHANNELS};
 
@@ -220,6 +221,18 @@ impl MidiSongPlayer {
     }
 }
 
+/// The song's beat over the block that is played next.
+fn beat_ahead(sequencer: &Sequencer, rate: f32) -> Beat {
+    let (now, then) = sequencer.beats(BLOCK);
+    if !sequencer.is_playing() {
+        return Beat::standing(now.bpm, rate);
+    }
+    let beat = Beat::running(now.bpm, now.place, rate);
+    then.map_or(beat, |then| {
+        beat.then(then.frame, Beat::running(then.bpm, then.place, rate))
+    })
+}
+
 impl SongPlayer for MidiSongPlayer {
     fn channels(&self) -> usize {
         CHANNELS
@@ -227,17 +240,21 @@ impl SongPlayer for MidiSongPlayer {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let mut loudest = 0.0f32;
+        let rate = self.desk.synth.sample_rate();
         let (sequencer, cut) = (&mut self.sequencer, &mut self.cut);
         self.desk
-            .render(left, right, |synth: &mut MidiSynth, left, right| {
-                if std::mem::take(cut) {
+            .render(left, right, |synth: &mut MidiSynth, _, left, right| {
+                let beat = if std::mem::take(cut) {
                     synth.silence();
+                    Beat::standing(sequencer.position().bpm, rate)
                 } else {
+                    let beat = beat_ahead(sequencer, rate);
                     sequencer.advance_numbered(BLOCK, |frame, number, event| {
                         synth.song_event(frame, number, event);
                     });
-                }
-                synth.render(left, right);
+                    beat
+                };
+                synth.render_on(Some(beat), left, right);
                 loudest = loudest.max(peak(left, right));
             });
         // A chunk served from the block before has no peak of its own.
@@ -248,6 +265,10 @@ impl SongPlayer for MidiSongPlayer {
         if self.playing {
             self.follow_place();
         }
+    }
+
+    fn beat(&self) -> Option<Beat> {
+        Some(self.desk.beat)
     }
 
     /// The song has come to its end and its last notes have died away.

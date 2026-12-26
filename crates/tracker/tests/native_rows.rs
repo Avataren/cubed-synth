@@ -173,3 +173,88 @@ fn a_seek_is_no_loop() {
     player.advance_to(24_100, &mut rows);
     assert_eq!(text(&rows.0[4..]), "0.2");
 }
+
+/// The ticks before a row are a matter of its place: the same played from the top as looked up,
+/// and as sought.
+#[test]
+fn the_ticks_of_a_row_are_those_of_its_place() {
+    let six = song(3, &[]);
+    let ticks: Vec<u64> = rows(&six, Loop::None, 14).iter().map(|r| r.ticks).collect();
+    assert_eq!(
+        ticks[..12],
+        std::array::from_fn::<u64, 12, _>(|i| 6 * i as u64)
+    );
+    // The song came back to its top.
+    assert_eq!(ticks[12..], [0, 6]);
+
+    let commands = [
+        (0, 1, "F03"),
+        (0, 2, "EE2"),
+        (1, 0, "E60"),
+        (1, 1, "E62"),
+        (1, 2, "D02"),
+        (2, 3, "F08"),
+        (3, 1, "B00"),
+    ];
+    let odd = song(4, &commands);
+    let program = NativeProgram::build(&odd).unwrap();
+    // 6, 3, three times 3, 3; twice 3 and the row that breaks off; the last two rows; two more.
+    let places = [
+        ((0, 0), 0),
+        ((0, 1), 6),
+        ((0, 2), 9),
+        ((0, 3), 18),
+        ((1, 0), 21),
+        ((1, 1), 24),
+        ((1, 2), 27),
+        ((2, 2), 30),
+        ((2, 3), 33),
+        ((3, 0), 41),
+        ((3, 1), 49),
+    ];
+    for ((order, row), ticks) in places {
+        assert_eq!(program.ticks_to(order, row), ticks, "{order}.{row}");
+    }
+    // (Once through: the second round starts with the speed the first one ended with.)
+    let mut played = rows(&odd, Loop::None, 40);
+    let round = played.iter().skip(1).position(|r| r.ticks == 0);
+    played.truncate(1 + round.expect("it comes back"));
+    assert_eq!(played.len(), 17);
+    for row in played.iter().filter(|r| !r.repeat) {
+        let place = program.ticks_to(row.order, row.row);
+        assert_eq!(row.ticks, place, "{}.{}", row.order, row.row);
+    }
+    // A row that is held goes on.
+    let held: Vec<u64> = played
+        .iter()
+        .filter(|r| r.repeat)
+        .map(|r| r.ticks)
+        .collect();
+    assert_eq!(held[..2], [12, 15]);
+
+    let mut player = NativePlayer::new(program, RATE, NativeOptions::default());
+    for ((order, row), ticks) in places {
+        player.seek(order, row, 0);
+        player.play(0);
+        let mut rows = Rows::default();
+        player.advance_to(1, &mut rows);
+        assert_eq!(rows.0[0].ticks, ticks, "sought to {order}.{row}");
+    }
+}
+
+/// A looped pattern goes back in time too, and a cell that is put in while the song plays counts
+/// from then on.
+#[test]
+fn the_ticks_follow_a_loop_and_an_edit() {
+    let two = song(2, &[]);
+    let looped = rows(&two, Loop::Pattern(1), 14);
+    let ticks: Vec<u64> = looped.iter().map(|r| r.ticks).collect();
+    assert_eq!(ticks[4..], [24, 30, 36, 42, 24, 30, 36, 42, 24, 30]);
+
+    let mut program = NativeProgram::build(&two).unwrap();
+    assert_eq!(program.ticks_to(1, 2), 36);
+    let mut entry = NativeEntry::new(2);
+    entry.macro_ = Some("F0C".into());
+    assert!(program.set_cell(0, 0, 2, entry.cell()));
+    assert_eq!(program.ticks_to(1, 2), 6 * 2 + 12 * 4);
+}

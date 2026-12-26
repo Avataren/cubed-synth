@@ -12,6 +12,7 @@ use crate::audio_engine::patch_loader::{
 };
 use crate::audio_engine::wav_decode::{decode_wav, impulse_from_wav};
 use crate::automation::AutomationFrame;
+use crate::beat::{Beat, BeatClock};
 use crate::biquad::FilterType;
 use crate::effect_stack::EffectStack;
 use crate::graph::{Connection, ModulationTransformation, ModulationType};
@@ -98,6 +99,9 @@ pub struct AudioEngine {
     /// What each voice contributes to the mix, for a host that wants to show
     /// or meter it (`enable_voice_taps`); `None` costs the mix nothing.
     taps: Option<VoiceTaps>,
+    /// Where the song's beat is, and what the host said of it for the next block.
+    clock: BeatClock,
+    told: Option<Beat>,
 }
 
 /// Per-voice measurements of the last block, taken in the mix loop: after the
@@ -350,6 +354,8 @@ impl AudioEngine {
             live: live::Live::new(),
             effects_bypassed: false,
             taps: None,
+            clock: BeatClock::new(sample_rate),
+            told: None,
         };
         engine.init_inner(sample_rate, initial_voice_count, default_effects);
         engine
@@ -1898,6 +1904,8 @@ impl AudioEngine {
             block_len
         };
 
+        let beat = self.clock.tell(self.told.take(), block_len);
+        let voice_beat = beat.at_factor(self.oversampling());
         let mut taps = self.taps.as_mut();
         let mut oversampler = self.oversampler.as_mut();
         if let Some(oversampler) = oversampler.as_deref_mut() {
@@ -1935,6 +1943,7 @@ impl AudioEngine {
             voice.current_gate = gate;
             voice.current_frequency = frequency;
             voice.current_velocity = velocity;
+            voice.beat = voice_beat;
 
             // Closed and rung out: only a free-running LFO has anything to do.
             if gate <= 0.0 && !voice.is_active() {
@@ -2050,6 +2059,7 @@ impl AudioEngine {
             self.effect_left.copy_from_slice(&self.mix_left);
             self.effect_right.copy_from_slice(&self.mix_right);
         } else {
+            self.effect_stack.set_beat(&beat);
             self.effect_stack.process_audio(
                 &self.mix_left,
                 &self.mix_right,
@@ -2139,9 +2149,14 @@ impl AudioEngine {
 
     /// Tells the voices which keys their notes were struck with, and after how many others.
     fn take_keys(&mut self, frame: &AutomationFrame) {
+        self.take_beat(frame);
         for (voice, struck) in self.voices.iter_mut().zip(frame.struck()) {
             (voice.current_key, voice.current_count) = *struck;
         }
+    }
+
+    fn take_beat(&mut self, frame: &AutomationFrame) {
+        self.told = frame.beat();
     }
 
     pub fn process_with_frame(

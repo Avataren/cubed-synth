@@ -1071,3 +1071,106 @@ fn the_state_a_jump_carries_is_the_default_at_the_top() {
         assert_eq!(*state, Channels::default());
     });
 }
+
+// ---- The beat ----
+
+#[test]
+fn quarters_go_on_through_the_tempos() {
+    let map = TempoMap::new(ppq(480), &[(960, 1_000_000), (1440, 250_000)]);
+    for (seconds, quarters) in [
+        (0.0, 0.0),
+        (0.25, 0.5),
+        (1.0, 2.0),
+        (1.5, 2.5),
+        (2.0, 3.0),
+        (2.5, 5.0),
+        (f64::NAN, 0.0),
+    ] {
+        assert!((map.quarters_at(seconds) - quarters).abs() < 1e-12);
+    }
+    assert_eq!(map.next_change(0.0), Some(1.0));
+    assert_eq!(map.next_change(1.0), Some(2.0));
+    assert_eq!(map.next_change(2.0), None);
+}
+
+/// The beat a block is told of is where the notes of the song are, whatever the tempo does, at any
+/// size of block, scaled, looped and sought.
+#[test]
+fn the_beat_is_where_the_songs_notes_are() {
+    // A note on every quarter, and a tempo that changes six times on the way.
+    let mut track = Track::new();
+    for i in 0..16u64 {
+        track.note(i * 480, 100, 0, 60 + i as u8, 100);
+    }
+    for (i, bpm) in [120, 97, 143, 60, 240, 111].into_iter().enumerate() {
+        let tick = [0, 700, 1500, 2400, 4000, 5003][i];
+        track.add(tick, Meta::Tempo(60_000_000 / bpm));
+    }
+    track.end = 16 * 480;
+    let file = MidiFile::single(480, track);
+    for scale in [1.0, 1.37] {
+        for frames in [64, 128, 441, 4096] {
+            let mut sequencer = playing(&file);
+            sequencer.set_looped(true);
+            sequencer.set_tempo_scale(scale);
+            sequencer.seek_tick(480 * 3);
+            let (mut heard, mut place, mut goes_back) = (0, 3.0f64, 0);
+            while heard < 40 {
+                let (now, then) = sequencer.beats(frames);
+                assert_eq!(now.frame, 0);
+                if (place - 16.0).abs() < 1e-6 && now.place < 1.0 {
+                    // The song's end is on the block's edge.
+                    (place, goes_back) = (0.0, goes_back + 1);
+                }
+                assert!(
+                    (now.place - place).abs() < 1e-6,
+                    "{} for {place}",
+                    now.place
+                );
+                let pace = |b: &cubed_midi::Beats| b.bpm / 60.0 / RATE;
+                // Where the beat is at a frame, by what was said.
+                let at = |frame: usize| match then {
+                    Some(b) if frame >= b.frame => b.place + (frame - b.frame) as f64 * pace(&b),
+                    _ => now.place + frame as f64 * pace(&now),
+                };
+                place = at(frames);
+                if then.is_some_and(|b| b.place < now.place) {
+                    goes_back += 1;
+                }
+                sequencer.advance(frames, |frame, event| {
+                    if let Event::Message(Message::NoteOn { key, .. }) = event {
+                        let quarter = (key - 60) as f64;
+                        let frames_off = (at(frame) - quarter) / pace(&now);
+                        // (In a long block with two changes of tempo the first is met, and the
+                        // block's end.)
+                        let near = if frames > 1000 { 400.0 } else { 1.01 };
+                        assert!(
+                            frames_off.abs() < near,
+                            "{quarter}: {frames_off} frames off"
+                        );
+                        heard += 1;
+                    }
+                });
+            }
+            assert!(goes_back >= 1);
+        }
+    }
+    // Seven quarters of 240 blocks each, round and round.
+    let mut track = Track::new();
+    track.note(0, 100, 0, 60, 100);
+    track.end = 7 * 480;
+    let mut sequencer = playing(&MidiFile::single(480, track));
+    sequencer.set_looped(true);
+    for block in 0..5 * 7 * 240 {
+        let due = (block % (7 * 240)) as f64 / 240.0;
+        let (now, _) = sequencer.beats(100);
+        assert!((now.place - due).abs() < 1e-6, "{block}: {now:?}");
+        sequencer.advance(100, |_, _| ());
+    }
+    // Stopped, it stands where it is.
+    let mut stopped = self::sequencer(&file);
+    stopped.seek_tick(960);
+    let (now, then) = stopped.beats(128);
+    assert!((now.place - 2.0).abs() < 1e-9);
+    assert_eq!((now.bpm.round(), then), (97.0, None));
+}

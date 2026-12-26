@@ -56,6 +56,8 @@ class Side {
     side.p = await ready(Processor, module, init);
     side.ahead = ahead;
     side.heard = [[], []];
+    // Where the song's beat was in each quantum (cw_beat).
+    side.beats = [];
     side.frozen = false;
     if (ahead > 0) {
       const port = { postMessage: (message) => side.songs.receive(message), onmessage: null };
@@ -89,6 +91,8 @@ class Side {
       const out = [new Float32Array(QUANTUM), new Float32Array(QUANTUM)];
       this.p.process([], [out]);
       this.heard[0].push(out[0]); this.heard[1].push(out[1]);
+      const { exports: x } = this.p, beat = x.cw_beat();
+      this.beats.push(beat ? [...new Float64Array(x.memory.buffer, beat, 7)] : null);
     }
     return this;
   }
@@ -108,6 +112,17 @@ function same(a, b, what) {
       if (a[side][i] !== b[side][i]) assert.fail(`${what}: differs from frame ${i} on (${a[side][i]} and ${b[side][i]})`);
     }
   }
+}
+/** The song's beat, which synths and effects beside the song follow: where it is, how fast and whether it runs. */
+function sameBeat(a, b, what) {
+  assert.equal(a.length, b.length);
+  // (Where it turns after the quantum is over is nothing to the quantum.)
+  const own = (beat) => (beat[3] < QUANTUM ? beat : [...beat.slice(0, 3), 0, ...beat.slice(0, 3)]);
+  a.forEach((beat, i) => {
+    const [here, there] = [own(beat), own(b[i])];
+    here.forEach((x, k) => assert.ok(Math.abs(x - there[k]) < 1e-6, `${what}: quantum ${i}: ${beat} and ${b[i]}`));
+  });
+  assert.ok(a.some((beat) => beat[2] === 1), 'it runs');
 }
 /** The same thing done to a song in the audio thread and to one that is made ahead. */
 async function both(file, more, act) {
@@ -135,6 +150,7 @@ const native = readFileSync(join(root, 'crates', 'worklet', 'test', 'fixtures', 
 for (const [name, file] of [['midi', midi], ['native', native]]) { // The same samples, and the page is told the same at the same frames.
   const [here, there] = await both(file, {}, (side) => side.tell(...start, songScopes(5, true), songPlay(5)) ?? side.run(seconds(12)));
   same(here.sound(), there.sound(), name);
+  sameBeat(here.beats, there.beats, name);
   assert.ok(peak(here.sound()) > 0.05);
   const told = (side, type) => side.sent(type).filter((m) => m.frame > 0);
   assert.deepEqual(told(there, 'songpos').map((m) => [m.frame, ...m.status, ...m.levels]), told(here, 'songpos').map((m) => [m.frame, ...m.status, ...m.levels]));
@@ -168,12 +184,15 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
   }
   // (The one made ahead starts when three chunks are there: here at once.)
   same(here.sound(42), there.sound(42), 'from bar 3');
+  sameBeat(here.beats.slice(42), there.beats.slice(42), 'from bar 3');
+  assert.ok(Math.abs(there.beats[42][1] - 13) < 0.01, 'bar 3, row 4 is the thirteenth beat');
   const [a, b] = await both(midi, {}, (side) => { side.tell(...start, songSeek(5, 2, 0), songLoop(5, 2), songPlay(5)); side.run(seconds(10)); });
   same(a.sound(), b.sound(), 'one bar again and again');
   const bars = (side) => side.sent('songpos').filter((m) => m.frame > 0).map((m) => [m.frame, m.status[1], m.status[3]]);
   assert.deepEqual(bars(b), bars(a));
   const [c, d] = await both(smallSong(2), {}, (side) => { side.tell(...start, songPlay(5)); side.run(seconds(13)); });
   same(c.sound(), d.sound(), 'round and round');
+  sameBeat(c.beats, d.beats, 'round and round');
 }
 { // Stop: silent within 40 ms, though the queue is full. Play goes on from there, to the frame.
   const whole = await Side.open();

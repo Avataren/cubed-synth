@@ -63,6 +63,7 @@ mod tag {
     pub const SONG_DATA: u8 = 35;
     #[cfg(feature = "songs")]
     pub const SONG_LIVE: u8 = 36;
+    pub const SET_TEMPO: u8 = 37;
 
     pub const ENDED: u8 = 1;
     pub const STOLEN: u8 = 2;
@@ -415,6 +416,10 @@ pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
         Command::SongData { voice, data } => return song::encode_data(&mut w, *voice, data),
         #[cfg(feature = "songs")]
         Command::SongLive { voice, control } => song::encode_live(&mut w, *voice, control),
+        Command::SetTempo(bpm) => {
+            w.u8(tag::SET_TEMPO);
+            w.f32(*bpm);
+        }
         Command::SetInsert { .. }
         | Command::AddClip(..)
         | Command::PrepareSource(..)
@@ -1086,6 +1091,7 @@ impl Reader<'_> {
             tag::SONG_DATA => song::decode_data(self)?,
             #[cfg(feature = "songs")]
             tag::SONG_LIVE => song::decode_live(self)?,
+            tag::SET_TEMPO => Command::SetTempo(self.f32()?),
             other => return Err(WireError::UnknownTag(other)),
         })
     }
