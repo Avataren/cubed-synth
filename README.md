@@ -204,6 +204,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
+| `coupled` | two bodies that ring together and give each other their energy, both ways: a bar over its tube, a tongue on a box, a bowl, a glass, a steel pan's shell, a gong; struck, plucked, or rubbed by a bow, a wet finger, a stick or a hinge for as long as the key is held |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
@@ -218,6 +219,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `particles` | many small sounds: gravel, bubbles, debris, sparks |
 | `rotor` | motors, turbines, propellers, helicopters, jets, a sword's swing |
 | `zdf_filter` | a clean filter, a ladder and a comb that stay in tune at any resonance and take a cutoff that moves at audio rate |
+| `throat` | the voice of a person, a beast or a bird: folds or a syrinx under pressure, a tube of any length with tongue, jaw, lips and nose, and what is done with it: a howl, a bark, a roar, a whinny, a caw, a bird's song, a croak, a snore, a laugh, a scream, babble that says nothing; another sound can go through its mouth |
 | `singers` | one voice, a few or a choir of twelve: men and women with cords, breath and a throat of their own, who sing ee, eh, ah, oh, oo or hum |
 | `formant` | vowels, and the bodies of violins, guitars, horns: resonances that stay where they are while the note moves |
 | `shaper` | clipping, folding and an octave rectifier for one voice, oversampled |
@@ -259,8 +261,8 @@ beside `default`).
 | `freeverb`, `saturation`, `bitcrusher` | `rate_free`, `oversampling`, `quantizer` | the same decay at every sample rate; harmonics that do not fold back; silence that stays silent |
 ## Game sounds
 
-`cubed_dsp::game_sounds` has 90 finished patches for a game: vehicles, weapons, struck things by material,
-footsteps, weather, signals, interface sounds and magic (spells of fire, ice, storm, light and dark, shields, items). `GAME_SOUNDS` lists them and `find(name)` looks one up; a
+`cubed_dsp::game_sounds` has 110 finished patches for a game: vehicles, weapons, struck things by material,
+footsteps, weather, creatures (beasts, birds, monsters, a crowd), signals, interface sounds and magic (spells of fire, ice, storm, light and dark, shields, items). `GAME_SOUNDS` lists them and `find(name)` looks one up; a
 `GameSound` holds the patch as JSON (no samples), the note to play, what its macros do, and whether it is held or a
 one-shot. It is a table in the program and nothing else: nothing runs until a synth is built from a patch.
 
@@ -325,6 +327,26 @@ gate, pitch and velocity, `set_macro_value`, and `process_with_frame_instrument`
 | `wind` | Strength, Howl, Gusts | held | 0.4 |
 | `sea` | Swell, Distance | held | 0.5 |
 | `brook` | Flow, Size | held | 0.5 |
+| `wolf_howl` | Size, Mournful to eager, Distance | one-shot | 0.5 |
+| `dog_bark` | Size, Anger | one-shot | 0.1 |
+| `lion_roar` | Size, Rage, Distance | one-shot | 0.4 |
+| `bear_growl` | Size, Rage | held | 0.4 |
+| `horse_neigh` | Size, Fear | one-shot | 0.4 |
+| `frog_croak` | Size, Wetness | one-shot | 0.1 |
+| `snake_hiss` | Size, Anger | held | 0.4 |
+| `rat_squeak` | Size, Fear | one-shot | 0.3 |
+| `whale_song` | Size, Sorrow to joy, Distance | one-shot | 0.9 |
+| `crow_caw` | Size, Hoarseness, Distance | one-shot | 0.4 |
+| `songbird` | Size, Calm to lively, Distance | held | 0.4 |
+| `owl_hoot` | Size, Tremble, Distance | one-shot | 0.4 |
+| `seagulls` | Size, Quarrel, Distance | held | 0.8 |
+| `ogre_grunt` | Size, Effort, Pain | one-shot | 0.3 |
+| `goblin_chatter` | Size, Mood, Malice | held | 0.4 |
+| `zombie_moan` | Size, Rot, Hunger | one-shot | 0.5 |
+| `dragon_roar` | Size, Rage, Fire | one-shot | 0.7 |
+| `giant_asleep` | Size, Depth of sleep | held | 0.4 |
+| `crowd_murmur` | Calm to uproar, Distance | held | **1.5** |
+| `creature_baby` | Sad to happy, Size | one-shot | 0.4 |
 | `siren` | Speed, Distance | held | 0.7 |
 | `sonar` | Range of the echo, Echo | one-shot | 0.8 |
 | `car_horn` | Muffling | held | 0.6 |

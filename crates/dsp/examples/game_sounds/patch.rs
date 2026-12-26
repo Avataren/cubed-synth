@@ -51,6 +51,15 @@ pub mod port {
     pub const GAIN: PortId = PortId::GainMod;
     pub const DETUNE: PortId = PortId::DetuneMod;
     pub const CUTOFF: PortId = PortId::CutoffMod;
+    /// A throat's.
+    pub const SIZE: PortId = PortId::CutoffMod;
+    pub const MOUTH: PortId = PortId::ParamMod1;
+    pub const TONGUE: PortId = PortId::ParamMod2;
+    pub const RASP: PortId = PortId::ParamMod3;
+    pub const PUSH: PortId = PortId::ParamMod4;
+    pub const BREATH: PortId = PortId::ResonanceMod;
+    pub const FALSETTO: PortId = PortId::EnvelopeMod;
+    pub const MOOD: PortId = PortId::ModIndex;
 }
 
 /// A node of a patch: its id.

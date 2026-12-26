@@ -18,14 +18,8 @@ type Settings = &'static [(&'static str, &'static str, f64)];
 #[rustfmt::skip]
 #[allow(clippy::approx_constant)]
 const PROGRAMS: &[(u64, f64, Settings)] = &[
-    // Celesta
-    (8, -2.3, &[("Thump", "noise_color", 1935.0), ("Thump", "noise_decay", 0.3912), ("Thump", "gain", 0.1857), ("Thump", "hold", 0.03746), ("Bar", "decay", 0.3485), ("Bar", "release", 1.69), ("Bar", "damping", 0.7439), ("Thump", "noise_res", 0.01622), ("Bar", "brightness", 0.6011), ("Thump", "keytrack", 0.5539), ("Bar", "gain", 0.6089), ("Bar", "beat", 0.0), ("Thump", "noise_tail", 0.01074), ("Bar", "noise", 0.09545)]),
     // Glockenspiel
     (9, -5.4, &[("Bar", "brightness", 0.6061), ("Bar", "beat", 0.0), ("Bar", "hardness", 0.4304), ("Thump", "gain", 0.1717), ("Bar", "decay", 0.4771), ("Thump", "noise_color", 4709.0), ("Bar", "gain", 0.6824), ("Thump", "keytrack", 0.804), ("Thump", "hold", 0.0), ("Bar", "damping", 0.02711), ("Thump", "drive", 0.1727), ("Thump", "noise_decay", 3.684), ("Thump", "width", 0.5983), ("Bar", "strike", 1.0)]),
-    // Vibraphone
-    (11, -2.8, &[("Thump", "noise_color", 3273.0), ("Thump", "noise_decay", 0.07824), ("Bar", "decay", 2.35), ("Bar", "hardness", 0.5545), ("Thump", "hold", 0.0), ("Bar", "damping", 0.4554), ("Bar", "brightness", 0.5039), ("Thump", "gain", 0.1714), ("Thump", "keytrack", 0.2375), ("Bar", "beat", 0.0), ("Thump", "noise_tail", 0.4689), ("Bar", "release", 0.6866), ("Thump", "density", 1.0), ("Thump", "variation", 0.4523)]),
-    // Marimba
-    (12, -3.7, &[("Thump", "noise_color", 6104.0), ("Bar", "hardness", 0.7726), ("Thump", "gain", 0.6076), ("Bar", "brightness", 0.4886), ("Thump", "keytrack", 0.1142), ("Bar", "decay", 1.57), ("Thump", "noise_decay", 0.08663), ("Thump", "hold", 0.0), ("Bar", "noise", 0.4105), ("Thump", "density", 0.8113), ("Bar", "gain", 0.7747), ("Thump", "noise_res", 0.03806), ("Bar", "strike", 0.8765), ("Bar", "beat", 0.0)]),
     // Xylophone
     (13, -3.3, &[("Thump", "gain", 0.7222), ("Thump", "noise_decay", 0.07094), ("Thump", "noise_color", 4887.0), ("Bar", "gain", 0.7451), ("Thump", "hold", 0.007686), ("Bar", "decay", 1.213), ("Bar", "brightness", 0.6967), ("Bar", "strike", 1.0), ("Thump", "density", 0.94), ("Thump", "keytrack", 0.5655), ("Thump", "noise_tail", 0.1508), ("Bar", "damping", 0.6291), ("Bar", "hardness", 0.5826), ("Thump", "width", 0.704)]),
     // Dulcimer
@@ -164,8 +158,6 @@ const PROGRAMS: &[(u64, f64, Settings)] = &[
     (109, -0.8, &[("Player", "attack", 0.004125), ("Bag", "delay", 0.03232), ("Bag", "release", 2.719), ("Player", "size", 0.7583), ("Player", "release", 0.09233), ("Bag", "attack", 2.411), ("Player", "brightness", 0.9906), ("Player", "position", 0.1781), ("Bore", "gain", 0.5599), ("Drone", "gain", 0.2607), ("Bag", "attackCurve", 9.839), ("Player", "pressure", 0.7033), ("Drone", "pulse_width", 0.07079), ("Player", "gain", 0.6454)]),
     // Shanai
     (111, -1.8, &[("Player", "size", 0.6193), ("Player", "brightness", 0.7516), ("Slide", "delay", 1.501), ("Slide", "hold", 1.033), ("Player", "attack", 0.03404), ("Player", "pressure", 0.896), ("Slide", "attack", 0.7926), ("Slide", "decayCurve", -2.516), ("Slide", "decay", 2.764), ("Player", "noise", 0.08222), ("Player", "release", 0.02047), ("Player", "position", 0.6895), ("Slide", "sustain", 0.2658), ("Player", "body", 0.2917)]),
-    // Steel Drums
-    (114, -5.5, &[("Body", "eg_time", 1.039), ("Felt", "cutoff", 5469.0), ("Felt", "drive", 0.539), ("Body", "op2_key_rate", 4.391), ("Body", "op1_key_rate", 1.65), ("Body", "op4_key_rate", 2.834), ("Body", "op6_key_rate", 4.685), ("Felt", "key_track", 0.6755), ("Body", "op2_key_above", 99.0), ("Body", "op6_key_above", -99.0), ("Felt", "resonance", 0.2376), ("Body", "op4_key_above", 14.38), ("Body", "op6_key_below", 25.75), ("Body", "op1_key_above", 80.02)]),
 ];
 
 /// By kit and key: what the level of a drum is changed by, in dB. The small percussion had

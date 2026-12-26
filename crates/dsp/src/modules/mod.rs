@@ -37,6 +37,7 @@ mod blast;
 mod blow_rig;
 mod blown_bowed;
 mod combine;
+mod coupled;
 mod drum;
 mod engine;
 mod equalizer;
@@ -68,6 +69,7 @@ mod stages;
 mod stereo_width;
 mod string;
 mod tape_delay;
+mod throat;
 mod tines;
 mod va_oscillator;
 mod wood;
@@ -112,6 +114,8 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<section::Section>(),
     Module::voice::<piano::Piano>(),
     Module::voice::<tines::Tines>(),
+    Module::voice::<coupled::Coupled>(),
+    Module::voice::<throat::Throat>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the

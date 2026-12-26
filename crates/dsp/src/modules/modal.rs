@@ -314,7 +314,7 @@ impl Shape {
 
 /// A free bar's shape with `nodes` nodes, at `x` of its length from an end: 0 and
 /// 1 nodes are the bar moving and turning as a whole (one side of a plate).
-fn free_bar(nodes: usize, x: f64) -> f64 {
+pub(super) fn free_bar(nodes: usize, x: f64) -> f64 {
     match nodes {
         0 => 1.0,
         1 => 3f64.sqrt() * (1.0 - 2.0 * x),
@@ -341,7 +341,7 @@ fn sign(nodes: usize) -> f64 {
 }
 
 /// A bar held at `x = 0` and free at 1, its `n`th mode.
-fn tongue(n: usize, x: f64) -> f64 {
+pub(super) fn tongue(n: usize, x: f64) -> f64 {
     let k = match n {
         1 => 1.875_104_068_7,
         2 => 4.694_091_133,
@@ -401,7 +401,7 @@ pub(super) fn skin_shape(m: usize, n: usize, place: f64) -> f64 {
 
 /// The `n`th mode of a free bar of even thickness, of its first: Euler's bar,
 /// near `(2n + 1)^2 / 9`.
-fn bar_ratio(n: usize) -> f32 {
+pub(super) fn bar_ratio(n: usize) -> f32 {
     ((free_wave(n + 1) / free_wave(2)).powi(2)) as f32
 }
 
@@ -718,7 +718,7 @@ fn build_models() -> Vec<Model> {
 
 /// The frequency of a free plate's mode with `m` and `n` nodal lines, `long`
 /// times as long as wide (Warburton's formula, any unit).
-fn free_plate(m: usize, n: usize, long: f64) -> f64 {
+pub(super) fn free_plate(m: usize, n: usize, long: f64) -> f64 {
     let terms = |n: usize| -> (f64, f64, f64) {
         match n {
             0 => (0.0, 0.0, 0.0),
