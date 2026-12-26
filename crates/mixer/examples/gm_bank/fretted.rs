@@ -126,8 +126,8 @@ fn guitars(bank: &mut Bank) {
     // (A part of it goes past the amplifier into the desk, as is done for a tighter bottom.)
     let own = json!({
         "position": 0.067, "hardness": 0.49, "pickup": 0.05, "humbucker": 0.79, "tone": 3550,
-        "peak": 0.43, "scratch": 0.009, "decay": 60.0, "damping": 0.05, "release": 0.023,
-        "turn": 0.12, "near": 0.4, "angle": 0.59, "stiffness": 0.32, "velocity": 0.35,
+        "peak": 0.43, "scratch": 0.009, "decay": 60.0, "damping": 0.02, "release": 0.023,
+        "turn": 0.0, "near": 0.4, "angle": 0.5, "stiffness": 0.32, "velocity": 0.35,
         "gain": 0.66, "drive": 0.46,
     });
     let amp = json!({
