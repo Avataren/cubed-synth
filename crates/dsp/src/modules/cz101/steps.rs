@@ -4,7 +4,8 @@
 //! envelope is a straight line in its own unit from where it is to the next level: decibels for
 //! the level, the depth for the wave, semitones for the pitch. What follows is from the format of
 //! a tone's dump, the arithmetic of the chip as MAME has it (Devin Acker) and the firmware's
-//! listing (ajxs, casio_cz101_rom_disassembly), read for its facts.
+//! listing (ajxs, casio_cz101_rom_disassembly), read for its facts. How many decibels a step of the
+//! level is, is measured ([`amplitude`]).
 
 use crate::modules::kit;
 
@@ -24,7 +25,7 @@ pub const KEYS: f32 = 128.0;
 /// What an envelope moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Moves {
-    /// The level, 0 to 508: 511 steps are 13 octaves of amplitude.
+    /// The level, 0 to 508: 48 steps are twice the amplitude, a number of the panel is 0.5 dB.
     Level,
     /// The depth of the wave, 0 to 1016.
     Wave,
@@ -196,10 +197,19 @@ impl Envelope {
     }
 }
 
-/// The amplitude at a level of the chip, to 0.95.
+/// The amplitude at a level of the chip, up to 0.96 at the panel's 99.
+///
+/// An eighth of a decibel a step, 48 for twice the amplitude, is what recordings of a CZ-1 have
+/// (Michael Rickard's, on kasploosh.com): at the chip's rate 38 the level falls 17.19 dB a second,
+/// the mean of 43 partials with 0.02 between them, which is 47.9 steps, and at rate 60, the one of
+/// a tone that is initialized, 118.0. (MAME has 39 steps for it, without a source.) They fall
+/// faster at the end, by 0.3 dB at -40 and 1.1 at -53, as if half a step of an eleven-bit number
+/// were cut off: that is what is taken away here. The chip goes from its last step, at -68 dB, to
+/// nothing at once; here the last sixteen lead there.
 #[inline(always)]
 pub fn amplitude(level: f32) -> f32 {
-    (kit::exp2(level * (13.0 / 511.0)) - 1.0) * (1.0 / 8191.0)
+    let loud = kit::exp2((level - 511.0) * (1.0 / 48.0)) - 1.0 / 4096.0;
+    loud * (level * (1.0 / 16.0)).min(1.0)
 }
 
 /// The key follow's curve over the 61 keys, 0 to 127, for a key of the chip: with the octaves,

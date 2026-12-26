@@ -203,21 +203,48 @@ fn a_high_note_is_cleaner_than_the_chips() {
     }
 }
 
+/// How fast the level falls in recordings of a CZ-1, in dB a second: at the panel's rate 50, which
+/// a tone has that is initialized, and at 32 (the chip's 60 and 38). `amplitude` says more.
+const FALLS: [(u8, f64); 2] = [(50, 118.0), (32, 17.19)];
+
+#[test]
+fn a_level_falls_as_fast_as_the_instruments() {
+    for (rate, recorded) in FALLS {
+        let mut player = Player::plain("Saw");
+        player.envelope(1, "level", &[(99, 99), (rate, 0)], 1);
+        // The wave stays open, or it would fall too.
+        player.envelope(1, "wave", &[(99, 99), (0, 0)], 1);
+        player.play(1.0, 0.1);
+        let sound = player.play(0.0, (45.0 / recorded) as f32 + 0.1);
+        let level = |at: f64| {
+            let from = (at * RATE as f64) as usize;
+            20.0 * rms(&sound[from..][..2400]).log10()
+        };
+        // From 5 to 35 dB down.
+        let (from, to) = (5.0 / recorded, 35.0 / recorded);
+        let falls = (level(from) - level(to)) / (to - from);
+        assert!(
+            (falls / recorded - 1.0).abs() < 0.01,
+            "{rate}: {falls:.2}, recorded {recorded} dB a second"
+        );
+    }
+}
+
 #[test]
 fn a_tone_lasts_as_long_as_its_steps() {
-    // Down 78 dB at the panel's rate 50: 60 on the chip, 13 << 7... in 508 * 65536 / rate samples.
+    // 508 of the level at the chip's 12 << 7 of 65 536 a sample take 0.54 s, and the recordings
+    // of a CZ-1 end then too.
     let mut player = Player::plain("Saw");
     player.envelope(1, "level", &[(99, 99), (50, 0)], 1);
+    player.envelope(1, "wave", &[(99, 99), (0, 0)], 1);
     player.play(1.0, 0.1);
-    let sound = player.play(0.0, 1.5);
-    let level = |t: f32| 20.0 * rms(&sound[(t * RATE) as usize..][..2400]).log10();
-    // The chip's rate for a 50 is 60: 12 << 7 of 262 144 * 127 / 40 000 a second.
-    let should = (12u32 << 7) as f64 * 40_000.0 / 65_536.0 * 13.0 / 511.0 * 20.0 * 2f64.log10();
-    let falls = (level(0.1) - level(0.4)) / 0.3;
-    assert!(
-        (falls / should - 1.0).abs() < 0.03,
-        "{falls:.1} {should:.1} dB a second"
-    );
+    let sound = player.play(0.0, 0.7);
+    let most = |t: f32| {
+        let part = &sound[(t * RATE) as usize..][..480];
+        20.0 * part.iter().fold(1e-9f32, |m, x| m.max(x.abs())).log10()
+    };
+    assert!((-68.0..-52.0).contains(&most(0.5)), "{}", most(0.5));
+    assert!(most(0.56) < -75.0, "{}", most(0.56));
 }
 
 #[test]
