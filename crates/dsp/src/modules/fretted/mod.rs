@@ -8,7 +8,8 @@
 //! string that all but lies along the board. All these are one contact, at four places ([`frets`]).
 //!
 //! The right hand ([`hand`]) pulls the string aside with a fingertip or a plectrum or slaps it
-//! with the thumb, and may lay its palm on it by the bridge. The left stops it ([`neck`]): notes
+//! with the thumb, and may lay its palm on it by the bridge. A wound string that a slap throws
+//! on the frets rasps over them for a moment: most of the crack of a slapped bass is that. The left stops it ([`neck`]): notes
 //! high on the neck are played on a shorter string, so the hand and the pickups, which stay where
 //! they are, sit nearer to its middle. A note that follows in legato is no new stroke: a finger
 //! comes down on the ringing string and cuts it short (a hammer-on), or leaves it with a small
@@ -82,9 +83,11 @@ const LOW: usize = 33;
 const SEMI: usize = 34;
 const CENTS: usize = 35;
 const GAIN: usize = 36;
-const PROMPT: usize = 37;
-const DRIVE: usize = 38;
-const TOUCH: usize = 39;
+const RASP: usize = 37;
+const RASP_TIME: usize = 38;
+const PROMPT: usize = 39;
+const DRIVE: usize = 40;
+const TOUCH: usize = 41;
 
 pub struct Fretted {
     pitch: Pitch,
@@ -203,6 +206,10 @@ impl VoiceModule for Fretted {
             ParamSpec::int("detune_semi", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("detune_cents", "Fine tune", -100.0, 100.0, 0.0).unit("cents"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::float("rasp", "Fret rasp", 0.0, 1.0, 0.0),
+            ParamSpec::float("rasp_time", "Rasp length", 0.003, 0.3, 0.015)
+                .unit("s")
+                .log(),
             ParamSpec::float("prompt", "Falls at first", 0.0, 1.0, 0.0),
             ParamSpec::float("drive", "Drive of its own", 0.0, 1.0, 0.0),
             ParamSpec::float("touch", "Finger on the node", 0.0, 1.0, 1.0),
@@ -254,6 +261,8 @@ impl VoiceModule for Fretted {
             DRIVE => set.drive = value,
             TOUCH => set.touch = value,
             LOW => set.low = value,
+            RASP => set.rasp = value,
+            RASP_TIME => set.rasp_time = value,
             SEMI => {
                 self.semi = value;
                 self.pitch.tune(self.semi + 0.01 * self.cents);

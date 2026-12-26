@@ -1,7 +1,7 @@
 //! One string with the hands on it: how a note starts, goes on in the next one, and ends.
 
 use super::frets::FRETS;
-use super::hand::{Hand, Stroke};
+use super::hand::{Hand, Rasp, Stroke};
 use super::line::{Line, Two, LOWEST, SIDE, TICK};
 use super::neck::{
     along, at_first, fret, harmonic, heavy, stiff, stretch, Ears, Losses, Settings, Sound,
@@ -66,6 +66,8 @@ pub struct Pace {
 pub struct Str {
     pub line: Line,
     pub hand: Hand,
+    /// The winding on the frets that the string hits.
+    rasp: Rasp,
     /// Where it is on the string.
     at: f32,
     pub sounds: bool,
@@ -108,6 +110,7 @@ impl Str {
         Str {
             line: Line::new(rate),
             hand: Hand::default(),
+            rasp: Rasp::default(),
             at: 0.2,
             sounds: false,
             ratio: 1.0,
@@ -220,6 +223,7 @@ impl Str {
             },
             rate,
         );
+        self.rasp.start(set.rasp, set.rasp_time, rate);
         // The finger that touches the string leaves it when the other partials are gone.
         // (A finger close to the bridge or the nut has less to hold: it is firmer and stays.)
         let hold = sin_cycle(0.5 / self.harmonic as f32);
@@ -593,9 +597,13 @@ impl Str {
         rng: &mut Rng,
     ) {
         let mut push = [[0.0; 2]; TICK];
-        let busy = self.hand.busy();
+        let mut busy = self.hand.busy();
         if busy {
             self.hand.fill(n, &mut push, rng);
+        }
+        if self.rasp.sounds() {
+            self.rasp.add(&mut push[..n], rng);
+            busy = true;
         }
         let mut own = [0.0f32; TICK];
         let mut pull = [0.0f32; TICK];
@@ -603,6 +611,7 @@ impl Str {
         if self.slide == 0.0 {
             self.line
                 .run(0, n, push, &mut own, bridge.is_some().then_some(&mut pull));
+            self.rasp.hear(self.line.pressed(n));
         } else {
             // The reading runs along the line too fast for one straight step.
             let mut done = 0;
@@ -617,6 +626,7 @@ impl Str {
                     &mut own,
                     bridge.is_some().then_some(&mut pull),
                 );
+                self.rasp.hear(self.line.pressed(part));
                 done += part;
             }
         }

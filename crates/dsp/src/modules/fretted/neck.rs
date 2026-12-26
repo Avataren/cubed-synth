@@ -33,6 +33,8 @@ pub struct Settings {
     pub course: usize,
     pub spread: f32,
     pub low: f32,
+    pub rasp: f32,
+    pub rasp_time: f32,
     pub prompt: f32,
     pub drive: f32,
     /// How firmly the finger lies on the node of a harmonic: a light one leaves some of the open
