@@ -19159,7 +19159,6 @@
           "min": 0
         },
         {
-          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "glide",
