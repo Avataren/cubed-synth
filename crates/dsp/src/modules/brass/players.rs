@@ -171,9 +171,12 @@ impl Players {
         let tick = ((rate / 1000.0) as usize).max(1).min(MOST_TICK);
         let mut rng = Rng::new(seed);
         // Who sits here stays the same, note after note.
-        let player = [-0.25, 0.45, -0.85, 0.7].map(|tune: f32| Player {
+        // (Lips are what a soft note hangs on: left to chance, one seat would be 5 dB softer
+        // than the next.)
+        let seats = [(-0.25, 0.4), (0.45, -0.6), (-0.85, 0.65), (0.7, -0.45)];
+        let player = seats.map(|(tune, lips): (f32, f32)| Player {
             tune: tune + 0.12 * rng.bipolar(),
-            lips: rng.bipolar(),
+            lips: lips + 0.12 * rng.bipolar(),
             beat: rng.bipolar(),
             late: rng.unit(),
             vibrato: rng.unit(),
@@ -314,6 +317,8 @@ impl Players {
             let pushed = 0.085 * 0.5 * length * bore * known;
             let lag = self.tubes.build(d, hz, wide, deep);
 
+            // One who plays alone has nobody to be apart from.
+            let spread = if self.playing > 1 { m.spread } else { 0.0 };
             for k in (d..self.playing).step_by(2) {
                 let p = &mut self.player[k];
                 // Nobody blows quite steadily: noise below 3 Hz moves the pitch, below 2 Hz
@@ -322,7 +327,7 @@ impl Players {
                     let c = (TAU * hz * dt).min(1.0);
                     *y += c * (self.rng.bipolar() * (6.0 / c).sqrt() - *y);
                 }
-                let here = self.age - 0.03 * m.spread * p.late;
+                let here = self.age - 0.03 * spread * p.late;
                 let goes = self.gate && !shutting && here >= 0.0;
                 if goes {
                     // The tongue lets go of a pressure that is there; without it the breath
@@ -339,7 +344,7 @@ impl Players {
                     p.breath -= fall * p.breath;
                     p.buzz += dying * 0.3 * (0.4 - p.buzz);
                 }
-                p.vibrato += dt * m.vibrato_rate * (1.0 + 0.12 * m.spread * p.beat);
+                p.vibrato += dt * m.vibrato_rate * (1.0 + 0.12 * spread * p.beat);
                 p.vibrato -= p.vibrato.floor();
                 let ready = ((here - m.vibrato_delay) * 3.0).max(0.0).min(1.0);
                 let shake = now.vibrato * ready * sin_cycle(p.vibrato);
@@ -351,16 +356,16 @@ impl Players {
                 // Louder is more pressure and a wider slit, and lips that hardly touch when
                 // it is soft stay shut for a while.
                 to.mouth[k] = force * (0.25 + 0.75 * force.sqrt());
-                to.open[k] = slack * power(force, 1.1) * exp2(0.3 * m.spread * p.lips);
+                to.open[k] = slack * power(force, 1.1) * exp2(0.3 * spread * p.lips);
                 to.swing[k] = p.buzz;
-                let touch = (1.25 - lips - 0.12 * m.spread * p.lips).max(0.05);
+                let touch = (1.25 - lips - 0.12 * spread * p.lips).max(0.05);
                 let rest = touch * exp2(0.9 * (0.6 - force));
 
                 let miss = 45.0 * m.search * p.miss * (0.6 + 0.1 * partial).min(2.0);
                 // (Two who agreed on the pitch would cancel each other for a whole note, and
                 // two who kept their distance would sweep through each other like a flanger.)
                 let (apart, astray) = if self.playing > 1 {
-                    (3.0 + 12.0 * m.spread, 1.7 + 3.0 * m.spread)
+                    (3.0 + 12.0 * spread, 1.7 + 3.0 * spread)
                 } else {
                     (0.0, 1.7)
                 };
