@@ -312,14 +312,7 @@ fn no_two_notes_are_alike_on_a_voice_that_is_reset() {
         "reed",
         "bowed",
         "flute",
-        // The nodes of the classic synths, each under its synth.
-        // cz101
-        // juno106
-        // prophet5
         "polymod",
-        // tb303
-        // tr808
-        // tx81z
     ] {
         let mut rig = Rig::new(modules::spec_of(name).unwrap(), RATE);
         let first = rig.seconds(0.2);

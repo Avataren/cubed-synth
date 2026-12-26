@@ -249,7 +249,6 @@ impl Classic {
 // ----- for the synths' readers --------------------------------------------------------------
 
 /// The bytes of a voice that is written in hexadecimal, blanks between them or not.
-#[allow(dead_code)]
 fn bytes(voice: &Value) -> Result<Vec<u8>, String> {
     let text = voice
         .as_str()
@@ -265,14 +264,12 @@ fn bytes(voice: &Value) -> Result<Vec<u8>, String> {
 }
 
 /// Bytes as [`bytes`] reads them.
-#[allow(dead_code)]
 fn hexadecimal(bytes: &[u8]) -> Value {
     json!(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
 /// The system exclusive messages of a file, without the `f0` and the `f7` around them. One
 /// that ends early ends where it does.
-#[allow(dead_code)]
 fn messages(file: &[u8]) -> impl Iterator<Item = &[u8]> {
     let starts = file.split(|b| *b == 0xf0).skip(1);
     starts.map(|m| m.split(|b| *b >= 0x80).next().unwrap_or(m))

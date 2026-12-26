@@ -1432,8 +1432,9 @@ file as the instrument sends them, a DX7's too, whichever it is; `midi::classic_
 Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes the files. Its patches are written by
 `cargo run --release -p cubed-mixer --features songs --example classics` (a file for each synth), its list by the test `presets_table` with `PRESETS_WRITE=1`.
 
-<!-- cz101 -->
-**Casio CZ-101** (`cz101`; its kin CZ-1000, 3000, 5000, 1 and 230S have the same format). 47 sounds: basses, leads, brass, strings, pads, keys, bells, plucked strings and effects. All of it is one
+#### CZ-101
+
+The Casio CZ-101 and its kin (CZ-1000, 3000, 5000, 1 and 230S) have one format. 47 sounds of our own: basses, leads, brass, strings, pads, keys, bells, plucked strings and effects. All of it is one
 node, `phase_distortion`, whose settings are the numbers of the instrument's panel. The arithmetic of the waves, the envelopes, the vibrato and the noise is that of its sound chip (NEC's µPD933, as MAME's
 model describes it, and the firmware's annotated listing for what the keys do), corrected in two places where recordings of a CZ-1 say otherwise. A number of a level is 0.5 dB, 64 dB from the loudest to
 silence, where MAME has 78. A resonance goes `(depth + 8) / 64` times through the cosine in a cycle, at most `limit / 64` (the limit is where the chip stops bending on that key), where MAME has one turn more.
@@ -1445,7 +1446,6 @@ What differs on purpose: the waves are worked out at twice the chip's 40 kHz and
 its own vibrato; and the velocity, which a CZ-101 does not know, can open the wave (`vel_wave`, 4 octaves from the softest to the hardest at 1). Brightness (`bright`, controller 74: 3 octaves up or down) moves the top of any wave's spectrum as a filter's cutoff would, as far up as the chip
 bends on that key; resonance (71) is how much one line does to the other where they are modulated, and `width` puts the two lines to the sides. A voice of a sound is a tone in hexadecimal or an object of settings: `classics/cz101/mod.rs`.
 
-<!-- juno106 -->
 #### Juno-106
 
 A voice is the 18 bytes the instrument stores and sends for a patch: sixteen sliders and two bytes of switches. `midi::voice_bank` reads its dumps (`F0 41 30 ..`, one patch each, any number
@@ -1471,8 +1471,9 @@ stops at 25 kHz.
 A voice costs 24 million instructions and 19 million cycles for a second of sound (15 and 7 million without resonance), against 8 and 2 of a DX7's with six operators: each sample of a filter that feeds back
 waits for the one before, and here each of its stages bends. The chorus costs 18 million instructions and 6 million cycles for each part that has one.
 
-<!-- prophet5 -->
-**After the Prophet-5** (Sequential Circuits, 1978; `classic_bank("prophet5")`, 42 sounds). A voice is one node, `polymod`, because in this instrument
+#### Prophet-5
+
+After the instrument of Sequential Circuits (1978), with 42 sounds of our own. A voice is one node, `polymod`, because in this instrument
 the parts act on each other within a cycle: oscillator B starts A anew, bends its pitch and width and opens the filter at audio rate. The node runs at twice
 the rate, draws every corner of a wave band-limited at its place between two samples, also the ones that sync and poly mod make, and solves the filter with
 its resonance in the same sample. The strongest false tone with a synchronised saw at 1 kHz is 91 dB under the loudest true one, with oscillator B's saw full
@@ -1493,7 +1494,6 @@ instrument's does (a vibrato of an octave and a half at its end) or, in our own 
 the way there. Brightness and resonance follow controllers 74 and 71. The two switches of 2020 that send the keys' pressure to the filter and to the LFO are
 read and not played: pressure is the wheel here, as with every other sound. A voice costs 44 to 47 million instructions a second at 48 kHz, 25 to 27 million cycles, five on a key 190 million instructions.
 
-<!-- tb303 -->
 #### TB-303
 
 The instrument stores no sounds, only patterns, and has no way to send them. So a voice here is its panel, the knobs from 0 to 10, and a pattern as a line of text:
@@ -1519,9 +1519,9 @@ The simulation had the square a twentieth of a period too narrow; its width is t
 What is a choice: the resonance stops just short of singing (beyond 1 it sings), and the instrument's delay of 4 ms before each note is left out.
 A voice costs 51 million instructions for a second of sound, five times an `fm6`, nearly all of it in the filter, which runs at twice the rate; a whole sound costs about what General MIDI's synth leads do.
 
-<!-- tr808 -->
+#### TR-808
 
-**TR-808.** Roland's drum machine of 1980 has no recordings in it and no presets: a pulse strikes a few resonators or opens a few
+Roland's drum machine of 1980 has no recordings in it and no presets: a pulse strikes a few resonators or opens a few
 transistors, and that is each sound. So the node `tr808` works out the circuits, from the values in Roland's service notes: bass drum, snare,
 three toms, three congas, rim shot, claves, clap, maracas, cowbell, cymbal and two hats. `crates/dsp/src/modules/tr808/net.rs` turns a list of
 resistors, capacitors and amplifiers into a filter; the transistors and diodes between them are solved for each sample. The velocity is the accent: 64 is a
@@ -1535,7 +1535,6 @@ same key of the kit "Analog"; where General MIDI asks for what the machine does 
 "Boom Bass" and "Cowbell Keys" play melodies; every key of the bass starts and falls alike. Controllers 74 and 71 turn the tone and the decay of whatever a channel plays.
 The kit "Analog" of General MIDI (program 25) is another, older one, and stays what it was.
 
-<!-- tx81z -->
 #### TX81Z
 
 The Yamaha TX81Z of 1987: FM with four operators, each with one of eight waves. All of it is in the node `fm4`, which runs at the rate of the chip
@@ -1557,8 +1556,8 @@ and the breath controller is taken to be blown. Of a performance its effects (ec
 number of notes of each voice are left out, and the first voice says for all how notes glide and bend.
 
 What is known of it is from the owner's manual, ymfm (Aaron Giles), nukeykt's study of the chip's die, raybellis' disassembly of the instrument's program
-(github.com/raybellis/TX81Z) and the two recordings by cesaref (github.com/cesaref/TX81Z). Facts only: no code, no table and no sample of these is here, and
-none of Yamaha's voices.
+(github.com/raybellis/TX81Z) and the two recordings by cesaref (github.com/cesaref/TX81Z). Facts only: no code and no sample of these is here, no table
+but one row in a test (the chip's detuning up the keyboard, which Yamaha's manual of the YM2151 prints), and none of Yamaha's voices.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 
