@@ -200,7 +200,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `va_oscillator` | an analogue synthesizer's oscillator: saw, pulse, triangle and sub from one phase, hard sync, FM through zero, unison up to 8, drift |
 | `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing, with its LFO for vibrato and tremolo and its pitch envelope; a DX7's voice is taken over number by number |
 | `tines` | electric pianos: a tine or a reed under a hammer, read by a pickup, so that a hard stroke barks and the bark dies first |
-| `fm4` | four operators with eight waves, eight algorithms: the TX81Z's way of FM, at the rate of its chip, with fine and fixed ratios, envelopes with a floor (the shift) and a reverb rate, its LFO; a voice of it is taken over number by number |
+| `fm4` | four operators with eight waves, eight algorithms: the TX81Z's way of FM, at the rate of its chip, with fine and fixed ratios, envelopes with a floor (the shift) and a reverb rate, its LFO, and if asked the coarse counting of the chip and its converter; a voice of it is taken over number by number. Several of them share a keyboard: each has a range of keys, a pan and a turn |
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
@@ -1250,6 +1250,8 @@ One JSON document. A misspelt key, a node that is not there or a value out of ra
 | `reverb`, `chorus` | both | 1 | what the channel's sends are multiplied by |
 | `transpose` | program | 0 | semitones; a fraction tunes |
 | `mono`, `legato`, `glide` | program | false, true, 0 | one note at a time; a note struck while one is held takes it over without a new attack; seconds to glide there |
+| `glides` | program | `"mono"` | which notes glide, if there is a time for it: `"mono"` those of a sound with one note at a time, `"held"` of those only the ones struck while another is held, `"all"` every note, from the key before it |
+| `bend` | program | the channel's, 2 | how many semitones the pitch wheel bends it by, 0 to 48, until a song sets the channel's own range |
 | `vibrato` | program | rate 5.5, depth 0, delay 0.3, wheel 1 | Hz, cents, seconds, and how much of the modulation wheel's vibrato is made |
 | `note` | drum | the key | the note the patch plays; a fraction tunes |
 | `pan` | drum | 0 | -1 to 1, before the channel's own pan |

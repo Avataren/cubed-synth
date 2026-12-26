@@ -956,10 +956,10 @@ impl Deck {
             .sounding
             .iter()
             .rposition(|s| s.on && (s.track as usize, s.slot) == (hit.track, hit.slot));
+        if let Some(from) = before.filter(|_| hit.slides && engine.glides(held.is_some())) {
+            engine.glide_from(from, &mut strike.start, &self.pace);
+        }
         if engine.is_mono() {
-            if let Some(from) = before.filter(|_| hit.slides) {
-                engine.glide_from(from, &mut strike.start, &self.pace);
-            }
             if let Some(held) = held {
                 let order = self.sounding[held].order;
                 let level = Some(strike.start.level);

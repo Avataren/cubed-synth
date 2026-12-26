@@ -15,7 +15,7 @@ use cubed_dsp::audio_engine::native::AudioEngine;
 use cubed_dsp::catalog::{self, NodeSpec, ParamSpec};
 use cubed_dsp::live::{self, ParamEdit};
 use cubed_dsp::patch_edit::PatchDoc;
-use cubed_tracker::native::{Kit, KitKey, PatchInfo};
+use cubed_tracker::native::{Glides, Kit, KitKey, PatchInfo};
 use serde_json::Value;
 
 use super::native_bank::BLOCK;
@@ -382,6 +382,7 @@ struct Keys {
     mono: bool,
     legato: bool,
     glide: f32,
+    glides: Glides,
 }
 
 #[derive(Clone, Copy)]
@@ -497,6 +498,7 @@ impl TrackEngine {
                     mono: manner.mono,
                     legato: manner.legato,
                     glide: manner.glide,
+                    glides: manner.glides,
                 })
             }
         };
@@ -570,6 +572,11 @@ impl TrackEngine {
 
     pub(super) fn is_mono(&self) -> bool {
         matches!(&self.sounds, Sounds::Keys(k) if k.mono)
+    }
+
+    /// Whether a note glides by itself, struck while another is held or not.
+    pub(super) fn glides(&self, held: bool) -> bool {
+        matches!(&self.sounds, Sounds::Keys(k) if k.glides.now(k.mono, held))
     }
 
     pub(super) fn is_legato(&self) -> bool {

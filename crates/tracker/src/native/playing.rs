@@ -44,6 +44,8 @@ pub struct Playing {
     pub mono: bool,
     pub legato: bool,
     pub glide: f32,
+    /// Which notes glide (`mono`).
+    pub glides: Glides,
     /// Semitones, -48 to 48 (0).
     pub transpose: f32,
     pub vibrato: Vibrato,
@@ -51,6 +53,45 @@ pub struct Playing {
     pub wheel: Vec<WheelSetting>,
     /// The General MIDI program this is, for a MIDI file written of the song.
     pub gm: Option<GmProgram>,
+}
+
+/// Which notes glide from the one before, if there is a time for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Glides {
+    /// Those of a sound that plays one note at a time, each from the last.
+    #[default]
+    Mono,
+    /// Of those only the ones that are struck while another is held.
+    Held,
+    /// Every note, however many sound at once.
+    All,
+}
+
+impl Glides {
+    const NAMES: [(&'static str, Glides); 3] = [
+        ("mono", Glides::Mono),
+        ("held", Glides::Held),
+        ("all", Glides::All),
+    ];
+
+    pub fn from_name(name: &str) -> Option<Glides> {
+        let row = Glides::NAMES.iter().find(|n| n.0 == name)?;
+        Some(row.1)
+    }
+
+    pub fn name(self) -> &'static str {
+        Glides::NAMES[self as usize].0
+    }
+
+    /// Whether a note glides by itself: of a sound that is `mono` or not, struck while another
+    /// is `held` or not.
+    pub fn now(self, mono: bool, held: bool) -> bool {
+        match self {
+            Glides::Mono => mono,
+            Glides::Held => mono && held,
+            Glides::All => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,6 +175,7 @@ impl Playing {
             mono: false,
             legato: true,
             glide: 0.0,
+            glides: Glides::Mono,
             transpose: 0.0,
             vibrato: Vibrato {
                 rate: 5.5,
@@ -154,6 +196,10 @@ impl Playing {
         entry.flag("mono", &mut p.mono)?;
         entry.flag("legato", &mut p.legato)?;
         entry.number("glide", &mut p.glide, 0.0, 10.0)?;
+        if let Some(name) = entry.text("glides")? {
+            p.glides = Glides::from_name(name)
+                .ok_or_else(|| format!("glides '{name}' is not mono, held or all"))?;
+        }
         entry.number("transpose", &mut p.transpose, -48.0, 48.0)?;
         if let Some(value) = entry.get("vibrato") {
             let v = Entry::of(value, "vibrato")?;

@@ -64,7 +64,7 @@ pub use player::{
     MacroGlide, NativeCommand, NativeCtx, NativeObserver, NativeOptions, NativePlayer,
     NativeStatus, PitchEnd, RowInfo, VolumeEnd,
 };
-pub use playing::{GmProgram, Kit, KitKey, Playing, Vibrato, WheelSetting, MAX_POLYPHONY};
+pub use playing::{Glides, GmProgram, Kit, KitKey, Playing, Vibrato, WheelSetting, MAX_POLYPHONY};
 pub use program::{
     pattern_key, MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, RampKind, MAX_CELLS,
     MAX_TRACKS,

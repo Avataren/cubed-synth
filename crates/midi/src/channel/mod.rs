@@ -113,6 +113,8 @@ pub struct Channel {
     pub bend: i16,
     /// How far the wheel reaches: semitones and cents (RPN 0).
     pub bend_range: (u8, u8),
+    /// A message has set it, so a program's own range does not count.
+    pub bend_range_set: bool,
     /// Fine tuning, 14 bits: 0 is a semitone down, 8192 none (RPN 1).
     pub fine_tune: u16,
     /// Coarse tuning in semitones, -64 to 63 (RPN 2).
@@ -157,6 +159,7 @@ impl Default for Channel {
             vibrato_delay: 0,
             bend: 0,
             bend_range: (2, 0),
+            bend_range_set: false,
             fine_tune: CENTRE,
             coarse_tune: 0,
             modulation_range: (0, 64),
@@ -206,7 +209,14 @@ impl Channel {
     /// turn one instrument into another. [`Channels::pitch`] adds the master
     /// tuning.
     pub fn pitch(&self) -> f32 {
-        let bend = self.bend as f32 / 8192.0 * self.bend_semitones();
+        self.pitch_of(None)
+    }
+
+    /// The same with a program that bends as many semitones as `own` says, until a message sets
+    /// the channel's range.
+    pub fn pitch_of(&self, own: Option<f32>) -> f32 {
+        let own = own.filter(|_| !self.bend_range_set);
+        let bend = self.bend as f32 / 8192.0 * own.unwrap_or(self.bend_semitones());
         let fine = (self.fine_tune as f32 - CENTRE as f32) / CENTRE as f32;
         let coarse = if self.drums { 0 } else { self.coarse_tune };
         bend + fine + coarse as f32
@@ -298,7 +308,7 @@ impl Channel {
     /// half goes back to 0 with it and follows if it matters.
     fn data_msb(&mut self, value: u8) {
         match self.registered() {
-            (0, 0) => self.bend_range = (value, 0),
+            (0, 0) => (self.bend_range, self.bend_range_set) = ((value, 0), true),
             (0, 1) => self.fine_tune = (value as u16) << 7,
             (0, 2) => self.coarse_tune = value as i8 - 64,
             (0, 5) => self.modulation_range = (value, 0),
@@ -308,7 +318,7 @@ impl Channel {
 
     fn data_lsb(&mut self, value: u8) {
         match self.registered() {
-            (0, 0) => self.bend_range.1 = value,
+            (0, 0) => (self.bend_range.1, self.bend_range_set) = (value, true),
             (0, 1) => self.fine_tune = (self.fine_tune & 0x3F80) | value as u16,
             (0, 5) => self.modulation_range.1 = value,
             _ => {}
@@ -325,7 +335,10 @@ impl Channel {
             ((sum / base) as u8, (sum % base) as u8)
         };
         match self.registered() {
-            (0, 0) => self.bend_range = carry(self.bend_range, 100),
+            (0, 0) => {
+                self.bend_range = carry(self.bend_range, 100);
+                self.bend_range_set = true;
+            }
             (0, 1) => self.fine_tune = self.fine_tune.saturating_add_signed(step).min(0x3FFF),
             (0, 2) => self.coarse_tune = (self.coarse_tune as i16 + step).clamp(-64, 63) as i8,
             (0, 5) => self.modulation_range = carry(self.modulation_range, 128),
@@ -468,8 +481,13 @@ impl Channels {
     /// master tuning. The master's transposition, like coarse tuning, leaves the
     /// drums alone.
     pub fn pitch(&self, channel: u8) -> f32 {
+        self.pitch_of(channel, None)
+    }
+
+    /// The same with a program's own reach of the wheel, as in [`Channel::pitch_of`].
+    pub fn pitch_of(&self, channel: u8, own: Option<f32>) -> f32 {
         let c = &self[channel];
         let transpose = if c.drums { 0 } else { self.master.transpose };
-        c.pitch() + self.master.tune_cents / 100.0 + transpose as f32
+        c.pitch_of(own) + self.master.tune_cents / 100.0 + transpose as f32
     }
 }

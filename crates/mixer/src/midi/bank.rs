@@ -19,7 +19,7 @@ use cubed_dsp::catalog::{self, NodeSpec, ParamKind, ParamSpec};
 use cubed_dsp::live;
 use cubed_dsp::patch_edit::{NodeInfo, PatchDoc};
 use cubed_midi::gm;
-use cubed_tracker::native::{self, PatchInfo};
+use cubed_tracker::native::{self, Glides, PatchInfo};
 use serde_json::{json, Map, Value};
 
 use super::sends::SendSpec;
@@ -122,8 +122,11 @@ pub struct Program {
     /// In mono, a note struck while another is held takes it over without a new
     /// attack.
     pub legato: bool,
-    /// Seconds a mono note glides from the last, where the channel does not say.
+    /// Seconds a note glides from the last, where the channel does not say, and which do.
     pub glide: f32,
+    pub glides: Glides,
+    /// Semitones the pitch wheel bends it by, until a song sets the channel's own range.
+    pub bend: Option<f32>,
     pub vibrato: Vibrato,
     pub(crate) wheel: Vec<WheelSetting>,
 }
@@ -138,6 +141,7 @@ pub struct Manner {
     pub mono: bool,
     pub legato: bool,
     pub glide: f32,
+    pub glides: Glides,
     pub vibrato: Vibrato,
     pub(crate) wheel: Vec<WheelSetting>,
 }
@@ -174,6 +178,7 @@ impl Manner {
             mono: p.mono,
             legato: p.legato,
             glide: p.glide,
+            glides: p.glides,
             vibrato: Vibrato {
                 rate: p.vibrato.rate,
                 depth: p.vibrato.depth,
@@ -202,6 +207,7 @@ impl Program {
             mono: self.mono,
             legato: self.legato,
             glide: self.glide,
+            glides: self.glides,
             vibrato: self.vibrato,
             wheel: self.wheel.clone(),
         }
@@ -779,7 +785,7 @@ fn playing_json(program: &Program, nodes: &[NodeInfo]) -> Value {
         Some(json!([node.id, param.key, number(w.rest), number(w.full)]))
     });
     let bank = program.banks.first().copied().unwrap_or((0, 0));
-    json!({
+    let mut playing = json!({
         "gain": number(p.gain),
         "polyphony": p.polyphony,
         "dynamics": number(p.dynamics),
@@ -798,7 +804,15 @@ fn playing_json(program: &Program, nodes: &[NodeInfo]) -> Value {
         },
         "wheel": wheel.collect::<Vec<_>>(),
         "gm": { "program": program.program, "bank": [bank.0, bank.1] },
-    })
+    });
+    // Only what few programs have.
+    if program.glides != Glides::default() {
+        playing["glides"] = json!(program.glides.name());
+    }
+    if let Some(bend) = program.bend {
+        playing["bend"] = number(bend);
+    }
+    playing
 }
 
 /// The parameter `key` of the node `wanted` names, by its id or by its name if one node
@@ -866,6 +880,8 @@ fn read_program(value: &Value, i: usize, patches: &mut Patches) -> Result<Progra
         "mono",
         "legato",
         "glide",
+        "glides",
+        "bend",
         "vibrato",
         "wheel",
     ];
@@ -891,6 +907,15 @@ fn read_program(value: &Value, i: usize, patches: &mut Patches) -> Result<Progra
         }
         None => Entry::none(),
     };
+    let glides = match entry.text("glides")? {
+        None => Glides::default(),
+        Some(name) => Glides::from_name(name)
+            .ok_or_else(|| format!("{}: glides is mono, held or all, not '{name}'", entry.at))?,
+    };
+    let bend = match entry.get("bend") {
+        None => None,
+        Some(_) => Some(entry.number("bend", 2.0, 0.0, 48.0)?),
+    };
     let sound = patches.sound(&entry)?;
     Ok(Program {
         wheel: patches.wheel(&entry, &sound)?,
@@ -906,6 +931,8 @@ fn read_program(value: &Value, i: usize, patches: &mut Patches) -> Result<Progra
         mono: entry.flag("mono", false)?,
         legato: entry.flag("legato", true)?,
         glide: entry.number("glide", 0.0, 0.0, 10.0)?,
+        glides,
+        bend,
         vibrato: Vibrato {
             rate: vibrato.number("rate", 5.5, 0.1, 20.0)?,
             depth: vibrato.number("depth", 0.0, 0.0, 1200.0)?,
