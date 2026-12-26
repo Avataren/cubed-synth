@@ -17161,7 +17161,7 @@
         {
           "automation": "smooth",
           "curve": "log",
-          "default": 0.08,
+          "default": 0.06,
           "key": "settle",
           "kind": "float",
           "label": "Settling time",
@@ -17308,7 +17308,7 @@
           "key": "bow",
           "kind": "float",
           "label": "Length of a bow",
-          "max": 20,
+          "max": 8,
           "min": 0,
           "unit": "s"
         },

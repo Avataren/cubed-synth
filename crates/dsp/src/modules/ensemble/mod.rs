@@ -184,7 +184,7 @@ impl VoiceModule for Ensemble {
             ParamSpec::float("strokes", "Strokes", 1.0, 30.0, 12.0)
                 .unit("Hz")
                 .log(),
-            ParamSpec::float("bow", "Length of a bow", 0.0, 20.0, 0.0).unit("s"),
+            ParamSpec::float("bow", "Length of a bow", 0.0, 8.0, 0.0).unit("s"),
             ParamSpec::float("width", "Width", 0.0, 1.0, 0.7),
             ParamSpec::float("velocity", "Velocity", 0.0, 1.0, 1.0),
             ParamSpec::int("tune", "Semitones", -24.0, 24.0, 0.0).unit("st"),

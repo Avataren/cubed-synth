@@ -99,7 +99,7 @@ pub struct Players {
     behind: All,
     last: All,
     strength: All,
-    /// Seconds until the bow turns.
+    /// How much of a bow is left until it turns.
     turn: All,
     /// How much a bow scrapes.
     catch: All,
@@ -188,7 +188,7 @@ impl Players {
             self.hand_rate[k] = 1.0 + 0.12 * rng.bipolar();
             self.hand_width[k] = 1.0 + 0.4 * rng.bipolar() * (1.0 - 0.6 * alone);
             self.behind[k] = 0.18 * rng.unit();
-            self.turn[k] = manner.bow * (0.6 + 0.8 * rng.unit());
+            self.turn[k] = 0.6 + 0.8 * rng.unit();
             if fresh {
                 self.ahead[k] = rng.unit();
                 self.catch[k] = 0.0;
@@ -297,11 +297,11 @@ impl Players {
             let speed = 1.0 - sin_cycle(0.5 * at + 0.25).powi(4);
             let mut stroke = 1.0 - now.tremolo * (1.0 - speed * self.strength[k]);
             if manner.bow > 0.0 {
-                self.turn[k] -= dt;
-                let off = self.turn[k] * (1.0 / TURN);
+                self.turn[k] -= dt / manner.bow;
+                let off = self.turn[k] * manner.bow * (1.0 / TURN);
                 stroke *= 1.0 - 0.6 * exp2(-off * off);
-                if self.turn[k] < -4.0 * TURN {
-                    self.turn[k] = manner.bow * (0.6 + 0.8 * self.rng.unit());
+                if off < -4.0 {
+                    self.turn[k] = 0.6 + 0.8 * self.rng.unit();
                 }
             }
             let arm = self.arm[1][k] * (1.0 + 0.13 * self.sway[k]).max(0.3) * stroke;
