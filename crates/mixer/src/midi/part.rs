@@ -14,6 +14,7 @@ use cubed_dsp::seed::with_deterministic;
 use cubed_dsp::AutomationFrame;
 
 use super::bank::{Playing, Vibrato, WheelSetting};
+use super::ending;
 use super::sends::peak;
 use super::strip::{Strip, MACROS};
 use super::voice::{NoteStart, Pace, Stage, Voice, HELD};
@@ -34,13 +35,6 @@ const RESTRIKE_SECONDS: f32 = 0.03;
 const ONE_TO_A_KEY: [&str; 2] = ["piano", "tines"];
 /// A block louder than this is a patch that blew up, not music.
 const LOUDEST: f32 = 1e6;
-/// A voice this far under its level is not heard (-90 dB).
-const INAUDIBLE: f32 = 3e-5;
-/// An open voice that has been inaudible for this long is over: a drum that has
-/// rung out, and a plucked string with its key still down. A held note gets
-/// longer, as its patch may have a pause in it.
-const ONE_SHOT_OVER_SECONDS: f32 = 0.25;
-const HELD_OVER_SECONDS: f32 = 3.0;
 /// How long an instrument's own effects may be silent and still have an echo to
 /// come.
 const EFFECT_TAIL_SECONDS: f32 = 2.5;
@@ -605,17 +599,23 @@ impl Part {
         self.voices[v].rest(v, &mut self.lanes);
     }
 
+    /// What the engine made of a voice in the last block: its peak, and whether it goes on.
+    fn sound_of(&self, v: usize) -> (f32, bool) {
+        let peak = self.engine.voice_peaks().get(v).copied().unwrap_or(0.0);
+        (peak, self.engine.voice_active(v))
+    }
+
     /// After a block: frees the voices that are done, and starts the notes that
     /// waited for them.
     fn settle(&mut self, strip: &Strip, pace: &Pace) {
         for v in 0..self.voices.len() {
-            let voice = &mut self.voices[v];
-            if voice.stage == Stage::Free {
+            if self.voices[v].stage == Stage::Free {
                 continue;
             }
-            let peak = self.engine.voice_peaks().get(v).copied().unwrap_or(0.0);
+            let (peak, goes_on) = self.sound_of(v);
+            let voice = &mut self.voices[v];
             voice.loud = peak.max(voice.loud * 0.9);
-            if voice.is_spent() || (!voice.is_open() && !self.engine.voice_active(v)) {
+            if voice.is_spent() || (!voice.is_open() && !goes_on) {
                 let next = voice.next.take();
                 self.free(v);
                 if let Some((note, order)) = next {
@@ -623,25 +623,11 @@ impl Part {
                 }
                 continue;
             }
-            // A muted voice cannot be told from one that is over. A held one ends
-            // with its key; a one-shot has nothing else to end it, so it gets the
-            // longer time to be over.
-            let heard =
-                (strip.is_audible() || voice.start.preview || voice.start.live) && strip.is_open();
-            let ends = heard || voice.start.one_shot;
-            let silent = voice.is_open() && ends && peak <= INAUDIBLE * voice.level();
-            if silent && !self.engine.voice_has_more(v) {
-                voice.silent_for = voice.silent_for.saturating_add(BLOCK as u32);
-                let over = if voice.start.one_shot && heard {
-                    ONE_SHOT_OVER_SECONDS
-                } else {
-                    HELD_OVER_SECONDS
-                };
-                if voice.silent_for as f32 > over * pace.rate {
-                    voice.give_up(1.0);
-                }
-            } else {
-                voice.silent_for = 0;
+            let engine = &self.engine;
+            if let Some(frames) =
+                ending::unheard(voice, peak, strip, pace, || engine.voice_has_more(v))
+            {
+                voice.give_up(frames);
             }
             voice.next_block(pace);
         }

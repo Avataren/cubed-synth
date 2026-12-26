@@ -38,7 +38,9 @@ use uuid::Uuid;
 
 use super::oversample::{self, Decimator, Oversampler, VoiceBlock};
 
+mod between;
 mod live;
+pub use between::BetweenVoices;
 pub use live::EditError;
 
 const DEFAULT_NUM_VOICES: usize = 8;
@@ -1781,6 +1783,7 @@ impl AudioEngine {
             macro_buffer_len,
             master_gain,
             false,
+            None,
             output_left,
             output_right,
         );
@@ -1800,6 +1803,7 @@ impl AudioEngine {
         macro_buffer_len: usize,
         master_gain: f32,
         instrument: bool,
+        mut between: Option<&mut dyn BetweenVoices>,
         output_left: &mut [f32],
         output_right: &mut [f32],
     ) {
@@ -1957,6 +1961,10 @@ impl AudioEngine {
                 &mut self.voice_right,
             );
 
+            if let Some(host) = between.as_deref_mut() {
+                host.heard(i, &self.voice_left, &self.voice_right);
+            }
+
             // Mix voices together
             if lane.is_none() && taps.is_none() {
                 for (mix, left) in self.mix_left.iter_mut().zip(&self.voice_left) {
@@ -1990,6 +1998,10 @@ impl AudioEngine {
 
         if let Some(oversampler) = oversampler {
             oversampler.finish(&mut self.mix_left, &mut self.mix_right);
+        }
+
+        if let Some(host) = between {
+            host.add(&mut self.mix_left, &mut self.mix_right);
         }
 
         // Process effects with full block_size buffers
@@ -2101,6 +2113,7 @@ impl AudioEngine {
             frame.macro_buffer_len(),
             master_gain,
             false,
+            None,
             output_left,
             output_right,
         );
@@ -2126,6 +2139,7 @@ impl AudioEngine {
             frame.macro_buffer_len(),
             1.0,
             true,
+            None,
             output_left,
             output_right,
         );

@@ -39,6 +39,7 @@ mod bank;
 mod bank_part;
 mod desk;
 mod dx7;
+mod ending;
 mod live;
 pub(crate) mod master;
 pub(crate) mod part;
