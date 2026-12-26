@@ -70,7 +70,27 @@ fn rolls(p: &mut Patch, string: &Node, most: f32) {
 }
 
 fn guitars(bank: &mut Bank) {
-    // Fingertips and nails on nylon and wound silk, over the sound hole.
+    // Fingertips and nails on nylon and wound silk. The top takes the swing into it within a
+    // few tenths of a second, the swing along it rings on: a note stands out and then stays.
+    let fingers = strung(
+        "plucked_fingers",
+        json!({"body_type": "Guitar", "hardness": 0.39, "position": 0.24, "damping": 0.26,
+            "decay": 16.5, "decay_key": 0.95, "load": 0.115, "knock": 0.52, "body": 0.3,
+            "body_size": 0.79, "noise": 0.36, "angle": 0.15, "stiffness": 0.41, "release": 0.052,
+            "release_noise": 0.04, "tension": 0.0, "prompt": 0.17}),
+    );
+    let fingers = bank.patch(fingers.0);
+    // A plectrum on steel, which pulls harder at the top: brighter, with a click, and a fall
+    // that is deep at first.
+    let pick = strung(
+        "plucked_pick",
+        json!({"body_type": "Flat-top", "hardness": 0.75, "position": 0.225, "damping": 0.175,
+            "decay": 13.9, "decay_key": 0.0, "load": 0.115, "knock": 0.73, "body": 0.985,
+            "body_size": 0.78, "noise": 0.6, "angle": 0.24, "stiffness": 0.35, "release": 0.2,
+            "release_noise": 0.07, "tension": 0.16, "prompt": 0.68}),
+    );
+    let pick = bank.patch(pick.0);
+    // What the variations are made of: the same, on tops that hold a note evenly.
     let nylon = strung(
         "plucked_nylon",
         json!({"body_type": "Guitar", "hardness": 0.52, "position": 0.24, "damping": 0.27,
@@ -78,7 +98,6 @@ fn guitars(bank: &mut Bank) {
             "noise": 0.45, "angle": 0.6, "stiffness": 0.4, "release": 0.12, "tension": 0.1}),
     );
     let nylon = bank.patch(nylon.0);
-    // A plectrum on steel: brighter, longer, with a click.
     let steel = strung(
         "plucked_steel",
         json!({"body_type": "Flat-top", "hardness": 0.95, "position": 0.22, "damping": 0.12,
@@ -91,8 +110,8 @@ fn guitars(bank: &mut Bank) {
         json!({"program": program, "patch": patch, "gain": gain, "polyphony": 8,
             "vibrato": {"wheel": 0.6}})
     };
-    bank.program(guitar(24, &nylon, 1.0));
-    bank.program(guitar(25, &steel, 1.6));
+    bank.program(guitar(24, &fingers, 1.25));
+    bank.program(guitar(25, &pick, 1.82));
     let other = |program: Value, gs: u8, gm2: u8, name: &str, set: Value| {
         with(
             program,
@@ -170,14 +189,14 @@ fn world(bank: &mut Bank) {
     };
     // The string lies on a bridge as wide as a finger and all but flat, and lifts off it the
     // more the harder it is struck.
-    let settings = json!({"body_type": "Gourd", "vel_level": 0.9, "hardness": 0.95,
-        "position": 0.16, "damping": 0.05, "decay": 24.0, "decay_key": 0.5, "load": 0.18,
-        "buzz": 0.45, "gap": -0.02, "buzz_at": 0.014, "knock": 0.2, "body": 0.6, "noise": 0.16,
-        "angle": 0.2, "stiffness": 0.4, "release": 6.0, "release_noise": 0.0,
-        "tension": 0.15});
+    let settings = json!({"body_type": "Gourd", "vel_level": 0.9, "hardness": 1.0,
+        "position": 0.16, "damping": 0.05, "decay": 30.0, "decay_key": 0.0, "load": 0.095,
+        "buzz": 0.42, "gap": -0.0026, "buzz_at": 0.025, "knock": 0.0, "body": 1.0,
+        "body_size": 1.15, "noise": 0.2, "angle": 0.15, "stiffness": 0.53, "release": 4.6,
+        "release_noise": 0.0, "tension": 0.0, "width": 0.15});
     let (p, _) = strung("plucked_sitar", settings);
     let sitar = bank.patch(p);
-    bank.program(on(104, &sitar, json!({"dynamics": 0, "gain": 1.45})));
+    bank.program(on(104, &sitar, json!({"dynamics": 0, "gain": 1.51})));
 
     // A skin instead of wood: loud, bright and soon over.
     let settings = json!({"body_type": "Banjo", "hardness": 0.6, "position": 0.15,
@@ -199,13 +218,13 @@ fn world(bank: &mut Bank) {
     bank.program(on(106, &shamisen, json!({"gain": 2.2})));
 
     // Ivory picks near the bridge, long strings over a hollow plank that nobody damps.
-    let settings = json!({"body_type": "Plank", "hardness": 0.8, "position": 0.08,
-        "damping": 0.28, "decay": 7.0, "decay_key": 0.4, "load": 0.6, "knock": 0.03,
-        "body": 0.95, "body_size": 0.42, "noise": 0.12, "angle": 0.4, "stiffness": 0.28, "release": 7.0,
-        "release_noise": 0.0, "tension": 0.4, "width": 0.4});
+    let settings = json!({"body_type": "Plank", "hardness": 0.985, "position": 0.11,
+        "damping": 0.385, "decay": 30.0, "decay_key": 0.83, "load": 0.11, "knock": 0.19,
+        "body": 1.0, "body_size": 1.23, "noise": 0.063, "angle": 0.15, "stiffness": 0.105,
+        "release": 7.3, "release_noise": 0.03, "tension": 0.15, "width": 0.37, "prompt": 0.2});
     let (p, _) = strung("plucked_koto", settings);
     let koto = bank.patch(p);
-    bank.program(on(107, &koto, json!({"gain": 1.78})));
+    bank.program(on(107, &koto, json!({"gain": 1.65})));
 }
 
 /// Adds a patch as a variation: its bank in Roland's GS, or 64 and up where that has none.
@@ -324,6 +343,21 @@ fn drones(bank: &mut Bank) {
     );
 }
 
+/// A concert harp: gut and wound steel on a narrow board, pulled aside by a fingertip and left
+/// to ring. A sampled one that is nearly a sine is no example for its attack: a tune on that
+/// sounds muffled. How a note falls is that of a real one, fast and then slowly.
+fn harp(bank: &mut Bank) {
+    let settings = json!({"body_type": "Harp", "hardness": 0.54, "position": 0.274,
+        "damping": 0.39, "decay": 21.3, "decay_key": 0.0, "load": 0.126, "knock": 0.75,
+        "body": 0.3, "body_size": 0.88, "noise": 0.19, "angle": 0.15, "stiffness": 0.39,
+        "release": 3.0, "release_noise": 0.06, "tension": 0.08, "width": 0.85, "prompt": 0.47});
+    let patch = bank.patch(strung("plucked_gut", settings).0);
+    bank.program(
+        json!({"program": 46, "patch": patch, "gain": 1.7, "polyphony": 16, "reverb": 1.2,
+        "chorus": 0.5}),
+    );
+}
+
 /// Zithers and harps: a string for every note, which nobody has to stop.
 fn boards(bank: &mut Bank) {
     // Four thin steel strings a note, two light mallets of walnut and no damper. The wheel
@@ -426,4 +460,5 @@ pub fn add(bank: &mut Bank) {
     necks(bank);
     drones(bank);
     boards(bank);
+    harp(bank);
 }

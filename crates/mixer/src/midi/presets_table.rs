@@ -97,7 +97,7 @@ pub(super) const PROGRAMS: &[GmRow] = &[
     GmRow { program: 43, bank: (0, 0), name: "Contrabass", held: true, macros: 0b0011 },
     GmRow { program: 44, bank: (0, 0), name: "Tremolo Strings", held: true, macros: 0b0011 },
     GmRow { program: 45, bank: (0, 0), name: "Pizzicato Strings", held: true, macros: 0b0011 },
-    GmRow { program: 46, bank: (0, 0), name: "Orchestral Harp", held: true, macros: 0b0011 },
+    GmRow { program: 46, bank: (0, 0), name: "Orchestral Harp", held: true, macros: 0b0111 },
     GmRow { program: 46, bank: (64, 0), name: "Concert Harp", held: true, macros: 0b0111 },
     GmRow { program: 46, bank: (65, 0), name: "Kora", held: true, macros: 0b0111 },
     GmRow { program: 46, bank: (66, 0), name: "Aeolian Harp", held: true, macros: 0b1111 },
