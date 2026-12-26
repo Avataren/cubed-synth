@@ -34,6 +34,8 @@
 //!   didgeridoo lets out.
 //! - **Accent**: how much harder a note is blown at first, and how long it takes to settle:
 //!   the push with which a section comes in together, brighter than what follows.
+//! - **Level by key**: how much louder each octave is than the one below. One tube grows
+//!   louder as it goes up; a section, whose low notes have larger instruments, does not.
 //! - **Players** on this note, one to four, and their **Spread**: how unlike they are in pitch,
 //!   lips and haste. **Parts**: every second player has a larger instrument, or plays an octave
 //!   down on it. **Width**: how far they sit apart; for one, how much the bell leans.
@@ -51,6 +53,9 @@ use super::kit::{self, Edge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
+
+/// Where "Level by key" changes nothing.
+const MIDDLE_HZ: f32 = 261.6;
 
 const PRESSURE: usize = 1;
 const VEL_PRESSURE: usize = 2;
@@ -82,6 +87,7 @@ const TUNE: usize = 27;
 const GAIN: usize = 28;
 const ACCENT: usize = 29;
 const SETTLE: usize = 30;
+const KEY_LEVEL: usize = 31;
 
 /// What every second player has, by the others': how large his instrument is, and what he
 /// plays by the note.
@@ -108,6 +114,9 @@ const LEVEL: f32 = 2.4;
 pub struct Brass {
     manner: Manner,
     vel_pressure: f32,
+    /// How much louder an octave is than the one below, in dB, and what that makes of this note.
+    key_level: f32,
+    by_key: f32,
     mute: usize,
     pressure: Lane,
     brightness: Lane,
@@ -198,6 +207,7 @@ impl VoiceModule for Brass {
             ParamSpec::float("settle", "Accent time", 0.01, 2.0, 0.15)
                 .unit("s")
                 .log(),
+            ParamSpec::float("key_level", "Level by key", -6.0, 6.0, 0.0).unit("dB/oct"),
         ],
     );
 
@@ -228,6 +238,8 @@ impl VoiceModule for Brass {
                 settle: default(SETTLE),
             },
             vel_pressure: default(VEL_PRESSURE),
+            key_level: default(KEY_LEVEL),
+            by_key: 1.0,
             mute: 0,
             pressure: lane(PRESSURE),
             brightness: lane(BRIGHTNESS),
@@ -280,6 +292,7 @@ impl VoiceModule for Brass {
             GAIN => self.gain.set(value),
             ACCENT => m.accent = value,
             SETTLE => m.settle = value,
+            KEY_LEVEL => self.key_level = value,
             _ => {}
         }
     }
@@ -301,6 +314,7 @@ impl VoiceModule for Brass {
         let closed = self.closed.fill(inputs, frames);
         let gain = self.gain.fill(inputs, frames);
         let mut edge = self.gate.next(inputs, PortId::CombinedGate, 0, frames);
+        let fresh = !self.players.sounding;
         let mut at = 0;
         while at < frames {
             if let Some((i, what)) = edge.filter(|(i, _)| *i == at) {
@@ -360,6 +374,19 @@ impl VoiceModule for Brass {
         for i in 0..frames {
             left[i] *= LEVEL * gain[i];
             right[i] *= LEVEL * gain[i];
+        }
+        if self.key_level != 0.0 || self.by_key != 1.0 {
+            let last = hz[frames - 1].max(LONGEST_HZ);
+            let to = kit::db_gain(self.key_level * (last * (1.0 / MIDDLE_HZ)).log2());
+            // (A note that begins has its own at once.)
+            let from = if fresh { to } else { self.by_key };
+            let step = (to - from) / frames as f32;
+            for i in 0..frames {
+                let k = from + step * (i + 1) as f32;
+                left[i] *= k;
+                right[i] *= k;
+            }
+            self.by_key = to;
         }
     }
 

@@ -15425,6 +15425,17 @@
           "max": 2,
           "min": 0.01,
           "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "key_level",
+          "kind": "float",
+          "label": "Level by key",
+          "max": 6,
+          "min": -6,
+          "unit": "dB/oct"
         }
       ],
       "singleton": false,

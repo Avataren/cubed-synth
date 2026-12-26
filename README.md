@@ -210,7 +210,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `reed` | a reed on a tube, or free in its frame: oboes, clarinets, saxophones, bagpipes, accordions and mouth organs by what a maker and a player decide; notes in legato pass into one another |
 | `flute` | a jet of air over an edge and the air in a pipe behind it: flute, recorder, pan pipes, bottle, shakuhachi, ocarina; the rush of air before the tone, the octave a note begins with, overblowing, a vibrato from the belly |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
-| `brass` | lips on a mouthpiece, a tube as long as the note and a bell: trumpet to tuba, alphorn and didgeridoo, one to four players; slurs over the partials, growl, flutter, and mutes that open and shut |
+| `brass` | lips on a mouthpiece, a tube as long as the note and a bell: trumpet to tuba, alphorn and didgeridoo, one to four players; slurs over the partials, an accent that settles, growl, flutter, and mutes that open and shut |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
 | `fretted` | an electric guitar or a bass: a string that swings in two directions over frets or bare wood and hits them, a finger, a plectrum or a thumb, a palm, hammer-ons and slides, one or two magnetic pickups, and an amplifier that feeds it back |
 | `percussion` | drums: skin, plate, noise and click, each with its envelope, one stroke never like the last |

@@ -391,7 +391,10 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("muted", &[("mute", 5.0), ("closed", 0.6)]),
             set("four", &[("players", 4.0), ("parts", 2.0)]),
             set("shaken", &[("vibrato", 60.0), ("vibrato_delay", 0.1)]),
-            set("pushed", &[("accent", 0.8), ("settle", 1.0)]),
+            set(
+                "pushed",
+                &[("accent", 0.8), ("settle", 1.0), ("key_level", -3.0)],
+            ),
         ],
         "plucked" => vec![
             set("pairs", &[("strings", 2.0), ("tremolo", 9.0)]),
