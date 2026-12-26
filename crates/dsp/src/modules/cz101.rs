@@ -167,6 +167,11 @@ impl VoiceModule for PhaseDistortion {
         let port = PortId::CombinedGate;
 
         let mut edge = self.gate.next(inputs, port, 0, frames);
+        if edge.is_none() && self.quiet > self.settle {
+            left.fill(0.0);
+            right.fill(0.0);
+            return;
+        }
         for i in 0..frames {
             if let Some((_, turns)) = edge.filter(|(at, _)| *at == i) {
                 match turns {
@@ -197,8 +202,7 @@ impl VoiceModule for PhaseDistortion {
                 });
                 self.output.push(&made, n, voice.is_wide());
             }
-            let [l, r] = self.output.next(voice.grainy());
-            (left[i], right[i]) = (l * gain[i], r * gain[i]);
+            [left[i], right[i]] = self.output.next(voice.grainy());
 
             if !self.voice.is_silent() {
                 self.quiet = 0;
@@ -209,12 +213,23 @@ impl VoiceModule for PhaseDistortion {
                 }
             }
         }
+
+        self.output.couple(left, right);
+        if self.quiet > self.settle {
+            self.output.rest();
+        }
+        for side in [left, right] {
+            for (x, gain) in side.iter_mut().zip(gain) {
+                *x *= gain;
+            }
+        }
     }
 
     fn reset(&mut self) {
         self.voice.reset();
         self.gate.reset();
         self.output.empty();
+        self.output.rest();
         self.quiet = usize::MAX;
         for lane in [
             &mut self.second_cents,

@@ -4,7 +4,6 @@ use super::panel::Panel;
 use super::steps::{self, Envelope, Key, Moves, Vibrato, CHIP, STEP};
 use super::waves::{self, Bend, Line, Span, SPAN};
 use crate::modules::kit::{self, Rng};
-use cubed_simd::fast;
 
 /// What moves the voice, at the start of a span.
 #[derive(Clone, Copy)]
@@ -25,9 +24,10 @@ struct Part {
     line: Line,
     /// Level, wave, pitch.
     envelopes: [Envelope; 3],
-    /// The amplitude and the depth where the last span ended.
+    /// The amplitude, the pivot and the turns where the last span ended.
     amp: f32,
-    deep: f32,
+    pivot: f32,
+    turns: f32,
 }
 
 impl Part {
@@ -36,13 +36,28 @@ impl Part {
             line: Line::default(),
             envelopes: [Moves::Level, Moves::Wave, Moves::Pitch].map(Envelope::new),
             amp: 0.0,
-            deep: 0.0,
+            pivot: 1.0,
+            turns: 1.0,
         }
     }
 
     fn is_silent(&self) -> bool {
         self.amp == 0.0 && self.envelopes[0].has_ended()
     }
+}
+
+/// Where the bend's pivot is and how often a resonance turns, for the wave envelope's number (0 to
+/// 1016 of 1024) and a `depth`, which is 1 for the instrument's own sound.
+///
+/// The highest partials of a bent wave are as many as its long part is times its short one, so
+/// that is what the depth multiplies, as it does a resonance's turns: either way it moves the top
+/// of the spectrum as a filter's cutoff would, a wave of all levels as far. A cosine stays one.
+fn bent(wave: f32, depth: f32, limit: f32) -> (f32, f32) {
+    let within = wave.min(limit);
+    let long = within * depth;
+    let deep = 1024.0 * long / (1024.0 - within + long).max(1.0);
+    let turns = ((wave + 8.0) * depth).min(limit) * (1.0 / 64.0);
+    (1.0 - deep.min(limit) * (1.0 / 1024.0), turns.max(1.0))
 }
 
 pub struct Voice {
@@ -336,18 +351,17 @@ impl Voice {
 
         // The chip bends no further than that a flank takes four of its samples.
         let limit = (1024.0 - hz * (4.0 * 2048.0 / CHIP)).max(0.0);
-        let deep = (wave * depth).min(1016.0);
-        let from = part.deep;
-        let slope = (deep - from) * each;
-        part.deep = deep;
+        let (pivot, turns) = bent(wave, depth, limit);
+        let from = [part.pivot, part.turns];
+        let slope = [(pivot - from[0]) * each, (turns - from[1]) * each];
+        (part.pivot, part.turns) = (pivot, turns);
         let mut bends = Bend {
             pivot: [0.0; SPAN],
             turns: [0.0; SPAN],
         };
         for i in 0..SPAN {
-            let deep = from + slope * COUNT[i];
-            bends.pivot[i] = 1.0 - fast::min(deep, limit) * (1.0 / 1024.0);
-            bends.turns[i] = fast::max(fast::min(deep + 8.0, limit) * (1.0 / 64.0), 1.0);
+            bends.pivot[i] = from[0] + slope[0] * COUNT[i];
+            bends.turns[i] = from[1] + slope[1] * COUNT[i];
         }
         let step = hz * each * (STEP as f32 / CHIP);
         let mut out = part.line.render(tone, step, &bends, n, self.grainy);
@@ -360,5 +374,28 @@ impl Voice {
             out[i] *= from + slope * COUNT[i];
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bent;
+
+    #[test]
+    fn the_depth_moves_every_wave_as_far() {
+        let ratio = |pivot: f32| (1.0 - pivot) / pivot;
+        for wave in [100.0, 500.0, 900.0, 950.0] {
+            // As it is: the chip's own numbers.
+            let (pivot, turns) = bent(wave, 1.0, 1000.0);
+            assert!((pivot - (1.0 - wave / 1024.0)).abs() < 1e-6);
+            assert!((turns - (wave + 8.0) / 64.0).abs() < 1e-4);
+            let (half, _) = bent(wave, 0.5, 1000.0);
+            assert!((ratio(half) / ratio(pivot) - 0.5).abs() < 1e-3, "{wave}");
+        }
+        assert_eq!(bent(0.0, 2.0, 1000.0), (1.0, 1.0));
+        assert_eq!(bent(1016.0, 0.0, 1024.0), (1.0, 1.0));
+        // Never further than the limit.
+        let (pivot, turns) = bent(1016.0, 2.0, 900.0);
+        assert!((pivot - 124.0 / 1024.0).abs() < 1e-6 && turns <= 900.0 / 64.0);
     }
 }

@@ -52,7 +52,12 @@ pub fn read(file: &[u8]) -> Result<Vec<Voice>, String> {
         if halves.iter().any(|b| *b > 15) {
             return Err("a tone is damaged".into());
         }
-        let bytes: Vec<u8> = halves.chunks_exact(2).map(|h| h[0] | h[1] << 4).collect();
+        let bytes: Vec<u8> = halves
+            .as_chunks()
+            .0
+            .iter()
+            .map(|[low, high]| low | (high << 4))
+            .collect();
         let name = bytes.get(TONE..TONE + NAME).map(name).unwrap_or_default();
         let name = if name.is_empty() {
             format!("Tone {}", voices.len() + 1)
@@ -93,7 +98,7 @@ pub fn settings(tone: &[u8]) -> Result<Map<String, Value>, String> {
     let mut set = Map::new();
     let mut put = |key: &str, value: Value| _ = set.insert(key.to_owned(), value);
     put("lines", json!(tone[0] & 3));
-    let octave = [0, 1, -1, 0][(tone[0] >> 2 & 3) as usize];
+    let octave = [0, 1, -1, 0][((tone[0] >> 2) & 3) as usize];
     put("transpose", json!(12 * octave));
     let way = if tone[1] & 1 == 1 { -1.0 } else { 1.0 };
     put("l2_semi", json!(way as i32 * tone[3].min(48) as i32));
@@ -118,25 +123,25 @@ pub fn settings(tone: &[u8]) -> Result<Map<String, Value>, String> {
     put("pitch_mod", json!(moves));
     put("l1_silent", json!(how & 4 != 0));
 
-    for (line, bytes) in ["l1", "l2"].iter().zip(tone[14..].chunks_exact(57)) {
+    for (line, bytes) in ["l1", "l2"].iter().zip(tone[14..].as_chunks::<57>().0) {
         let mut put = |key: &str, value: Value| put(&format!("{line}_{key}"), value);
-        let waves = (bytes[0] as usize) << 8 | bytes[1] as usize;
-        put("first", json!(WAVES[waves >> 13 & 7]));
-        let second = match waves >> 9 & 1 {
-            1 => WAVES[waves >> 10 & 7],
+        let waves = ((bytes[0] as usize) << 8) | bytes[1] as usize;
+        put("first", json!(WAVES[(waves >> 13) & 7]));
+        let second = match (waves >> 9) & 1 {
+            1 => WAVES[(waves >> 10) & 7],
             _ => "Off",
         };
         put("second", json!(second));
-        put("window", json!((waves >> 6 & 7).min(5)));
+        put("window", json!(((waves >> 6) & 7).min(5)));
         put("level_key", json!(bytes[2].min(9)));
         put("wave_key", json!(bytes[4].min(9)));
         for (which, envelope) in ["level", "wave", "pitch"]
             .iter()
-            .zip(bytes[6..].chunks_exact(17))
+            .zip(bytes[6..].as_chunks::<17>().0)
         {
             let mut put = |key: &str, value: Value| put(&format!("{which}_{key}"), value);
             let mut held = 0;
-            for (i, step) in envelope[1..].chunks_exact(2).enumerate() {
+            for (i, step) in envelope[1..].as_chunks::<2>().0.iter().enumerate() {
                 let (rate, level) = (step[0] & 0x7f, step[1] & 0x7f);
                 if step[1] & 0x80 != 0 && held == 0 {
                     held = i + 1;

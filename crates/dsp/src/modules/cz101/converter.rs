@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use cubed_simd::f32x4;
+
 use super::steps::CHIP;
 use super::waves::{Span, SPAN};
 use crate::modules::kit::{DcBlocker, Shared};
@@ -126,6 +128,17 @@ impl Side {
     }
 }
 
+/// The products of the two in four sums. Not inlined, so that the sums stay in one register: next
+/// to what is done with them the compiler takes them apart and adds one after another.
+#[inline(never)]
+fn weighed(taps: &[f32; TAPS], past: &[f32; TAPS], sums: &mut f32x4) {
+    let mut sum = f32x4::splat(0.0);
+    for i in (0..TAPS).step_by(4) {
+        sum += f32x4::from_slice(&taps[i..]) * f32x4::from_slice(&past[i..]);
+    }
+    *sums = sum;
+}
+
 /// Where the host is among the samples of the waves.
 #[derive(Clone, Copy, Debug)]
 struct Place {
@@ -166,22 +179,18 @@ impl Place {
     /// The host's sample.
     #[inline(always)]
     fn hear(&self, rates: &Rates, side: &Side) -> f32 {
-        const LANES: usize = 8;
         let rows = rates.kernel.len();
         let row = if rates.places == rows {
             self.between
         } else {
             self.between * rows / rates.places
         };
-        let past = &side.past[self.at.min(SPAN)..][..TAPS];
-        let mut sums = [0.0f32; LANES];
-        let taps = rates.kernel[row].chunks_exact(LANES);
-        for (taps, past) in taps.zip(past.chunks_exact(LANES)) {
-            for i in 0..LANES {
-                sums[i] += taps[i] * past[i];
-            }
-        }
-        sums.iter().sum()
+        let from = self.at.min(SPAN);
+        let past = side.past[from..from + TAPS].try_into().expect("TAPS long");
+        let mut sums = f32x4::splat(0.0);
+        weighed(&rates.kernel[row], past, &mut sums);
+        let [a, b, c, d] = sums.to_array();
+        (a + c) + (b + d)
     }
 }
 
@@ -211,14 +220,18 @@ impl Output {
         }
     }
 
-    /// Nothing sounds, and nothing is left of what did.
+    /// Nothing sounds, and nothing is left of what did. The couplings are for [`Output::rest`].
     pub fn empty(&mut self) {
         self.place = Place::START;
         self.sides = [Side::SILENT; 2];
+        self.wide = false;
+    }
+
+    /// The couplings are at rest too.
+    pub fn rest(&mut self) {
         for coupling in self.couplings.iter_mut().flatten() {
             coupling.reset();
         }
-        self.wide = false;
     }
 
     /// Whether more samples have to come before the host's next.
@@ -232,7 +245,6 @@ impl Output {
     pub fn push(&mut self, made: &[Span; 2], n: usize, wide: bool) {
         if wide && !self.wide {
             self.sides[1] = self.sides[0].clone();
-            self.couplings[1] = self.couplings[0];
             self.wide = true;
         }
         self.sides[0].push(&made[0][..n]);
@@ -242,24 +254,38 @@ impl Output {
         self.place.pushed(n);
     }
 
-    /// The host's next sample.
+    /// The host's next sample, before the couplings.
     #[inline(always)]
     pub fn next(&mut self, grain: bool) -> [f32; 2] {
         let rates = &self.rates[grain as usize];
-        let mut out = [0.0; 2];
-        for side in 0..1 + self.wide as usize {
-            let mut x = self.place.hear(rates, &self.sides[side]);
-            for coupling in &mut self.couplings[side] {
-                x = coupling.next(x);
-            }
-            out[side] = x;
-        }
-        if !self.wide {
-            out[1] = out[0];
-        }
+        let left = self.place.hear(rates, &self.sides[0]);
+        let right = if self.wide {
+            self.place.hear(rates, &self.sides[1])
+        } else {
+            left
+        };
         self.place.next(rates);
-        out
+        [left, right]
     }
+
+    /// A block of what `next` gave goes through the couplings.
+    pub fn couple(&mut self, left: &mut [f32], right: &mut [f32]) {
+        through(&mut self.couplings[0], left);
+        if self.wide {
+            through(&mut self.couplings[1], right);
+        } else {
+            right.copy_from_slice(left);
+            self.couplings[1] = self.couplings[0];
+        }
+    }
+}
+
+fn through(couplings: &mut [DcBlocker; 3], block: &mut [f32]) {
+    let [mut a, mut b, mut c] = *couplings;
+    for x in block {
+        *x = c.next(b.next(a.next(*x)));
+    }
+    *couplings = [a, b, c];
 }
 
 #[cfg(test)]

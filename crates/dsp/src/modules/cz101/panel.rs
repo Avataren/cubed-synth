@@ -139,7 +139,7 @@ const OWN: [ParamSpec; FIRST_LINE] = [
 ];
 
 /// The node's own settings and those of each line, in one list.
-pub const PARAMS: [ParamSpec; FIRST_LINE + 2 * PER_LINE] = {
+pub static PARAMS: [ParamSpec; FIRST_LINE + 2 * PER_LINE] = {
     let mut all = [OWN[0]; FIRST_LINE + 2 * PER_LINE];
     let mut at = 0;
     while at < FIRST_LINE {

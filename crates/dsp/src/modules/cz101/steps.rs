@@ -212,13 +212,13 @@ fn key_curve(key: f32) -> u32 {
 /// What key follow 0 to 9 adds to the level's rates.
 pub fn faster(follow: u8, key: f32) -> u8 {
     const DEPTH: [u32; 10] = [0x00, 0x08, 0x11, 0x1a, 0x24, 0x2f, 0x3a, 0x45, 0x52, 0x5f];
-    (key_curve(key) * DEPTH[follow.min(9) as usize] >> 8) as u8
+    ((key_curve(key) * DEPTH[follow.min(9) as usize]) >> 8) as u8
 }
 
 /// What key follow 0 to 9 takes from the wave's levels.
 pub fn less(follow: u8, key: f32) -> f32 {
     const DEPTH: [u32; 10] = [0x00, 0x1f, 0x2c, 0x39, 0x46, 0x53, 0x60, 0x6e, 0x92, 0xff];
-    (8 * (key_curve(key) * DEPTH[follow.min(9) as usize] >> 8)) as f32
+    (8 * ((key_curve(key) * DEPTH[follow.min(9) as usize]) >> 8)) as f32
 }
 
 // ----- the vibrato --------------------------------------------------------------------------
@@ -395,7 +395,7 @@ mod tests {
     fn the_key_follow_bends_as_measured() {
         // The curve at its ends and in the middle of the keyboard.
         assert_eq!([29.0, 41.0, 53.0, 89.0].map(key_curve), [0, 4, 12, 127]);
-        assert_eq!(faster(9, 89.0), (127 * 0x5f >> 8) as u8);
+        assert_eq!(faster(9, 89.0), ((127 * 0x5f) >> 8) as u8);
         assert_eq!(less(9, 200.0), 8.0 * 126.0);
     }
 }
