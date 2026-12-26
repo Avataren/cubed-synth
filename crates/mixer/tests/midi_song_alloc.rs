@@ -331,6 +331,83 @@ fn an_acid_line_allocates_nothing() {
     }
 }
 
+/// Every sound and kit of every classic synth, with bends, controllers, notes that overlap and
+/// more of them than there are voices.
+#[test]
+fn the_classic_synths_allocate_nothing() {
+    for name in ["juno106", "tr808", "tb303", "cz101", "prophet5", "tx81z"] {
+        let bank = cubed_mixer::midi::classic_bank(name).unwrap().unwrap();
+        let programs = bank.programs().len() as u8;
+        // Eight sounds at a time, and a kit whole beside them if there is one left.
+        for first in (0..programs).step_by(8) {
+            let count = 8.min(programs - first);
+            let mut sounds = (0..count).fold(LiveSounds::new(), |sounds, i| {
+                sounds.program(i, (0, 0), first + i)
+            });
+            let kit = bank.kits().get(first as usize / 8);
+            if let Some(kit) = kit {
+                sounds = sounds.kit(9, kit.program, kit.keys().fold(0, |keys, k| keys | 1 << k));
+            }
+            let options = SynthOptions::default();
+            let mut synth = MidiSynth::new(&bank, sounds.uses(), RATE, &options).unwrap();
+            let (loudest, calls) = calls_in(|| {
+                let mut loudest = 0.0f32;
+                for block in 0..1_200u32 {
+                    let channel = (block % count as u32) as u8;
+                    let (key, velocity) = (30 + (block * 11 % 60) as u8, 30 + (block % 97) as u8);
+                    let controller = [1, 71, 74, 2, 5, 65][block as usize % 6];
+                    let value = (block * 5 % 128) as u8;
+                    let note = if block % 32 < 16 {
+                        Message::NoteOn {
+                            channel,
+                            key,
+                            velocity,
+                        }
+                    } else {
+                        Message::NoteOff {
+                            channel,
+                            key,
+                            velocity,
+                        }
+                    };
+                    let bend = Message::PitchBend {
+                        channel,
+                        value: (block * 97 % 16_384) as i16 - 8_192,
+                    };
+                    synth.message(0, note);
+                    synth.message(
+                        5,
+                        Message::ControlChange {
+                            channel,
+                            controller,
+                            value,
+                        },
+                    );
+                    synth.message(9, bend);
+                    if kit.is_some() && block % 3 == 0 {
+                        let key = 27 + (block / 3 % 61) as u8;
+                        synth.message(
+                            70,
+                            Message::NoteOn {
+                                channel: 9,
+                                key,
+                                velocity,
+                            },
+                        );
+                    }
+                    let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+                    synth.render(&mut left, &mut right);
+                    assert!(left.iter().all(|x| x.is_finite()), "{name} {first}");
+                    loudest = left.iter().fold(loudest, |most, x| most.max(x.abs()));
+                }
+                loudest
+            });
+            assert_eq!(calls, 0, "{name} {first}");
+            assert!(loudest > 0.01, "{name} {first}: {loudest}");
+        }
+    }
+}
+
 /// Real files, where `CUBED_MIDI_FILES` names a folder of them.
 #[test]
 fn real_files_allocate_nothing() {
