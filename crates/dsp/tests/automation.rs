@@ -422,6 +422,8 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 &[("buzz", 0.6), ("gap", -0.02), ("exciter", 1.0)],
             ),
             set("wind", &[("exciter", 2.0), ("strings", 3.0)]),
+            // (What is wound around a string is heard in the low ones.)
+            set("low", &[("detune_oct", -1.0)]),
         ],
         "sympathetic" => vec![set("buzzing", &[("buzz", 0.8), ("coupling", 0.8)])],
         "rotor" => vec![set(

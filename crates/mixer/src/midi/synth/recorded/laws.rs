@@ -285,8 +285,15 @@ fn the_laws_are_those_of_the_bank() {
             Some(20.0 / LN_10 * (rise(0) + rise(2) + rise(4)) / 3.0)
         };
         let (a, b) = (off(1)?, off(2)?);
-        // (What is another noise each time is as far off as it is from itself.)
-        Some((((a + b) * 0.5).abs() - (a - b).abs(), asked.name.clone()))
+        // What is another noise each time is as far off as it is from itself, and what seems to
+        // be off by more is heard ten times again: the start of a slow bow is 1.5 dB louder or
+        // softer from note to note.
+        let mut apart = ((a + b) * 0.5).abs() - (a - b).abs();
+        if apart >= 1.0 {
+            let again: Vec<f64> = (3..13).filter_map(off).collect();
+            apart = (again.iter().sum::<f64>() / again.len() as f64).abs();
+        }
+        Some((apart, asked.name.clone()))
     });
     let apart: Vec<_> = apart.into_iter().flatten().collect();
     assert!(apart.len() > 300);

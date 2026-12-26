@@ -15,15 +15,19 @@ use cubed_dsp::PortId::*;
 use serde_json::{json, Value};
 
 pub fn add(bank: &mut Bank) {
-    let flute = bank.patch(blown());
+    let flute = bank.patch(blown("flute"));
+    let bottle = bank.patch(blown("flute_bottle"));
     let mut program = |number: u8, (gain, dynamics): (f64, f64), settings: Value| {
         let settings = settings.as_object().expect("settings of the flute");
         let set: Vec<Value> = settings
             .iter()
             .map(|(key, v)| json!(["Flute", key, v]))
             .collect();
+        // (A bottle has a name of its own, as no two of its puffs are alike: what plays notes from
+        // memory keeps more of them.)
+        let patch = if number == 76 { &bottle } else { &flute };
         bank.program(
-            json!({"program": number, "patch": flute, "gain": gain, "dynamics": dynamics,
+            json!({"program": number, "patch": patch, "gain": gain, "dynamics": dynamics,
             "polyphony": 8, "reverb": 1.2, "vibrato": {"wheel": 0}, "set": set}),
         );
     };
@@ -105,8 +109,8 @@ pub fn add(bank: &mut Bank) {
 /// Somebody who blows a flute. The breath follows the velocity by itself, and with it the tone
 /// and a part of the level: `dynamics` of a program is what is left of it. The wheel is the
 /// player's own vibrato, which comes from the belly.
-fn blown() -> Patch {
-    let mut p = Patch::new("flute");
+fn blown(name: &str) -> Patch {
+    let mut p = Patch::new(name);
     let flute = p.add("flute", "Flute", json!({}));
     let velocity = p.velocity();
     // Nobody blows two notes with quite the same force.

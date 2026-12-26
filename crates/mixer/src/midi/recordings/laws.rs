@@ -20,7 +20,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x08fcbc06, 0.02, 0.00, After::Rings), // Analog, 40 Electric Snare
     (0x091d44cb, -0.06, -0.02, After::Rings), // 112 Tinkle Bell
     (0x0c0cace9, 0.21, -0.15, After::Falls), // 15 Dulcimer
-    (0x0c476f41, 1.01, 0.18, After::Falls), // 76 Blown Bottle
     (0x0c71105c, 0.11, 0.03, After::Rings), // Jazz, 38 Acoustic Snare
     (0x0c7854e5, 0.14, 0.03, After::Rings), // Standard, 66 Low Timbale
     (0x0cd1b5b4, 1.42, 0.07, After::Falls), // 122 Stream
@@ -246,6 +245,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xa889daf8, 0.19, 0.06, After::Rings), // Orchestra, 36 Concert Bass Drum 1
     (0xa90ed738, 1.96, -0.13, After::Falls), // 26 Pedal Steel
     (0xaaa291db, 0.67, 0.13, After::Falls), // 61 Braam
+    (0xad315cc7, 1.01, 0.18, After::Falls), // 76 Blown Bottle
     (0xada087c0, -0.02, -0.03, After::Falls), // 55 Orchestra Hit
     (0xada78b51, -0.04, -0.01, After::Rings), // 125 Car Pass
     (0xae28e257, 0.35, 0.09, After::Falls), // 70 Foghorn

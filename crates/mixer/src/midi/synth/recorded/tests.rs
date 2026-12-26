@@ -109,7 +109,8 @@ fn a_recorded_note_goes_over_to_its_patch_when_a_controller_is_moved() {
     round.render(8);
     let after = peak(&round.render(12));
     assert!(after > before * 0.5, "{before} {after}");
-    round.render(750);
+    // (Not over the end of the bar, where the song puts its controllers back.)
+    round.render(600);
     assert_eq!(round.played(), played, "live while it is moved");
     round.synth.message(0, bright(64));
     round.render(750);
