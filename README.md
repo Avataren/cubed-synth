@@ -1432,7 +1432,7 @@ not one more. Next to those recordings the partials up to 13 kHz are 0.1 to 0.3 
 chip that counts as it does, 260 tones of the factory are 0.05 to 0.09 dB apart at the median over 24 bands and all of a note's time, on three keys. `midi::voice_bank` reads the tones as the instruments send them, with a CZ-1's names (its
 velocity settings are left out).
 
-What differs on purpose: the waves are worked out at twice the chip's 40 kHz and without its 2048 steps a cycle, which leaves the partials and takes 25 to 40 dB off what lies between them (the switch `grain` has the chip's way); each note has
+What differs on purpose: the waves are worked out at twice the chip's 40 kHz and without its 2048 steps a cycle, which leaves the partials and takes 20 to 50 dB off what lies between them (the switch `grain` has the chip's way); each note has
 its own vibrato; and the velocity, which a CZ-101 does not know, can open the wave (`vel_wave`). Brightness (controller 74) moves the top of any wave's spectrum as a filter's cutoff would, resonance (71) is how
 much one line does to the other where they are modulated, and `width` puts the two lines to the sides. A voice of a sound is a tone in hexadecimal or an object of settings: `classics/cz101/mod.rs`.
 

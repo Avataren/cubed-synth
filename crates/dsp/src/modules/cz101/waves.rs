@@ -9,8 +9,8 @@
 //!
 //! The waves, the windows and their arithmetic are those of the chip, NEC's µPD933, as Devin Acker
 //! found them out for MAME, checked against recordings of a CZ-1 (Michael Rickard's, on
-//! kasploosh.com): the partials up to 13 kHz are within 0.1 dB in the mean for every wave with
-//! every window but two (the lone pulse 0.25, the double pulse 0.1 where it could be told).
+//! kasploosh.com): the partials up to 13 kHz are 0.06 to 0.18 dB apart in the mean, those of the
+//! pulse up to 0.29 (three of its windows could not be told from the recording).
 //! One thing differs from MAME: the resonance goes through the cosine `depth / 64` times and not
 //! once more, 15.3 times on the A at 221 Hz.
 
