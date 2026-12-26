@@ -37,7 +37,7 @@ pub fn read(file: &[u8]) -> Result<Vec<Voice>, String> {
                 voice: original(bytes)?.json(),
             })
         };
-        return file.chunks_exact(FIRST).enumerate().map(program).collect();
+        return file.chunks(FIRST).enumerate().map(program).collect();
     }
     let mut voices = Vec::new();
     for message in super::super::messages(file) {
@@ -63,9 +63,7 @@ pub fn read(file: &[u8]) -> Result<Vec<Voice>, String> {
 /// there are not all off.
 fn is_memory(file: &[u8]) -> bool {
     BANKS.iter().any(|n| file.len() == n * FIRST)
-        && file
-            .chunks_exact(FIRST)
-            .all(|p| p[22] < 0x80 && p[23] < 0x80)
+        && file.chunks(FIRST).all(|p| p[22] < 0x80 && p[23] < 0x80)
 }
 
 /// Seven bytes of eight.
