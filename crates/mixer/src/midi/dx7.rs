@@ -16,6 +16,10 @@ use serde_json::{json, Value};
 
 use super::MidiBank;
 
+/// How much louder the patch is than its program: a voice ends where it falls below a fixed
+/// level, and a DX7's releases are heard for longer than that.
+const INSIDE: f32 = 8.0;
+
 /// The patch all voices are played by: an `fm6` node called "DX7". Written by the `gm_bank`
 /// example.
 const PATCH: &str = include_str!("dx7/patch.json");
@@ -307,7 +311,7 @@ pub fn dx7_bank(name: &str, voices: &[Dx7Voice], gains: &[f32]) -> Result<MidiBa
             "program": i,
             "name": voice.name,
             "patch": "dx7",
-            "gain": gains.get(i).copied().unwrap_or(1.0),
+            "gain": gains.get(i).copied().unwrap_or(1.0) / INSIDE,
             "polyphony": 16,
             "dynamics": 0,
             "set": set,
@@ -419,6 +423,9 @@ pub(super) fn factory_patch(cartridge: &str, number: u8) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use cubed_midi::Message;
+
+    use super::super::{LiveSounds, MidiSynth, SynthOptions, BLOCK};
     use super::*;
 
     fn value(voice: &Dx7Voice, key: &str) -> Value {
@@ -462,6 +469,59 @@ mod tests {
             let bank = dx7_bank("DX7", &voices, &[]).unwrap();
             assert_eq!(bank.programs().len(), 32);
         }
+    }
+
+    /// The bells' release is as long as the DX7's: it is not cut off when it is soft.
+    #[test]
+    fn a_long_release_is_heard_to_its_end() {
+        let bells = &factory()[25].voice;
+        assert_eq!(bells.name(), "TUB BELLS");
+        let bank = dx7_bank("DX7", std::slice::from_ref(bells), &[]).unwrap();
+        let sounds = LiveSounds::new().program(0, (0, 0), 0);
+        let options = SynthOptions::default();
+        let mut synth = MidiSynth::new(&bank, sounds.uses(), 48_000.0, &options).unwrap();
+        fn level(synth: &mut MidiSynth, seconds: f32) -> f32 {
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            let blocks = (seconds * 48_000.0) as usize / BLOCK;
+            let mut sum = 0.0;
+            for _ in 0..blocks {
+                synth.render(&mut left, &mut right);
+                sum += left.iter().map(|x| x * x).sum::<f32>();
+            }
+            10.0 * (sum / (blocks * BLOCK) as f32 + 1e-20).log10()
+        }
+        let (channel, key, velocity) = (0, 60, 95);
+        for controller in [91, 93] {
+            let value = 0;
+            synth.message(
+                0,
+                Message::ControlChange {
+                    channel,
+                    controller,
+                    value,
+                },
+            );
+        }
+        synth.message(
+            0,
+            Message::NoteOn {
+                channel,
+                key,
+                velocity,
+            },
+        );
+        let struck = level(&mut synth, 1.0);
+        synth.message(
+            0,
+            Message::NoteOff {
+                channel,
+                key,
+                velocity,
+            },
+        );
+        level(&mut synth, 4.0);
+        let late = level(&mut synth, 1.0) - struck;
+        assert!((-60.0..-40.0).contains(&late), "{late}");
     }
 
     /// A voice alone as an instrument sends it, on channel 3, with what else was sent around.
