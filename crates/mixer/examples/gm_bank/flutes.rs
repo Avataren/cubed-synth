@@ -41,11 +41,11 @@ pub fn add(bank: &mut Bank) {
     // the high ones nearly pure.
     program(
         73,
-        (0.975, 0.67),
+        (1.010, 0.67),
         json!({"lowest": 60, "breath": 0.7, "velocity": 0.69, "gap": 0.47, "focus": 0.31,
             "aim": 0.58, "purer": 0.39, "holes": 3010, "ring": 0.61, "lows": 0.065,
             "brightness": 0.05, "air": 0.35, "hiss": 9000, "beside": 0.2, "chiff": 0.37,
-            "chiff_time": 0.011, "attack": 0.029, "tongue": 0.41, "accent": 0.16,
+            "chiff_time": 0.011, "attack": 0.025, "tongue": 0.25, "accent": 0.16,
             "settle": 0.04, "scoop": -5, "waver": 0.25, "vibrato": 0.3, "vibrato_delay": 0.35,
             "release": 0.25}),
     );
@@ -85,12 +85,13 @@ pub fn add(bank: &mut Bank) {
     // A vessel with holes: nearly a sine, and there at once.
     program(
         79,
-        (1.250, 0.75),
+        (1.280, 0.75),
         json!({"pipe": "Stopped", "lowest": 69, "breath": 0.7, "velocity": 0.55, "gap": 0.52,
             "focus": 0.041, "aim": 0.056, "purer": 0.74, "holes": 270, "ring": 0.95,
             "lows": 0.42, "brightness": 0.05, "air": 0.12, "hiss": 3080, "chiff": 0.13,
-            "chiff_time": 0.024, "attack": 0.01, "tongue": 0.5, "accent": 0.31, "settle": 0.041,
-            "scoop": 14, "waver": 0.25, "vibrato": 0.12, "vibrato_delay": 0.35, "release": 0.04}),
+            "chiff_time": 0.024, "attack": 0.009, "tongue": 0.35, "accent": 0.31,
+            "settle": 0.041, "scoop": 14, "waver": 0.25, "vibrato": 0.12, "vibrato_delay": 0.35,
+            "release": 0.04}),
     );
     recorder(bank);
     let whistle = bank.patch(whistle());

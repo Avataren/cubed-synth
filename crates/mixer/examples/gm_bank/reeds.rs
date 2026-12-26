@@ -87,10 +87,10 @@ fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
     );
     program(
         bank,
-        sings(entry_of(70, double, (1.540, 0.58)), 6.0),
+        sings(entry_of(70, double, (1.580, 0.58)), 6.0),
         json!({"throat": 0.03, "holes": 660, "bell": 0.51, "facing": 1.0, "strength": 0.67,
             "lip": 0.0, "breath": 0.43, "velocity": 0.84, "lowest": 34, "register": 53,
-            "attack": 0.008, "tongue": 0.03, "release": 0.038, "air": 0.002, "chamber": 0.57}),
+            "attack": 0.02, "tongue": 0.03, "release": 0.038, "air": 0.002, "chamber": 0.57}),
     );
     let clarinet = json!({"bore": 0.0, "throat": 0.14, "holes": 2270, "bell": 0.56,
         "facing": 0.08, "strength": 0.43, "lip": 1.0, "breath": 0.88, "velocity": 0.3,
