@@ -1232,7 +1232,7 @@ one MIDI port has sixteen channels here: what plays on a second port moves to ch
 
 ### The bank of the crate
 
-`MidiBank::general_midi()` has all 128 programs, 88 variations (those of GS and GM2, and lutes, harps and zithers that these do not know) and 166 drums in nine kits (Standard, Room, Power, Electronic,
+`MidiBank::general_midi()` has all 128 programs, 102 variations (those of GS and GM2, and electric guitars, basses, lutes, harps and zithers that these do not know) and 166 drums in nine kits (Standard, Room, Power, Electronic,
 Analog, Dance, Jazz, Brush, Orchestra), all synthesised: there is not a sample in it.
 It is written by a program, one module for each group of instruments (`crates/mixer/examples/gm_bank/`), and a test holds the file to it: change
 the source and run
@@ -1243,8 +1243,8 @@ cargo run --release -p cubed-mixer --features songs --example gm_bank -- out.jso
 ```
 
 The sounds were fitted by measurement, note by note, to a free sampled set (FluidR3, used for comparison only), and every program's level to its part in a
-mix (`BALANCE` in `main.rs`). Nobody's ears have been over them all. The furthest from the reference are the guitar harmonics (on purpose:
-these sound as written), the telephone, bird, helicopter and gunshot (124, 123, 125, 127), the glockenspiel, music box, clarinet and tubular bells.
+mix (`BALANCE` in `main.rs`). Nobody's ears have been over them all. The furthest from the reference are the telephone, bird, helicopter and gunshot (124, 123, 125, 127), the glockenspiel, music box, clarinet and tubular bells.
+The guitar harmonics (31) sound two octaves above what is written, as those of the old modules do.
 The wheel of the organs (16 to 18) is the lever of their rotary speaker. An organ's percussion sounds on every note, not only on the first of a phrase.
 
 `cargo run --release -p cubed-mixer --features songs --example midi_render -- song.mid out.wav [--bank bank.json]` renders a file and

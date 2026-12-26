@@ -262,13 +262,21 @@ impl Core {
         let hardness = controls.hardness[at] + 0.1 * harder + 0.08 * vary * self.rng.bipolar();
         // The hand goes back lighter and with the edge of the plectrum.
         let hardness = hardness + if self.up { 0.05 } else { 0.0 };
+        let hammer = set.exciter == HAMMER;
         let stroke = Stroke {
-            hammer: set.exciter == HAMMER,
+            hammer,
             position: (controls.position[at] * (1.0 + 0.1 * vary * self.rng.bipolar())).min(0.5),
             hardness: hardness.max(0.0).min(1.0),
             angle: (set.angle + 0.1 * vary * self.rng.bipolar())
                 .max(0.0)
                 .min(1.0),
+            // A plectrum is through a course in less than half a millisecond. (With more, the
+            // two strings are heard to cancel the lowest partials of some keys.)
+            apart: if hammer {
+                0.0
+            } else {
+                0.000_35 * exp2(-0.3 * harder) * (1.0 + 0.4 * self.rng.bipolar())
+            },
         };
         let hz = self.made_hz;
         self.release = Release::of(hz, stroke.hardness, harder, self.rate);
@@ -290,11 +298,8 @@ impl Core {
         } else {
             // A thick wound string under the skin of a finger goes by fits and starts.
             let wound = (180.0 / hz).min(1.0) * (1.0 - 0.5 * stroke.hardness);
-            // A plectrum is through a course in less than half a millisecond. (With more, the two
-            // strings are heard to cancel the lowest partials of some keys.)
-            let apart = 0.00035 * exp2(-0.3 * harder) * (1.0 + 0.4 * self.rng.bipolar());
             self.release
-                .start(self.loud, set.noise * wound, apart, self.up);
+                .start(self.loud, set.noise * wound, stroke.apart, self.up);
         }
         let click = 0.35 * set.noise * self.loud * self.strings.level;
         let seconds = 0.007 - 0.004 * stroke.hardness;

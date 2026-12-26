@@ -74,6 +74,8 @@ pub struct Stroke {
     pub hardness: f32,
     /// Into the top (1) or along it (0).
     pub angle: f32,
+    /// Seconds from the first string of a course to the second.
+    pub apart: f32,
 }
 
 /// What of the partials one hears and what they lose, before anybody has struck them.
@@ -392,7 +394,7 @@ impl Strings {
             let swing = (a[n] + b[n]) * push * self.heard(n);
             let octaves = make.hz < make.octave_below;
             let lasts = if self.pair && n < BESIDE && !octaves {
-                self.together(chunks, make, n, damping_now)
+                self.together(chunks, make, n, stroke.apart, damping_now)
             } else {
                 let fades = 0.2 * (chunk.loss[i] + damping_now * chunk.high[i]);
                 (1.0 - (-fades).exp()) / fades
@@ -475,18 +477,33 @@ impl Strings {
     /// The power of a partial of a course over the first tenth of a second and the beats that
     /// follow, where 1 is that of one string which does not die: the sum over its modes, each
     /// with each, of what they are together.
-    fn together(&self, chunks: &[Chunk; CHUNKS], make: &Make, n: usize, damping: f32) -> f32 {
+    fn together(
+        &self,
+        chunks: &[Chunk; CHUNKS],
+        make: &Make,
+        n: usize,
+        late: f32,
+        damping: f32,
+    ) -> f32 {
         let part = &self.partials;
         let (each, one) = shares(make.strings);
-        let (re, im) = (
-            part.pair[n][0] + part.pair[n][1],
-            part.pair_im[n][0] + part.pair_im[n][1],
+        // The second string is a little behind: that turns what it gives.
+        let (sin, cos) = (part.turn[n] * late).sin_cos();
+        let both = |of: [f32; 2], im: [f32; 2]| {
+            (
+                of[0] + of[1] * cos + im[1] * sin,
+                im[0] + im[1] * cos - of[1] * sin,
+            )
+        };
+        let (slow, fast) = (
+            both(part.pair[n].map(|c| 0.5 + c), part.pair_im[n]),
+            both(part.pair[n].map(|c| 0.5 - c), part.pair_im[n].map(|c| -c)),
         );
         let third = make.strings > 2 && n < OTHERS * WIDE;
         let modes = [
-            (n, each * (1.0 + re), each * im),
-            (FIRST * WIDE + n, each * (1.0 - re), -each * im),
-            ((FIRST + SECOND) * WIDE + n, one, 0.0),
+            (n, each * slow.0, each * slow.1),
+            (FIRST * WIDE + n, each * fast.0, each * fast.1),
+            ((FIRST + SECOND) * WIDE + n, one * cos, -one * sin),
         ];
         let modes = &modes[..if third { 3 } else { 2 }];
         let mut power = 0.0;
@@ -509,8 +526,8 @@ impl Strings {
                 power += ar * kr - ai * ki;
             }
         }
-        // (Two that beat are heard as less than they are.)
-        0.7 * power.max(0.0)
+        // (A course is heard as a little more than one string of its power.)
+        1.2 * power.max(0.0)
     }
 
     /// What of the stroke rings in the body itself, at its own pitches: the knock at the start

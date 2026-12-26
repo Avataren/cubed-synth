@@ -116,7 +116,7 @@ fn guitars(bank: &mut Bank) {
     ));
     // The lower courses have a string an octave up beside them, the upper ones a second one.
     bank.program(other(
-        with(guitar(25, &steel, 1.5), json!({"dynamics": 0.88})),
+        with(guitar(25, &steel, 1.47), json!({"dynamics": 0.88})),
         8,
         1,
         "12-string Guitar",
@@ -128,7 +128,7 @@ fn guitars(bank: &mut Bank) {
         ]),
     ));
     bank.program(other(
-        guitar(25, &steel, 1.56),
+        guitar(25, &steel, 1.7),
         16,
         2,
         "Mandolin",
@@ -156,7 +156,7 @@ fn dulcimer(bank: &mut Bank) {
     let (p, _) = strung("plucked_dulcimer", settings);
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 15, "patch": patch, "polyphony": 12, "gain": 1.37,
+        json!({"program": 15, "patch": patch, "polyphony": 12, "gain": 1.65,
         "dynamics": 0.9}),
     );
 }
@@ -173,7 +173,7 @@ fn world(bank: &mut Bank) {
     let settings = json!({"body_type": "Gourd", "vel_level": 0.9, "hardness": 0.95,
         "position": 0.16, "damping": 0.05, "decay": 24.0, "decay_key": 0.5, "load": 0.18,
         "buzz": 0.45, "gap": -0.02, "buzz_at": 0.014, "knock": 0.2, "body": 0.6, "noise": 0.16,
-        "angle": 0.2, "stiffness": 0.4, "release": 2.5, "release_noise": 0.0,
+        "angle": 0.2, "stiffness": 0.4, "release": 6.0, "release_noise": 0.0,
         "tension": 0.15});
     let (p, _) = strung("plucked_sitar", settings);
     let sitar = bank.patch(p);
@@ -182,7 +182,7 @@ fn world(bank: &mut Bank) {
     // A skin instead of wood: loud, bright and soon over.
     let settings = json!({"body_type": "Banjo", "hardness": 0.6, "position": 0.15,
         "damping": 0.02, "decay": 9.0, "decay_key": 0.7, "load": 0.4, "knock": 0.05,
-        "body": 0.85, "body_size": 0.85, "noise": 0.12, "angle": 0.6, "stiffness": 0.3, "release": 0.25,
+        "body": 0.85, "body_size": 0.85, "noise": 0.12, "angle": 0.6, "stiffness": 0.3, "release": 0.5,
         "tension": 0.1});
     let (p, _) = strung("plucked_banjo", settings);
     let banjo = bank.patch(p);
@@ -198,10 +198,10 @@ fn world(bank: &mut Bank) {
     let shamisen = bank.patch(p);
     bank.program(on(106, &shamisen, json!({"gain": 2.2})));
 
-    // Ivory picks near the bridge, long strings over a hollow plank.
-    let settings = json!({"body_type": "Plank", "hardness": 0.5, "position": 0.08,
-        "damping": 0.28, "decay": 7.0, "decay_key": 0.4, "load": 0.45, "knock": 0.03,
-        "body": 0.55, "body_size": 0.6, "noise": 0.12, "angle": 0.4, "stiffness": 0.28, "release": 1.2,
+    // Ivory picks near the bridge, long strings over a hollow plank that nobody damps.
+    let settings = json!({"body_type": "Plank", "hardness": 0.8, "position": 0.08,
+        "damping": 0.28, "decay": 7.0, "decay_key": 0.4, "load": 0.6, "knock": 0.03,
+        "body": 0.95, "body_size": 0.42, "noise": 0.12, "angle": 0.4, "stiffness": 0.28, "release": 7.0,
         "release_noise": 0.0, "tension": 0.4, "width": 0.4});
     let (p, _) = strung("plucked_koto", settings);
     let koto = bank.patch(p);
@@ -220,7 +220,7 @@ fn more(bank: &mut Bank, program: u8, gs: u8, name: &str, patch: Patch, rest: Va
 fn necks(bank: &mut Bank) {
     // Gut in pairs over a round back, played with the flesh; the low pairs have an octave.
     let settings = json!({"body_type": "Lute", "hardness": 0.38, "position": 0.18, "strings": 2,
-        "spread": 1.6, "octave_below": 135.0, "damping": 0.27, "decay": 5.0, "decay_key": 0.75,
+        "spread": 1.6, "octave_below": 121.0, "damping": 0.27, "decay": 5.0, "decay_key": 0.75,
         "load": 0.28, "knock": 0.5, "body": 0.7, "noise": 0.25, "angle": 0.6, "stiffness": 0.35,
         "release": 0.2, "width": 0.45});
     let (p, _) = strung("plucked_lute", settings);
@@ -340,7 +340,7 @@ fn boards(bank: &mut Bank) {
         json!({"tuning": "All keys", "root": 60, "strings": 12, "coupling": 0.5, "decay": 5.0,
             "damping": 0.15, "level": 0.0, "width": 1.0}),
     );
-    let hand = json!({"gain": 1.5, "polyphony": 16, "vibrato": {"wheel": 0}});
+    let hand = json!({"gain": 1.86, "polyphony": 16, "vibrato": {"wheel": 0}});
     more(bank, 15, 1, "Santoor", p, hand);
 
     // Gut over a hollow box: the fingertip lets go, and the strings beside it answer.
@@ -401,7 +401,7 @@ fn boards(bank: &mut Bank) {
         "release_noise": 0.0, "tension": 0.0, "width": 1.0});
     let (mut p, string) = strung("plucked_glass", settings);
     rolls(&mut p, &string, 12.0);
-    let hand = json!({"polyphony": 14, "vibrato": {"wheel": 0}});
+    let hand = json!({"gain": 1.2, "polyphony": 14, "vibrato": {"wheel": 0}});
     more(bank, 46, 67, "Glass Strings", p, hand);
 
     // Steel wound with nylon on a long arched box, bent far behind the bridges.

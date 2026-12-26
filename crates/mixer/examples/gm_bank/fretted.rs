@@ -152,7 +152,7 @@ fn guitars(bank: &mut Bank) {
     });
     bank.program(json!({
         "program": 28, "bank": 8, "also": [[121, 1]], "name": "Funk Guitar", "patch": direct,
-        "gain": 0.4, "dynamics": 0, "polyphony": 8, "vibrato": {"wheel": 0.6},
+        "gain": 0.43, "dynamics": 0, "polyphony": 8, "vibrato": {"wheel": 0.6},
         "set": set(funk),
     }));
     let feedback = json!({
@@ -187,7 +187,7 @@ fn bass_entry(program: u8, patch: &str, gain: f64, changes: Value) -> Value {
 
 fn basses(bank: &mut Bank) {
     let electric = bank.patch(bass("fretted_bass", None, json!({})).0);
-    bank.program(bass_entry(33, &electric, 0.64, json!({})));
+    bank.program(bass_entry(33, &electric, 0.61, json!({})));
     let pick = json!({
         "position": 0.1, "hardness": 0.75, "vel_hardness": 1.0, "pickup": 0.13, "humbucker": 0.0,
         "tone": 950, "peak": 0.2, "damping": 0.2, "decay": 60.0, "action": 0.6, "clatter": 0.4,
