@@ -14,13 +14,14 @@ use super::TAKES;
 /// Patches of the bank whose notes are the same each time, to the ear: the mean spectrum of the
 /// same note struck five times is within 0.35 dB, third octave by third octave, and its level
 /// within 0.3 dB.
-const ALIKE: [&str; 24] = [
+const ALIKE: [&str; 25] = [
     "bass_synth",
     "brass_stopped",
     "brass_trombone",
     "free_reeds",
     "fretted_bow",
     "fretted_chug",
+    "fretted_distortion",
     "fretted_steel",
     "fx_brightness",
     "fx_crystal",
@@ -42,8 +43,7 @@ const ALIKE: [&str; 24] = [
 ];
 
 /// Those within 1 dB: two takes in turn are enough. Any other patch gets four.
-const CLOSE: [&str; 78] = [
-    "bass_torn",
+const CLOSE: [&str; 73] = [
     "bass_upright",
     "bird_on_the_keys",
     "brass_alphorn",
@@ -65,13 +65,13 @@ const CLOSE: [&str; 78] = [
     "drum_wood",
     "fiddle",
     "fm_piano",
-    "fretted_bass",
     "fretted_cable",
     "fretted_deep",
     "fretted_grit",
     "fretted_growl",
     "fretted_jazz",
     "fretted_lead",
+    "fretted_overdrive",
     "fretted_surf",
     "fretted_torn",
     "fretted_twelve",
@@ -108,10 +108,6 @@ const CLOSE: [&str; 78] = [
     "reed_sax",
     "reed_single",
     "reed_uilleann",
-    "strings_harp",
-    "strings_section",
-    "strings_solo",
-    "strings_tremolo",
     "struck",
     "struck_felt",
     "struck_plucked",
@@ -127,8 +123,9 @@ const CLOSE: [&str; 78] = [
 /// 109 to 127 or 50 to 57. A sound that follows the velocity follows its logarithm.
 const LAYER: f32 = 0.157;
 /// Patches whose sound follows the velocity so closely that their layers are half as wide.
-const FINE: [&str; 18] = [
+const FINE: [&str; 19] = [
     "bass_synth",
+    "bass_thumb",
     "bass_torn",
     "bass_upright",
     "brass_horn",

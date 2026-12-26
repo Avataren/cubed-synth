@@ -118,6 +118,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x55624470, -0.01, -0.01, After::Rings), // Standard, 30 Scratch Pull
     (0x55ca1b32, 0.03, 0.00, After::Rings), // Dance, 39 Hand Clap
     (0x55ea1363, -0.25, -0.05, After::Rings), // 115 Castanets
+    (0x56bd077f, 0.24, 0.06, After::Falls), // 44 Tremolo Strings
     (0x56d4f567, 0.03, 0.00, After::Falls), // 96 FX 1 (rain)
     (0x56dff444, -0.00, -0.00, After::Rings), // Analog, 38 Acoustic Snare
     (0x57308513, 0.05, -0.00, After::Falls), // 25 Acoustic Guitar (steel)
@@ -355,7 +356,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xed1c0a9d, 2.11, 0.02, After::Falls), // 36 Growling Slap Bass
     (0xed84bb60, 2.03, -0.05, After::Falls), // 26 Electric Guitar (jazz)
     (0xeda69664, 0.50, 0.11, After::Falls), // 77 Shakuhachi
-    (0xeef38dae, 0.17, 0.03, After::Falls), // 44 Tremolo Strings
     (0xeeff277b, -0.03, 0.00, After::Rings), // 14 Church Bell
     (0xefe13fa0, -0.01, 0.00, After::Rings), // Standard, 56 Cowbell
     (0xf0519bb1, 0.09, 0.02, After::Falls), // 125 Siren
