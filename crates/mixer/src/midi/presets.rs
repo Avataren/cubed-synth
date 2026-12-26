@@ -1,5 +1,5 @@
 //! The sounds that come with the program, for a browser: the General MIDI programs, the
-//! drum kits and their drums, and the game sounds.
+//! drum kits and their drums, the voices of a DX7, and the game sounds.
 //!
 //! A list is made from a small table (`presets_table.rs`), so opening a browser reads no
 //! patch, and [`preset_json`] reads only what the one sound needs. A test holds the table to
@@ -11,14 +11,15 @@
 //! | `kit/25` | a drum kit whole: one patch with a sound on every key |
 //! | `kit/25/38` | one drum of it |
 //! | `game/rain` | a game sound |
+//! | `dx7/1a/11` | a voice of a DX7: the cartridge, and its place on it |
 
 use cubed_dsp::game_sounds::{self, GameSound, GAME_SOUNDS};
 use cubed_midi::gm;
 use serde_json::{json, Value};
 
 use super::bank::macro_names;
-use super::bank_part;
 use super::presets_table::{KITS, PROGRAMS};
+use super::{bank_part, dx7};
 
 /// Where a sound comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,13 +30,16 @@ pub enum PresetSource {
     Kits,
     /// `"game"`: the game sounds.
     Game,
+    /// `"dx7"`: the voices of the DX7's factory cartridges.
+    Dx7,
 }
 
 impl PresetSource {
-    pub const ALL: [PresetSource; 3] = [
+    pub const ALL: [PresetSource; 4] = [
         PresetSource::GeneralMidi,
         PresetSource::Kits,
         PresetSource::Game,
+        PresetSource::Dx7,
     ];
 
     pub fn name(self) -> &'static str {
@@ -43,6 +47,7 @@ impl PresetSource {
             PresetSource::GeneralMidi => "gm",
             PresetSource::Kits => "kit",
             PresetSource::Game => "game",
+            PresetSource::Dx7 => "dx7",
         }
     }
 
@@ -66,6 +71,8 @@ pub enum PresetKind {
     Drum { kit: u8, key: u8 },
     /// `seconds`: how long it lasts at most, after its note's end if it is held.
     Game { seconds: f32 },
+    /// A DX7's voice: its cartridge, and its place there from 1.
+    Dx7 { cartridge: &'static str, number: u8 },
 }
 
 /// A sound of a list.
@@ -92,7 +99,7 @@ impl Preset {
     /// `{id, source, group, name, note, held, macros, tags}`, and for a program `program`,
     /// `bank`, and `variation` with `of`, the id of the main sound; for a kit `kit = true`,
     /// `program` and `keys` (how many); for a drum `program` (the kit's) and `key`; for a
-    /// game sound `seconds`.
+    /// game sound `seconds`; for a DX7's voice `cartridge` and `number`.
     pub fn to_json(&self) -> Value {
         let mut v = json!({
             "id": self.id,
@@ -127,6 +134,10 @@ impl Preset {
                 v["key"] = json!(key);
             }
             PresetKind::Game { seconds } => v["seconds"] = json!(seconds),
+            PresetKind::Dx7 { cartridge, number } => {
+                v["cartridge"] = json!(cartridge);
+                v["number"] = json!(number);
+            }
         }
         v
     }
@@ -149,6 +160,9 @@ pub fn presets(source: Option<PresetSource>) -> Vec<Preset> {
     }
     if wanted(PresetSource::Game) {
         out.extend(GAME_SOUNDS.iter().map(of_game_sound));
+    }
+    if wanted(PresetSource::Dx7) {
+        out.extend(dx7::factory().iter().map(of_dx7_voice));
     }
     out
 }
@@ -191,6 +205,9 @@ pub fn preset_json(id: &str) -> Result<String, String> {
         (Some("game"), Some(name), None) => {
             game_sounds::find(name).map(game_patch).ok_or_else(unknown)
         }
+        (Some("dx7"), Some(cartridge), Some(place)) => number(place)
+            .and_then(|place| dx7::factory_patch(cartridge, place))
+            .ok_or_else(unknown),
         _ => Err(unknown()),
     }
 }
@@ -314,6 +331,24 @@ fn of_game_sound(sound: &GameSound) -> Preset {
         ],
         kind: PresetKind::Game {
             seconds: sound.seconds,
+        },
+    }
+}
+
+fn of_dx7_voice(v: &dx7::FactoryVoice) -> Preset {
+    Preset {
+        id: format!("dx7/{}/{}", v.cartridge, v.number),
+        source: PresetSource::Dx7,
+        group: v.group.to_owned(),
+        name: v.voice.name().to_owned(),
+        note: 60,
+        held: true,
+        // The wheel and the brightness.
+        macros: macro_names(0b0011),
+        tags: vec!["dx7", "fm", "synth", "held"],
+        kind: PresetKind::Dx7 {
+            cartridge: v.cartridge,
+            number: v.number,
         },
     }
 }
@@ -468,9 +503,10 @@ mod tests {
     fn every_preset_is_a_patch_that_says_the_same_as_the_list() {
         let all = presets(None);
         let of = |s| all.iter().filter(|p| p.source == s).count();
-        assert_eq!(of(PresetSource::GeneralMidi), 230);
+        assert_eq!(of(PresetSource::GeneralMidi), 280);
         assert_eq!(of(PresetSource::Kits), 9 + 166);
-        assert_eq!(of(PresetSource::Game), 90);
+        assert_eq!(of(PresetSource::Game), 110);
+        assert_eq!(of(PresetSource::Dx7), 256);
         let mut ids: Vec<&str> = all.iter().map(|p| p.id.as_str()).collect();
         ids.sort();
         ids.dedup();
@@ -501,7 +537,7 @@ mod tests {
                     assert_eq!((kit.program, kit.keys.len()), (program, keys), "{id}");
                     assert_eq!(kit.name, preset.name);
                 }
-                PresetKind::Drum { .. } | PresetKind::Game { .. } => {
+                PresetKind::Drum { .. } | PresetKind::Game { .. } | PresetKind::Dx7 { .. } => {
                     assert!(info.kit.is_none(), "{id}");
                     assert!(playing.gm.is_none(), "{id}");
                 }
@@ -568,6 +604,9 @@ mod tests {
         assert_eq!(preset_json("gm/121.1/24"), preset_json("gm/8/24"));
         assert_eq!(PresetSource::from_name("kit"), Some(PresetSource::Kits));
         assert_eq!(PresetSource::from_name("mine"), None);
+        for id in ["dx7/1a/0", "dx7/1a/33", "dx7/5a/1", "dx7/1a"] {
+            assert!(preset_json(id).is_err(), "{id}");
+        }
     }
 
     /// Every sound there is, from the table: no patch is read for it.
@@ -577,7 +616,7 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(
                 std::hint::black_box(presets(None)).len(),
-                230 + 9 + 166 + 90
+                280 + 9 + 166 + 110 + 256
             );
         }
         let took = start.elapsed() / 100;

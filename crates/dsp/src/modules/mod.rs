@@ -188,6 +188,14 @@ pub trait VoiceModule: Send + 'static {
     /// alike to the last grain of noise.
     fn reset(&mut self);
 
+    /// As [`AudioNode::runs_on`]: an LFO in it runs on while the voice is silent.
+    fn runs_on(&self) -> bool {
+        false
+    }
+
+    /// Time that passed without a call of `render`.
+    fn rest(&mut self, _samples: usize) {}
+
     /// Builds what the settings need built, off the audio thread, once they are
     /// all in place. `render` may come first (it plays silence or something
     /// simpler). Voices of a synth each prepare the same thing: keep it in a
@@ -404,6 +412,14 @@ impl<T: VoiceModule> AudioNode for VoiceNode<T> {
 
     fn reset(&mut self) {
         self.module.reset();
+    }
+
+    fn runs_on(&self) -> bool {
+        self.module.runs_on()
+    }
+
+    fn rest(&mut self, samples: usize) {
+        self.module.rest(samples);
     }
 
     fn as_any_mut(&mut self) -> &mut dyn Any {

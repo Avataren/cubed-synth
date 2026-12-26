@@ -26,6 +26,9 @@
 //! `op_level` is what a full velocity reaches, where a DX7 has it at about 100 and
 //! goes 0.7 dB per step of sensitivity beyond.
 
+mod wobble;
+
+use self::wobble::{Settings as Wobbles, Wobble};
 use super::kit::{self, DcBlocker, Edge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
@@ -170,9 +173,16 @@ fn envelope_speed(rate: f32, scaling: f32) -> f32 {
     0.042_057 * (1.0 + (rate - whole as f32)) * double
 }
 
+/// What a key adds to the envelopes' rates for each step of an operator's key speed.
+fn up_keys(note: f32) -> f32 {
+    (note * (1.0 / 3.0) - 7.0).max(0.0).min(31.0) * 0.125
+}
+
 /// How long a stage lasts that has nowhere to go because its level is the one
-/// before: the DX7 waits then. (A fit to times measured on the instrument.)
-fn envelope_wait(rate: f32) -> f32 {
+/// before: the DX7 waits then. (A fit to times measured on the instrument.) The key's
+/// `scaling` counts as in [`envelope_speed`].
+fn envelope_wait(rate: f32, scaling: f32) -> f32 {
+    let rate = (rate + scaling * (64.0 / 41.0)).min(99.0);
     40.0 * (kit::exp2(-0.16 * rate) - kit::exp2(-0.16 * 99.0))
 }
 
@@ -203,6 +213,22 @@ const GAIN: usize = 10;
 /// The first operator's first parameter.
 const FIRST_OP: usize = 11;
 const PER_OP: usize = 19;
+/// What came later: the rest of a DX7's voice.
+const REST: usize = FIRST_OP + OPS * PER_OP;
+const TRANSPOSE: usize = REST;
+const STARTS_IN_STEP: usize = REST + 1;
+const FULL_TOUCH: usize = REST + 2;
+const LFO_WAVE: usize = REST + 3;
+const LFO_SPEED: usize = REST + 4;
+const LFO_DELAY: usize = REST + 5;
+const LFO_SYNC: usize = REST + 6;
+const LFO_PITCH: usize = REST + 7;
+const LFO_LEVEL: usize = REST + 8;
+const LFO_SENSE: usize = REST + 9;
+/// Four rates and four levels.
+const PITCH_EG: usize = REST + 10;
+const RINGS_ON: usize = REST + 18;
+const TREMOLO: usize = REST + 19;
 
 const CURVES: &[&str] = &["Linear", "Curved", "Linear, curved", "Curved, linear"];
 
@@ -211,7 +237,7 @@ const CURVES: &[&str] = &["Linear", "Curved", "Linear, curved", "Curved, linear"
 /// a struck thing that rings for some seconds.
 #[rustfmt::skip]
 macro_rules! params {
-    ([$($own:expr,)*] $(($n:literal, $level:literal))*) => {
+    ([$($own:expr,)*] [$($late:expr,)*] $(($n:literal, $level:literal))*) => {
         &[
             $($own,)*
             $(
@@ -273,6 +299,12 @@ macro_rules! params {
                     concat!("op", $n, "_l4"), concat!("Op ", $n, " level 4"), 0.0, 99.0, 0.0,
                 ),
             )*
+            $($late,)*
+            $(
+                ParamSpec::int(
+                    concat!("op", $n, "_tremolo"), concat!("Op ", $n, " tremolo"), 0.0, 3.0, 0.0,
+                ),
+            )*
         ]
     };
 }
@@ -295,6 +327,10 @@ struct Op {
     curved: [bool; 2],
     rates: [f32; 4],
     levels: [f32; 4],
+    /// How much of the tremolo it takes, 0 to 3.
+    tremolo: f32,
+    /// A carrier goes to its last level when the key is up, and fades from there.
+    rings_on: bool,
 }
 
 impl Op {
@@ -384,21 +420,24 @@ impl Envelope {
             0..=2 => op.levels[stage],
             HELD => op.levels[2],
             // The DX7 holds a carrier's last level for ever once the key is up. A
-            // voice has to end, so here it is only where the note begins.
-            _ if carrier => return 0.0,
+            // voice has to end, so here it is only where the note begins, or it
+            // rings on for some seconds.
+            RELEASE if carrier && !op.rings_on => return 0.0,
+            DONE if carrier => return 0.0,
             _ => op.levels[3],
         };
         (at + offset).max(0.0).min(TOP + 2.0)
     }
 
-    fn enter(&mut self, stage: usize, op: &Op, offset: f32, carrier: bool) {
+    fn enter(&mut self, stage: usize, op: &Op, offset: f32, scaling: f32, carrier: bool) {
         self.stage = stage;
         self.wait = 0.0;
         if stage < HELD {
             let target = Self::target(stage, op, offset, carrier);
             let delayed = stage == 0 && op.levels[0] == 0.0;
             if delayed || (target - self.level).abs() < 1e-3 {
-                self.wait = envelope_wait(op.rates[stage]) * if delayed { 0.05 } else { 1.0 };
+                self.wait =
+                    envelope_wait(op.rates[stage], scaling) * if delayed { 0.05 } else { 1.0 };
             }
         }
     }
@@ -411,6 +450,10 @@ impl Envelope {
         // One turn a stage at most; a step is shorter than any stage worth having.
         for _ in 0..4 {
             let target = Self::target(self.stage, op, offset, carrier);
+            if self.stage == DONE && carrier && op.rings_on {
+                self.level = (self.level - TOP / 8.0 * left).max(0.0);
+                return;
+            }
             if self.stage == HELD || self.stage == DONE {
                 // It is there already, unless the level was turned while held.
                 let missing = target - self.level;
@@ -455,7 +498,7 @@ impl Envelope {
                 };
                 self.level = target;
             }
-            self.enter(self.stage + 1, op, offset, carrier);
+            self.enter(self.stage + 1, op, offset, scaling, carrier);
         }
     }
 }
@@ -658,8 +701,15 @@ struct Voice {
     /// The next segment is a note's first: settings jump to where they are.
     fresh: bool,
 
-    /// The velocity's place on its curve, 0 for full, down to -1.
+    /// The velocity's place on its curve, 0 where an operator has its level, down to -1.
     touch: f32,
+    /// The velocity at which it has it.
+    full_touch: f32,
+    /// The operators begin a note in step, and not wherever they are.
+    in_step: bool,
+    wobble: Wobble,
+    /// Frames since the wobble was looked at.
+    unseen: usize,
     envelopes: [Envelope; OPS],
     offsets: [f32; OPS],
     ratios: [f32; OPS],
@@ -724,6 +774,10 @@ impl Voice {
             width: 0.0,
             fresh: true,
             touch: 0.0,
+            full_touch: 1.0,
+            in_step: true,
+            wobble: Wobble::new(),
+            unseen: 0,
             envelopes: [Envelope::IDLE; OPS],
             offsets: [0.0; OPS],
             ratios: [1.0; OPS],
@@ -741,9 +795,14 @@ impl Voice {
 
     fn reset(&mut self) {
         self.envelopes = [Envelope::IDLE; OPS];
+        self.wobble.stop();
         self.amps = Ramps::ZERO;
         self.past = [0.0; PAST_LOOP];
-        self.phases = [0.0; LANES];
+        // Operators that do not begin in step go on from where they are: those at whole ratios
+        // stay in step for ever, the others meet differently in every note.
+        if self.in_step {
+            self.phases = [0.0; LANES];
+        }
         self.at = SEGMENT;
         self.start_over();
     }
@@ -793,17 +852,27 @@ impl Voice {
 
     fn note_on(&mut self, velocity: f32, note: f32) {
         // The DX7's table of velocities is this power within 1 %.
-        self.touch = kit::exp2(0.313 * log2(velocity.max(1e-4))) - 1.0;
+        let place = |velocity: f32| kit::exp2(0.313 * log2(velocity.max(1e-4)));
+        let full = if self.full_touch < 1.0 {
+            place(self.full_touch)
+        } else {
+            1.0
+        };
+        self.touch = place(velocity) - full;
         // Below -60 dB a note begins afresh, all operators in step. One that still
         // sounds goes on from where it is: jumping back would click.
         let carriers = (0..OPS).filter(|k| self.is_carrier(*k));
         let loudest = carriers.fold(0.0f32, |m, k| m.max(self.amps.now[k]));
         let fresh = loudest < 1e-3;
         if fresh {
-            self.phases = [0.0; LANES];
+            if self.in_step {
+                self.phases = [0.0; LANES];
+            }
             self.past = [0.0; PAST_LOOP];
             self.start_over();
         }
+        self.see_wobble(1.0);
+        self.wobble.note_on(fresh);
         for k in 0..OPS {
             let op = self.ops[k];
             let carrier = self.is_carrier(k);
@@ -812,12 +881,19 @@ impl Voice {
             if fresh {
                 self.envelopes[k].level = (op.levels[3] + offset).max(0.0);
             }
-            self.envelopes[k].enter(0, &op, offset, carrier);
+            self.envelopes[k].enter(0, &op, offset, op.key_rate * up_keys(note), carrier);
         }
         self.at = SEGMENT;
     }
 
+    /// Brings what moves the voice up to now.
+    fn see_wobble(&mut self, faster: f32) {
+        let frames = std::mem::take(&mut self.unseen);
+        self.wobble.pass(frames as f32 * self.frame, faster);
+    }
+
     fn note_off(&mut self) {
+        self.wobble.note_off();
         for k in 0..OPS {
             if self.envelopes[k].stage < RELEASE {
                 self.envelopes[k].stage = RELEASE;
@@ -848,7 +924,9 @@ impl Voice {
         // DX7's does, so the beating does not double with every octave.
         let spread = kit::exp2(((c.note - 60.0) * (-0.4 / 12.0)).max(-3.0).min(3.0)) / 1200.0;
         let time = SEGMENT as f32 * self.frame / c.time;
-        let up_keys = (c.note * (1.0 / 3.0) - 7.0).max(0.0).min(31.0) * 0.125;
+        self.see_wobble(1.0 / c.time);
+        let bent = self.wobble.now();
+        let up_keys = up_keys(c.note);
         let mut levels = [0.0; LANES];
         let mut bends = [0.0; LANES];
         let mut steps = [0.0; LANES];
@@ -877,7 +955,7 @@ impl Voice {
             }
             let scaling = op.key_rate * up_keys;
             envelope.advance(time, op, self.offsets[k], scaling, carrier);
-            levels[k] = envelope.level;
+            levels[k] = (envelope.level - wobble::dip(bent.level, op.tremolo)).max(0.0);
 
             let target = if op.fixed { op.hz } else { op.ratio };
             let missing = target - self.ratios[k];
@@ -888,6 +966,9 @@ impl Voice {
             };
             let detune = op.detune * if op.fixed { 1.0 / 1200.0 } else { spread };
             bends[k] = detune + if carrier { 0.0 } else { c.shift * (1.0 / 12.0) };
+            if !op.fixed {
+                bends[k] += bent.pitch;
+            }
             steps[k] = self.ratios[k] * if op.fixed { self.cycle } else { 1.0 };
             pitches[k] = self.ratios[k] * if op.fixed { 1.0 } else { c.hz };
         }
@@ -1149,6 +1230,7 @@ impl Voice {
     fn pass(&mut self, frames: usize, total: f32) {
         let n = (frames * self.inner) as f32;
         self.at += frames;
+        self.unseen += frames;
         let ended = self.at >= SEGMENT;
         for k in 0..OPS {
             let turned = if self.ops[k].fixed { n } else { total };
@@ -1233,6 +1315,8 @@ pub struct Fm6 {
     /// The node's tuning in semitones, and its three settings.
     tuning: f32,
     detune: [f32; 3],
+    /// Semitones by which another key is meant than the one that is played.
+    transpose: f32,
     gate: Gate,
     feedback: Lane,
     depth: Lane,
@@ -1250,6 +1334,48 @@ pub struct Fm6 {
     quiet: usize,
     /// Frames after which the filters have run out.
     settle: usize,
+}
+
+impl Fm6 {
+    fn tune(&mut self) {
+        let [oct, semi, cents] = self.detune;
+        self.tuning = 12.0 * oct + semi + 0.01 * cents;
+        self.pitch.tune(self.tuning + self.transpose);
+    }
+
+    /// The settings of [`REST`].
+    fn set_rest(&mut self, index: usize, value: f32) {
+        let voice = &mut self.voice;
+        let set: &mut Wobbles = &mut voice.wobble.set;
+        match index {
+            STARTS_IN_STEP => voice.in_step = value != 0.0,
+            FULL_TOUCH => voice.full_touch = value,
+            RINGS_ON => voice
+                .ops
+                .iter_mut()
+                .for_each(|op| op.rings_on = value != 0.0),
+            LFO_WAVE => set.wave = value as usize,
+            LFO_SPEED => set.hz = wobble::speed(value),
+            LFO_DELAY => set.delay = value,
+            LFO_SYNC => set.sync = value != 0.0,
+            LFO_PITCH => set.to_pitch = value,
+            LFO_LEVEL => set.to_level = value,
+            LFO_SENSE => set.sense = value,
+            _ if index >= TREMOLO => {
+                if let Some(op) = voice.ops.get_mut(index - TREMOLO) {
+                    op.tremolo = value;
+                }
+            }
+            _ => {
+                let i = index - PITCH_EG;
+                if i < 4 {
+                    set.rates[i] = wobble::pitch_speed(value);
+                } else {
+                    set.levels[i - 4] = wobble::pitch_level(value);
+                }
+            }
+        }
+    }
 }
 
 impl VoiceModule for Fm6 {
@@ -1292,7 +1418,27 @@ impl VoiceModule for Fm6 {
                 .unit("cents")
                 .step(1.0),
             ParamSpec::float("gain", "Gain", 0.0, 1.0, 0.5).modulated_by(PortId::GainMod),
-        ](1, 99.0)(2, 74.0)(3, 0.0)(4, 0.0)(5, 0.0)(6, 0.0)),
+        ] [
+            ParamSpec::int("transpose", "Transpose", -24.0, 24.0, 0.0).unit("st"),
+            ParamSpec::boolean("in_step", "Operators start in step", true),
+            ParamSpec::float("full_touch", "Full level at velocity", 0.3, 1.0, 1.0),
+            ParamSpec::enumeration("lfo_wave", "LFO wave", wobble::WAVES, 0),
+            ParamSpec::int("lfo_speed", "LFO speed", 0.0, 99.0, 35.0),
+            ParamSpec::int("lfo_delay", "LFO delay", 0.0, 99.0, 0.0),
+            ParamSpec::boolean("lfo_sync", "LFO starts with the key", true),
+            ParamSpec::int("lfo_pitch", "LFO to pitch", 0.0, 99.0, 0.0),
+            ParamSpec::int("lfo_level", "LFO to level", 0.0, 99.0, 0.0),
+            ParamSpec::int("lfo_sense", "Pitch sensitivity", 0.0, 7.0, 3.0),
+            ParamSpec::int("pitch_r1", "Pitch rate 1", 0.0, 99.0, 99.0),
+            ParamSpec::int("pitch_r2", "Pitch rate 2", 0.0, 99.0, 99.0),
+            ParamSpec::int("pitch_r3", "Pitch rate 3", 0.0, 99.0, 99.0),
+            ParamSpec::int("pitch_r4", "Pitch rate 4", 0.0, 99.0, 99.0),
+            ParamSpec::int("pitch_l1", "Pitch level 1", 0.0, 99.0, 50.0),
+            ParamSpec::int("pitch_l2", "Pitch level 2", 0.0, 99.0, 50.0),
+            ParamSpec::int("pitch_l3", "Pitch level 3", 0.0, 99.0, 50.0),
+            ParamSpec::int("pitch_l4", "Pitch level 4", 0.0, 99.0, 50.0),
+            ParamSpec::boolean("rings_on", "Last level rings on", false),
+        ] (1, 99.0)(2, 74.0)(3, 0.0)(4, 0.0)(5, 0.0)(6, 0.0)),
     );
 
     fn new(ctx: &Context) -> Self {
@@ -1302,6 +1448,7 @@ impl VoiceModule for Fm6 {
             pitch: Pitch::new(ctx),
             tuning: 0.0,
             detune: [0.0; 3],
+            transpose: 0.0,
             gate: Gate::default(),
             feedback: lane(FEEDBACK),
             depth: lane(MOD_DEPTH),
@@ -1328,10 +1475,13 @@ impl VoiceModule for Fm6 {
             WIDTH => self.width.set(value),
             OCT | SEMI | CENTS => {
                 self.detune[index - OCT] = value;
-                let [oct, semi, cents] = self.detune;
-                self.tuning = 12.0 * oct + semi + 0.01 * cents;
-                self.pitch.tune(self.tuning);
+                self.tune();
             }
+            TRANSPOSE => {
+                self.transpose = value;
+                self.tune();
+            }
+            _ if index > TRANSPOSE => self.set_rest(index, value),
             GAIN => self.gain.set(value),
             _ if index >= FIRST_OP => {
                 let (op, field) = ((index - FIRST_OP) / PER_OP, (index - FIRST_OP) % PER_OP);
@@ -1339,6 +1489,14 @@ impl VoiceModule for Fm6 {
             }
             _ => {}
         }
+    }
+
+    fn runs_on(&self) -> bool {
+        true
+    }
+
+    fn rest(&mut self, samples: usize) {
+        self.voice.unseen += samples;
     }
 
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
@@ -1653,6 +1811,171 @@ mod tests {
             -sum
         } else {
             sum
+        }
+    }
+
+    /// The pitch in Hz over time, from one rising zero to the next, of a lone sine.
+    fn pitches(x: &[f32], rate: f32) -> Vec<(f64, f64)> {
+        let mut crossed = Vec::new();
+        for i in 1..x.len() {
+            if x[i - 1] < 0.0 && x[i] >= 0.0 {
+                crossed.push(i as f64 - x[i] as f64 / (x[i] - x[i - 1]) as f64);
+            }
+        }
+        let pair = |w: &[f64]| (w[0] / rate as f64, rate as f64 / (w[1] - w[0]));
+        crossed.windows(2).map(pair).collect()
+    }
+
+    /// One carrier alone.
+    fn sine(rate: f32) -> Player {
+        let mut p = Player::plain(rate, 32);
+        p.op(1, "level", 99.0);
+        p
+    }
+
+    #[test]
+    fn the_lfo_has_the_dx7s_speed_depth_and_delay() {
+        for (value, hz) in [(0.0, 0.0625), (1.0, 0.125), (35.0, 5.63), (99.0, 49.26)] {
+            assert!(
+                (wobble::speed(value) / hz - 1.0).abs() < 0.01,
+                "speed {value}"
+            );
+        }
+        let vibrato = |delay: f32| {
+            let mut p = sine(48_000.0);
+            for (key, value) in [("lfo_pitch", 99.0), ("lfo_sense", 7.0), ("lfo_speed", 35.0)] {
+                p.set(key, value);
+            }
+            p.set("lfo_delay", delay);
+            let x = p.on(1_000.0, 1.0).play(1.0);
+            pitches(&x, 48_000.0)
+        };
+        // An octave up and down, five and a half times a second, from the first moment.
+        let mut all = vibrato(0.0);
+        all.retain(|(t, _)| *t > 0.005);
+        let (low, high) = all
+            .iter()
+            .fold((f64::MAX, 0.0f64), |(l, h), (_, f)| (l.min(*f), h.max(*f)));
+        assert!(
+            (low - 502.0).abs() < 15.0 && (high - 1_990.0).abs() < 50.0,
+            "{low} {high}"
+        );
+        let up = all
+            .windows(2)
+            .filter(|w| w[0].1 < 1_000.0 && w[1].1 >= 1_000.0);
+        assert!((5..=6).contains(&up.count()));
+        // At 50 it waits a third of a second and opens in another.
+        let bent = |from: f64, to: f64| {
+            let late = vibrato(50.0);
+            let of = late.iter().filter(|(t, _)| (from..to).contains(t));
+            of.fold(0.0f64, |m, (_, f)| m.max((f / 1_000.0).log2().abs()))
+        };
+        assert!(bent(0.02, 0.31) < 0.001, "{}", bent(0.02, 0.31));
+        assert!((0.1..0.9).contains(&bent(0.35, 0.5)), "{}", bent(0.35, 0.5));
+        assert!(bent(0.7, 1.0) > 0.95, "{}", bent(0.7, 1.0));
+    }
+
+    #[test]
+    fn the_pitch_has_an_envelope() {
+        let mut p = sine(48_000.0);
+        // From an octave below up to the note at 64 thirty-seconds of 21.3 seconds an octave.
+        for (key, value) in [("pitch_l4", 18.0), ("pitch_r1", 60.0), ("pitch_r4", 60.0)] {
+            p.set(key, value);
+        }
+        let x = p.on(1_000.0, 1.0).play(0.6);
+        let speed = wobble::pitch_speed(60.0) as f64;
+        for (t, hz) in pitches(&x, 48_000.0).into_iter().filter(|(t, _)| *t > 0.01) {
+            let want = (t * speed - 1.0).min(0.0);
+            let got = (hz / 1_000.0).log2();
+            assert!((got - want).abs() < 0.02, "at {t}: {got}, not {want}");
+        }
+        assert_eq!(wobble::pitch_level(50.0), 0.0);
+        assert_eq!(wobble::pitch_level(0.0), -4.0);
+        assert_eq!(wobble::pitch_level(17.0), -33.0 / 32.0);
+        assert_eq!(wobble::pitch_level(84.0), 34.0 / 32.0);
+        assert_eq!(wobble::pitch_level(99.0), 127.0 / 32.0);
+    }
+
+    #[test]
+    fn a_tremolo_takes_from_the_operators_that_feel_it() {
+        let swing = |sense: f32, depth: f32| {
+            let mut p = sine(48_000.0);
+            p.op(1, "tremolo", sense);
+            p.set("lfo_level", depth);
+            let x = p.on(1_000.0, 1.0).play(0.6);
+            let levels: Vec<f64> = x[4_800..].chunks(480).map(|c| db(rms(c))).collect();
+            let most = levels.iter().fold(f64::MIN, |m, x| m.max(*x));
+            most - levels.iter().fold(f64::MAX, |m, x| m.min(*x))
+        };
+        assert!(swing(0.0, 99.0) < 0.1);
+        assert!(swing(3.0, 0.0) < 0.1);
+        let (some, more) = (swing(1.0, 60.0), swing(3.0, 60.0));
+        assert!(
+            (0.5..4.0).contains(&some) && more > some + 6.0,
+            "{some} {more}"
+        );
+        assert!(swing(3.0, 99.0) > 40.0);
+    }
+
+    /// All voices of a DX7 share an LFO: one that rested is where one is that played.
+    #[test]
+    fn a_free_lfo_runs_on_while_the_voice_rests() {
+        let last = |rested: bool| {
+            let mut p = sine(48_000.0);
+            for (key, value) in [("lfo_pitch", 99.0), ("lfo_sense", 7.0), ("lfo_sync", 0.0)] {
+                p.set(key, value);
+            }
+            if rested {
+                p.node.rest(48_000 + 777);
+            } else {
+                p.on(500.0, 1.0).play(0.3);
+                p.off().play(1.0 - 0.3 + 777.0 / 48_000.0);
+            }
+            let x = p.on(1_000.0, 1.0).play(0.2);
+            pitches(&x, 48_000.0)
+                .into_iter()
+                .filter(|(t, _)| *t > 0.02)
+                .collect::<Vec<_>>()
+        };
+        for ((_, a), (_, b)) in last(true).into_iter().zip(last(false)) {
+            assert!((a / b).log2().abs() < 0.02, "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn a_last_level_rings_on_if_it_may() {
+        let after = |rings_on: f32, from: f32| {
+            let mut p = sine(48_000.0);
+            p.envelope(1, [99, 99, 99, 99], [99, 99, 99, 99]);
+            p.set("rings_on", rings_on);
+            p.on(1_000.0, 1.0).play(0.2);
+            db(rms(&p.off().play(from + 0.1)[(from * 48_000.0) as usize..]))
+        };
+        assert!(after(0.0, 0.3) < -100.0);
+        assert!(
+            (-18.0..-8.0).contains(&after(1.0, 0.3)),
+            "{}",
+            after(1.0, 0.3)
+        );
+        assert!(
+            (-70.0..-40.0).contains(&after(1.0, 4.0)),
+            "{}",
+            after(1.0, 4.0)
+        );
+        assert!(after(1.0, 9.0) < -100.0);
+    }
+
+    #[test]
+    fn transposed_it_is_the_note_of_another_key() {
+        // The key's speed and its level go with it.
+        let play = |transpose: f32, hz: f32| {
+            let mut p = Player::new(48_000.0);
+            p.op(1, "key_above", -40.0);
+            p.set("transpose", transpose);
+            p.on(hz, 0.8).play(0.3)
+        };
+        for (a, b) in play(12.0, 440.0).into_iter().zip(play(0.0, 880.0)) {
+            assert!((a - b).abs() < 1e-3, "{a} {b}");
         }
     }
 

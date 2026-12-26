@@ -38,6 +38,7 @@
 mod bank;
 mod bank_part;
 mod desk;
+mod dx7;
 mod live;
 pub(crate) mod master;
 pub(crate) mod part;
@@ -53,6 +54,7 @@ pub(crate) use bank::{kit_name, MACROS_AT_REST};
 pub use bank::{
     Drum, Kit, Manner, MidiBank, Playing, Program, Settings, Sound, Vibrato, MAX_POLYPHONY,
 };
+pub use dx7::{dx7_bank, Dx7Voice};
 pub use live::{LiveSounds, MidiLivePlayer, MidiSynthSource};
 pub use player::MidiSongPlayer;
 pub use presets::{preset_json, presets, Preset, PresetKind, PresetSource};

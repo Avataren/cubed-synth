@@ -198,14 +198,14 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | voice node | what it is |
 |---|---|
 | `va_oscillator` | an analogue synthesizer's oscillator: saw, pulse, triangle and sub from one phase, hard sync, FM through zero, unison up to 8, drift |
-| `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing |
+| `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing, with its LFO for vibrato and tremolo and its pitch envelope; a DX7's voice is taken over number by number |
 | `tines` | electric pianos: a tine or a reed under a hammer, read by a pickup, so that a hard stroke barks and the bark dies first |
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
 | `plucked` | plucked and hammered strings by their partials: finger, pick, hammer or the wind; one to four strings on a bridge that gives way; guitar, lute, banjo, shamisen, gourd, plank, cone or harp as the body; a curved bridge that the string grazes, as a sitar's and a tanpura's |
 | `modal` | bars, bells, bowls, drums, plates, blocks: 22 bodies in 7 materials, hit by a mallet or by whatever comes in |
-| `coupled` | two bodies that ring together and give each other their energy, both ways: a bar over its tube, a tongue on a box, a bowl, a glass, a steel pan's shell, a gong; struck, plucked, or rubbed by a bow, a wet finger, a stick or a hinge for as long as the key is held |
+| `coupled` | two bodies that ring together and give each other their energy, both ways: a bar over its tube, a tongue on a box, a bowl, a glass, a steel pan's shell, a steel drum that opens after the stroke, a gong; struck, plucked, or rubbed by a bow, a wet finger, a stick or a hinge for as long as the key is held |
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `reed` | a reed on a tube, or free in its frame: oboes, clarinets, saxophones, bagpipes, accordions and mouth organs by what a maker and a player decide; notes in legato pass into one another |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
@@ -1276,8 +1276,15 @@ The wheel of the organs (16 to 18) is the lever of their rotary speaker. An orga
 `cargo run --release -p cubed-mixer --features songs --example midi_render -- song.mid out.wav [--bank bank.json]` renders a file and
 prints its instruments, levels, voices and cost; `--dense` plays a synthetic song on all sixteen channels. The tests play folders of real files if `CUBED_MIDI_FILES` names one.
 
-`midi::presets(source)` lists the sounds for an editor (programs and variations, kits, their single drums, and the game sounds; `None` for all) and `midi::preset_json(id)` gives one
+`midi::presets(source)` lists the sounds for an editor (programs and variations, kits, their single drums, the game sounds, and the voices of the DX7's factory cartridges; `None` for all) and `midi::preset_json(id)` gives one
 as a patch document that stands alone, with its `playing`; a kit is one patch with a `kit` in it.
+
+A DX7's sounds are a bank too: `Dx7Voice::read(&file)` reads what the instrument sends (`.syx`: cartridges of 32 voices, single
+voices, several in one file), and `dx7_bank(name, &voices, &gains)` makes a `MidiBank` of up to 128 of them, whose program 0 is
+the first. Next to msfa, the open engine that was measured on the instrument, the 256 factory voices are 0.6 to 0.7 dB apart
+at the median over 24 bands and all of a note's time, at soft, usual and hard keys, and nine in ten under 2.3 dB. What differs on
+purpose: no sidebands that come back as noise, no constant offset, and a voice whose last level is not silence fades in eight
+seconds and does not sound for ever.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 

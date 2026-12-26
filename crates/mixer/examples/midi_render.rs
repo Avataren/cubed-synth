@@ -12,6 +12,8 @@
 //! sounded, and what it cost: the time to build, the share of real time, the
 //! worst block. `--dense` plays a song written to be heavy instead of a file.
 //!
+//! A bank may be a DX7's voices too (`.syx`): program 0 is the first.
+//!
 //! `--levels` is for whoever makes a bank: one note of every program and drum, with
 //! its peak and loudness before the bank's `level`, what a sounding voice costs and
 //! what its engine takes to build, and then what [`MidiBank::warnings`] says.
@@ -20,7 +22,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cubed_midi::{Message, MidiFile, Sequence};
-use cubed_mixer::midi::{LiveSounds, MidiBank, MidiSongPlayer, MidiSynth, SynthOptions, BLOCK};
+use cubed_mixer::midi::{
+    dx7_bank, Dx7Voice, LiveSounds, MidiBank, MidiSongPlayer, MidiSynth, SynthOptions, BLOCK,
+};
 use cubed_mixer::songs::SongPlayer;
 use cubed_mixer::SongControl;
 
@@ -82,6 +86,11 @@ fn run(options: Options) -> Result<(), String> {
     let own;
     let started = Instant::now();
     let bank = match &options.bank {
+        // The voices of a DX7.
+        Some(path) if path.to_lowercase().ends_with(".syx") => {
+            let file = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+            &dx7_bank(path, &Dx7Voice::read(&file)?, &[])?
+        }
         Some(path) => {
             let json = String::from_utf8(read(path)?).map_err(|e| format!("{path}: {e}"))?;
             own = MidiBank::parse(&json).map_err(|e| format!("{path}: {e}"))?;

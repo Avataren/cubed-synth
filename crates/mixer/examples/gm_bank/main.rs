@@ -216,6 +216,21 @@ pub fn written(only: Option<&str>) -> String {
     text(&bank.json("General MIDI"))
 }
 
+/// What plays the voices of a DX7 (`src/midi/dx7.rs`): the node, whose settings a voice has all
+/// of, and the brightness of a channel on how deep its operators bend each other.
+fn dx7() -> Patch {
+    let mut p = Patch::new("dx7");
+    let fm = p.add("fm6", "DX7", json!({}));
+    let depth = cubed_dsp::PortId::ParamMod1;
+    p.knob(patch::knob::BRIGHTNESS, &fm, depth, patch::By::Times, 2.0);
+    p.out(&fm, 1.0);
+    p
+}
+
+fn text_of(patch: Value) -> String {
+    format!("{patch}\n")
+}
+
 #[allow(dead_code)]
 fn main() {
     let mut out = None;
@@ -236,6 +251,11 @@ fn main() {
         assert!(out.is_some(), "--only needs a file to write to");
     }
     let text = written(only.as_deref());
+    if only.is_none() && out.is_none() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/midi/dx7/patch.json");
+        let patch = text_of(dx7().json());
+        std::fs::write(path, patch).unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
     cubed_mixer::midi::MidiBank::parse(&text).unwrap_or_else(|e| panic!("{e}"));
     let own = concat!(env!("CARGO_MANIFEST_DIR"), "/src/midi/general_midi.json");
     let out = out.unwrap_or_else(|| own.into());
