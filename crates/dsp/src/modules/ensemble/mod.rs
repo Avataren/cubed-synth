@@ -70,10 +70,10 @@ const FRAME: f32 = 256.0 / 48_000.0;
 const LEVEL: f32 = 0.6;
 
 /// How loud the noise of the hair is at the top of its setting, and that of a scrape.
-const HISS: f32 = 0.07;
-const SCRAPING: f32 = 0.36;
+const HISS: f32 = 0.055;
+const SCRAPING: f32 = 0.32;
 /// A scrape is a darker noise than the hiss of a bow that runs, by band.
-const DARK: [f32; BANDS] = [1.5, 1.3, 0.8, 0.35];
+const DARK: [f32; BANDS] = [1.6, 1.3, 0.75, 0.3];
 
 static DESK: Shared<u32, Desk> = Shared::new();
 
@@ -100,6 +100,8 @@ pub struct Ensemble {
     struck: f32,
     /// How loud that makes it.
     level: f32,
+    /// How much longer than an A of 440 Hz it takes to speak: a thick string is slow.
+    heavy: f32,
     /// Samples of a frame, and how many of this one are gone.
     frame: usize,
     done: usize,
@@ -231,6 +233,7 @@ impl VoiceModule for Ensemble {
             sample_rate: ctx.sample_rate,
             struck: 1.0,
             level: LEVEL,
+            heavy: 1.0,
             frame,
             done: 0,
             rests: true,
@@ -305,6 +308,7 @@ impl VoiceModule for Ensemble {
                         self.struck = kit::velocity(inputs, i);
                         let soft = 1.0 - self.velocity * (1.0 - self.struck * self.struck);
                         self.level = LEVEL * soft;
+                        self.heavy = (440.0 / hz[i]).powf(0.25);
                         let fresh = self.rests;
                         if fresh {
                             self.wave
@@ -338,7 +342,7 @@ impl VoiceModule for Ensemble {
                 let now = Moment {
                     hz: hz[at],
                     vibrato: vibrato[at],
-                    attack: attack[at] * quick,
+                    attack: attack[at] * quick * self.heavy,
                     tremolo: tremolo[at],
                     hair: HISS * hair[at],
                     level: self.level,

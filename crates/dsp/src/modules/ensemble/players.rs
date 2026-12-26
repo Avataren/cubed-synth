@@ -152,7 +152,7 @@ impl Players {
 
     /// Nobody's bow is on a string, and none is on its way to one.
     pub fn silent(&self) -> bool {
-        !self.gate && self.arm[1][..self.playing].iter().all(|arm| *arm < 1e-5)
+        !self.gate && self.arm[1][..self.playing].iter().all(|arm| *arm < 1.5e-4)
     }
 
     pub fn stop(&mut self) {
@@ -241,6 +241,10 @@ impl Players {
         };
         let goal = self.gate as u32 as f32;
         let settle = -dt / manner.settle.max(0.004);
+        // A bow thrown at the string scrapes at once; one that is laid on it hisses no more
+        // than it sings.
+        let thrown = (0.07 / now.attack.max(0.001)).min(1.0);
+        let thrown = thrown * thrown.sqrt();
         for k in 0..n {
             let ready = self.since >= self.wait[k];
             let c = if ready {
@@ -303,7 +307,8 @@ impl Players {
             let arm = self.arm[1][k] * (1.0 + 0.13 * self.sway[k]).max(0.3) * stroke;
             self.loud[k] = level * arm;
             hiss += arm;
-            noise += self.catch[k] * self.catch[k];
+            let scrapes = self.catch[k] * (thrown + (1.0 - thrown) * self.arm[1][k]);
+            noise += scrapes * scrapes;
 
             self.hand[k] += manner.vibrato_rate * self.hand_rate[k] * dt;
             self.hand[k] -= (self.hand[k] >= 1.0) as u32 as f32;

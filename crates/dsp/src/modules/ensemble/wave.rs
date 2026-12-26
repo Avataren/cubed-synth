@@ -117,8 +117,8 @@ pub struct Wave {
     /// What it was all worked out for.
     hz: f32,
     colour: Colour,
-    /// What makes every note as loud as the others.
-    even: f32,
+    /// What makes every note as loud as the others, and as loud on the right as on the left.
+    even: [f32; 2],
     /// How loud the noise of a bow is in each band.
     pub hair: [f32; BANDS],
     from: Cycle,
@@ -148,7 +148,7 @@ impl Wave {
                 wood: 0.0,
                 width: 0.0,
             },
-            even: 0.0,
+            even: [0.0; 2],
             hair: [0.0; BANDS],
             from: Cycle::new(),
             to: Cycle::new(),
@@ -164,7 +164,7 @@ impl Wave {
         }
         // The next note is another one, whatever its pitch.
         self.hz = 0.0;
-        self.even = 0.0;
+        self.even = [0.0; 2];
     }
 
     /// Works out what the bodies and the hall make of each partial at `hz`, if that moved by
@@ -214,13 +214,14 @@ impl Wave {
         let shared = v(colour.wood * sin_cycle(0.25 - apart));
         let own = v(colour.wood * sin_cycle(apart));
 
-        let open = colour.open + self.bodies.reach;
-        let [first, now, plain] = [0.0, open, self.bodies.reach].map(|open| {
+        // (A short string high up takes a firm bow: its corner is sharper.)
+        let reach = self.bodies.reach + 0.4 * (base - 440.0f32.log2()).max(0.0);
+        let [first, now, plain] = [0.0, colour.open + reach, reach].map(|open| {
             let corner = 1.0 / (self.bodies.corner * exp2(open));
             corner * corner
         });
         let points = (hz / top, 1.0 / size as f32);
-        let mut loudness = 1e-9;
+        let mut loudness = [v(1e-9); 2];
         for (i, seat) in self.seats[..count].iter_mut().enumerate() {
             let number = (i + 1) as f32;
             let at = hz * number;
@@ -241,12 +242,10 @@ impl Wave {
             let (sre, sim) = (own * c, own * d);
             let left = [near_left * (re + sre), near_left * (im + sim)];
             let right = [near_right * (re - sre), near_right * (im - sim)];
-            let power = (left[0] * left[0] + left[1] * left[1])
-                + (right[0] * right[0] + right[1] * right[1]);
-            let power = (power * taken).to_array();
-            let power = (power[0] + power[1]) + (power[2] + power[3]);
             // As an ear weighs it, which makes more of what is above 1.5 kHz.
-            loudness += power * mild * mild * (1.0 + 1.5 * square / (square + 2.2e6));
+            let weight = v(mild * mild * (1.0 + 1.5 * square / (square + 2.2e6)));
+            loudness[0] += (left[0] * left[0] + left[1] * left[1]) * weight;
+            loudness[1] += (right[0] * right[0] + right[1] * right[1]) * weight;
             *seat = [
                 left[0] * force,
                 left[1] * force,
@@ -256,34 +255,43 @@ impl Wave {
         }
         // The lowest strings are the weakest: 3 dB down an octave under the cellos' lowest.
         let deep = (hz * (1.0 / 70.0)).min(1.0).sqrt();
-        let even = deep / loudness.sqrt();
-        // At once for a new note, and slowly while one glides: a vibrato that climbs over a
-        // resonance is heard as one.
-        self.even = if self.even == 0.0 {
-            even
-        } else {
-            self.even + 0.05 * (even - self.even)
-        };
-        let even = v(self.even);
-        for part in self.seats[..count].iter_mut().flatten() {
-            *part *= even;
+        let all = |x: f32x4| x.to_array().iter().sum::<f32>();
+        for (even, loudness) in self.even.iter_mut().zip(loudness) {
+            let goal = deep / (2.0 * all(loudness * taken)).sqrt();
+            // At once for a new note, and slowly while one glides: a vibrato that climbs over a
+            // resonance is heard as one.
+            *even = if *even == 0.0 {
+                goal
+            } else {
+                *even + 0.05 * (goal - *even)
+            };
+        }
+        let [left, right] = self.even.map(v);
+        for seat in &mut self.seats[..count] {
+            let [a, b, c, d] = *seat;
+            *seat = [a * left, b * left, c * right, d * right];
         }
         for (mean, seat) in self.mean.iter_mut().zip(&self.seats) {
             let power = seat.iter().fold(v(0.0), |sum, x| sum + *x * *x) * taken;
-            *mean = power.to_array().iter().sum::<f32>() + 1e-12;
+            *mean = all(power) + 1e-12;
         }
         // The noise of the hair goes through the same bodies. How loud it is all together is
         // the bow's business, not the note's.
-        let mut all = 1e-9;
+        let mut noise = 1e-9;
         for ((gain, hz), wide) in self.hair.iter_mut().zip(MIDDLE).zip(WIDE) {
             let square = hz * hz;
             let round = (1.0 + square * first) / (1.0 + square * now);
+            // (A bow hisses less where the body is dull than the string sings there: its noise
+            // goes by the skin of the string, not by the bridge alone.)
             let force = self.bodies.at(hz.log2());
-            all += force * force * wide;
+            let force = force * force.powf(0.3);
+            noise += force * force * wide;
             *gain = force * round;
         }
-        let all = deep / all.sqrt();
-        self.hair = self.hair.map(|gain| gain * all);
+        let noise = deep / noise.sqrt();
+        self.hair = self.hair.map(|gain| gain * noise);
+        // The air over a section.
+        self.hair[BANDS - 1] *= 1.5;
         self.size = size;
     }
 
@@ -390,8 +398,10 @@ impl Wave {
             [a + (c - a) * part, b + (d - b) * part]
         };
         for i in 0..n {
-            // SAFETY: a pitch is under half the sample rate, so this is under 2^31.
-            phase = phase.wrapping_add(unsafe { (hz[i] * scale).to_int_unchecked::<i32>() } as u32);
+            // (Half a cycle a sample at most, which `min` makes of anything odd as well.)
+            let step = (hz[i] * scale).min(0.49 * WHOLE).max(0.0);
+            // SAFETY: that is under 2^31.
+            phase = phase.wrapping_add(unsafe { step.to_int_unchecked::<i32>() } as u32);
             scale += slope;
             let a = from.at(phase >> (32 - one));
             let part_a = rest(phase, one);

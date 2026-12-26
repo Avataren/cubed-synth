@@ -196,22 +196,8 @@ fn timpani(bank: &mut Bank) {
 /// beside it. The wheel makes the vibrato wider.
 fn players(name: &str, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
-    let players = p.add("section", "Players", settings);
-    p.set(
-        &players,
-        json!({"velocity": 0.0, "brightness": 0.36, "vel_brightness": 1.0}),
-    );
-    p.knob(knob::WHEEL, &players, PortId::ParamMod2, By::Add, 0.16);
-    p.knob(knob::BRIGHTNESS, &players, PortId::ParamMod1, By::Add, 0.4);
-    p.out(&players, 1.0);
-    (p, players)
-}
-
-/// The same as [`players`], drawn as a crowd.
-fn crowd(name: &str, settings: Value) -> (Patch, Node) {
-    let mut p = Patch::new(name);
     let players = p.add("ensemble", "Players", settings);
-    p.set(&players, json!({"velocity": 0.0, "brightness": 0.36}));
+    p.set(&players, json!({"velocity": 0.0, "brightness": 0.39}));
     p.knob(knob::WHEEL, &players, PortId::ParamMod2, By::Add, 0.16);
     p.knob(knob::BRIGHTNESS, &players, PortId::ParamMod1, By::Add, 0.4);
     p.out(&players, 1.0);
@@ -220,24 +206,25 @@ fn crowd(name: &str, settings: Value) -> (Patch, Node) {
 
 /// The string ensembles: a dozen players on every note, the second time with a slow bow.
 fn section(bank: &mut Bank) {
-    let (p, _) = crowd(
+    let (p, _) = players(
         "strings_section",
-        json!({"players": 12, "attack": 0.055, "release": 0.5, "bite": 0.3}),
+        json!({"players": 12, "attack": 0.065, "release": 0.57, "bite": 0.3, "width": 0.45}),
     );
     let patch = bank.patch(p);
     let program = |number: u8, gain: f32, set: Value| {
         json!({"program": number, "patch": patch, "gain": gain, "polyphony": 12, "reverb": 1.2,
             "chorus": 0.7, "vibrato": {"wheel": 0}, "set": set})
     };
-    bank.program(program(48, 0.54, json!([])));
+    bank.program(program(48, 0.46, json!([])));
     let slow = json!([
         ["Players", "attack", 0.43],
         ["Players", "release", 0.8],
         ["Players", "bite", 0.05],
         ["Players", "brightness", 0.44],
+        ["Players", "settle", 0.3],
         ["Players", "stagger", 0.06]
     ]);
-    bank.program(program(49, 0.68, slow));
+    bank.program(program(49, 0.57, slow));
     // Fewer players near one microphone, on tape.
     let sixties = json!([
         ["Players", "players", 6],
@@ -255,12 +242,12 @@ fn section(bank: &mut Bank) {
 fn tremolo(bank: &mut Bank) {
     let (p, _) = players(
         "strings_tremolo",
-        json!({"players": 12, "attack": 0.03, "release": 0.45, "bite": 0.3, "tremolo": 0.8,
-            "strokes": 11.0, "vibrato": 6.0}),
+        json!({"players": 12, "attack": 0.04, "release": 0.5, "bite": 0.3, "tremolo": 0.8,
+            "strokes": 11.0, "vibrato": 6.0, "width": 0.45}),
     );
     let patch = bank.patch(p);
     bank.program(
-        json!({"program": 44, "patch": patch, "gain": 0.69, "polyphony": 12, "reverb": 1.2,
+        json!({"program": 44, "patch": patch, "gain": 0.58, "polyphony": 12, "reverb": 1.2,
         "chorus": 0.7, "vibrato": {"wheel": 0}}),
     );
 }
