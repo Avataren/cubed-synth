@@ -207,11 +207,22 @@ fn players(name: &str, settings: Value) -> (Patch, Node) {
     (p, players)
 }
 
+/// The same as [`players`], drawn as a crowd.
+fn crowd(name: &str, settings: Value) -> (Patch, Node) {
+    let mut p = Patch::new(name);
+    let players = p.add("ensemble", "Players", settings);
+    p.set(&players, json!({"velocity": 0.0, "brightness": 0.36}));
+    p.knob(knob::WHEEL, &players, PortId::ParamMod2, By::Add, 0.16);
+    p.knob(knob::BRIGHTNESS, &players, PortId::ParamMod1, By::Add, 0.4);
+    p.out(&players, 1.0);
+    (p, players)
+}
+
 /// The string ensembles: a dozen players on every note, the second time with a slow bow.
 fn section(bank: &mut Bank) {
-    let (p, _) = players(
+    let (p, _) = crowd(
         "strings_section",
-        json!({"players": 12, "attack": 0.055, "release": 0.5, "bite": 0.3, "rosin": 0.15}),
+        json!({"players": 12, "attack": 0.055, "release": 0.5, "bite": 0.3}),
     );
     let patch = bank.patch(p);
     let program = |number: u8, gain: f32, set: Value| {
@@ -224,7 +235,6 @@ fn section(bank: &mut Bank) {
         ["Players", "release", 0.8],
         ["Players", "bite", 0.05],
         ["Players", "brightness", 0.44],
-        ["Players", "rosin", 0.1],
         ["Players", "stagger", 0.06]
     ]);
     bank.program(program(49, 0.68, slow));
@@ -236,7 +246,6 @@ fn section(bank: &mut Bank) {
         ["Players", "vibrato_rate", 6.1],
         ["Players", "spread", 9.0],
         ["Players", "size", 0.85],
-        ["Players", "rosin", 0.1],
         ["Players", "brightness", 0.25]
     ]);
     bank.program(variation(program(48, 0.51, sixties), "60s Strings", 8, 2));
