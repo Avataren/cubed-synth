@@ -4,7 +4,7 @@
 //   {type: 'worker', port: MessagePort}
 // the other end of which the page gave to a worker that runs ahead-worker.js (ahead-page.js does both). From
 // then on a 'song' message may say
-//   ahead: seconds   how far ahead of the sound the song is made: LEAST to MOST; 0.171 is advised
+//   ahead: seconds   how far ahead of the sound the song is made: LEAST to MOST. README.md says which suits what
 // and everything else stays as it is for a song: the source slot, PlaySource, the SongControl commands,
 // 'songpos' and 'songscope'. The song's sound comes in chunks and is a source of the mixer here (see
 // src/ahead/queue.rs), so its bus, inserts, ducking, meters and taps are as for any other voice and act at

@@ -4,7 +4,7 @@
 //   cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
 //   node crates/worklet/test/ahead_browser.mjs song.mid [...]
 //
-// RUNS (1) of SECONDS (20) each, turn about, AHEAD the leads to try ("0 0.171"; 0: in the audio thread; none: no song at all). HOLD=<ms> holds the page's
+// RUNS (1) of SECONDS (20) each, turn about, AHEAD the leads to try ("0 0.683"; 0: in the audio thread; none: no song at all). HOLD=<ms> holds the page's
 // own thread up that long once a second. BROWSER (brave), PROFILE (the folder for profiles, else the system's for temporary files).
 // Of each: the load the worklet reports (mean, and the most of a quarter of a second), the processor time of the thread itself, how
 // often sound was lost, how often the queue was dry and the least that was in it, how much of its time the worker needs, and how
@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { WASM, root } from './worklet.mjs';
 
-const { RUNS = 1, SECONDS = 20, AHEAD = '0 0.171', HOLD = '', BROWSER = 'brave', PROFILE = tmpdir() } = process.env;
+const { RUNS = 1, SECONDS = 20, AHEAD = '0 0.683', HOLD = '', BROWSER = 'brave', PROFILE = tmpdir() } = process.env;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let song;

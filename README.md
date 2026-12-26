@@ -813,7 +813,7 @@ await context.audioWorklet.addModule('ahead-worklet.js');
 const node = new AudioWorkletNode(context, 'cubed-mixer', { numberOfInputs: 0, outputChannelCount: [2] });
 const ahead = connectAhead(node, wasm);          // before 'init' transfers the bytes away; ahead.close() ends the workers
 node.port.postMessage({ type: 'init', wasm }, [wasm]);
-node.port.postMessage({ type: 'song', source, format: 7, bytes, stopped: true, ahead: 0.171 }, [bytes]);
+node.port.postMessage({ type: 'song', source, format: 7, bytes, stopped: true, ahead: 0.683 }, [bytes]);
 ```
 
 - *What a host must do.* Serve `cubed-worklet.js`, `ahead-worklet.js`, `ahead-worker.js` and `ahead-page.js` of `crates/worklet/js` in one folder (a build
@@ -821,34 +821,54 @@ node.port.postMessage({ type: 'song', source, format: 7, bytes, stopped: true, a
   port}` and the processor `{type: 'worker', port}` with the other end) and put `ahead` into the message. No shared memory is used, so no cross-origin
   headers are needed. The rest is as for any song: `PlaySource`, the bus, inserts, ducking, meters, taps, the `SongControl` commands, `'songpos'`,
   `'songscope'`.
-- *How far.* 0.171 s is advised (sixteen chunks of 512 frames at 48 kHz); under 0.064 and over 4 the song is refused. The reply's `ahead` is what the song got: 0
-  when it plays in the audio thread after all, because there is no worker, the context is offline or it is format 8, a synth played by hand.
-- *What acts at once*: everything the mixer does (gain, pan, bus, inserts, ducking, fades), Stop, Play and Seek. **Stop** fades out in 40 ms and keeps
-  what is made, so Play goes on from the very frame. **Seek** and a first Play wait
-  for three chunks (7 to 32 ms in a browser), and for up to half of the queue while the worker needs more than half of its time for them.
+- *Wait for the reply* before `PlaySource`. Its `ahead` is what the song got: 0 when it plays in the audio thread after all, because there is no worker, the
+  context is offline or it is format 8, a synth played by hand; also when the workers turn out not to run (one of the files is not served, say), of which
+  `failed(error)` tells. `ok` is false if a worker that ran has gone before the song was built, or a voice waited already: asked for once more, the song plays
+  in the audio thread.
+- *How far.* 0.683 s for a song that is listened to, 0.171 s where somebody works its mutes and levels by hand and the computer has little else to do: see the
+  measurement below. A longer lead does not make a start or a seek slower. Under 0.064 and over 4 s the song is refused.
+- *What acts at once*: everything the mixer does (gain, pan, bus, inserts, ducking, fades), Stop, Play and Seek. **Seek** and a first Play wait
+  for three chunks (5 to 35 ms in a browser), and for up to half of the queue, 0.171 s at most, while the worker needs more than half of its time for them.
+- *What sounds different.* **Stop** fades out in 40 ms and keeps what is made, so Play goes on from the very frame; a song in the audio thread lets its notes and its
+  reverb ring on after a Stop (one with much reverb was 20 dB down after 0.6 s and 60 dB after 2.4 s). After a **Seek** what sounded fades out in 20 ms, and
+  beneath the new place rings what the worker had reached, `ahead` later than what was heard.
 - *What is late by `ahead`*: whatever changes the song itself (mute, solo, a channel's level, tempo, a loop). A loop set shortly before its end may come after the
-  song passed it; seek if it must hold now.
+  song passed it; seek if it must hold now. A song whose voice ends with it (opened without `stopped`) cannot be moved any more in its last `ahead` seconds: a seek ends it.
 - *What needs a song without `ahead`*: one that is edited while it plays (`'songUpdate'`, `SetCell`, `SetPatchParam`), previews of its
   instruments, and keys played by hand, since they would sound late. Edits are ignored, and what is struck while the song is stopped is dropped.
-- *When the worker is late* and nothing is left, the song fades out in 2 ms, one miss is counted, and it goes on, from where it was, once three chunks
-  are there. The telemetry's `ahead` has a line for each such song, `{source, queued, least, misses, load}`: seconds made and not yet
+- *When the worker is late* and nothing is left, the song fades out in 2 ms, one miss is counted, and it goes on, from where it was, as after a start: a gap.
+  A busy computer holds a worker up like any other program. The telemetry's `ahead` has a line for each such song, `{source, queued, least, misses, load}`: seconds made and not yet
   heard, the least of that since the last message, the misses so far, and the worker's share of its time.
+- *When the workers go* (`ahead.close()`, or an error in one of them, which ends all), what they played fades out in 40 ms and its voices end, a stopped song's without a
+  sound.
 - *Two workers* are started, and a song goes to the one with fewer: building the next song takes up to half a second, and the one that plays must not wait for it.
   Each song has a wasm instance of its own in its worker, about 3 MB and what the song needs, given back when it ends; the audio thread's
   own stays at 3 MB.
 
-Measured 2026-12-26 in headless Brave on a Ryzen 9 5950X that had other work, three MIDI songs of many General MIDI sounds, turn about, three runs of 30 s
-of each (`AHEAD="0 0.171 none" node crates/worklet/test/ahead_browser.mjs`; the load is the telemetry's, mean and least to most of the runs):
+Measured 2026-12-26 in headless Brave on a Ryzen 9 5950X that had other work, three MIDI songs of many General MIDI sounds, turn about, two runs of 25 s
+of each (`AHEAD="0 0.171 0.683 none" node crates/worklet/test/ahead_browser.mjs`): the load the telemetry gives, mean and least to most of the runs; the processor
+time of the thread itself, in which the browser's own work around the callback counts too; the most the telemetry gave for a quarter of a second:
 
-| | load of the audio thread | most of a quarter of a second | sound lost in 270 s |
-|---|---:|---:|---:|
-| the song in the audio thread | 37 % (17 to 55) | 97 % | 6 times |
-| `ahead: 0.171` | 2.0 % (0.8 to 2.9) | 6 % | never |
-| no song at all | 0.9 % (0.3 to 1.4) | 4 % | never |
+| | load | the thread | most | sound lost in 150 s |
+|---|---:|---:|---:|---:|
+| the song in the audio thread | 32 % (17 to 47) | 32 % | 94 % | 5 times |
+| `ahead: 0.171` | 2.4 % (0.7 to 5.6) | 2.9 % | 12 % | never |
+| `ahead: 0.683` | 2.5 % (0.8 to 5.0) | 3.0 % | 18 % | never |
+| no song at all | 0.9 % (0.2 to 2.0) | 1.5 % | 8 % | never |
 
-The worker needs the time the audio thread needed. In fifteen more runs of 60 s the queue never ran dry and held 77 ms at the least. While the machine had twice as
-many programs at work as it has cores, a song of the three missed one to three times a minute; a longer lead helps against that. An instance with a MIDI song in
-it takes 25 to 38 MB.
+The worker needs the time the audio thread needed, and the lead is how long it can be held up. The same songs, 15 s of each, with the browser on two cores
+(four hardware threads) that sixteen threads of another program took for themselves again and again; how often sound was lost, or the queue was dry:
+
+| | taken for 0.3 s of every 2 s | for 0.8 s of every 2.5 s |
+|---|---:|---:|
+| the song in the audio thread | 20 | 20 |
+| `ahead: 0.171` | 2 | 17 |
+| `ahead: 0.341` | 0 | 3 |
+| `ahead: 0.683` | 0 | 1 |
+| `ahead: 1.365` | not tried | 0 |
+
+On the whole computer, with nearly as many programs at work as it has hardware threads, 0.171 s was too little in 4 runs of 18, 0.683 s in none of 6.
+An instance with a MIDI song in it takes 25 to 38 MB.
 
 **Editing while it plays.** A cell edit is a `SetCell`. Anything that changes the module's shape is
 a new song: build the edited module (`open_module(.., stopped = true)`), `PrepareSource` it in another
