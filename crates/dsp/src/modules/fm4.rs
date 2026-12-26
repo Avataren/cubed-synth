@@ -419,6 +419,12 @@ impl VoiceModule for Fm4 {
     }
 
     fn note(&mut self, note: &Note<'_>) {
+        if let (Some(before), Some(key)) = (self.key, note.key) {
+            // The note goes on with another key, whose levels it takes.
+            if key != before && note.count == self.count {
+                self.voice.carry(key.round() + self.transpose);
+            }
+        }
         (self.key, self.count) = (note.key, note.count);
     }
 

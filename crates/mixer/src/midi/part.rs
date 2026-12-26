@@ -403,6 +403,7 @@ impl Part {
                 self.write(v, frame, strip, pace);
                 let level = level.unwrap_or(self.voices[v].start.level);
                 self.voices[v].slide(&NoteStart { level, ..*to });
+                self.lanes.carry(v, to.note);
                 return true;
             }
         }
@@ -486,6 +487,7 @@ impl Part {
         };
         self.write(v, frame, strip, pace);
         self.voices[v].slide(to);
+        self.lanes.carry(v, to.note);
         true
     }
 

@@ -40,6 +40,30 @@ fn a_level_goes_by_the_key_that_was_struck() {
     );
 }
 
+/// One note at a time, played without letting go: no new attack, and the levels of the new key.
+#[test]
+fn a_note_that_is_carried_on_has_the_levels_of_its_new_key() {
+    let mut p = Player::sine();
+    p.op(2, "level", 70.0);
+    p.op(2, "ratio", 5.0);
+    p.op(2, "key_level", 99.0);
+    let told = |p: &mut Player, key: f32, count: u32| {
+        p.node.note(&Note {
+            frequency: &[0.0],
+            key: Some(key),
+            count,
+        })
+    };
+    let high = hz(84.0);
+    let sixth = |p: &mut Player| db(partial(&p.play(0.5)[4_800..], 6.0 * high as f64, RATE));
+    told(&mut p, 60.0, 3);
+    p.on(hz(60.0), 1.0).play(0.2);
+    told(&mut p, 84.0, 3);
+    let carried = sixth(p.on(high, 1.0));
+    let alone = scaled(Some(84.0), 84.0, 0.0);
+    assert!((carried - alone).abs() < 0.2, "{carried:.2}, {alone:.2}");
+}
+
 /// Its numbers come up to 13,500 times a second, several in a segment.
 #[test]
 fn the_noise_of_the_lfo_is_as_fast_as_the_instruments() {

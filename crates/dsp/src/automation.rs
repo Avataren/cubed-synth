@@ -133,6 +133,16 @@ impl AutomationFrame {
         }
     }
 
+    /// Says that a note goes on with another key, without beginning anew: [`strike`]'s count
+    /// stays what it is.
+    ///
+    /// [`strike`]: AutomationFrame::strike
+    pub fn carry(&mut self, voice_index: usize, key: f32) {
+        if let Some(struck) = self.struck.get_mut(voice_index) {
+            struck.0 = Some(key);
+        }
+    }
+
     /// Per voice, the key its note was struck with, and how many notes the instrument began
     /// before it.
     pub fn struck(&self) -> &[(Option<f32>, u32)] {

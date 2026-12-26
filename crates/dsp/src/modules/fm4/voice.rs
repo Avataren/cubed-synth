@@ -321,6 +321,12 @@ impl Voice {
         }
     }
 
+    /// The note goes on, and another key is the one that is struck.
+    pub fn carry(&mut self, struck: f32) {
+        self.struck = struck;
+        self.stale = true;
+    }
+
     pub fn note_off(&mut self) {
         self.held = false;
         self.envelopes.iter_mut().for_each(Envelope::release);
