@@ -428,6 +428,11 @@ impl VoiceModule for Polymod {
         true
     }
 
+    /// Oscillator B or the LFO, slow, can shut a voice for seconds and open it again.
+    fn keeps_sounding(&self) -> bool {
+        self.voices[..self.sounding].iter().any(Voice::is_open)
+    }
+
     fn rest(&mut self, samples: usize) {
         let hz = lfo_hz(self.set[LFO_RATE]) as f64;
         self.lfo.pass(hz * samples as f64 / self.rate as f64);

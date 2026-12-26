@@ -19157,6 +19157,16 @@
           "label": "Hand on the wheel reaches",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "glide",
+          "kind": "float",
+          "label": "Glide",
+          "max": 10.6,
+          "min": 0
         }
       ],
       "singleton": false,

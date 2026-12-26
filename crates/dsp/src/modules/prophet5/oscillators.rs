@@ -381,7 +381,7 @@ impl Second {
                     let high = was.high && (turned > 1.0);
                     moves.jumps[i] = wrapped;
                     moves.sides[i] = (bus.at(1.0, high), bus.at(0.0, !low));
-                } else {
+                } else if bus.pulse != 0.0 {
                     let phase = was.phase + step * turned;
                     moves.jumps[i] = turned;
                     moves.sides[i] = (bus.at(phase, was.high), bus.at(phase, !was.high));

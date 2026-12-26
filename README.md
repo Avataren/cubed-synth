@@ -1429,23 +1429,26 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 <!-- juno106 -->
 
 <!-- prophet5 -->
-**After the Prophet-5** (Sequential Circuits, 1978; `classic_bank("prophet5")`, 38 sounds). A voice is one node, `polymod`, because in this instrument
+**After the Prophet-5** (Sequential Circuits, 1978; `classic_bank("prophet5")`, 42 sounds). A voice is one node, `polymod`, because in this instrument
 the parts act on each other within a cycle: oscillator B starts A anew, bends its pitch and width and opens the filter at audio rate. The node runs at twice
 the rate, draws every corner of a wave band-limited at its place between two samples, also the ones that sync and poly mod make, and solves the filter with
 its resonance in the same sample. The strongest false tone with a synchronised saw at 1 kHz is 91 dB under the loudest true one, with oscillator B's saw full
-on the pitch 75 dB, on the filter 74 dB. The main make of the filter is revision 3's (CEM 3320, `filter_kind` 0), since its circuit, the maker's programs and
-the recordings that it was measured against belong together; the first two revisions' (SSM 2040, straight envelopes) is `filter_kind` 1.
+on the pitch 81 dB, its pulse 74 dB, its saw on the filter 69 dB. The main make of the filter is revision 3's (CEM 3320, `filter_kind` 0), since its circuit, the
+maker's programs and the recordings that it was measured against belong together. The first two revisions' (SSM 2040, straight envelopes) is `filter_kind` 1:
+four of our sounds have it, there was no recording to hold it against, and it costs a third more cycles.
 
 The panel is in the instrument's own steps: a sound in `classics/prophet5/sounds.json` is an object of settings by name, 0 to 127, where 120 is a knob at 10
 (`{"a_saw": 1, "mix_a": 112, "cutoff": 32, "sweep": 54, "f_attack": 54, ...}`; the names are in `panel.rs`), and what it does not name is at rest.
 `voice_bank` reads the SysEx dumps of the instrument of 2020 and files of the 24 bytes a program took in 1978 (40 or 120 of them, as the memory held
 them), so the maker's own programs play when you have their file; none of them are in this repository. What a knob does was worked out from
-the service manual and the chips' data sheets, and four figures that these leave open were measured in recordings of a revision 3
+the service manual and the chips' data sheets, and what these leave open was measured in recordings of a revision 3
 (`polymod`'s `circuit.rs` says which). Not from any source are the laws of the wheel, the spread between the voices at a given `vintage`, and the detuning of unison.
 
-A program in unison is mono, legato and glides if its knob says so. The modulation wheel does what the panel routes it to and nothing else, as far as the
-instrument's does (a vibrato of an octave and a half at its end) or, in our own sounds, as far as their `reach` says. Brightness and resonance follow
-controllers 74 and 71. A voice costs 40 to 50 million instructions a second at 48 kHz, five on a key 190 million.
+A program in unison is mono, legato and glides if its knob says so; of two keys the last one sounds, where the first instruments played the lowest. In the others
+each voice glides from the note it played before. The modulation wheel does what the panel routes it to and nothing else, as far as the
+instrument's does (a vibrato of an octave and a half at its end) or, in our own sounds, as far as their `reach` says; the shorter the reach, the straighter
+the way there. Brightness and resonance follow controllers 74 and 71. The two switches of 2020 that send the keys' pressure to the filter and to the LFO are
+read and not played: pressure is the wheel here, as with every other sound. A voice costs 44 to 47 million instructions a second at 48 kHz, 25 to 27 million cycles, five on a key 190 million instructions.
 
 <!-- tb303 -->
 

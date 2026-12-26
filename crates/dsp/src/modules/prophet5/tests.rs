@@ -620,6 +620,46 @@ fn a_setting_is_where_it_is_looked_for() {
 }
 
 #[test]
+fn a_voice_that_a_slow_oscillator_shuts_is_not_over() {
+    // B at its lowest takes the pulse of A away for seconds. Who plays the node asks whether
+    // it is over.
+    let mut player = Player::new();
+    player.with(&OPEN).with(&[
+        ("a_saw", 0.0),
+        ("a_pulse", 1.0),
+        ("b_low", 1.0),
+        ("b_keyed", 0.0),
+        ("b_semi", -48.0),
+        ("pm_osc", 10.0),
+        ("pm_width", 1.0),
+        ("v_release", 5.0),
+    ]);
+    player.on(220.0);
+    let mut pauses = 0;
+    let mut was = true;
+    for _ in 0..200 {
+        let heard = rms(&player.play(0.1)) > 1e-3;
+        assert!(player.node.keeps_sounding());
+        pauses += (was && !heard) as usize;
+        was = heard;
+    }
+    assert!((1..=2).contains(&pauses), "{pauses} pauses in 20 s");
+    // With the key up it is over when its volume is.
+    player.off().play(3.0);
+    assert!(!player.node.keeps_sounding());
+}
+
+#[test]
+fn the_width_of_a_pulse_that_is_off_changes_nothing() {
+    let play = |width: f32| {
+        let mut player = Player::new();
+        player.with(&[("pm_osc", 5.0), ("pm_pitch", 1.0), ("level_b", 8.0)]);
+        player.set("b_width", width).on(220.0).play(0.2)
+    };
+    assert_eq!(play(1.0), play(9.0));
+}
+
+#[test]
 fn a_stack_plays_a_chord() {
     let mut player = Player::new();
     player

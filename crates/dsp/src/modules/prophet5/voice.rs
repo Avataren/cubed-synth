@@ -195,6 +195,12 @@ impl Voice {
         self.asleep
     }
 
+    /// Whether its volume is open, to -60 dB: then it may be heard again though its filter or
+    /// its pulse width is shut just now.
+    pub fn is_open(&self) -> bool {
+        !self.asleep && self.gain > 3e-4
+    }
+
     pub fn reset(&mut self) {
         self.filter_env = Envelope::IDLE;
         self.volume_env = Envelope::IDLE;

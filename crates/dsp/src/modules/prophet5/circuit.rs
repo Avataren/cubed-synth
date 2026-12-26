@@ -94,9 +94,10 @@ pub fn bent(x: f32) -> f32 {
 
 /// Volts on the bus of the poly mod: the envelope of the filter at its peak, and oscillator B
 /// times [`bent`], each with its knob at 10. A synchronised sweep gives the envelope's, and the
-/// drawing the same. Oscillator B's is from the bells of the maker's program 48: it lifts the
-/// mean pitch of A by 0.60 to 0.74 octaves there, more by one voice than by another and by as
-/// much on every key. (The drawing gives 9.3.)
+/// drawing the same. For oscillator B the drawing gives 9.3 and the recordings anything from 5.8
+/// (a trill) and 7 to 8.3 (a filter that B opens and shuts) to 9.3 (the bells of the maker's
+/// program 48, if their pulse is the square of the old sheet; 7.5 if it is as wide as the program
+/// is stored with today). This is the middle.
 pub const BUS_ENVELOPE: f32 = 8.2;
 pub const BUS_B: f32 = 7.5;
 /// The way from the bus to the pitch of A is a little slow, in Hz: 470 ohms and 10 nF at the
