@@ -65,6 +65,10 @@ const GAIN: usize = 31;
 const OCTAVE: usize = 32;
 const SEMITONES: usize = 33;
 const CENTS: usize = 34;
+const PROMPT: usize = 35;
+const LOW_CUT: usize = 36;
+const WOUND: usize = 37;
+const QUICK: usize = 38;
 
 pub struct Plucked {
     pitch: Pitch,
@@ -157,6 +161,10 @@ impl VoiceModule for Plucked {
             ParamSpec::int("detune_oct", "Octave", -5.0, 5.0, 0.0).unit("oct"),
             ParamSpec::int("detune_semi", "Semitone", -12.0, 12.0, 0.0).unit("st"),
             ParamSpec::float("detune_cents", "Fine", -100.0, 100.0, 0.0).unit("cents"),
+            ParamSpec::float("prompt", "Falls at first", 0.0, 1.0, 0.0),
+            ParamSpec::float("low_cut", "Weak below", 0.0, 1000.0, 0.0).unit("Hz"),
+            ParamSpec::float("wound", "Low strings duller", 0.0, 1.0, 0.0),
+            ParamSpec::float("quick", "Highs fall at first", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -217,6 +225,10 @@ impl VoiceModule for Plucked {
             OCTAVE => self.tuning[0] = value * 12.0,
             SEMITONES => self.tuning[1] = value,
             CENTS => self.tuning[2] = value * 0.01,
+            PROMPT => set.prompt = value,
+            LOW_CUT => set.low_cut = value,
+            WOUND => set.wound = value,
+            QUICK => set.quick = value,
             _ => {}
         }
         if (OCTAVE..=CENTS).contains(&index) {

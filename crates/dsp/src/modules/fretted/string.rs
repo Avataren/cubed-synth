@@ -3,7 +3,9 @@
 use super::frets::FRETS;
 use super::hand::{Hand, Stroke};
 use super::line::{Line, Two, LOWEST, SIDE, TICK};
-use super::neck::{along, fret, harmonic, heavy, stiff, stretch, Ears, Losses, Settings, Sound};
+use super::neck::{
+    along, at_first, fret, harmonic, heavy, stiff, stretch, Ears, Losses, Settings, Sound,
+};
 use crate::modules::kit::{exp2, sin_cycle, Rng};
 use crate::modules::wood::{ear, Wood};
 
@@ -224,7 +226,7 @@ impl Str {
         let more = (0.5 / (hold * hold).max(0.1)).max(1.0);
         self.trips = FINGER.1 * more.sqrt();
         self.finger = if self.harmonic > 1 {
-            (FINGER.0 * more).min(0.8)
+            (FINGER.0 * more).min(0.8) * set.touch
         } else {
             0.0
         };
@@ -447,6 +449,12 @@ impl Str {
         if self.filters.1 != self.period {
             self.filters = (self.line.filters(self.period), self.period);
         }
+
+        self.line.kept = if set.prompt > 0.0 {
+            1.0 - (at_first(set.prompt, self.swings()) / own).min(0.5)
+        } else {
+            1.0
+        };
 
         // A string that swings wide is tight, tightest twice in each swing.
         let swing = self.line.swing[0] * self.line.swing[0];

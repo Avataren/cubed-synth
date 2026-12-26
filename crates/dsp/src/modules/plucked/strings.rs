@@ -63,6 +63,14 @@ pub struct Make {
     pub edge_at: f32,
     pub edge: bool,
     pub variation: f32,
+    /// How much the wood gives way at every pitch, beside its modes.
+    pub prompt: f32,
+    /// Hz below which the body is too small to move much air, 0 for one that is not.
+    pub low_cut: f32,
+    /// How much more the low strings lose of their highs than the others.
+    pub wound: f32,
+    /// How much more readily the bridge gives way to the highs than to the lows.
+    pub quick: f32,
     pub rate: f32,
 }
 
@@ -131,6 +139,32 @@ fn given(re: f32, im: f32) -> (f32, f32) {
     (0.5 * (down / up).ln().max(0.0), late)
 }
 
+/// What a string loses in 1/s because all of the wood gives way a little, also between its
+/// modes: a part of each round trip, so the same for all partials of a string, and more for a
+/// thick low one than its pitch would have it. Under the lowest modes the body stands still.
+/// (Measured on guitars: 20 to 60 dB a second at the start of a note, while the swing along the
+/// top, which the bridge resists, hardly feels it: Woodhouse 2004.)
+fn everywhere(string: f32, hz: f32) -> f32 {
+    16.0 * (string / 220.0).max(0.05).min(20.0).powf(0.25) * hz * hz / (hz * hz + 8_100.0)
+}
+
+/// How many times as fast the highs of a low string die as those of one from A3 up: it is thick,
+/// or wound, and its turns rub on each other and on the core at every bend.
+fn rubs(hz: f32, wound: f32) -> f32 {
+    (220.0 / hz).max(1.0).powf(2.5 * wound)
+}
+
+/// How much of a sine at `hz` a body gives to the air that is weak below `low_cut`: under its
+/// lowest resonances what the top pushes out the hole or the back takes in again, and next to
+/// nothing is left (6 dB less at that pitch than far above it, then 12 dB an octave).
+fn radiates(hz: f32, low_cut: f32) -> f32 {
+    if low_cut <= 0.0 {
+        return 1.0;
+    }
+    let up = (hz / low_cut).powi(2);
+    up / (1.0 + up)
+}
+
 /// The square root of a complex number.
 fn root(re: f32, im: f32) -> (f32, f32) {
     let size = (re * re + im * im).sqrt();
@@ -181,6 +215,7 @@ impl Strings {
         let pull = 0.034 * make.load * (220.0 / make.hz).powf(0.75).max(0.2).min(5.0);
         let low = T60 * (make.hz / 220.0).powf(make.decay_key) / make.decay;
         let (_, power) = damping(make.damping);
+        let rubs = rubs(make.hz, make.wound);
         let felt = T60 / (make.release * (220.0 / make.hz).max(0.2).min(5.0).powf(0.4));
         let top = (0.42 * make.rate).min(16_000.0);
         let most = if make.edge { TOUCHED * WIDE } else { PARTIALS };
@@ -206,6 +241,7 @@ impl Strings {
             // A player leans on the notes that the body does not help, and spares the others.
             let evened = ((re * re + im * im).max(1e-6) / (USUAL * USUAL)).powf(-0.5 * LEAN);
             let evened = if self.body.sounds { evened } else { 1.0 };
+            let evened = evened * radiates(hz, make.low_cut);
             (part.re[n], part.im[n]) = (re * evened, im * evened);
             if n < 3 {
                 // (Strings that swing together move the bridge as many times as far.)
@@ -218,10 +254,12 @@ impl Strings {
             } else {
                 40.0 * sin_cycle(0.5 * (n + 1) as f32 / make.harmonic as f32).powi(2)
             };
-            let high = T60 * (hz * 0.001).powf(power);
+            let high = T60 * rubs * (hz * 0.001).powf(power);
             let of_felt = felt * (1.0 + 1.5 * hz * 0.001);
             let of_palm = 45.0 + 60.0 * (hz * 0.001).min(6.0);
-            let dies = make.hz * takes;
+            let first =
+                make.prompt * everywhere(make.hz, hz) + make.quick * 12.0 * (hz * 0.001).min(6.0);
+            let dies = make.hz * takes + first;
             let mut mode = |at: usize, turn: f32, loss: f32| {
                 let (chunk, i) = (&mut chunks[at / WIDE], at % WIDE);
                 chunk.hz[i] = turn / TAU;
@@ -235,7 +273,8 @@ impl Strings {
                 if n < ALONG {
                     // Along the top: a little apart, as no string is perfectly round.
                     let apart = 1.0 + 0.000_35 * (1.0 + 0.4 * rng.bipolar());
-                    mode(PARTIALS + n, turn * apart, low + 0.1 * dies);
+                    let dies = 0.1 * make.hz * takes + 0.04 * first;
+                    mode(PARTIALS + n, turn * apart, low + dies);
                 }
             } else if n < BESIDE {
                 // Two strings, as far apart as they were tuned, on one bridge.
@@ -551,7 +590,8 @@ impl Strings {
             for i in 0..WIDE {
                 let at = m * WIDE + i;
                 let (turn, loss) = (self.body.turn[at], self.body.loss[at]);
-                let gain = self.body.heard[at] * 2.0 * loss * self.amount * level;
+                let heard = self.body.heard[at] * radiates(turn / TAU, make.low_cut);
+                let gain = heard * 2.0 * loss * self.amount * level;
                 let (mut re, mut im) = (0.0, 0.0);
                 if gain != 0.0 {
                     (re, im) = left_behind(part, a, b, fours, turn, loss);
@@ -564,7 +604,7 @@ impl Strings {
                 (chunk.push[0][0][i], chunk.push[0][1][i]) = (gain * re, gain * im);
                 // A click on the bridge or the wood wakes them all, the slow ones least.
                 let quick = (turn / (TAU * 900.0)).min(1.0);
-                chunk.shake[i] = 240.0 / make.rate * quick * self.body.heard[at] * self.amount;
+                chunk.shake[i] = 240.0 / make.rate * quick * heard * self.amount;
             }
         }
     }

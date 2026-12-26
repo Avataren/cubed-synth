@@ -16412,6 +16412,36 @@
           "max": 2,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "prompt",
+          "kind": "float",
+          "label": "Falls at first",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "drive",
+          "kind": "float",
+          "label": "Drive of its own",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "touch",
+          "kind": "float",
+          "label": "Finger on the node",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -16929,6 +16959,47 @@
           "max": 100,
           "min": -100,
           "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "prompt",
+          "kind": "float",
+          "label": "Falls at first",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "low_cut",
+          "kind": "float",
+          "label": "Weak below",
+          "max": 1000,
+          "min": 0,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "wound",
+          "kind": "float",
+          "label": "Low strings duller",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "quick",
+          "kind": "float",
+          "label": "Highs fall at first",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,

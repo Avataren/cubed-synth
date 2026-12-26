@@ -244,6 +244,22 @@ fn a_note_falls_fast_and_then_slowly() {
     }
 }
 
+/// The neck takes the most of a wide swing, and only of its beginning.
+#[test]
+fn a_hard_stroke_falls_deeper_at_first_than_a_soft_one() {
+    let falls = |prompt: f32, velocity: f32| {
+        let set = [&BASS[..], &[(PROMPT, prompt), (ANGLE, 0.7)]].concat();
+        let x = Rig::new(RATE, 1, &set).note(38.0, velocity, 2.6, 0.0);
+        let level = |at: f32| level(&x, RATE, at, at + 0.1);
+        (level(0.02) - level(0.2), level(2.2) - level(2.38))
+    };
+    let (without, _) = falls(0.0, 1.0);
+    let ((soft, _), (hard, late)) = (falls(0.5, 0.2), falls(0.5, 1.0));
+    assert!(hard > without + 2.5, "{hard} dB, without {without}");
+    assert!(hard > soft + 1.0, "{hard} dB when hard, {soft} when soft");
+    assert!(late < 0.5 * hard, "{late} dB late, {hard} at first");
+}
+
 /// Neither the frets, nor the palm, nor a thumb that hits as hard as it can give the string
 /// more than they take.
 #[test]
@@ -295,6 +311,18 @@ fn a_finger_on_the_middle_leaves_the_octave() {
     let own = line_at(&x, RATE, 0.5, 0.25, hz(52.0)).0;
     let under = line_at(&x, RATE, 0.5, 0.25, hz(40.0)).0;
     assert!(under < 0.03 * own, "{own} {under}");
+}
+
+/// A light one leaves some of the open string under the harmonic, which stays the loudest.
+#[test]
+fn a_light_finger_leaves_some_of_the_open_string() {
+    let under = |touch: f32| {
+        let x = Rig::new(RATE, 1, &[(HARMONIC, 4.0), (TOUCH, touch)]).note(64.0, 0.8, 1.0, 0.0);
+        let at = |key: f32| line_at(&x, RATE, 0.3, 0.3, hz(key)).0 as f32;
+        20.0 * (at(40.0) / at(64.0)).log10()
+    };
+    let (firm, light) = (under(1.0), under(0.5));
+    assert!(light > firm + 8.0 && light < -6.0, "{firm} {light}");
 }
 
 /// The next note of a phrase is a finger on the ringing string, and in tune.
@@ -485,6 +513,32 @@ fn settings_change_the_tone_and_not_the_level() {
                 let it = loud(&[(index, *value)], key);
                 assert!((it - bare).abs() < 4.5, "{index} at {value}: {it} {bare}");
             }
+        }
+    }
+}
+
+/// A tube for each string: more overtones, a longer note, and nothing that is not in tune.
+#[test]
+fn a_drive_of_its_own_thickens_a_note_and_holds_it() {
+    let play = |drive: f32, key: f32| {
+        let set = [(DRIVE, drive), (TONE, 2_600.0), (SCRATCH, 0.0)];
+        Rig::new(RATE, 1, &set).note(key, 0.75, 1.6, 0.0)
+    };
+    for key in [45.0, 64.0, 84.0] {
+        let (clean, driven) = (play(0.0, key), play(0.7, key));
+        let falls = |x: &[f32]| level(x, RATE, 0.05, 0.15) - level(x, RATE, 1.3, 1.4);
+        assert!(falls(&driven) < falls(&clean) - 2.0, "key {key}");
+        let louder = level(&driven, RATE, 0.05, 0.4) - level(&clean, RATE, 0.05, 0.4);
+        assert!(louder.abs() < 4.0, "key {key}: {louder} dB");
+        // It brings overtones, and nothing beside them that folds back or stands still.
+        let at = |x: &[f32], n: f32| line_at(x, RATE, 0.3, 0.5, n * hz(key)).0 as f32;
+        assert!(at(&driven, 5.0) / at(&driven, 1.0) > 1.5 * at(&clean, 5.0) / at(&clean, 1.0));
+        for beside in [0.5, 1.5, 2.5, 3.5, 0.02] {
+            let apart = 20.0 * (at(&driven, beside) / at(&driven, 1.0)).log10();
+            assert!(
+                apart < -45.0,
+                "key {key}, {beside} times its pitch: {apart} dB"
+            );
         }
     }
 }

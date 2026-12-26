@@ -2,6 +2,7 @@
 
 use std::f32::consts::PI;
 
+use super::drive::Drive;
 use super::line::{Two, LOWEST, TICK};
 use super::neck::{heavy, Settings};
 use super::string::{Now, Pace, Str};
@@ -30,6 +31,8 @@ pub struct Core {
     /// Frames until the next look.
     pub left: usize,
     coil: Coil,
+    drive: Drive,
+    drive_by: f32,
     wood: Wood,
     /// The bridge a body hangs on: a heavy one lets the highs through less.
     bridge: f32,
@@ -57,6 +60,8 @@ impl Core {
             octave: 0.0,
             left: 0,
             coil: Coil::default(),
+            drive: Drive::default(),
+            drive_by: 0.0,
             wood: Wood::new(rate),
             bridge: 0.0,
             bridge_coef: 1.0,
@@ -71,6 +76,7 @@ impl Core {
             string.hand.stop();
         }
         self.coil = Coil::default();
+        self.drive = Drive::default();
         self.wood.clear();
         self.bridge = 0.0;
         (self.held, self.awake) = (false, false);
@@ -181,6 +187,7 @@ impl Core {
         }
         self.body += self.pace.hand * (set.body - self.body);
         self.coil.aim(now.tone, now.q(), self.pace.rate);
+        self.drive_by = set.drive;
     }
 
     pub fn run(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -200,6 +207,8 @@ impl Core {
             }
         }
         self.coil.run(&mut heard[..n]);
+        self.drive
+            .run(self.drive_by, self.pace.rate, &mut heard[..n]);
         if wooden {
             for x in &mut bridge[..n] {
                 self.bridge += self.bridge_coef * (self.body * *x - self.bridge);

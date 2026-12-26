@@ -100,9 +100,7 @@ fn variation(mut program: Value, name: &str, gs: u8, gm2: u8) -> Value {
 
 /// Pizzicato: four players a note who pluck almost together, each a little out of tune
 /// with the others and in another place, on bodies as large as the note asks for (violins
-/// above, double basses at the bottom). And the harp, which is
-/// plucked a third of the way along, firmly, and left to ring: a sampled one that is
-/// nearly a sine is no example for it, a tune on that sounds muffled.
+/// above, double basses at the bottom).
 fn plucked(bank: &mut Bank) {
     // A finger lets go with a snap, the short string dies away by itself (a pizzicato is
     // over before its key is up), and the wood knocks along.
@@ -132,27 +130,10 @@ fn plucked(bank: &mut Bank) {
         json!({"program": 45, "patch": patch, "gain": 2.05, "polyphony": 10, "reverb": 1.2,
         "chorus": 0.5}),
     );
-    let harp = json!({"position": 0.31, "hardness": 0.67, "vel_hardness": 0.8, "vel_level": 0.0,
-        "damping": 0.45, "decay": 8.75, "decay_key": 0.4, "strings": 1, "stiffness": 0.08,
-        "noise": 0.3, "body": 0.5, "body_size": 1.02, "knock": 0.17, "release": 8.0, "width": 1.0});
-    let mut p = string("strings_harp", harp);
-    // Its narrow board gives the low strings little of their fundamental.
-    p.add("equalizer", "", json!({"low_cut": 125.0}));
-    let patch = bank.patch(p);
-    bank.program(
-        json!({"program": 46, "patch": patch, "gain": 1.32, "polyphony": 16, "reverb": 1.2,
-        "chorus": 0.5}),
-    );
 }
 
-/// A string under a finger, which plucks nearer to its tip the harder it plays.
-fn string(name: &str, settings: Value) -> Patch {
-    let (mut p, string) = strung(name, settings);
-    p.out(&string, 1.0);
-    p
-}
-
-/// [`string`] before it goes to the voice's output.
+/// A string under a finger, which plucks nearer to its tip the harder it plays; not yet at the
+/// voice's output.
 fn strung(name: &str, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
     let string = p.add("string", "String", settings);
