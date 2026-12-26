@@ -472,3 +472,22 @@ fn voices_differ_only_if_they_are_told_to() {
     let octaves = (singing(1, 1.0) / singing(2, 1.0)).log2().abs();
     assert!((0.01..0.8).contains(&octaves), "{octaves}");
 }
+
+/// A filter that sings has done so before the key went down: nothing over the partials of the
+/// sound begins with the note.
+#[test]
+fn a_filter_that_sings_begins_a_note_without_a_click() {
+    for cutoff in [40.0, 55.0, 70.0] {
+        let settings = [("resonance", 127.0), ("cutoff", cutoff), ("saw", 0.0)];
+        for seed in 1..5 {
+            let x = Player::seeded(seed, RATE, 128, &settings).play(0.2);
+            // Third differences, as a high-pass of 18 dB an octave that lets a click through.
+            let sharp = |x: &[f32]| {
+                let third = x.windows(4).map(|w| w[3] - 3.0 * (w[2] - w[1]) - w[0]);
+                third.fold(0.0f32, |most, d| most.max(d.abs()))
+            };
+            let (first, later) = (sharp(&x[..240]), sharp(&x[2400..]));
+            assert!(first < 0.02, "{cutoff}, {seed}: {first} against {later}");
+        }
+    }
+}

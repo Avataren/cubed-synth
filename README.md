@@ -1468,6 +1468,9 @@ its name for a person, `is_ready` says whether it is in the lists) with original
 file as the instrument sends them, a DX7's too, whichever it is; `midi::classic_bank("juno106")` is a synth's own sounds as a bank, a program each, and
 `midi_render song.mid out.wav --bank juno106` plays a file on them (or on `--bank voices.syx`).
 
+An editor that keeps such files has `midi::VoiceFile`: `VoiceFile::read(&bytes)` lists the sounds of a file, however many (a bank ends at 128), and `patch(&FileSound { index, name, db, unison })` makes
+the patch of one, as `preset_json` does, under a name and as loud as you say. The bytes may be anybody's: what is damaged, foreign, empty or larger than 4 MB gives an error in plain words.
+
 Eight of the sounds are arpeggios, the last in the lists of four of the synths (none of the instruments had an arpeggiator): Rain Ladder, Carousel
 Lamps and Scattered Stars (Juno-106), Stair Runner and Octave Engine (Prophet-5), Glass Escalator (CZ-101), Loom of Wood and Night Gallop (TX81Z). A sound of
 any of them becomes one with an `arpeggio` in its `sounds.json`.
@@ -1509,7 +1512,7 @@ bends on that key; resonance (71) is how much one line does to the other where t
 
 A voice is the 18 bytes the instrument stores and sends for a patch: sixteen sliders and two bytes of switches. `midi::voice_bank` reads its dumps (`F0 41 30 ..`, one patch each, any number
 in a file, and `F0 41 31 ..`, the panel), calls them by their places (A11 to B88: the format has no names) and plays them on the patch `juno`: a `dco_voice`, whose parameters are those sliders,
-and a `bbd_chorus` behind the voices. There are 37 sounds of our own, in the same form. The factory's patches are not here: they are Roland's.
+and a `bbd_chorus` behind the voices. The instrument's unison is on no patch: `{"patch": "..", "unison": true}` is a voice with all six on one key (the patch `juno-unison`). There are 37 sounds of our own, in the same form. The factory's patches are not here: they are Roland's.
 
 The laws from slider to hertz and seconds are in `crates/dsp/src/modules/juno106_voice/laws.rs`, each with where it is from: Roland's Service Notes (July 1984: specification, adjustments, circuit
 diagrams); how the voice processor's program goes about it, by the unofficial listing in [ErroneousBosh/j106roms](https://github.com/ErroneousBosh/j106roms) (fits of our own to what comes out of it;

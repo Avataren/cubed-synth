@@ -79,6 +79,9 @@ impl Dx7Voice {
     /// without what a dump has around them. The error says what is wrong with it.
     pub fn read(file: &[u8]) -> Result<Vec<Dx7Voice>, String> {
         if file.len() == CARTRIDGE && file[0] != 0xf0 {
+            if file.iter().any(|b| *b >= 0x80) {
+                return Err("there are no DX7 voices in it".into());
+            }
             return Ok(file.chunks_exact(PACKED).map(Dx7Voice::packed).collect());
         }
         let mut voices = Vec::new();
@@ -201,6 +204,12 @@ impl Dx7Voice {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The same under another name.
+    pub fn called(mut self, name: &str) -> Dx7Voice {
+        self.name = name.to_owned();
+        self
     }
 
     /// The settings of the patch's `fm6` node: its parameters' names and values.

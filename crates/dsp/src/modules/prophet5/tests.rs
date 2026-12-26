@@ -672,3 +672,33 @@ fn a_stack_plays_a_chord() {
         assert!(at_hz(&out[4_800..], hz, RATE) > 0.05, "{semitones}");
     }
 }
+
+/// The capacitor has got used to the wave as it is, synchronised and bent by B.
+#[test]
+fn a_note_begins_without_a_thump() {
+    let bent = [("sync", 1.0), ("pm_osc", 10.0), ("pm_pitch", 1.0)];
+    // (A tritone: in a plain ratio the two waves would stand still against each other, and the
+    // mean would hang on where.)
+    let wide = [("pm_osc", 6.0), ("pm_width", 1.0), ("a_semi", 6.0)];
+    let synced = [("sync", 1.0), ("a_semi", 7.0)];
+    let slow = [("b_low", 1.0), ("b_keyed", 0.0), ("b_semi", 45.5)];
+    for (what, set) in [
+        ("sync", &synced[..]),
+        ("sync and pitch", &bent[..]),
+        ("width", &wide[..]),
+        (
+            "width, B at 20 Hz",
+            &[wide.as_slice(), slow.as_slice()].concat(),
+        ),
+    ] {
+        let waves = [("a_saw", 0.0), ("a_pulse", 1.0), ("b_triangle", 1.0)];
+        for seed in 1..6 {
+            let mut p = Player::at(RATE, seed);
+            let x = p.with(&waves).with(set).on(220.0).play(1.0);
+            // A tenth of a second: whole cycles of 220 Hz, and of 20 Hz within a hundredth.
+            let mean = |x: &[f32]| x.iter().sum::<f32>() as f64 / x.len() as f64;
+            let still = db(mean(&x[..4800]).abs() / rms(&x));
+            assert!(still < -30.0, "{what}, {seed}: {still:.1} dB");
+        }
+    }
+}
