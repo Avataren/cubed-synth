@@ -32,6 +32,8 @@
 //!   semitones from the note.
 //! - **Mute** and how far it is **Closed**: see [`bell`]. "Mouth" is the player's own, which a
 //!   didgeridoo lets out.
+//! - **Accent**: how much harder a note is blown at first, and how long it takes to settle:
+//!   the push with which a section comes in together, brighter than what follows.
 //! - **Players** on this note, one to four, and their **Spread**: how unlike they are in pitch,
 //!   lips and haste. **Parts**: every second player has a larger instrument, or plays an octave
 //!   down on it. **Width**: how far they sit apart; for one, how much the bell leans.
@@ -78,6 +80,8 @@ const PARTS: usize = 25;
 const WIDTH: usize = 26;
 const TUNE: usize = 27;
 const GAIN: usize = 28;
+const ACCENT: usize = 29;
+const SETTLE: usize = 30;
 
 /// What every second player has, by the others': how large his instrument is, and what he
 /// plays by the note.
@@ -190,6 +194,10 @@ impl VoiceModule for Brass {
             ParamSpec::float("width", "Width", 0.0, 1.0, 0.5),
             ParamSpec::float("tune", "Tune", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::float("accent", "Accent", 0.0, 1.0, 0.0),
+            ParamSpec::float("settle", "Accent time", 0.01, 2.0, 0.15)
+                .unit("s")
+                .log(),
         ],
     );
 
@@ -216,6 +224,8 @@ impl VoiceModule for Brass {
                 voice: kit::semitones(default(VOICE)),
                 spread: default(SPREAD),
                 width: default(WIDTH),
+                accent: default(ACCENT),
+                settle: default(SETTLE),
             },
             vel_pressure: default(VEL_PRESSURE),
             mute: 0,
@@ -268,6 +278,8 @@ impl VoiceModule for Brass {
             WIDTH => m.width = value,
             TUNE => self.pitch.tune(value),
             GAIN => self.gain.set(value),
+            ACCENT => m.accent = value,
+            SETTLE => m.settle = value,
             _ => {}
         }
     }
