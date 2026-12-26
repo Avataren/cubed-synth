@@ -244,7 +244,9 @@ fn a_node_hears_which_key_was_struck() {
         let mut engine: AudioEngine = engine_with(doc.value());
         let mut frame = AutomationFrame::with_dimensions(engine.num_voices(), 4, BLOCK);
         frame.set_voice_values(0, 1.0, hz, 1.0, 1.0);
-        frame.keys_mut()[0] = key;
+        if let Some(key) = key {
+            frame.strike(0, key);
+        }
         engine.fill_macro_values(&mut frame);
         let mut all = Vec::new();
         for _ in 0..100 {

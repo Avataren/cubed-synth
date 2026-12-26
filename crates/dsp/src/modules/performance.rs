@@ -573,6 +573,7 @@ mod tests {
                 self.node.note(&Note {
                     frequency: &frequency,
                     key: None,
+                    count: 0,
                 });
                 let source = [ModulationSource {
                     buffer: &level,

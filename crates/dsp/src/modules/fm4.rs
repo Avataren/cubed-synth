@@ -65,6 +65,11 @@ const FIRST_OP: usize = 25;
 const PER_OP: usize = 16;
 /// The node's own again, after the last operator's.
 const CONVERTER: usize = FIRST_OP + OPS * PER_OP;
+const PAN: usize = CONVERTER + 1;
+const KEY_LOW: usize = CONVERTER + 2;
+const KEY_HIGH: usize = CONVERTER + 3;
+const TURNS: usize = CONVERTER + 4;
+const TURN: usize = CONVERTER + 5;
 
 /// The names of the waves say how they look: the manual only numbers them.
 const WAVES: &[&str] = &[
@@ -149,8 +154,14 @@ pub struct Fm4 {
     detune: [f32; 3],
     /// Semitones by which another key is meant than the one that is played.
     transpose: f32,
-    /// The key the host says was struck.
+    /// The key the host says was struck, and how many it struck before.
     key: Option<f32>,
+    count: u32,
+    /// Which keys it plays (all but those between them if the lowest is above the highest), and
+    /// which of how many notes on them.
+    keys: [f32; 2],
+    turns: [u32; 2],
+    pan: Lane,
     gate: Gate,
     feedback: Lane,
     depth: Lane,
@@ -182,6 +193,18 @@ impl Fm4 {
         let [oct, semi, cents] = self.detune;
         self.tuning = 12.0 * oct + semi + 0.01 * cents;
         self.pitch.tune(self.tuning + self.transpose);
+    }
+
+    /// Whether a note on this key is for this node.
+    fn plays(&self, key: f32) -> bool {
+        let [low, high] = self.keys;
+        let within = if low <= high {
+            (low..=high).contains(&key)
+        } else {
+            key >= low || key <= high
+        };
+        let [turns, turn] = self.turns;
+        within && self.count % turns.max(1) == (turn - 1) % turns.max(1)
     }
 
     /// Makes the next segment of the chip's samples.
@@ -303,6 +326,11 @@ impl VoiceModule for Fm4 {
             ParamSpec::int("wheel_level", "Wheel to level", 0.0, 99.0, 0.0),
         ](1, 99.0)(2, 70.0)(3, 0.0)(4, 0.0)[
             ParamSpec::boolean("converter", "Coarse like the chip and its converter", false),
+            ParamSpec::float("pan", "Pan", -1.0, 1.0, 0.0),
+            ParamSpec::int("key_low", "Lowest key", 0.0, 127.0, 0.0),
+            ParamSpec::int("key_high", "Highest key", 0.0, 127.0, 127.0),
+            ParamSpec::int("turns", "Takes turns with", 1.0, 8.0, 1.0),
+            ParamSpec::int("turn", "Its turn", 1.0, 8.0, 1.0),
         ]),
     );
 
@@ -315,6 +343,10 @@ impl VoiceModule for Fm4 {
             detune: [0.0; 3],
             transpose: 0.0,
             key: None,
+            count: 0,
+            keys: [0.0, 127.0],
+            turns: [1, 1],
+            pan: lane(PAN),
             gate: Gate::default(),
             feedback: lane(FEEDBACK),
             depth: lane(MOD_DEPTH),
@@ -367,6 +399,9 @@ impl VoiceModule for Fm4 {
                     Grain::FINE
                 };
             }
+            PAN => self.pan.set(value),
+            KEY_LOW..=KEY_HIGH => self.keys[index - KEY_LOW] = value,
+            TURNS..=TURN => self.turns[index - TURNS] = value as u32,
             _ if index >= FIRST_OP => {
                 let (op, field) = ((index - FIRST_OP) / PER_OP, (index - FIRST_OP) % PER_OP);
                 self.voice.set_op(op, field, value);
@@ -384,7 +419,7 @@ impl VoiceModule for Fm4 {
     }
 
     fn note(&mut self, note: &Note<'_>) {
-        self.key = note.key;
+        (self.key, self.count) = (note.key, note.count);
     }
 
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
@@ -411,9 +446,15 @@ impl VoiceModule for Fm4 {
             if let Some((_, turns)) = edge.filter(|(i, _)| *i == at) {
                 match turns {
                     Edge::On => {
-                        let struck = self.key.map_or(note, |key| key + self.transpose).round();
-                        self.voice.note_on(kit::velocity(inputs, at), struck, note);
-                        self.quiet = 0;
+                        let key = self.key.unwrap_or(note - self.transpose).round();
+                        if self.plays(key) {
+                            let struck = key + self.transpose;
+                            self.voice.note_on(kit::velocity(inputs, at), struck, note);
+                            self.quiet = 0;
+                        } else {
+                            // The voice has another note now.
+                            self.voice.note_off();
+                        }
                     }
                     Edge::Off => self.voice.note_off(),
                 }
@@ -466,10 +507,13 @@ impl VoiceModule for Fm4 {
                 self.clear();
             }
         }
-        let gain = self.gain.fill(inputs, frames);
-        for ((l, r), g) in left.iter_mut().zip(right).zip(gain) {
-            *l *= g;
-            *r *= g;
+        let (gain, pan) = (
+            self.gain.fill(inputs, frames),
+            self.pan.fill(inputs, frames),
+        );
+        for (((l, r), g), pan) in left.iter_mut().zip(right).zip(gain).zip(pan) {
+            *l *= g * (1.0 - pan).min(1.0);
+            *r *= g * (1.0 + pan).min(1.0);
         }
     }
 
@@ -481,4 +525,4 @@ impl VoiceModule for Fm4 {
     }
 }
 
-const _: () = assert!(Fm4::SPEC.params.len() == CONVERTER + 1 && INNER == 2 * SEGMENT);
+const _: () = assert!(Fm4::SPEC.params.len() == TURN + 1 && INNER == 2 * SEGMENT);

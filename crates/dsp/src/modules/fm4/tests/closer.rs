@@ -12,6 +12,7 @@ fn scaled(key: Option<f32>, note: f32, later: f32) -> f64 {
     p.node.note(&Note {
         frequency: &[0.0],
         key,
+        count: 0,
     });
     p.on(hz(note), 1.0).play(0.1);
     let at = hz(note + later);
@@ -147,5 +148,47 @@ fn a_coarse_note_ends_in_silence() {
     for side in [left, right] {
         assert!(side[..2_000].iter().any(|x| x.abs() > 0.01));
         assert!(side[90_000..].iter().all(|x| *x == 0.0));
+    }
+}
+
+/// Several nodes in a patch share a keyboard: each has its keys, or takes turns with the others.
+#[test]
+fn it_plays_its_keys_and_its_turn() {
+    let loud = |settings: &[(&str, f32)], key: f32, count: u32| {
+        let mut p = Player::sine();
+        for (name, value) in settings {
+            p.set(name, *value);
+        }
+        p.node.note(&Note {
+            frequency: &[0.0],
+            key: Some(key),
+            count,
+        });
+        rms(&p.on(hz(key), 1.0).play(0.2)) > 0.1
+    };
+    let low = [("key_high", 59.0)];
+    assert!(loud(&low, 59.0, 0) && !loud(&low, 60.0, 0));
+    // The key is the one that was struck, not the one that is meant.
+    assert!(loud(&[("key_high", 59.0), ("transpose", 12.0)], 59.0, 0));
+    let outside = [("key_low", 72.0), ("key_high", 48.0)];
+    for (key, plays) in [(48.0, true), (49.0, false), (71.0, false), (72.0, true)] {
+        assert_eq!(loud(&outside, key, 0), plays, "{key}");
+    }
+    let second = [("turns", 3.0), ("turn", 2.0)];
+    let heard: Vec<bool> = (0..6).map(|n| loud(&second, 60.0, n)).collect();
+    assert_eq!(heard, [false, true, false, false, true, false]);
+}
+
+#[test]
+fn a_side_can_have_it_alone() {
+    for (pan, sides) in [(0.0, [1.0, 1.0]), (-1.0, [1.0, 0.0]), (0.8, [0.2, 1.0])] {
+        let mut p = Player::sine();
+        p.set("pan", pan);
+        let (left, right) = p.on(440.0, 1.0).sides(0.5);
+        let full = 0.45 / 2.0f64.sqrt();
+        for (side, meant) in [left, right].iter().zip(sides) {
+            let is = rms(&side[12_000..]) / full;
+            assert!((is - meant).abs() < 0.01, "pan {pan}: {is:.3}");
+        }
     }
 }

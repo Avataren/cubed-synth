@@ -175,6 +175,8 @@ pub struct Note<'a> {
     /// The key the note was struck with (a MIDI note number), if the host says so. A glide or
     /// a bend leaves it alone.
     pub key: Option<f32>,
+    /// How many notes the instrument began before it, if the host says so.
+    pub count: u32,
 }
 
 pub trait AudioNode: Any {

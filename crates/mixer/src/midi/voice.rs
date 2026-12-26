@@ -293,7 +293,7 @@ impl Voice {
         let first = self.base * exp2((self.bend + self.glide) / 12.0);
         lanes.frequencies_mut()[at..at + frame].fill(first);
         lanes.velocities_mut()[v] = start.velocity;
-        lanes.keys_mut()[v] = Some(start.note);
+        lanes.strike(v, start.note);
     }
 
     /// Carries the note on to another key without a new attack.

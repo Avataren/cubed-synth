@@ -2137,10 +2137,10 @@ impl AudioEngine {
         lanes
     }
 
-    /// Tells the voices which keys their notes were struck with.
+    /// Tells the voices which keys their notes were struck with, and after how many others.
     fn take_keys(&mut self, frame: &AutomationFrame) {
-        for (voice, key) in self.voices.iter_mut().zip(frame.keys()) {
-            voice.current_key = *key;
+        for (voice, struck) in self.voices.iter_mut().zip(frame.struck()) {
+            (voice.current_key, voice.current_count) = *struck;
         }
     }
 

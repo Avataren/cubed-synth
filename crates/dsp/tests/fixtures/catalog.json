@@ -19506,6 +19506,62 @@
           "key": "op4_tremolo",
           "kind": "bool",
           "label": "Op 4 feels the LFO"
+        },
+        {
+          "default": false,
+          "key": "converter",
+          "kind": "bool",
+          "label": "Coarse like the chip and its converter"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "pan",
+          "kind": "float",
+          "label": "Pan",
+          "max": 1,
+          "min": -1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "key_low",
+          "kind": "int",
+          "label": "Lowest key",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 127,
+          "key": "key_high",
+          "kind": "int",
+          "label": "Highest key",
+          "max": 127,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "turns",
+          "kind": "int",
+          "label": "Takes turns with",
+          "max": 8,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "turn",
+          "kind": "int",
+          "label": "Its turn",
+          "max": 8,
+          "min": 1,
+          "step": 1
         }
       ],
       "singleton": false,
