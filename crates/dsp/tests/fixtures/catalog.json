@@ -18551,7 +18551,7 @@
           "default_modulation": "additive",
           "id": 28,
           "kind": "control",
-          "label": "Wave depth",
+          "label": "Brightness",
           "modulatable": true,
           "port": "ParamMod1",
           "system": false
@@ -18677,13 +18677,14 @@
         {
           "automation": "smooth",
           "curve": "linear",
-          "default": 1,
-          "key": "depth",
+          "default": 0,
+          "key": "bright",
           "kind": "float",
-          "label": "Wave depth",
-          "max": 2,
-          "min": 0,
-          "modulated_by": "ParamMod1"
+          "label": "Brightness",
+          "max": 8,
+          "min": -8,
+          "modulated_by": "ParamMod1",
+          "unit": "oct"
         },
         {
           "automation": "smooth",
