@@ -326,6 +326,17 @@ fn the_filter_sings_in_tune_from_eight_on() {
 }
 
 #[test]
+fn both_filters_sing_about_as_loud() {
+    let song = |kind: f32| {
+        let mut player = Player::new();
+        player.with(&[("level_a", 0.0), ("cutoff", 5.75), ("resonance", 10.0)]);
+        rms(&player.set("filter_kind", kind).on(440.0).play(1.0)[9_600..])
+    };
+    let more = db(song(1.0)) - db(song(0.0));
+    assert!((0.0..3.0).contains(&more), "{more} dB");
+}
+
+#[test]
 fn the_filter_falls_by_24_db_an_octave() {
     // Oscillator A's overtones against those of the same wave through an open filter.
     let play = |settings: &[(&str, f32)]| {
@@ -402,6 +413,71 @@ fn the_wheel_bends_as_far_as_its_reach() {
         (twice / some - 2.0).abs() < 0.05,
         "{some} and {twice} cents"
     );
+}
+
+#[test]
+fn a_short_wheel_is_a_vibrato_over_all_of_its_way() {
+    // How far the hand moves the pitch, in volts of the wheel's bus, halfway and at the end.
+    let volts = |hand: f32, reach: f32| {
+        let mut player = Player::new();
+        player.with(&[("lfo_square", 1.0), ("lfo_triangle", 0.0), ("reach", reach)]);
+        player.with(&[("hand", hand), ("wheel_a", 1.0)]).play(0.003);
+        player.node.controls(0, 440.0).moving.pitch_a
+    };
+    let half = |reach: f32| volts(0.5, reach) / volts(1.0, reach);
+    assert!((half(1.0) - 0.125).abs() < 1e-3, "{}", half(1.0));
+    assert!((half(0.06) - 0.5).abs() < 0.03, "{}", half(0.06));
+}
+
+#[test]
+fn the_noise_of_the_wheel_is_the_same_at_every_rate() {
+    for rate in [22_050.0, 48_000.0, 96_000.0, 192_000.0] {
+        let mut player = Player::at(rate, 5);
+        let mut noise = Vec::new();
+        for _ in 0..200_000 {
+            player.node.controls(0, 440.0);
+            noise.push(player.node.rumble);
+        }
+        let level = rms(&noise);
+        assert!((level - 1.0).abs() < 0.07, "{rate}: {level}");
+        // How much of it is left after a millisecond.
+        let later = (rate * 1e-3 / SEGMENT as f32).round() as usize;
+        let seconds = (later * SEGMENT) as f64 / rate as f64;
+        let same = noise.iter().zip(&noise[later..]);
+        let left = same.map(|(a, b)| (a * b) as f64).sum::<f64>() / noise.len() as f64;
+        let want = (-TAU * WHEEL_NOISE_TOP as f64 * seconds).exp();
+        assert!((left / level.powi(2) - want).abs() < 0.05, "{rate}: {left}");
+    }
+}
+
+#[test]
+fn a_voice_glides_from_its_last_note_at_one_rate() {
+    // Seconds until the pitch has arrived, from what is heard in steps of 10 ms.
+    let arrives = |knob: f32, from: f32, to: f32| {
+        let mut player = Player::new();
+        player.with(&OPEN).set("glide", knob).set("v_release", 5.0);
+        player.on(from).play(0.3);
+        player.off().play(0.1);
+        let heard = player.on(to).play(3.0);
+        let step = RATE as usize / 100;
+        let there = |x: &[f32]| cents(loudest(x, 100.0, 1_000.0).0, to as f64).abs() < 60.0;
+        let first = heard.chunks(step).position(there);
+        first.expect("it arrives") as f32 * 0.01
+    };
+    assert!(arrives(0.0, 220.0, 440.0) < 0.02);
+    let octave = 1.0 / glide_rate(8.0);
+    for (from, to, octaves) in [
+        (220.0, 440.0, 1.0),
+        (220.0, 880.0, 2.0),
+        (880.0, 440.0, 1.0),
+    ] {
+        let took = arrives(8.0, from, to);
+        let want = octaves * octave;
+        assert!(
+            (took - want).abs() < 0.08 * want + 0.03,
+            "{to}: {took} s, not {want}"
+        );
+    }
 }
 
 #[test]
@@ -488,6 +564,41 @@ fn the_poly_mod_reaches_as_far_as_the_circuit_lets_it() {
     assert!(cents(hz, want).abs() < 3.0, "{hz} Hz, not {want}");
 }
 
+/// The bells of the recordings: a pulse and a triangle of B on the pitch of A. A's own line is
+/// above its key, the same way on every key.
+#[test]
+fn a_bell_is_as_far_above_its_key_on_every_key() {
+    let mut lifts = Vec::new();
+    for key in [220.0, 440.0, 880.0] {
+        let mut player = Player::new();
+        player.with(&OPEN).with(&[
+            ("b_saw", 0.0),
+            ("b_triangle", 1.0),
+            ("b_pulse", 1.0),
+            ("b_width", 6.5),
+            ("pm_osc", 10.0),
+            ("pm_pitch", 1.0),
+            ("a_semi", 7.0),
+        ]);
+        let heard = player.on(key).play(0.6);
+        // Its lines are as far apart as B's cycles; where they are says where the middle is.
+        let lines = |middle: f64| {
+            let line = |k: i32| at_hz(&heard[4_800..], (middle - k as f64) * key as f64, RATE);
+            (0..=3)
+                .map(|k| if k == 2 { 0.0 } else { line(k) })
+                .sum::<f64>()
+        };
+        let middles = (0..40).map(|i| 2.2 + 0.01 * i as f64);
+        let middle = middles.max_by(|a, b| lines(*a).total_cmp(&lines(*b)));
+        lifts.push((middle.expect("one") / 2f64.powf(7.0 / 12.0)).log2());
+    }
+    // In the recordings from 0.60 to 0.74 octaves, by the voice.
+    for lift in &lifts {
+        assert!((0.62..0.76).contains(lift), "{lifts:?}");
+        assert!((lift - lifts[0]).abs() < 0.02, "{lifts:?}");
+    }
+}
+
 #[test]
 fn a_setting_is_where_it_is_looked_for() {
     for (index, key) in [
@@ -501,6 +612,7 @@ fn a_setting_is_where_it_is_looked_for() {
         (UNISON, "unison"),
         (INTERVALS + STACK - 2, "interval_5"),
         (GAIN, "gain"),
+        (GLIDE, "glide"),
     ] {
         assert_eq!(Polymod::SPEC.param_index(key), Some(index), "{key}");
     }

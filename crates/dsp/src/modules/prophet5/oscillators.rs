@@ -414,6 +414,8 @@ pub struct Course {
     pub widths: [f32; INNER],
     /// The widths on both sides of a jump of B's.
     pub sides: [(f32, f32); INNER],
+    /// The steps before and after it: a ramp that starts anew there goes on at the second.
+    pub paces: [(f32, f32); INNER],
 }
 
 /// Oscillator A, which B may start anew.
@@ -460,8 +462,10 @@ impl First {
                 };
                 if jump <= 1.0 {
                     let (before, after) = course.sides[i];
+                    let paces = course.paces[i];
                     let first = Leg {
                         to: jump,
+                        step: paces.0,
                         width: (wave.width, before),
                         ..leg
                     };
@@ -475,6 +479,7 @@ impl First {
                     }
                     leg = Leg {
                         from: jump,
+                        step: paces.1,
                         width: (after, width),
                         ..leg
                     };

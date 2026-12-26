@@ -80,7 +80,8 @@ const DETUNE: usize = 52;
 const INTERVALS: usize = 53;
 const GAIN: usize = 57;
 const REACH: usize = 58;
-const PARAMS: usize = 59;
+const GLIDE: usize = 59;
+const PARAMS: usize = 60;
 
 /// A knob goes a little past 10: the stored settings have 127 steps, 12 to a mark.
 const KNOB: f64 = 10.6;
@@ -148,8 +149,15 @@ pub struct Polymod {
     voices: [Voice; STACK],
     sounding: usize,
     lfo: Lfo,
-    /// The noise of the wheel, brown above 159 Hz.
+    /// The noise of the wheel, how much of a new value it takes a segment, and what the new ones
+    /// peak at for an effective value of 1.
     rumble: f32,
+    rumble_part: f32,
+    rumble_peak: f32,
+    /// How far the voice is from the pitch of its key as it glides there, in octaves, and the
+    /// pitch it plays.
+    away: f32,
+    played: f32,
     rng: Rng,
     down: Oversample2,
     /// Frames left in the segment.
@@ -168,8 +176,11 @@ impl Polymod {
         let switch = |index: usize, value: f32| if on(index) { value } else { 0.0 };
         let set = &self.set;
         // The square of the knob, and of the wheel the cube. In a straight line a wheel "up
-        // slightly, 1/8 to 1/4", which is a vibrato on the maker's sheets, would be a third.
-        let wheel = (set[WHEEL] * 0.1).powi(2) + self.hand.at(at).powi(3) * set[REACH];
+        // slightly, 1/8 to 1/4", which is a vibrato on the maker's sheets, would be a third. One
+        // that does not reach as far is a vibrato over all of its way, and so the straighter.
+        let (hand, reach) = (self.hand.at(at), set[REACH]);
+        let hand = hand * (1.0 + reach * (hand * hand - 1.0));
+        let wheel = (set[WHEEL] * 0.1).powi(2) + hand * reach;
         let ahead = (lfo_hz(set[LFO_RATE]) * SEGMENT as f32 / self.rate) as f64;
         let waves = self.lfo.at(
             ahead,
@@ -178,7 +189,7 @@ impl Polymod {
             on(LFO_SQUARE_ON),
         );
         let to_noise = (set[WHEEL_MIX] * 0.1).min(1.0);
-        self.rumble += 0.283 * (self.rng.bipolar() * 4.27 - self.rumble);
+        self.rumble += self.rumble_part * (self.rng.bipolar() * self.rumble_peak - self.rumble);
         let wheel_volts = wheel
             * (WHEEL_LFO * (1.0 - to_noise) * waves
                 + WHEEL_NOISE * amount(set[WHEEL_MIX]) * self.rumble);
@@ -347,6 +358,7 @@ impl VoiceModule for Polymod {
             ParamSpec::float("gain", "Gain", 0.0, 1.0, 0.5).modulated_by(PortId::GainMod),
             // Not of the instrument, whose wheel at its end is a vibrato of an octave and a half.
             ParamSpec::float("reach", "Hand on the wheel reaches", 0.0, 1.0, 1.0),
+            knob("glide", "Glide", 0.0),
         ],
     );
 
@@ -355,6 +367,7 @@ impl VoiceModule for Polymod {
         let over = if ctx.sample_rate < 80_000.0 { 2 } else { 1 };
         let mut rng = Rng::new(ctx.seed);
         let level = || Glide::new(0.0, 0.005, ctx.sample_rate / SEGMENT as f32);
+        let rumble_part = kit::one_pole(WHEEL_NOISE_TOP, ctx.sample_rate / SEGMENT as f32);
         let mut voice = || {
             let seed = (rng.next_u32() as u64) << 32 | rng.next_u32() as u64;
             Voice::new(ctx.sample_rate, over, seed)
@@ -380,6 +393,11 @@ impl VoiceModule for Polymod {
             sounding: 1,
             lfo: Lfo::default(),
             rumble: 0.0,
+            rumble_part,
+            // What the smoothing leaves of numbers that are even between -1 and 1.
+            rumble_peak: (3.0 * (2.0 - rumble_part) / rumble_part).sqrt(),
+            away: 0.0,
+            played: 0.0,
             rng,
             down: Oversample2::new(),
             room: 0,
@@ -444,6 +462,12 @@ impl VoiceModule for Polymod {
                         self.velocity = kit::velocity(inputs, at);
                         self.sounding = (self.set[UNISON] as usize).clamp(1, STACK);
                         self.quiet = 0;
+                        let hz = self.pitch.at(at);
+                        self.away = if self.set[GLIDE] > 0.0 && self.played > 0.0 {
+                            (self.played / hz.max(1.0)).log2()
+                        } else {
+                            0.0
+                        };
                         let (now, idle) = self.voices.split_at_mut(self.sounding);
                         now.iter_mut().for_each(Voice::note_on);
                         idle.iter_mut().for_each(Voice::reset);
@@ -464,7 +488,7 @@ impl VoiceModule for Polymod {
             }
             if self.room == 0 {
                 self.room = SEGMENT;
-                let hz = self.pitch.at(at);
+                let hz = self.pitch.at(at) * kit::exp2(self.away);
                 if !asleep {
                     let controls = self.controls(at, hz);
                     self.begin(controls);
@@ -474,8 +498,16 @@ impl VoiceModule for Polymod {
             self.room -= n;
             let mut sum = [0.0; INNER];
             if !asleep {
-                let hz: [f32; SEGMENT] =
+                let mut hz: [f32; SEGMENT] =
                     std::array::from_fn(|i| self.pitch.at(at + i.min(n.saturating_sub(1))));
+                if self.away != 0.0 {
+                    let step = glide_rate(self.set[GLIDE]) / self.rate;
+                    for hz in &mut hz[..n] {
+                        self.away -= self.away.clamp(-step, step);
+                        *hz *= kit::exp2(self.away);
+                    }
+                }
+                self.played = hz[n.max(1) - 1];
                 for voice in &mut self.voices[..self.sounding] {
                     if !voice.is_asleep() {
                         voice.render(&hz[..n], &mut sum);

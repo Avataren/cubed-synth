@@ -141,6 +141,8 @@ pub struct Voice {
     /// The poly mod on its way to the pitch of A.
     bend: f32,
     bend_part: f32,
+    /// How many of its time constants a sample is.
+    bend_pace: f32,
     /// The poly mod's bus at the sample before, in volts.
     bus: f32,
     breath: f32,
@@ -182,6 +184,7 @@ impl Voice {
             lag_part: kit::one_pole(BUS_LAG, rate),
             bend: 0.0,
             bend_part: kit::one_pole(BUS_SLOW, rate),
+            bend_pace: std::f32::consts::TAU * BUS_SLOW / rate,
             bus: 0.0,
             breath: 0.0,
             asleep: true,
@@ -340,34 +343,49 @@ impl Voice {
         let mut heard_a = [0.0; INNER];
         if c.level_a > 0.0 {
             let mut slow = [0.0; INNER];
+            // What the bend is before a jump of B's in a sample, and after it.
+            let mut bends = [(0.0, 0.0); INNER];
             if c.to_pitch > 0.0 {
                 let mut last = first;
                 for i in 0..n {
-                    // The mean of the bus over the sample, B's jump and all.
-                    let mut mean = 0.5 * (last + bus[i]);
-                    if moves.jumps[i] <= 1.0 {
+                    let at = moves.jumps[i];
+                    if at <= 1.0 {
                         let (before, after) = moves.sides[i];
                         let (before, after) = (volts(before, sweep[i]), volts(after, sweep[i]));
-                        let at = moves.jumps[i];
-                        mean = 0.5 * (at * (last + before) + (1.0 - at) * (after + bus[i]));
+                        let mut follow = |to: f32, long: f32| {
+                            let far = self.bend - to;
+                            let left = (-self.bend_pace * long).exp();
+                            self.bend = to + far * left;
+                            to + far * (1.0 - left) / (self.bend_pace * long.max(1e-3))
+                        };
+                        bends[i] = (
+                            follow(0.5 * (last + before), at),
+                            follow(0.5 * (after + bus[i]), 1.0 - at),
+                        );
+                        slow[i] = at * bends[i].0 + (1.0 - at) * bends[i].1;
+                    } else {
+                        let to = 0.5 * (last + bus[i]);
+                        let far = self.bend - to;
+                        self.bend = to + far * (1.0 - self.bend_part);
+                        slow[i] = to + far * self.bend_part * (1.0 / self.bend_pace);
                     }
-                    self.bend += self.bend_part * (mean - self.bend);
-                    slow[i] = self.bend;
                     last = bus[i];
                 }
             }
             let width =
                 |i: usize, volts: f32| from.width_a + step.width_a * along(i) + volts * c.to_width;
+            let pace = |i: usize, bend: f32| {
+                let octaves = from.pitch_a + step.pitch_a * along(i) + bend * c.to_pitch;
+                (note[i] * kit::exp2(octaves) * cycles).min(FASTEST)
+            };
             let mut course = Course {
-                steps: std::array::from_fn(|i| {
-                    let octaves = from.pitch_a + step.pitch_a * along(i) + slow[i] * c.to_pitch;
-                    (note[i] * kit::exp2(octaves) * cycles).min(FASTEST)
-                }),
+                steps: std::array::from_fn(|i| pace(i, slow[i])),
                 widths: std::array::from_fn(|i| width(i, bus[i])),
                 sides: [(0.0, 0.0); INNER],
+                paces: [(0.0, 0.0); INNER],
             };
-            // Where B jumps, A may start anew, and its pulse width may jump with it.
-            let split = c.sync || (modulates && c.to_width != 0.0);
+            // Where B jumps, A may start anew, and its pitch and pulse width may jump with it.
+            let split = c.sync || (modulates && c.to_width - c.to_pitch != 0.0);
             for i in 0..n {
                 if moves.jumps[i] <= 1.0 {
                     if !split {
@@ -377,6 +395,7 @@ impl Voice {
                     let before = volts(moves.sides[i].0, sweep[i]);
                     let after = volts(moves.sides[i].1, sweep[i]);
                     course.sides[i] = (width(i, before), width(i, after));
+                    course.paces[i] = (pace(i, bends[i].0), pace(i, bends[i].1));
                     moves.wraps[i] &= c.sync;
                 }
             }

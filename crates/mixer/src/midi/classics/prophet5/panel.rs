@@ -180,9 +180,9 @@ impl Panel {
         true
     }
 
-    /// Seconds from one key to the next in unison: those of a fifth. The instrument glides at a
-    /// rate, 4320 octaves a second at 0 and e times less for each volt (worked out from the
-    /// circuit around U382; its manual tests for more than 5 s at 10).
+    /// Seconds from one key to the next in unison, where the player glides: those of a fifth. The
+    /// instrument glides at a rate, 4320 octaves a second at 0 and e times less for each volt
+    /// (worked out from the circuit around U382; its manual tests for more than 5 s at 10).
     pub fn glide(&self) -> Option<f64> {
         let knob = knob(of!(self, "glide"));
         let seconds = 7.0 / 12.0 * (1.0 + (1.012 * knob).exp()) / 4320.0;
@@ -280,6 +280,11 @@ impl Panel {
         let spread = 0.1 + 0.9 * of!(self, "vintage") as f64 / 127.0;
         set.push(("spread", json!(short(spread))));
         set.push(("reach", json!(short(self.reach as f64 / FULL as f64))));
+        // With several keys at a time each voice glides from the key that it played before. (The
+        // manual of 2020: "whenever that voice changes to a different note", in both modes.)
+        if !self.is_unison() && self.glide().is_some() {
+            set.push(("glide", json!(short(knob(of!(self, "glide"))))));
+        }
         self.stack(&mut set);
         set
     }

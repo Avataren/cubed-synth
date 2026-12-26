@@ -27,11 +27,13 @@ pub enum Kind {
 /// into 1.64 (3.6 in the chip beside 3 outside).
 const HOLDS_THIRD: f32 = 0.95;
 /// The older one's amplifier makes +-13 V of the output times 20, with a saw of about 0.4 V
-/// there. The level is a guess: nothing gives it in the drawings as they are scanned.
-const HOLDS_SECOND: f32 = 2.2;
-/// Volts across a stage of the older one at which it bends: 52 mV behind 10 kilohms and 200
-/// ohms, in the volts of a mix that is about 3.5 times as loud here.
-const BENDS_SECOND: f32 = 9.0;
+/// there. The level is a guess, as nothing gives it in the drawings as they are scanned: it
+/// sings about as loud as the other one, whose programs the maker kept.
+const HOLDS_SECOND: f32 = 1.1;
+/// Volts across a stage of the older one at which it bends no further. Its curve is 52 mV wide
+/// behind 10 kilohms and 200 ohms, 9 V in a mix that is about 3.5 times as loud here;
+/// [`bends`] turns off as soon as a `tanh` of that width does.
+const BENDS_SECOND: f32 = 6.0;
 /// Half of the 12 V that a stage of the CEM 3320 can swing.
 const CLIPS: f32 = 6.0;
 
@@ -45,6 +47,14 @@ pub struct Ladder {
 fn tangent(x: f32) -> f32 {
     let x2 = x * x;
     x * (15.0 - x2) / (15.0 - 6.0 * x2)
+}
+
+/// Bends like a `tanh` and ends at 1, without a division: there are four in a row for every
+/// sample, each waiting for the one before.
+#[inline(always)]
+fn bends(x: f32) -> f32 {
+    let x = x.max(-1.5).min(1.5);
+    x * (1.0 - (4.0 / 27.0) * x * x)
 }
 
 impl Ladder {
@@ -111,7 +121,7 @@ impl Ladder {
             let stage = |s: &mut f32, input: f32| {
                 let mut across = input - *s;
                 if kind == Kind::Second {
-                    across = BENDS_SECOND * kit::tanh(across * (1.0 / BENDS_SECOND));
+                    across = BENDS_SECOND * bends(across * (1.0 / BENDS_SECOND));
                 }
                 let step = across * g;
                 let out = *s + step;

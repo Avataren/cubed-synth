@@ -63,10 +63,9 @@ pub const LOWEST_HZ: f32 = 65.406_39;
 pub const CUTOFF_RANGE: (f32, f32) = (-1.2, 12.7);
 /// The most a stage of the filter makes, in Hz.
 pub const CUTOFF_TOP: f32 = 32_000.0;
-/// Octaves the filter's envelope opens the filter at its peak with the amount at 10. (The
-/// currents of the drawing give twice that, here and in [`BUS_ENVELOPE`], if the formula of the
-/// CA3280's data sheet is taken at its word. Measured in a recording of a revision 3, the
-/// maker's program 32: half of it, both times.)
+/// Octaves the filter's envelope opens the filter at its peak with the amount at 10. Measured in
+/// a recording of a revision 3, the maker's program 32, and what the drawing gives: the diodes of
+/// the CA3280 are driven by a current here, so the signal passes both of its input resistors.
 pub const ENVELOPE_OCTAVES: f32 = 7.5;
 
 /// The gain round the filter's loop; it sings from 4 on. The service test lets the filters of
@@ -94,15 +93,16 @@ pub fn bent(x: f32) -> f32 {
 }
 
 /// Volts on the bus of the poly mod: the envelope of the filter at its peak, and oscillator B
-/// times [`bent`], each with its knob at 10. Both are measured: a synchronised sweep gives the
-/// envelope's, the pitches of two bells oscillator B's (within 2 cents and 0.6 semitones; the
-/// drawing gives 9.3 for it).
+/// times [`bent`], each with its knob at 10. A synchronised sweep gives the envelope's, and the
+/// drawing the same. Oscillator B's is from the bells of the maker's program 48: it lifts the
+/// mean pitch of A by 0.60 to 0.74 octaves there, more by one voice than by another and by as
+/// much on every key. (The drawing gives 9.3.)
 pub const BUS_ENVELOPE: f32 = 8.2;
-pub const BUS_B: f32 = 6.6;
-/// The way from the bus to the pitch of A is slow, in Hz. Not in the drawing: the bells and an
-/// electric piano of the recordings have fewer and weaker lines than a fast one makes, and fit
-/// anything from 250 to 500.
-pub const BUS_SLOW: f32 = 500.0;
+pub const BUS_B: f32 = 7.5;
+/// The way from the bus to the pitch of A is a little slow, in Hz: 470 ohms and 10 nF at the
+/// oscillator's input. The value is a guess, and it cannot be far under: at 500 the bells' lift
+/// would shrink by a tenth from the low keys to the high ones, and it does not.
+pub const BUS_SLOW: f32 = 7000.0;
 /// More than this the amplifier behind it does not make.
 pub const BUS_MOST: f32 = 13.0;
 /// What a volt of the bus does: octaves of oscillator A, cycles of its pulse width (against the
@@ -117,6 +117,8 @@ pub const BUS_LAG: f32 = 838.0;
 /// noise (its effective value).
 pub const WHEEL_LFO: f32 = 12.0;
 pub const WHEEL_NOISE: f32 = 3.3;
+/// The noise of the wheel is brown above this, in Hz.
+pub const WHEEL_NOISE_TOP: f32 = 159.0;
 /// The LFO's waves at its amplifier, as [`SAW`] and the others.
 pub const LFO_SAW: f32 = 10.0 * 330.0 / 160_330.0 / 0.052;
 pub const LFO_SQUARE: f32 = PULSE;
@@ -130,6 +132,12 @@ pub const WHEEL_TO_FILTER: f32 = 100.0 / 13.3;
 /// Cycles a second of the LFO: 0.04 to 22, 5 at the 7.7 of the maker's vibratos.
 pub fn lfo_hz(knob: f32) -> f32 {
     0.04 * kit::exp2(knob * 0.909)
+}
+
+/// Octaves a second that a voice glides at: one rate for every interval. More than 5 s from one
+/// end to the other at 10, says the service test; the rest is the circuit around U382.
+pub fn glide_rate(knob: f32) -> f32 {
+    4320.0 / (1.0 + kit::exp2(1.012 * std::f32::consts::LOG2_E * knob))
 }
 
 /// Oscillator B at low frequency is 7.5 V lower, in semitones.

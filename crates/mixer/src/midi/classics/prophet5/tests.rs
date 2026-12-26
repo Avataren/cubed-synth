@@ -167,7 +167,11 @@ fn a_stack_is_one_key_at_a_time_and_glides() {
     let chord = json!({"unison": 1, "unison_voices": 10, "chord": [0, 3, 7]});
     assert_eq!(setting(&chord, "unison"), 3);
     assert_eq!(setting(&chord, "interval_3"), 7);
-    assert!(!program(&json!({"glide": 72})).unwrap().contains_key("mono"));
+    // With many keys the voices do it, each from its own last note.
+    let many = json!({"glide": 72});
+    let entry = program(&many).unwrap();
+    assert!(!entry.contains_key("mono") && !entry.contains_key("glide"));
+    assert_eq!(setting(&many, "glide"), 6.0);
 }
 
 /// Whatever a panel says, the node can be set to it.
