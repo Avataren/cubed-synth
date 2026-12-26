@@ -1795,6 +1795,9 @@ fn side_by_side(bytes: &[u8], most: f64, dice: u64) -> Vec<[f64; 3]> {
         let synth = SynthOptions {
             max_voices: 256,
             seed: 0xD1CE + 1000 * seed,
+            // The song's sounds ring to their ends too.
+            unheard_db: None,
+            ..SynthOptions::default()
         };
         let file = open_midi(bytes, bank, 48_000.0, options, false, &synth).unwrap();
         windows(file, seconds)

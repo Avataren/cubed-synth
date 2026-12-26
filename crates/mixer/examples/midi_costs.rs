@@ -2,7 +2,8 @@
 //! computer does not change.
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_costs --
-//!     [--bank bank.json] [--rate 48000] [--seconds 30] [--voices 64] [--flush] song.mid ...
+//!     [--bank bank.json] [--rate 48000] [--seconds 30] [--voices 64] [--unheard 66] [--flush]
+//!     song.mid ...
 //!
 //! The columns: millions of instructions and of cycles for a second of sound; the share of
 //! real time by the clock, which is only true on a quiet computer; the most voices and
@@ -11,7 +12,8 @@
 //! twice has the same instructions to a thousandth, so a change of the synth that saves
 //! one percent is seen in it.
 //!
-//! Only the rendering is counted. `--flush` lets the processor take numbers too small to
+//! Only the rendering is counted. `--unheard` is how many dB under the mix a voice is given up
+//! (0: never). `--flush` lets the processor take numbers too small to
 //! matter (denormals) as zero, to see what they cost. The counters are Linux's on x86-64
 //! (`kernel.perf_event_paranoid` of 2 or less); elsewhere the first two columns are zeros.
 
@@ -34,6 +36,7 @@ struct Options {
     rate: f32,
     seconds: f64,
     voices: usize,
+    unheard: Option<f32>,
     flush: bool,
 }
 
@@ -44,6 +47,7 @@ fn options() -> Result<Options, String> {
         rate: 48_000.0,
         seconds: 30.0,
         voices: SynthOptions::default().max_voices,
+        unheard: SynthOptions::default().unheard_db,
         flush: false,
     };
     let mut args = std::env::args().skip(1);
@@ -55,6 +59,7 @@ fn options() -> Result<Options, String> {
             "--rate" => options.rate = number(value()?)? as f32,
             "--seconds" => options.seconds = number(value()?)?,
             "--voices" => options.voices = number(value()?)? as usize,
+            "--unheard" => options.unheard = Some(number(value()?)? as f32).filter(|db| *db > 0.0),
             "--flush" => options.flush = true,
             _ => options.songs.push(arg),
         }
@@ -110,6 +115,7 @@ fn cost(
     let file = MidiFile::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
     let synth = SynthOptions {
         max_voices: options.voices,
+        unheard_db: options.unheard,
         ..SynthOptions::default()
     };
     let started = Instant::now();

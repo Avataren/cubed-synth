@@ -1225,6 +1225,10 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
   one that was let go, then one only the pedal holds, then the quietest; the lowest key and notes under 30 ms old come last. The taken
   voice fades out over 2 ms on its own while the new note starts on a spare one. Of one key two notes sound at most: the one struck and the one before it, dying away. A
   patch with a `piano` or a `tines` node has one string to a key: the last note gives way at once in the treble, over a quarter of a second in the bass.
+* A voice that nothing holds any more, its key and pedal up or a drum's, is given up over 10 ms where it dies away 66 dB under the rest of the music
+  (`SynthOptions::unheard_db`; `None` lets each ring to its end). It must have been heard before, and the louder it was the longer it may pause: a drum
+  that was 30 dB above that line has half a second. Alone, or in a muted channel, nothing is given up; a synth that is played live lets everything ring. `midi_render` does too,
+  so that two builds can be compared sample by sample, unless it is told `--unheard 66`.
 * Volume and expression follow the MMA's curve (`40 log10(value / 127)` dB), pan its equal-power law; all of them, the sends and the macros glide in 4 ms, the pitch wheel in 2 ms.
 * The channels are added up and pass one gentle stage: above half of full scale the level gives way by 4 to 1 (2 ms, back in
   250 ms), and what still peaks is rounded off under 1. A song that stays under that is not touched.
@@ -1245,6 +1249,9 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
 | the orchestra in wasm | | | 90 ms | 7.5 % | 2.2 ms |
 
 At 96 kHz the shares double: the band takes 19 %, and `--dense` 38 % with a worst block of 1.29 ms out of 1.33, so give a synth fewer voices there.
+
+The shares are by the clock, which other work on the computer moves. `midi_costs` counts instructions instead, which it does not: eleven dear songs of
+27 voices on average take 775 million for a second of sound, 811 million where every voice rings to its end (`--unheard 0`).
 
 A voice of the bank that sounds alone in its engine takes 6 to 13 us of a 2667 us block (10 for the middle program, 6 for the middle drum), an engine with nothing to play none. The
 chorus of the mixer (oversampled) takes 150 us a block while a channel sends to it. An engine takes 1 to 4 MB (strings 2.7, an

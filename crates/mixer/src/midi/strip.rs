@@ -204,6 +204,9 @@ pub(crate) struct Strip {
     /// What the four macros are at. Macro 0 is the modulation: the wheel or the
     /// channel's aftertouch, whichever is more.
     pub macros: [Lane; MACROS],
+    /// The level, after the channel's, at which a voice is lost in the rest of the music; 0
+    /// where none is.
+    pub lost_under: f32,
     /// How far off its keys the channel plays, in semitones. It steps: each voice
     /// smooths it, so that a new note starts at the new pitch while the old one
     /// still glides there.
@@ -236,6 +239,7 @@ impl Strip {
             audible: Lane::new(1.0),
             gain: Lane::new(1.0),
             macros: std::array::from_fn(|_| Lane::new(0.0)),
+            lost_under: 0.0,
             pitch: [0.0; BLOCK],
             pitch_now: 0.0,
             vibrato_reach: 0.0,

@@ -2,7 +2,7 @@
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_render --
 //!     (song.mid | --dense) [out.wav] [--bank bank.json] [--rate 48000] [--seconds N]
-//!     [--voices 64]
+//!     [--voices 64] [--unheard 66]
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_render --
 //!     --levels [--bank bank.json]
@@ -11,6 +11,9 @@
 //! bank has no sound for, the peak and loudness of the mix, how many voices
 //! sounded, and what it cost: the time to build, the share of real time, the
 //! worst block. `--dense` plays a song written to be heavy instead of a file.
+//!
+//! `--unheard` gives up the voices that are so many dB under the mix, as the player does. Without
+//! it every voice rings to its end, so that two builds can be compared sample by sample.
 //!
 //! A bank may be a DX7's voices too (`.syx`): program 0 is the first.
 //!
@@ -38,6 +41,7 @@ struct Options {
     rate: f32,
     seconds: Option<f64>,
     voices: usize,
+    unheard: Option<f32>,
     levels: bool,
 }
 
@@ -49,6 +53,7 @@ fn options() -> Result<Options, String> {
         rate: 48_000.0,
         seconds: None,
         voices: SynthOptions::default().max_voices,
+        unheard: None,
         levels: false,
     };
     let mut dense = false;
@@ -63,6 +68,7 @@ fn options() -> Result<Options, String> {
             "--rate" => options.rate = number(value()?)? as f32,
             "--seconds" => options.seconds = Some(number(value()?)?),
             "--voices" => options.voices = number(value()?)? as usize,
+            "--unheard" => options.unheard = Some(number(value()?)? as f32),
             _ if !dense && options.song.is_none() => options.song = Some(arg),
             _ if options.out.is_none() => options.out = Some(arg),
             _ => return Err(format!("what is '{arg}'?")),
@@ -112,6 +118,7 @@ fn run(options: Options) -> Result<(), String> {
     let sequence = Arc::new(Sequence::new(&file));
     let synth = SynthOptions {
         max_voices: options.voices,
+        unheard_db: options.unheard,
         ..SynthOptions::default()
     };
     let started = Instant::now();
