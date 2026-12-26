@@ -20,8 +20,8 @@ use cubed_mixer::midi::{
 };
 use cubed_mixer::songs::{LiveControl, NativeBuild, NativeSongPlayer, PlayerSong, SongOptions};
 use cubed_mixer::{
-    BusId, Command, Mixer, MixerConfig, PlaySource, SongControl, SongLoop, Source, SourceEvent,
-    SourceId, SynthBuild, SynthSource, VoiceId,
+    BusId, Command, Effect, EffectKind, Mixer, MixerConfig, PlaySource, SongControl, SongLoop,
+    Source, SourceEvent, SourceId, SynthBuild, SynthSource, VoiceId,
 };
 use cubed_tracker::native::{NativeSong, Number};
 use midi_songs::QUARTER;
@@ -186,6 +186,10 @@ fn bank() -> MidiBank {
 }
 
 fn midi(recordings: Recordings, tempos: &[(u64, f64)]) -> Box<dyn Source> {
+    midi_of(&bank(), recordings, tempos)
+}
+
+fn midi_of(bank: &MidiBank, recordings: Recordings, tempos: &[(u64, f64)]) -> Box<dyn Source> {
     let mut track = Track::new();
     for &(quarter, bpm) in tempos {
         track.add(quarter * QUARTER as u64, Meta::bpm(bpm));
@@ -205,7 +209,7 @@ fn midi(recordings: Recordings, tempos: &[(u64, f64)]) -> Box<dyn Source> {
         recordings,
         ..SynthOptions::default()
     };
-    let player = MidiSongPlayer::new(sequence, &bank(), RATE, &options).unwrap();
+    let player = MidiSongPlayer::new(sequence, bank, RATE, &options).unwrap();
     Box::new(PlayerSong::new(player, true, true))
 }
 
@@ -298,6 +302,126 @@ fn a_patch_by_itself_plays_at_120() {
     let (mut left, mut right) = (vec![0.0; 48_000], vec![0.0; 48_000]);
     synth.render(&mut left, &mut right);
     begin_at(&left, &[0, 12_000, 24_000, 36_000], "by itself");
+}
+
+/// A sound of a sixteenth on every second quarter, and the frames of its echoes a quarter later:
+/// at 120 beats a minute, and from the ninth row on at 90.
+fn every_half() -> Value {
+    let settings = json!({"count": 8, "tempo_sync": true, "restart": false});
+    midi_bank::Patch::steps("half", settings)
+}
+const ECHOES: [usize; 2] = [24_000, 48_000 + 32_000];
+
+/// The patch with an effect of its own, of which only the echo is heard.
+fn with_echo(patch: &Value, kind: &str, settings: Value) -> String {
+    let mut doc = cubed_dsp::patch_edit::PatchDoc::from_json(&patch.to_string()).unwrap();
+    let echo = doc.add_node(kind).unwrap();
+    let base = json!({"active": true, "feedback": 0.0, "tempo_sync": true, "division": 9});
+    for part in [base, settings] {
+        for (key, value) in part.as_object().unwrap() {
+            doc.set_param(&echo, key, value).unwrap();
+        }
+    }
+    doc.to_json()
+}
+
+fn slower_song(patch: &str) -> NativeSong {
+    let mut song = clip_song::song(&[patch.to_string()], &[16, 16], 2);
+    song.bpm = Number::from(120);
+    cells(
+        &mut song,
+        0,
+        0,
+        &[(0, "C-4", 1, "", ""), (8, "", 0, "", "F5A")],
+    );
+    song
+}
+
+const TAPE: &str = r#"{"mode": 1, "low_cut": 20, "high_cut": 20000, "mix": 1}"#;
+
+/// Inside a patch, on a bus, and in the place of the reverb that all of a song's tracks or a MIDI
+/// file's channels send to; the tape's and the older one.
+#[test]
+fn an_echo_is_a_note_of_the_song_wherever_it_stands() {
+    let tape = || serde_json::from_str::<Value>(TAPE).unwrap();
+    for (kind, settings) in [("tape_delay", tape()), ("delay", json!({"wetMix": 1.0}))] {
+        let patch = with_echo(&every_half(), kind, settings);
+        let song = native(&slower_song(&patch), &NativeBuild::default());
+        let mut mixer = mixer(128, Some(song), None);
+        begin_loudly(
+            &run(&mut mixer, 100_000),
+            &ECHOES,
+            &format!("{kind} in a patch"),
+        );
+    }
+    for (kind, settings) in [
+        (EffectKind::TapeDelay, tape()),
+        (EffectKind::Delay, json!({"mix": 1})),
+    ] {
+        let song = native(
+            &slower_song(&every_half().to_string()),
+            &NativeBuild::default(),
+        );
+        let mut mixer = mixer(480, Some(song), None);
+        let mut effect = Effect::new(kind);
+        for (key, value) in settings.as_object().unwrap() {
+            assert!(effect.set(key, value.as_f64().unwrap() as f32));
+        }
+        for (key, value) in [("feedback", 0.0), ("tempo_sync", 1.0), ("division", 9.0)] {
+            assert!(effect.set(key, value));
+        }
+        mixer.apply(Command::SetInsert {
+            bus: BusId::MASTER,
+            slot: 0,
+            insert: Some(effect.build(RATE, 480)),
+        });
+        begin_loudly(
+            &run(&mut mixer, 100_000),
+            &ECHOES,
+            &format!("{kind:?} on a bus"),
+        );
+    }
+}
+
+/// The echo in the place of a bank's reverb: the dry sound first, and the echo after it.
+#[test]
+fn an_echo_that_all_channels_share_is_a_note_of_the_song() {
+    let echo = |kind: &str| {
+        let mut params = json!({"feedback": 0.0, "tempo_sync": 1, "division": 9});
+        if kind == "tape_delay" {
+            // (A tape's motor takes a second to go to twice the time.)
+            params["mode"] = json!(1);
+        }
+        let bank = json!({
+            "name": "test",
+            "level": 0.1,
+            "patches": {"half": every_half()},
+            "programs": [{"program": 0, "patch": "half", "reverb": 1.0, "chorus": 0.0}],
+            "kits": [],
+            "reverb": {"effect": kind, "level": 1.0, "params": params},
+        });
+        MidiBank::parse(&bank.to_string()).unwrap()
+    };
+    for kind in ["tape_delay", "delay"] {
+        let song = midi_of(&echo(kind), Recordings::Off, &[(0, 120.0), (2, 60.0)]);
+        let mut mixer = mixer(128, Some(song), None);
+        tell(&mut mixer, SONG, SourceEvent::Song(SongControl::Play));
+        let sound = run(&mut mixer, 180_000);
+        // Every second quarter and the quarter after it; from the third on they last twice as long.
+        begin_loudly(&sound, &[0, 24_000, 48_000, 96_000, 144_000], kind);
+    }
+}
+
+/// [`begin_at`] for a sound that has been through a filter or a tape: from a part of its peak on.
+fn begin_loudly(sound: &[f32], due: &[usize], what: &str) {
+    let peak = sound.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+    assert!(peak > 0.0, "{what}: silence");
+    let clear: Vec<f32> = (sound.iter())
+        .map(|x| if x.abs() > 0.05 * peak { *x } else { 0.0 })
+        .collect();
+    let found = onsets(&clear);
+    let near = |due: &usize| found.iter().any(|at| at.abs_diff(*due) <= 40);
+    assert!(due.iter().all(near), "{what}: {found:?}, not {due:?}");
 }
 
 /// A synth that is built again from an edited patch, to take the place of one that plays: where

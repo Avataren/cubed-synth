@@ -359,6 +359,15 @@ pub struct DelayState {
     #[serde(rename = "wetMix")]
     pub wet_mix: f32,
     pub active: bool,
+    /// The time is a note value ([`NOTE_VALUES`](crate::beat::NOTE_VALUES)) of the song.
+    #[serde(default)]
+    pub tempo_sync: bool,
+    #[serde(default = "a_dotted_eighth")]
+    pub division: usize,
+}
+
+fn a_dotted_eighth() -> usize {
+    crate::beat::DOTTED_EIGHTH
 }
 
 #[derive(Debug, Serialize, Deserialize)]

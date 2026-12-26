@@ -5,6 +5,7 @@ use rustc_hash::FxHashMap;
 
 use super::copy_input;
 use super::effect_kit::{held, ramp_frames, smooth, Ramp};
+use crate::beat::{echo_seconds, Beat, DOTTED_EIGHTH};
 use crate::traits::{AudioNode, PortId, StereoEffect};
 
 /// The most samples handled in one go.
@@ -31,6 +32,13 @@ pub struct Delay {
     sample_rate: f32,
     /// It has sounded since it was reset: a new setting may not jump.
     running: bool,
+    /// The time that was set, and whether it is a note value in its place, and which.
+    delay_ms: f32,
+    tempo_sync: bool,
+    division: usize,
+    /// The song's beat from the next frame on, and the tempo the note value is taken at.
+    beat: Beat,
+    bpm: f64,
 }
 
 impl Delay {
@@ -63,6 +71,11 @@ impl Delay {
             mix: Ramp::new(0.0),
             sample_rate,
             running: false,
+            delay_ms,
+            tempo_sync: false,
+            division: DOTTED_EIGHTH,
+            beat: Beat::default(),
+            bpm: Beat::default().bpm(0),
         };
         delay.set_delay_ms(delay_ms);
         delay.set_feedback(feedback);
@@ -80,8 +93,32 @@ impl Delay {
 
     /// Sets the delay time in milliseconds. A sounding delay crossfades to it.
     pub fn set_delay_ms(&mut self, delay_ms: f32) {
-        self.delay_samples =
-            (((delay_ms / 1000.0) * self.sample_rate).ceil() as usize).min(self.max_delay_samples);
+        self.delay_ms = delay_ms;
+        self.set_time();
+    }
+
+    /// Whether the time is a note value at the song's tempo in the place of milliseconds.
+    pub fn set_tempo_sync(&mut self, on: bool) {
+        self.tempo_sync = on;
+        self.set_time();
+    }
+
+    /// The note value ([`NOTE_VALUES`](crate::beat::NOTE_VALUES)). One that is longer than the
+    /// line is halved until it fits.
+    pub fn set_division(&mut self, division: usize) {
+        self.division = division;
+        self.set_time();
+    }
+
+    fn set_time(&mut self) {
+        let samples = if self.tempo_sync {
+            let rate = f64::from(self.sample_rate);
+            let longest = self.max_delay_samples as f64 / rate;
+            (echo_seconds(self.division, self.bpm, longest) * rate).round() as f32
+        } else {
+            ((self.delay_ms / 1000.0) * self.sample_rate).ceil()
+        };
+        self.delay_samples = (samples as usize).min(self.max_delay_samples);
         if !self.running {
             self.settle();
         }
@@ -197,7 +234,33 @@ impl StereoEffect for Delay {
         Some(self.max_delay_samples + (rounds.ceil() as usize + 1) * self.tap)
     }
 
+    fn beat(&mut self, beat: &Beat) {
+        self.beat = *beat;
+    }
+
     fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if !self.tempo_sync {
+            return self.run(left, right);
+        }
+        let n = left.len().min(right.len());
+        let mut at = 0;
+        while at < n {
+            let bpm = self.beat.bpm(at);
+            if bpm != self.bpm {
+                self.bpm = bpm;
+                self.set_time();
+            }
+            let to = self.beat.next_turn(at).map_or(n, |turn| turn.min(n));
+            self.run(&mut left[at..to], &mut right[at..to]);
+            at = to;
+        }
+        self.beat = self.beat.after(n);
+    }
+}
+
+impl Delay {
+    /// A stretch of one tempo.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
         self.running = true;
         let mut at = 0;

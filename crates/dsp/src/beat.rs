@@ -65,6 +65,18 @@ pub fn beats_of(value: usize) -> f64 {
     }
 }
 
+/// How long an echo of a note value takes to come, in seconds, on a line that is no longer than
+/// `longest`: a note that is longer is halved until it fits, so that its echoes still fall on the
+/// beat.
+pub fn echo_seconds(value: usize, bpm: f64, longest: f64) -> f64 {
+    let mut seconds = beats_of(value) * 60.0 / bpm;
+    // (By a thousandth it may be longer: a tempo is not always written to the last digit.)
+    while seconds > longest * 1.001 {
+        seconds *= 0.5;
+    }
+    seconds.min(longest)
+}
+
 /// The song's beat over a block. See the module's docs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Beat {

@@ -3,6 +3,7 @@
 //! a message port, and change their parameters while they run
 //! (`Command::SetInsertParam`).
 
+use cubed_dsp::beat::{DOTTED_EIGHTH, NOTE_VALUES};
 use cubed_dsp::biquad::{Biquad, Filter, FilterType};
 use cubed_dsp::catalog::{NodeSpec, ParamKind};
 use cubed_dsp::nodes::{
@@ -128,14 +129,23 @@ const fn module_spec(name: &str) -> &'static NodeSpec {
 
 const SPACE: [ParamInfo; 15] = of_module(module_spec("space"));
 const MOTION: [ParamInfo; 10] = of_module(module_spec("motion"));
-const TAPE_DELAY: [ParamInfo; 10] = of_module(module_spec("tape_delay"));
+const TAPE_DELAY: [ParamInfo; 12] = of_module(module_spec("tape_delay"));
 const ROTARY: [ParamInfo; 11] = of_module(module_spec("rotary"));
 const AMP: [ParamInfo; 10] = of_module(module_spec("amp"));
 
-const DELAY: [ParamInfo; 3] = [
+const DELAY: [ParamInfo; 5] = [
     param("time_ms", 1.0, MAX_DELAY_MS, 350.0, "ms"),
     param("feedback", 0.0, 0.95, 0.35, ""),
     param("mix", 0.0, 1.0, 0.3, ""),
+    // 1: the time is a note value at the song's tempo, one of `cubed_dsp::NOTE_VALUES`.
+    param("tempo_sync", 0.0, 1.0, 0.0, ""),
+    param(
+        "division",
+        0.0,
+        NOTE_VALUES.len() as f32 - 1.0,
+        DOTTED_EIGHTH as f32,
+        "",
+    ),
 ];
 const LOW_PASS: [ParamInfo; 2] = [
     param("cutoff_hz", 20.0, 20_000.0, 1_000.0, "Hz"),
@@ -323,11 +333,18 @@ impl Effect {
             ),
             EffectKind::Delay => node(
                 self.kind,
-                Delay::new(sr, MAX_DELAY_MS, p(0), p(1), p(2)),
+                {
+                    let mut delay = Delay::new(sr, MAX_DELAY_MS, p(0), p(1), p(2));
+                    delay.set_tempo_sync(p(3) >= 0.5);
+                    delay.set_division(p(4).round() as usize);
+                    delay
+                },
                 |n, i, v| match i {
                     0 => n.set_delay_ms(v),
                     1 => n.set_feedback(v),
-                    _ => n.set_mix(v),
+                    2 => n.set_mix(v),
+                    3 => n.set_tempo_sync(v >= 0.5),
+                    _ => n.set_division(v.round() as usize),
                 },
             ),
             EffectKind::LowPass | EffectKind::HighPass => {
@@ -629,6 +646,10 @@ mod tests {
             "room_size damping wet dry width mode"
         );
         assert_eq!(params(EffectKind::Saturation), "drive mix mode");
+        assert_eq!(
+            params(EffectKind::Delay),
+            "time_ms feedback mix tempo_sync division"
+        );
         assert_eq!(params(EffectKind::Bitcrusher), "bits downsample mix mode");
         assert_eq!(
             params(EffectKind::Space),
@@ -641,7 +662,8 @@ mod tests {
         );
         assert_eq!(
             params(EffectKind::TapeDelay),
-            "mode time right_time feedback ping_pong low_cut high_cut wow drive mix"
+            "mode time right_time feedback ping_pong low_cut high_cut wow drive mix tempo_sync \
+             division"
         );
         assert_eq!(
             params(EffectKind::Rotary),

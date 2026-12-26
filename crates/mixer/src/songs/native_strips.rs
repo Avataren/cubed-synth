@@ -20,6 +20,7 @@
 //! ```
 
 use cubed_dsp::patch_edit::PatchDoc;
+use cubed_dsp::Beat;
 use cubed_tracker::native::{NativeProgram, NativeSong, Returns, Target, MAX_TRACKS};
 
 use super::native_bank::{BLOCK, SLOTS};
@@ -449,8 +450,12 @@ impl TrackStrips {
     }
 
     /// Adds what comes back from the reverb and the chorus.
-    pub fn run_sends(&mut self, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+    ///
+    /// `beat` is where the song's is in the block, for an echo that follows it.
+    pub fn run_sends(&mut self, beat: &Beat, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
         if let Some(sends) = &mut self.sends {
+            sends.reverb.beat(beat);
+            sends.chorus.beat(beat);
             sends.reverb.run(left, right);
             sends.chorus.run(left, right);
         }

@@ -391,7 +391,12 @@ fn effect_tail(state: &Value, assets: &Option<Assets>) -> f64 {
     // delay: the delay line, repeated until the feedback has faded it.
     for (_, d) in each("delays") {
         if field(d, "wetMix") > 0.0 {
-            let t = field(d, "delayMs").max(0.0) / 1000.0;
+            let t = if d.get("tempo_sync").is_some_and(truthy) {
+                // A note of the song, whose tempo is not known here: as long as the line.
+                2.0
+            } else {
+                field(d, "delayMs").max(0.0) / 1000.0
+            };
             tail = tail.max(t * (1.0 + repeats_to_silence(field(d, "feedback"))));
         }
     }

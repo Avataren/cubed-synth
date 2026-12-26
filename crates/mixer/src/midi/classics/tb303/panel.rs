@@ -22,6 +22,7 @@
 //! | `moves` | in the patches that move the filter: up to eight positions of it, -1 to 1, a beat each |
 //! | `set` | more settings, as a program of a bank has them |
 
+use cubed_dsp::beat::{beats_of, NOTE_VALUES};
 use serde_json::{json, Map, Value};
 
 /// The steps of a pattern, at most.
@@ -202,8 +203,14 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
     let beat = 60.0 / tempo;
     if voice.contains_key("echo") {
         let steps = number(voice, "echo", 3.0)?;
-        let step = beat / if triplets { 3.0 } else { 4.0 };
-        set.push(json!(["tape_delay", "time", 1_000.0 * steps * step]));
+        let beats = steps / if triplets { 3.0 } else { 4.0 };
+        set.push(json!(["tape_delay", "time", 1_000.0 * beats * beat]));
+        // It goes with the pattern, if there is a note as long.
+        let note = (0..NOTE_VALUES.len()).find(|note| (beats_of(*note) - beats).abs() < 1e-6);
+        if let Some(note) = note.filter(|_| follows > 0) {
+            set.push(json!(["tape_delay", "tempo_sync", true]));
+            set.push(json!(["tape_delay", "division", NOTE_VALUES[note]]));
+        }
     }
     if let Some(moves) = voice.get("moves") {
         let moves = moves.as_array().filter(|m| (1..=8).contains(&m.len()));
@@ -250,6 +257,22 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_echo_of_a_pattern_is_a_note() {
+        let division = |voice: Value| {
+            let program = program(&voice).unwrap();
+            let set = program["set"].as_array().unwrap();
+            let of = |key: &str| set.iter().find(|s| s[1] == key && s[0] == "tape_delay");
+            of("tempo_sync").map(|_| of("division").unwrap()[2].clone())
+        };
+        let pattern = |echo: f64, triplets: bool| json!({"pattern": "0 0", "echo": echo, "triplets": triplets});
+        assert_eq!(division(pattern(3.0, false)), Some(json!("1/8 dotted")));
+        assert_eq!(division(pattern(2.0, true)), Some(json!("1/4 triplet")));
+        // Five steps are no note, and what plays its keys has a time of its own.
+        assert_eq!(division(pattern(5.0, false)), None);
+        assert_eq!(division(json!({"echo": 3.0})), None);
+    }
 
     #[test]
     fn a_pattern_is_read_as_it_is_written() {

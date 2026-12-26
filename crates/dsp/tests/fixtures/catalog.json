@@ -152,6 +152,44 @@
           "label": "Mix",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "step",
+          "default": false,
+          "fresh": true,
+          "key": "tempo_sync",
+          "kind": "bool",
+          "label": "Sync to the tempo"
+        },
+        {
+          "automation": "step",
+          "default": 13,
+          "key": "division",
+          "kind": "enum",
+          "label": "An echo comes after",
+          "options": [
+            "8 bars",
+            "4 bars",
+            "2 bars",
+            "1/1",
+            "1/1 dotted",
+            "1/1 triplet",
+            "1/2",
+            "1/2 dotted",
+            "1/2 triplet",
+            "1/4",
+            "1/4 dotted",
+            "1/4 triplet",
+            "1/8",
+            "1/8 dotted",
+            "1/8 triplet",
+            "1/16",
+            "1/16 dotted",
+            "1/16 triplet",
+            "1/32",
+            "1/32 dotted",
+            "1/32 triplet"
+          ]
         }
       ],
       "singleton": false,
@@ -1433,6 +1471,42 @@
           "label": "Mix",
           "max": 1,
           "min": 0
+        },
+        {
+          "default": false,
+          "fresh": true,
+          "key": "tempo_sync",
+          "kind": "bool",
+          "label": "Sync to the tempo"
+        },
+        {
+          "default": 13,
+          "key": "division",
+          "kind": "enum",
+          "label": "An echo comes after",
+          "options": [
+            "8 bars",
+            "4 bars",
+            "2 bars",
+            "1/1",
+            "1/1 dotted",
+            "1/1 triplet",
+            "1/2",
+            "1/2 dotted",
+            "1/2 triplet",
+            "1/4",
+            "1/4 dotted",
+            "1/4 triplet",
+            "1/8",
+            "1/8 dotted",
+            "1/8 triplet",
+            "1/16",
+            "1/16 dotted",
+            "1/16 triplet",
+            "1/32",
+            "1/32 dotted",
+            "1/32 triplet"
+          ]
         }
       ],
       "singleton": false,

@@ -3034,6 +3034,13 @@ impl AudioEngine {
                     delay.wet_mix,
                     delay.active,
                 );
+                let effect = (node_id.checked_sub(EFFECT_NODE_ID_OFFSET))
+                    .and_then(|index| self.effect_stack.effects.get_mut(index));
+                let node = effect.and_then(|e| e.node.as_any_mut().downcast_mut::<Delay>());
+                if let Some(node) = node {
+                    node.set_tempo_sync(delay.tempo_sync);
+                    node.set_division(delay.division);
+                }
             }
         }
 

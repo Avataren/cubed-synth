@@ -6,7 +6,7 @@
 //! ([`cubed_dsp::modules`]), with its parameters by their names. So a better
 //! reverb is an edit of the bank.
 
-use cubed_dsp::modules;
+use cubed_dsp::{modules, Beat};
 use serde_json::Value;
 
 use super::bank::Entry;
@@ -200,6 +200,11 @@ impl Send {
     /// Whether anything is still in the effect.
     pub(crate) fn is_silent(&self) -> bool {
         self.quiet >= self.quiet_limit
+    }
+
+    /// Where the song's beat is in the next block, for an echo that follows it.
+    pub(crate) fn beat(&mut self, beat: &Beat) {
+        self.effect.beat(beat);
     }
 
     /// Runs the effect on what was sent, adds what comes back to the mix and

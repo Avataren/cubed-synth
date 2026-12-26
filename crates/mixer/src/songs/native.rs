@@ -908,7 +908,7 @@ impl NativeSongPlayer {
             strips.fill_tracks(bank.awake_tracks() | deck.awake_tracks());
             bank.render_engines(self.head, left, right, Some(strips));
             deck.render(self.head, strips, bank, left, right);
-            strips.run_sends(left, right);
+            strips.run_sends(&self.staged, left, right);
             bank.apply_song_volume(self.head, left, right);
             strips.next_block(bank.sounding_tracks() | deck.sounding_tracks());
         } else {

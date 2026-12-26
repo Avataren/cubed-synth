@@ -236,6 +236,8 @@ impl Shadow {
                 "delayMs" => Some(Field::F32(&mut s.delay_ms)),
                 "feedback" => Some(Field::F32(&mut s.feedback)),
                 "wetMix" => Some(Field::F32(&mut s.wet_mix)),
+                "tempo_sync" => Some(Field::Bool(&mut s.tempo_sync)),
+                "division" => Some(Field::Usize(&mut s.division)),
                 _ => None,
             },
             Shadow::Reverb(s) => match key {

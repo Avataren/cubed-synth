@@ -2098,7 +2098,7 @@ impl VoiceBank {
     ) {
         strips.fill_tracks(self.awake_tracks());
         self.render_engines(head, left, right, Some(strips));
-        strips.run_sends(left, right);
+        strips.run_sends(&self.beat, left, right);
         self.apply_song_volume(head, left, right);
         strips.next_block(self.sounding_tracks());
     }

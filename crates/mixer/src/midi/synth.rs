@@ -563,6 +563,8 @@ impl MidiSynth {
         for channel in 0..CHANNELS {
             self.render_channel(channel, left, right);
         }
+        self.reverb.beat(&self.pace.beat);
+        self.chorus.beat(&self.pace.beat);
         self.reverb.run(left, right);
         self.chorus.run(left, right);
         if self.mix.hides_voices() {

@@ -17,7 +17,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::beat::{NOTE_VALUES, WHOLE};
+use crate::beat::{DOTTED_EIGHTH, NOTE_VALUES, WHOLE};
 use crate::modules::{Module, EFFECT_MODULES, VOICE_MODULES};
 use crate::traits::PortId;
 
@@ -892,6 +892,13 @@ const DELAY_PARAMS: &[ParamSpec] = &[
     ParamSpec::float("delayMs", "Delay", 0.0, 2000.0, 250.0).unit("ms"),
     ParamSpec::float("feedback", "Feedback", 0.0, 1.0, 0.5),
     ParamSpec::float("wetMix", "Mix", 0.0, 1.0, 0.1),
+    ParamSpec::boolean("tempo_sync", "Sync to the tempo", false).fresh(1.0),
+    ParamSpec::enumeration(
+        "division",
+        "An echo comes after",
+        NOTE_VALUES,
+        DOTTED_EIGHTH,
+    ),
 ];
 
 const REVERB_PARAMS: &[ParamSpec] = &[

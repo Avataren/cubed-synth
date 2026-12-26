@@ -1666,6 +1666,10 @@ impl AudioEngine {
                 delay.wet_mix,
                 delay.active,
             );
+            if let Some(node) = self.effect_mut::<Delay>(node_id) {
+                node.set_tempo_sync(delay.tempo_sync);
+                node.set_division(delay.division);
+            }
         }
     }
 
