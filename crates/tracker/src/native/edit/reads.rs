@@ -48,15 +48,11 @@ impl Sound {
             return sound;
         };
         if let Some(raw) = keys.playing.filter(|r| r.get() != "null") {
-            match serde_json::from_str::<Value>(raw.get())
-                .map_err(|e| e.to_string())
-                .and_then(|v| Playing::read(&v))
-            {
-                Ok(p) => sound.playing = Some(p),
-                Err(e) => sound.problems.push(format!(
-                    "its \"playing\" cannot be read ({e}) and is kept but not used"
-                )),
-            }
+            sound.set_playing(
+                serde_json::from_str::<Value>(raw.get())
+                    .map_err(|e| e.to_string())
+                    .and_then(|v| Playing::read(&v)),
+            );
         }
         if let Some(raw) = keys.kit.filter(|r| r.get() != "null") {
             match Kit::read(raw.get()) {
@@ -65,6 +61,29 @@ impl Sound {
                     "its \"kit\" cannot be read ({e}) and is kept but not used"
                 )),
             }
+        }
+        sound
+    }
+
+    fn set_playing(&mut self, read: Result<Playing, String>) {
+        match read {
+            Ok(p) => self.playing = Some(p),
+            Err(e) => self.problems.push(format!(
+                "its \"playing\" cannot be read ({e}) and is kept but not used"
+            )),
+        }
+    }
+
+    /// The same kit in a patch whose `playing` was edited.
+    pub(super) fn played_as(&self, playing: &Value) -> Sound {
+        let mut sound = Sound {
+            playing: None,
+            kit: self.kit.clone(),
+            problems: self.problems.clone(),
+        };
+        sound.problems.retain(|p| p.starts_with("its \"kit\""));
+        if !playing.is_null() {
+            sound.set_playing(Playing::read(playing));
         }
         sound
     }
@@ -729,7 +748,13 @@ impl NativeDoc {
 
     /// The `playing` and the kit of the slot at `index`, if it has a patch.
     pub(super) fn sound(&self, index: usize) -> Option<Arc<Sound>> {
-        // (No patch edit touches them, so the text of a patch being edited says them too.)
+        // (Few patch edits touch them: the text of a patch being edited says them too, unless
+        // the working document has its own.)
+        if let Some(w) = self.work.borrow().get(&index).filter(|w| w.dirty) {
+            if let Some(sound) = &w.sound {
+                return Some(sound.clone());
+            }
+        }
         let text = self.slot_text(index)?;
         if let Some((held, sound)) = self.sounds.borrow().get(&index) {
             if Arc::ptr_eq(held, text) {

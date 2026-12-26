@@ -1031,3 +1031,42 @@ fn a_chain_in_another_order_sounds_different_and_the_default_chain_is_unchanged(
     doc.move_effect(4, 6).unwrap();
     assert_eq!(render(&doc), default_order, "and back");
 }
+
+#[test]
+fn how_loud_a_hard_note_is_can_be_set() {
+    let mut doc = PatchDoc::new("Touch");
+    assert_eq!(doc.dynamics(), None);
+    let set = |doc: &mut PatchDoc, value| doc.apply(&json!({"op": "set_dynamics", "value": value}));
+
+    // The first setting says of the rest what it means to say nothing.
+    doc.set_voice_count(6).unwrap();
+    assert_eq!(set(&mut doc, 0.75).unwrap(), json!({"value": 0.75}));
+    assert_eq!(doc.dynamics(), Some(0.75));
+    assert_eq!(
+        doc.value()["playing"],
+        json!({"dynamics": 0.75, "polyphony": 6, "vibrato": {"wheel": 0}})
+    );
+    // The voices are still the patch's own.
+    doc.set_voice_count(1).unwrap();
+    assert_eq!(doc.value()["playing"]["polyphony"], 1);
+    // It is written with the patch.
+    let again = PatchDoc::from_json(&doc.to_json()).unwrap();
+    assert_eq!(again.dynamics(), Some(0.75));
+
+    // What a patch says already stays, but for the voices it is given.
+    let mut value = doc.value().clone();
+    value["playing"] = json!({"gain": 2.5, "polyphony": 10, "gm": {"program": 0}});
+    let mut doc = PatchDoc::from_value(value).unwrap();
+    assert_eq!(doc.dynamics(), Some(1.0));
+    set(&mut doc, 0.0).unwrap();
+    doc.set_voice_count(4).unwrap();
+    assert_eq!(
+        doc.value()["playing"],
+        json!({"gain": 2.5, "polyphony": 4, "gm": {"program": 0}, "dynamics": 0})
+    );
+
+    // Out of its range it goes to the end of it, as a parameter does, and it needs a number.
+    set(&mut doc, 7.0).unwrap();
+    assert_eq!(doc.dynamics(), Some(2.0));
+    assert!(doc.apply(&json!({"op": "set_dynamics"})).is_err());
+}
