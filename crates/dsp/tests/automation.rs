@@ -697,6 +697,10 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
         // prophet5
         // tb303
         // tr808
+        "tr808" => vec![
+            set("snare", &[("instrument", 1.0), ("decay", 0.8)]),
+            set("stopped hat", &[("instrument", 14.0), ("play", 1.0)]),
+        ],
         // tx81z
         _ => vec![],
     }

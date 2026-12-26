@@ -94,6 +94,7 @@ mod zdf_filter;
 // tb303
 
 // tr808
+mod tr808;
 
 // tx81z
 
@@ -151,6 +152,7 @@ pub const VOICE_MODULES: &[Module] = &[
     // prophet5
     // tb303
     // tr808
+    Module::voice::<tr808::Tr808>(),
     // tx81z
 ];
 
