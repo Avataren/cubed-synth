@@ -32,6 +32,7 @@ use crate::voice::Voice;
 use crate::NodeId;
 use base64::engine::general_purpose::STANDARD as BASE64_ENGINE;
 use base64::Engine as _;
+use cubed_simd::fast;
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use uuid::Uuid;
@@ -179,6 +180,14 @@ fn mix_voice(
 ) {
     let (mix_left, mix_right) = mix;
     let (voice_left, voice_right) = voice;
+    if let (Some(lane), None) = (lane, &capture) {
+        let left = add_side(mix_left, voice_left, lane);
+        let right = add_side(mix_right, voice_right, lane);
+        if let Some(peak) = peak {
+            *peak = left.max(right);
+        }
+        return;
+    }
     let mut loudest = 0.0_f32;
     for (sample, (&left, &right)) in voice_left.iter().zip(voice_right).enumerate() {
         let gain = lane.map_or(gain, |lane| lane[sample]);
@@ -195,17 +204,38 @@ fn mix_voice(
     }
 }
 
+/// Adds one side of a voice's block to the mix, every sample with its own gain, and returns the
+/// loudest it added. In eight lanes, as a fold over all samples is no vector loop.
+fn add_side(mix: &mut [f32], voice: &[f32], lane: &[f32]) -> f32 {
+    let add = |loudest: &mut f32, mix: &mut f32, x: f32| {
+        *mix += x;
+        *loudest = fast::max(x.abs(), *loudest);
+    };
+    let mut loudest = [0.0f32; 8];
+    let (mixes, mix) = mix.as_chunks_mut::<8>();
+    let (voices, voice) = voice.as_chunks::<8>();
+    let (gains, lane) = lane.as_chunks::<8>();
+    for ((mix, voice), gain) in mixes.iter_mut().zip(voices).zip(gains) {
+        for i in 0..8 {
+            add(&mut loudest[i], &mut mix[i], voice[i] * gain[i]);
+        }
+    }
+    for ((mix, voice), gain) in mix.iter_mut().zip(voice).zip(lane) {
+        add(&mut loudest[0], mix, voice * gain);
+    }
+    loudest.into_iter().fold(0.0, |a, b| fast::max(b, a))
+}
+
 /// The most a gate is at in a block. In four lanes, as a fold over all samples is no vector loop.
 fn highest(gate: &[f32]) -> f32 {
-    let higher = |a: f32, b: f32| if b > a { b } else { a };
     let mut most = [0.0f32; 4];
     let (fours, rest) = gate.as_chunks::<4>();
     for four in fours {
         for (most, x) in most.iter_mut().zip(four) {
-            *most = higher(*most, *x);
+            *most = fast::max(*x, *most);
         }
     }
-    most.iter().chain(rest).copied().fold(0.0, higher)
+    (most.iter().chain(rest)).fold(0.0, |most, x| fast::max(*x, most))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3034,5 +3064,32 @@ mod tests {
             .any(|&sample| sample.abs() > 1e-6);
 
         assert!(has_signal, "expected audio output after gate activation");
+    }
+
+    /// With gains sample by sample a voice is added in lanes, but for one whose sound is captured.
+    #[test]
+    fn a_voice_is_added_the_same_in_lanes_and_one_sample_after_the_other() {
+        for frames in [128, 13, 1] {
+            let wave = |step: f32| -> Vec<f32> {
+                (0..frames).map(|i| (1.0 + i as f32 * step).sin()).collect()
+            };
+            let (voice, lane) = ((wave(0.7), wave(1.9)), wave(0.05));
+            let added = |capture: Option<&mut [f32]>| {
+                let (mut left, mut right, mut peak) = (wave(0.3), wave(0.4), 9.0);
+                mix_voice(
+                    (&mut left, &mut right),
+                    (&voice.0, &voice.1),
+                    1.0,
+                    Some(&lane),
+                    Some(&mut peak),
+                    capture,
+                );
+                (left, right, peak)
+            };
+            assert_eq!(added(None), added(Some(&mut vec![0.0; frames])));
+            let most = |x: &[f32]| x.iter().copied().fold(0.0, f32::max);
+            assert_eq!(highest(&voice.0), most(&voice.0));
+        }
+        assert_eq!(highest(&[-1.0; 9]), 0.0);
     }
 }

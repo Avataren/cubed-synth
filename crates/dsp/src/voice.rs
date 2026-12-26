@@ -276,10 +276,18 @@ impl Voice {
             .any(|buffer| buffer.iter().rev().take(count).any(|x| *x != 0.0))
     }
 
-    /// The RMS of the block the output node last wrote, of the louder side.
+    /// The RMS of the block the output node last wrote, of the louder side. The squares are summed
+    /// in eight lanes.
     fn output_level(&self) -> f32 {
         self.output_buffers().fold(0.0, |level: f32, buffer| {
-            let sum_squared: f32 = buffer.iter().map(|x| x * x).sum();
+            let mut sums = [0.0f32; 8];
+            let (eights, rest) = buffer.as_chunks::<8>();
+            for eight in eights {
+                for (sum, x) in sums.iter_mut().zip(eight) {
+                    *sum += x * x;
+                }
+            }
+            let sum_squared = sums.iter().sum::<f32>() + rest.iter().map(|x| x * x).sum::<f32>();
             level.max((sum_squared / buffer.len() as f32).sqrt())
         })
     }

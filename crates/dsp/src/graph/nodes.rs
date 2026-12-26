@@ -37,7 +37,7 @@ impl Nodes {
     }
 
     /// Every node with its id, in the order of [`ids`](Self::ids).
-    #[cfg(any(test, feature = "wasm"))]
+    #[cfg(feature = "wasm")]
     pub(crate) fn iter(&self) -> impl Iterator<Item = (NodeId, &dyn AudioNode)> {
         (self.places.iter()).map(|(id, at)| (*id, self.row[*at].1.as_ref()))
     }

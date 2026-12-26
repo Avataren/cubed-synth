@@ -2,6 +2,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use cubed_simd::fast;
+
 mod inputs;
 mod maths;
 pub use inputs::*;
@@ -220,7 +222,7 @@ impl DelayLine {
     /// behind a low-pass.
     #[inline(always)]
     pub fn linear(&self, delay: f32) -> f32 {
-        let delay = delay.max(0.0).min(self.max_delay());
+        let delay = fast::min(fast::max(delay, 0.0), self.max_delay());
         let i = delay as usize;
         let f = delay - i as f32;
         let (a, b) = (self.tap(i), self.tap(i + 1));
@@ -230,7 +232,7 @@ impl DelayLine {
     /// A cubic (Hermite) through four samples. `delay` is at least 1.
     #[inline(always)]
     pub fn cubic(&self, delay: f32) -> f32 {
-        let delay = delay.max(1.0).min(self.max_delay());
+        let delay = fast::min(fast::max(delay, 1.0), self.max_delay());
         let i = delay as usize;
         let f = delay - i as f32;
         let (ym, y0, y1, y2) = (

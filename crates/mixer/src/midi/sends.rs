@@ -246,16 +246,58 @@ impl Send {
 }
 
 /// The largest sample of a stereo block; infinite if one is not a number.
+///
+/// In eight lanes: a fold over the samples one after another is no vector loop.
 pub(crate) fn peak(left: &[f32; BLOCK], right: &[f32; BLOCK]) -> f32 {
-    let mut top = 0.0f32;
-    let mut sum = 0.0f32;
-    for i in 0..BLOCK {
-        top = top.max(left[i].abs()).max(right[i].abs());
-        sum += left[i] * 0.0 + right[i] * 0.0;
+    // Lifts the bits of what is infinite or no number, and of nothing else, to the sign bit.
+    const LIFT: u32 = (1 << 31) - f32::INFINITY.to_bits();
+    let larger = |a: f32, b: f32| if b > a { b } else { a };
+    let mut tops = [0.0f32; 8];
+    let mut lifted = [0u32; 8];
+    for side in [left, right] {
+        for eight in side.as_chunks::<8>().0 {
+            for ((top, lifted), x) in tops.iter_mut().zip(&mut lifted).zip(eight) {
+                let size = x.abs();
+                *top = larger(*top, size);
+                *lifted |= size.to_bits() + LIFT;
+            }
+        }
     }
-    if sum == 0.0 {
-        top
+    if lifted.iter().fold(0, |all, x| all | x) >> 31 == 0 {
+        tops.into_iter().fold(0.0, larger)
     } else {
         f32::INFINITY
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_peak_is_the_largest_sample_and_infinite_if_one_is_no_number() {
+        let wave = |step: f32| std::array::from_fn(|i| (i as f32 * step).sin() * 0.3);
+        let (left, right): ([f32; BLOCK], [f32; BLOCK]) = (wave(0.7), wave(1.3));
+        let largest =
+            |a: &[f32], b: &[f32]| (a.iter().chain(b)).fold(0.0f32, |m, x| m.max(x.abs()));
+        assert_eq!(peak(&left, &right), largest(&left, &right));
+        assert_eq!(peak(&[0.0; BLOCK], &[-0.0; BLOCK]), 0.0);
+        for at in [0, 1, 7, 8, 70, BLOCK - 1] {
+            for (x, wanted) in [
+                (-2.0, 2.0),
+                (f32::MAX, f32::MAX),
+                (f32::MIN, f32::MAX),
+                (f32::INFINITY, f32::INFINITY),
+                (f32::NEG_INFINITY, f32::INFINITY),
+                (f32::NAN, f32::INFINITY),
+                (-f32::NAN, f32::INFINITY),
+            ] {
+                let (mut l, mut r) = (left, right);
+                l[at] = x;
+                assert_eq!(peak(&l, &right), wanted, "{x} at {at} on the left");
+                r[at] = x;
+                assert_eq!(peak(&left, &r), wanted, "{x} at {at} on the right");
+            }
+        }
     }
 }

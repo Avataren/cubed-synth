@@ -5,6 +5,8 @@
 //! pitch of a held note. Every reader here looks for that first and then works out one value and not
 //! a block of them. The numbers are the same either way, to the bit.
 
+use cubed_simd::fast;
+
 use crate::catalog::{Curve, NodeSpec, ParamSpec};
 use crate::graph::{ModulationSource, ModulationType};
 use crate::traits::{Inputs, PortId};
@@ -173,7 +175,7 @@ impl Lane {
         } else if let Some((add, mul)) = (flat_modulation(sources, frames)).filter(|_| from == to) {
             // Nodes are not told: a node's short way for a constant may round differently, and a
             // knob on its way through the same values would then sound different from one at rest.
-            let mut value = [((from + 0.0 + add) * mul).max(0.0).min(1.0)];
+            let mut value = [zero_to_one((from + 0.0 + add) * mul)];
             to_values(self.param, &mut value);
             self.hold(value[0]);
         } else {
@@ -203,7 +205,7 @@ impl Lane {
             for i in 0..frames {
                 let at = from + step * (i + 1) as f32;
                 // `max` first: a NaN becomes 0.
-                values[i] = ((at + add[i]) * mul[i]).max(0.0).min(1.0);
+                values[i] = zero_to_one((at + add[i]) * mul[i]);
             }
         } else {
             for (i, v) in values.iter_mut().enumerate() {
@@ -228,6 +230,12 @@ impl Lane {
     pub fn constant(&self) -> Option<f32> {
         self.constant
     }
+}
+
+/// A position held to a parameter's range; 0 for what is no number.
+#[inline(always)]
+fn zero_to_one(at: f32) -> f32 {
+    fast::min(fast::max(at, 0.0), 1.0)
 }
 
 /// Turns positions in a parameter's range into its values.
@@ -292,7 +300,7 @@ impl Pitch {
         let still =
             !connected(inputs, PortId::FrequencyMod) && !connected(inputs, PortId::DetuneMod);
         self.constant = (flat(base).filter(|_| still && frames > 0))
-            .map(|hz| (hz * self.ratio).max(1.0).min(self.max_hz));
+            .map(|hz| fast::min(fast::max(hz * self.ratio, 1.0), self.max_hz));
         match self.constant {
             Some(hz) if self.held == Some(hz.to_bits()) => {}
             Some(hz) => {
@@ -326,7 +334,7 @@ impl Pitch {
             }
         }
         for h in hz.iter_mut() {
-            *h = h.max(1.0).min(self.max_hz);
+            *h = fast::min(fast::max(*h, 1.0), self.max_hz);
         }
     }
 
