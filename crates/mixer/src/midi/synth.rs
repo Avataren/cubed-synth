@@ -7,6 +7,7 @@ use cubed_midi::sequence::PatchUse;
 use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
 
 use super::bank::{Drum, Kit, MidiBank, Playing, Program, Sound, Vibrato, WheelSetting};
+use super::ending::Mix;
 use super::master::Master;
 use super::part::{Claim, Part, PartBuild};
 use super::sends::{peak, Send};
@@ -39,6 +40,11 @@ pub struct SynthOptions {
     /// voice makes room. What bounds the cost of a song: 64 unless told
     /// otherwise, and 48 in a browser, where a voice costs half as much again.
     pub max_voices: usize,
+    /// A note that was let go is given up once it has died away to this many dB under the mix.
+    /// `None` lets every voice ring to its end. For a computer that is too slow otherwise: at 72,
+    /// where by a model of masking nobody hears it, it saves 2 % of what a song costs, at 66 3 %,
+    /// and at 54, where quiet moments lose their tails, 6 to 9 %.
+    pub unheard_db: Option<f32>,
     /// Two synths built from the same bank, sounds and seed play the same
     /// samples.
     pub seed: u64,
@@ -48,6 +54,7 @@ impl Default for SynthOptions {
     fn default() -> SynthOptions {
         SynthOptions {
             max_voices: if cfg!(target_arch = "wasm32") { 48 } else { 64 },
+            unheard_db: None,
             seed: 0x006D_6964_6900,
         }
     }
@@ -219,6 +226,7 @@ pub struct MidiSynth {
     key_events: Vec<KeyEvent>,
     reverb: Send,
     chorus: Send,
+    mix: Mix,
     master: Master,
     levels: [f32; CHANNELS],
     meter_keep: f32,
@@ -305,6 +313,7 @@ impl MidiSynth {
             key_events: Vec::with_capacity(MOST_KEY_EVENTS),
             reverb: Send::new(&settings.reverb, rate)?,
             chorus: Send::new(&settings.chorus, rate)?,
+            mix: Mix::new(options.unheard_db),
             master: Master::new(settings.level, rate),
             levels: [0.0; CHANNELS],
             meter_keep: 10f32.powf(-METER_FALL_DB / 20.0 * BLOCK as f32 / rate),
@@ -493,6 +502,12 @@ impl MidiSynth {
         }
         self.reverb.run(left, right);
         self.chorus.run(left, right);
+        if self.mix.hides_voices() {
+            let lost_under = self.mix.lost_under(peak(left, right));
+            for strip in &mut self.strips {
+                strip.lost_under = lost_under;
+            }
+        }
         self.master.run(left, right);
     }
 

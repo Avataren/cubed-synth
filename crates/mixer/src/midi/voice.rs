@@ -11,6 +11,7 @@
 use cubed_dsp::AutomationFrame;
 
 use super::bank::Vibrato;
+use super::ending::Presence;
 use super::strip::{Strip, MACROS};
 use super::BLOCK;
 
@@ -109,6 +110,8 @@ pub(crate) struct Voice {
     pub loud: f32,
     /// Frames it has been inaudible for with its gate open.
     pub silent_for: u32,
+    /// Whether it is still heard in the mix.
+    pub(super) presence: Presence,
     /// A note waiting for this voice to have faded out.
     pub next: Option<(NoteStart, u64)>,
 
@@ -160,6 +163,7 @@ impl Voice {
             pedalled: false,
             loud: 0.0,
             silent_for: 0,
+            presence: Presence::default(),
             next: None,
             fade: 1.0,
             fade_step: 0.0,

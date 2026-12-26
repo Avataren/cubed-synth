@@ -169,7 +169,12 @@ impl MidiLivePlayer {
         rate: f32,
         options: &SynthOptions,
     ) -> Result<MidiLivePlayer, String> {
-        let mut synth = MidiSynth::new(bank, sounds.uses(), rate, options)?;
+        // Who plays it listens to each note, and nothing goes on beside it for long.
+        let options = SynthOptions {
+            unheard_db: None,
+            ..*options
+        };
+        let mut synth = MidiSynth::new(bank, sounds.uses(), rate, &options)?;
         let mut set = 0u16;
         for sound in sounds.uses() {
             if set & sound.channels != 0 {

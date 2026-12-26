@@ -605,9 +605,27 @@ impl Part {
         (peak, self.engine.voice_active(v))
     }
 
+    /// How much louder than its voices the part was in the last block, if it was: an amplifier
+    /// among the patch's effects brings up what is quiet.
+    fn gain_after_voices(&self) -> f32 {
+        let pan = self.pan.map_or(1.0, |(l, r, _)| l.max(r));
+        if !self.has_effects && !self.patch_gain {
+            return pan;
+        }
+        let voices = self.engine.voice_peaks().iter().map(|x| x * x);
+        // (What rings on without a voice is louder than any.)
+        let voices = voices.sum::<f32>().sqrt().max(1e-9);
+        (peak(&self.left, &self.right) / voices).max(1.0) * pan
+    }
+
     /// After a block: frees the voices that are done, and starts the notes that
     /// waited for them.
     fn settle(&mut self, strip: &Strip, pace: &Pace) {
+        let gain = if strip.lost_under > 0.0 {
+            self.gain_after_voices()
+        } else {
+            1.0
+        };
         for v in 0..self.voices.len() {
             if self.voices[v].stage == Stage::Free {
                 continue;
@@ -625,7 +643,7 @@ impl Part {
             }
             let engine = &self.engine;
             if let Some(frames) =
-                ending::unheard(voice, peak, strip, pace, || engine.voice_has_more(v))
+                ending::unheard(voice, peak, gain, strip, pace, || engine.voice_has_more(v))
             {
                 voice.give_up(frames);
             }

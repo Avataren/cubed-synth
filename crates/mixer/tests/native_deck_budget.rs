@@ -46,23 +46,30 @@ fn blocks(player: &mut dyn SongPlayer, count: usize) -> Vec<f64> {
     (0..count).map(one).collect()
 }
 
+type Build<'a> = &'a dyn Fn() -> Box<dyn SongPlayer>;
+
 /// The time of the same blocks played several times: of each the shortest, which the rest of
 /// the computer disturbed least. As a share of real time, and of the worst block its share.
-fn share(rounds: usize, seconds: f64, mut player: impl FnMut() -> Box<dyn SongPlayer>) -> [f64; 2] {
+/// The players take turns, so that what slows the computer down for a while slows them all.
+fn shares<const N: usize>(rounds: usize, seconds: f64, players: [Build; N]) -> [[f64; 2]; N] {
     let count = (seconds * RATE as f64) as usize / BLOCK;
-    let mut best = vec![f64::MAX; count];
+    let mut best = [(); N].map(|_| vec![f64::MAX; count]);
     for _ in 0..rounds {
-        let mut player = player();
-        player.control(SongControl::Play);
-        let times = blocks(&mut *player, count);
-        best.iter_mut().zip(times).for_each(|(b, t)| *b = b.min(t));
+        for (best, player) in best.iter_mut().zip(players) {
+            let mut player = player();
+            player.control(SongControl::Play);
+            let times = blocks(&mut *player, count);
+            best.iter_mut().zip(times).for_each(|(b, t)| *b = b.min(t));
+        }
     }
     let block = BLOCK as f64 / RATE as f64;
-    let worst = best.iter().fold(0.0f64, |a, b| a.max(*b));
-    [
-        best.iter().sum::<f64>() / (count as f64 * block),
-        worst / block,
-    ]
+    best.map(|best| {
+        let worst = best.iter().fold(0.0f64, |a, b| a.max(*b));
+        [
+            best.iter().sum::<f64>() / (count as f64 * block),
+            worst / block,
+        ]
+    })
 }
 
 fn native(song: &NativeSong) -> Box<dyn SongPlayer> {
@@ -85,8 +92,7 @@ fn an_imported_song_costs_hardly_more_than_its_file() {
         .unwrap()
         .song;
     let seconds = if CHECKED { 12.0 } else { 1.0 };
-    let file = share(3, seconds, || midi(&bytes));
-    let import = share(3, seconds, || native(&song));
+    let [file, import] = shares(3, seconds, [&|| midi(&bytes), &|| native(&song)]);
     let ratio = import[0] / file[0];
     println!(
         "imported song: {:.1} % of real time (worst block {:.0} %), its file {:.1} % ({:.0} %): {ratio:.2} times",
@@ -148,12 +154,11 @@ fn a_hundred_lanes_that_move_at_once_cost_little() {
             .collect()
     };
     let seconds = if CHECKED { 5.0 } else { 0.5 };
-    let [base, _] = share(4, seconds, || native(&plain));
     // What people move; and what costs the most, a setting of an envelope, which each voice
     // has for itself.
-    for (kind, params, limit) in [
-        ("zdf_filter", ["cutoff", "resonance"], 2.0),
-        ("envelope", ["attack", "decay"], 2.0),
+    for (kind, params) in [
+        ("zdf_filter", ["cutoff", "resonance"]),
+        ("envelope", ["attack", "decay"]),
     ] {
         let node = doc.nodes().into_iter().find(|n| n.type_name == kind);
         let node = node.expect(kind).id.clone();
@@ -171,13 +176,16 @@ fn a_hundred_lanes_that_move_at_once_cost_little() {
             }
             put_lanes(&mut with, 0, track, lanes);
         }
-        let [with, _] = share(4, seconds, || native(&with));
-        let more = 100.0 * (with - base);
+        let [base, with] = shares(4, seconds, [&|| native(&plain), &|| native(&with)]);
+        let more = with[0] / base[0] - 1.0;
         println!(
-            "32 lanes of tracks and 64 of parameters ({params:?} of a {kind}): {more:.2} % of real time over {:.1} %",
-            100.0 * base
+            "32 lanes of tracks and 64 of parameters ({params:?} of a {kind}): {:.2} % of real time over {:.1} %, {:.0} % more",
+            100.0 * (with[0] - base[0]),
+            100.0 * base[0],
+            100.0 * more
         );
-        assert!(!CHECKED || more < limit, "{more:.2} %");
+        // (An eighth more instructions.)
+        assert!(!CHECKED || more < 0.25, "{:.0} % more", 100.0 * more);
     }
 }
 

@@ -2,26 +2,12 @@
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use crate::catalog::{Curve, NodeSpec, ParamSpec};
-use crate::graph::{ModulationSource, ModulationType};
-use crate::traits::{Inputs, PortId};
+use cubed_simd::fast;
 
-use super::Context;
-
+mod inputs;
 mod maths;
+pub use inputs::*;
 pub use maths::*;
-
-// ---------------------------------------------------------------------------
-// Inputs
-
-/// The sound at an audio input: its sources, each times its amount, added up.
-/// Silence if nothing is connected.
-pub fn mix_input(inputs: &Inputs<'_>, port: PortId, out: &mut [f32]) {
-    out.fill(0.0);
-    for source in inputs.get(&port).unwrap_or(&[]) {
-        add_source(source, out);
-    }
-}
 
 /// A sample as a processor takes it: what is no number, or louder than any sound, is
 /// nothing. (Held at a limit instead it would be a bang.)
@@ -32,327 +18,6 @@ pub fn sound(x: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-/// Whether anything is connected to `port`.
-#[inline]
-pub fn connected(inputs: &Inputs<'_>, port: PortId) -> bool {
-    inputs.get(&port).is_some_and(|sources| !sources.is_empty())
-}
-
-fn add_source(source: &ModulationSource<'_>, out: &mut [f32]) {
-    let (amount, transform) = (source.amount, source.transformation);
-    for (o, x) in out.iter_mut().zip(source.buffer) {
-        *o += transform.apply(*x) * amount;
-    }
-}
-
-/// What reaches a control input, as what it adds and what it multiplies by: the
-/// engine's rule, `(setting + add) * mul`. False if nothing is connected.
-pub fn modulation(inputs: &Inputs<'_>, port: PortId, add: &mut [f32], mul: &mut [f32]) -> bool {
-    if !connected(inputs, port) {
-        return false;
-    }
-    add.fill(0.0);
-    mul.fill(1.0);
-    for source in inputs.get(&port).unwrap_or(&[]) {
-        let (amount, transform) = (source.amount, source.transformation);
-        match source.mod_type {
-            ModulationType::Additive => add_source(source, add),
-            ModulationType::VCA => {
-                for (m, x) in mul.iter_mut().zip(source.buffer) {
-                    *m *= transform.apply(*x) * amount;
-                }
-            }
-            ModulationType::Bipolar => {
-                for (m, x) in mul.iter_mut().zip(source.buffer) {
-                    *m *= 1.0 + transform.apply(*x) * amount;
-                }
-            }
-        }
-    }
-    true
-}
-
-/// A parameter as the node hears it over a block: its setting, smoothed, moved by
-/// what its input port (`modulated_by` in the spec) brings.
-///
-/// Modulation works on the parameter's *position* in its range, 0 to 1 along its
-/// curve, so an additive amount of 1 is the whole range whatever the unit, and a
-/// step on a logarithmic parameter (a cutoff) is the same interval everywhere.
-/// The result stays within the range.
-pub struct Lane {
-    param: &'static ParamSpec,
-    target: f32,
-    current: f32,
-    primed: bool,
-    /// Per frame, how much of the way to the target is left.
-    decay: f32,
-    add: Vec<f32>,
-    mul: Vec<f32>,
-    values: Vec<f32>,
-    constant: Option<f32>,
-}
-
-/// How long a setting takes to cover 63 % of a step.
-const LANE_SECONDS: f32 = 0.005;
-
-impl Lane {
-    /// Parameter `index` of a module's spec.
-    pub fn of(spec: &NodeSpec, index: usize, ctx: &Context) -> Lane {
-        let param = &spec.params[index];
-        let at = param.position(param.default as f32);
-        Lane {
-            param,
-            target: at,
-            current: at,
-            primed: false,
-            decay: 1.0 - time_coef(LANE_SECONDS, ctx.sample_rate),
-            add: vec![0.0; ctx.block_size],
-            mul: vec![1.0; ctx.block_size],
-            values: vec![param.default as f32; ctx.block_size],
-            constant: None,
-        }
-    }
-
-    /// The setting changed (in the parameter's unit).
-    pub fn set(&mut self, value: f32) {
-        self.target = self.param.position(value);
-        if !self.primed {
-            self.current = self.target;
-        }
-    }
-
-    /// The setting without modulation, in the parameter's unit.
-    pub fn setting(&self) -> f32 {
-        self.param.value_at(self.target)
-    }
-
-    /// Jumps to the setting, as do the ones that come before the next block: for a
-    /// module's `reset`.
-    pub fn snap(&mut self) {
-        self.current = self.target;
-        self.primed = false;
-    }
-
-    /// Works out the block and returns its values, one per frame.
-    pub fn fill(&mut self, inputs: &Inputs<'_>, frames: usize) -> &[f32] {
-        let frames = frames.min(self.values.len());
-        self.primed = true;
-        let from = self.current;
-        let mut to = self.target;
-        if (to - from).abs() > 1e-5 {
-            to += (from - to) * self.decay.powi(frames as i32);
-        }
-        self.current = to;
-        let (add, mul) = (&mut self.add[..frames], &mut self.mul[..frames]);
-        let moved = match self.param.modulated_by {
-            Some(port) => modulation(inputs, port, add, mul),
-            None => false,
-        };
-        if !moved && from == to {
-            let value = self.param.value_at(to);
-            // Still the block's value from last time: nothing to write.
-            if self.constant != Some(value) {
-                self.values.fill(value);
-                self.constant = Some(value);
-            }
-            return &self.values[..frames];
-        }
-        self.constant = None;
-        let step = (to - from) / frames.max(1) as f32;
-        let values = &mut self.values[..frames];
-        if moved {
-            for i in 0..frames {
-                let at = from + step * (i + 1) as f32;
-                // `max` first: a NaN becomes 0.
-                values[i] = ((at + add[i]) * mul[i]).max(0.0).min(1.0);
-            }
-        } else {
-            for i in 0..frames {
-                values[i] = from + step * (i + 1) as f32;
-            }
-        }
-        let (min, max) = (self.param.min as f32, self.param.max as f32);
-        match self.param.curve {
-            Curve::Linear => {
-                for v in values.iter_mut() {
-                    *v = min + *v * (max - min);
-                }
-            }
-            Curve::Log => {
-                let octaves = (max / min).log2();
-                for v in values.iter_mut() {
-                    *v = min * exp2(*v * octaves);
-                }
-            }
-        }
-        &self.values[..frames]
-    }
-
-    /// The value at `frame` of the block, after [`fill`](Lane::fill).
-    #[inline]
-    pub fn at(&self, frame: usize) -> f32 {
-        self.values
-            .get(frame)
-            .copied()
-            .unwrap_or(self.param.min as f32)
-    }
-
-    /// The block's one value if it does not move, after [`fill`](Lane::fill): a
-    /// node may take a cheaper path then.
-    #[inline]
-    pub fn constant(&self) -> Option<f32> {
-        self.constant
-    }
-}
-
-/// The pitch a generator plays: the voice's (`GlobalFrequency`), times and plus
-/// what `FrequencyMod` brings, moved by `DetuneMod` in semitones, all as the
-/// built-in oscillators read them, and by a tuning of the node's own.
-pub struct Pitch {
-    ratio: f32,
-    add: Vec<f32>,
-    mul: Vec<f32>,
-    hz: Vec<f32>,
-    max_hz: f32,
-    constant: Option<f32>,
-}
-
-impl Pitch {
-    pub fn new(ctx: &Context) -> Pitch {
-        Pitch {
-            ratio: 1.0,
-            add: vec![0.0; ctx.block_size],
-            mul: vec![1.0; ctx.block_size],
-            hz: vec![440.0; ctx.block_size],
-            max_hz: 0.49 * ctx.sample_rate,
-            constant: None,
-        }
-    }
-
-    /// The node's own tuning, in semitones.
-    pub fn tune(&mut self, semitones: f32) {
-        self.ratio = (semitones / 12.0).exp2();
-    }
-
-    /// The block's frequencies in Hz, one per frame, within 1 Hz and just under
-    /// half the sample rate.
-    pub fn fill(&mut self, inputs: &Inputs<'_>, frames: usize) -> &[f32] {
-        let frames = frames.min(self.hz.len());
-        let (add, mul) = (&mut self.add[..frames], &mut self.mul[..frames]);
-        let hz = &mut self.hz[..frames];
-        let base: &[f32] = match inputs.get(&PortId::GlobalFrequency) {
-            Some([source, ..]) if !source.buffer.is_empty() => source.buffer,
-            _ => &[440.0],
-        };
-        let last = base[base.len() - 1];
-        let n = base.len().min(frames);
-        hz[..n].copy_from_slice(&base[..n]);
-        hz[n..].fill(last);
-        let mut moved = hz.iter().any(|h| *h != hz[0]);
-        for h in hz.iter_mut() {
-            *h *= self.ratio;
-        }
-        if modulation(inputs, PortId::FrequencyMod, add, mul) {
-            moved = true;
-            for i in 0..frames {
-                hz[i] = (hz[i] + add[i]) * mul[i];
-            }
-        }
-        if modulation(inputs, PortId::DetuneMod, add, mul) {
-            moved = true;
-            for i in 0..frames {
-                hz[i] *= semitones(add[i] * mul[i]);
-            }
-        }
-        for h in hz.iter_mut() {
-            *h = h.max(1.0).min(self.max_hz);
-        }
-        self.constant = (!moved && frames > 0).then(|| hz[0]);
-        &self.hz[..frames]
-    }
-
-    /// The frequency at `frame` of the block, after `fill`.
-    #[inline]
-    pub fn at(&self, frame: usize) -> f32 {
-        self.hz.get(frame).copied().unwrap_or(440.0)
-    }
-
-    /// The block's one frequency if it does not move, after `fill`.
-    #[inline]
-    pub fn constant(&self) -> Option<f32> {
-        self.constant
-    }
-}
-
-/// The voice's gate (`GlobalGate` or `CombinedGate`, whichever the node has) as
-/// edges.
-#[derive(Default)]
-pub struct Gate {
-    level: f32,
-}
-
-/// What the gate does at a frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edge {
-    /// The note starts here.
-    On,
-    /// The note is let go here.
-    Off,
-}
-
-impl Gate {
-    pub fn is_on(&self) -> bool {
-        self.level > 0.0
-    }
-
-    pub fn reset(&mut self) {
-        self.level = 0.0;
-    }
-
-    /// The first edge at frame `from` or later, and its frame. Render up to it,
-    /// act on it, and ask again from the frame after it.
-    pub fn next(
-        &mut self,
-        inputs: &Inputs<'_>,
-        port: PortId,
-        from: usize,
-        frames: usize,
-    ) -> Option<(usize, Edge)> {
-        let sources = inputs.get(&port).unwrap_or(&[]);
-        for i in from..frames {
-            let level: f32 = sources
-                .iter()
-                .map(|s| s.buffer.get(i).copied().unwrap_or(0.0) * s.amount)
-                .sum();
-            let was = self.is_on();
-            self.level = level;
-            if self.is_on() != was {
-                return Some((i, if was { Edge::Off } else { Edge::On }));
-            }
-        }
-        None
-    }
-}
-
-/// How hard the note is struck, 0 to 1, as the `GlobalVelocity` input has it at
-/// `frame` (read it where the gate opens and keep it: the next note's comes
-/// early for a voice that still rings). 1 if nothing is connected, and for a 0: a
-/// host that plays no velocities sends that, and no note is struck with it.
-pub fn velocity(inputs: &Inputs<'_>, frame: usize) -> f32 {
-    told_velocity(inputs, frame).unwrap_or(1.0)
-}
-
-/// The same for a node that has something better to do than strike as hard as it can when
-/// nobody says.
-pub fn told_velocity(inputs: &Inputs<'_>, frame: usize) -> Option<f32> {
-    let sources = inputs.get(&PortId::GlobalVelocity)?;
-    let level: f32 = sources
-        .iter()
-        .map(|s| s.buffer.get(frame).copied().unwrap_or(0.0) * s.amount)
-        .sum();
-    (level > 0.0).then(|| level.min(1.0))
 }
 
 // ---------------------------------------------------------------------------
@@ -557,7 +222,7 @@ impl DelayLine {
     /// behind a low-pass.
     #[inline(always)]
     pub fn linear(&self, delay: f32) -> f32 {
-        let delay = delay.max(0.0).min(self.max_delay());
+        let delay = fast::min(fast::max(delay, 0.0), self.max_delay());
         let i = delay as usize;
         let f = delay - i as f32;
         let (a, b) = (self.tap(i), self.tap(i + 1));
@@ -567,7 +232,7 @@ impl DelayLine {
     /// A cubic (Hermite) through four samples. `delay` is at least 1.
     #[inline(always)]
     pub fn cubic(&self, delay: f32) -> f32 {
-        let delay = delay.max(1.0).min(self.max_delay());
+        let delay = fast::min(fast::max(delay, 1.0), self.max_delay());
         let i = delay as usize;
         let f = delay - i as f32;
         let (ym, y0, y1, y2) = (
@@ -724,11 +389,6 @@ pub(crate) fn halfband_coefs(transition: f64) -> [f64; HALFBAND_COEFS] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::ModulationTransformation;
-    use crate::modules::ring_mod::RingMod;
-    use crate::modules::VoiceModule;
-
-    const RATE: f32 = 48_000.0;
 
     /// The level of a sine at `hz` (of a rate of 1) after `f`, in dB.
     fn response(hz: f64, f: impl Fn(&[f32]) -> Vec<f32>, probe: f64) -> f64 {
@@ -787,89 +447,6 @@ mod tests {
         for delay in [-5.0, 1e9, f32::NAN] {
             assert!(line.cubic(delay).is_finite() && line.linear(delay).is_finite());
         }
-    }
-
-    fn source(buffer: &[f32], amount: f32, mod_type: ModulationType) -> ModulationSource<'_> {
-        ModulationSource {
-            buffer,
-            amount,
-            mod_type,
-            transformation: ModulationTransformation::None,
-        }
-    }
-
-    #[test]
-    fn a_lane_glides_to_its_setting_and_takes_modulation() {
-        let ctx = Context {
-            sample_rate: RATE,
-            block_size: 128,
-            seed: 1,
-        };
-        // Depth, 0..1, modulated by ParamMod1.
-        let mut lane = Lane::of(&RingMod::SPEC, 2, &ctx);
-        let none = Inputs::new();
-        lane.set(0.25);
-        assert_eq!(
-            lane.fill(&none, 128)[0],
-            0.25,
-            "a first setting is there at once"
-        );
-        assert_eq!(lane.constant(), Some(0.25));
-        lane.set(0.75);
-        let mut last = 0.25;
-        for _ in 0..40 {
-            for v in lane.fill(&none, 128) {
-                assert!(*v >= last && *v - last < 0.01, "smooth: {last} to {v}");
-                last = *v;
-            }
-        }
-        assert_eq!(lane.constant(), Some(0.75));
-        let half = [0.5; 128];
-        let sources = [
-            source(&half, 0.2, ModulationType::Additive),
-            source(&half, 1.0, ModulationType::VCA),
-        ];
-        let mut inputs = Inputs::new();
-        inputs.insert(PortId::ParamMod1, &sources);
-        assert!((lane.fill(&inputs, 128)[5] - 0.425).abs() < 1e-6);
-        assert_eq!(lane.constant(), None);
-        // A NaN from a source does not get through.
-        let bad = [f32::NAN; 128];
-        let sources = [source(&bad, 1.0, ModulationType::Additive)];
-        let mut inputs = Inputs::new();
-        inputs.insert(PortId::ParamMod1, &sources);
-        assert!(lane.fill(&inputs, 128).iter().all(|v| v.is_finite()));
-    }
-
-    #[test]
-    fn the_gate_finds_every_edge() {
-        let mut level = [0.0; 64];
-        level[10..20].fill(1.0);
-        level[40..].fill(0.8);
-        let sources = [source(&level, 1.0, ModulationType::Additive)];
-        let mut inputs = Inputs::new();
-        inputs.insert(PortId::GlobalGate, &sources);
-        let mut gate = Gate::default();
-        let mut edges = Vec::new();
-        let mut at = 0;
-        while let Some((i, edge)) = gate.next(&inputs, PortId::GlobalGate, at, 64) {
-            edges.push((i, edge));
-            at = i + 1;
-        }
-        assert_eq!(edges, [(10, Edge::On), (20, Edge::Off), (40, Edge::On)]);
-        assert!(gate.is_on());
-    }
-
-    #[test]
-    fn velocity_is_full_when_the_host_sends_none() {
-        assert_eq!(velocity(&Inputs::new(), 3), 1.0);
-        let mut level = [0.0; 8];
-        level[4..].fill(0.4);
-        let sources = [source(&level, 1.0, ModulationType::Additive)];
-        let mut inputs = Inputs::new();
-        inputs.insert(PortId::GlobalVelocity, &sources);
-        assert_eq!(velocity(&inputs, 0), 1.0);
-        assert_eq!(velocity(&inputs, 4), 0.4);
     }
 
     #[test]

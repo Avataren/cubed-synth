@@ -7,6 +7,7 @@
 //! in the middle of a block first has the lanes written up to its frame, then
 //! moves their targets, so it works from the frame it is at.
 
+use cubed_midi::channel::curve;
 use cubed_midi::{Channels, CHANNELS};
 
 use super::{BLOCK, MACROS_AT_REST};
@@ -21,6 +22,9 @@ const LEVEL_SECONDS: f32 = 0.004;
 const WHEEL_VIBRATO: f32 = 0.5;
 /// A channel that is muted or heard again fades over this many frames.
 const MUTE_FRAMES: f32 = 96.0;
+
+/// A volume a channel that is fainter may be faded in to while a note of it still rings.
+const FADED_IN: u8 = 64;
 
 /// What is left after a sample of the way a level has to go.
 pub(crate) fn level_keep(rate: f32) -> f32 {
@@ -204,6 +208,12 @@ pub(crate) struct Strip {
     /// What the four macros are at. Macro 0 is the modulation: the wheel or the
     /// channel's aftertouch, whichever is more.
     pub macros: [Lane; MACROS],
+    /// What [`level`](Self::level) may come to while a note dies away: the expression pedal goes
+    /// all the way down, and a faint channel is faded in as far as [`FADED_IN`].
+    pub may_be: f32,
+    /// The level, after the channel's, at which a voice is lost in the rest of the music; 0
+    /// where none is.
+    pub lost_under: f32,
     /// How far off its keys the channel plays, in semitones. It steps: each voice
     /// smooths it, so that a new note starts at the new pitch while the old one
     /// still glides there.
@@ -236,6 +246,8 @@ impl Strip {
             audible: Lane::new(1.0),
             gain: Lane::new(1.0),
             macros: std::array::from_fn(|_| Lane::new(0.0)),
+            may_be: 0.0,
+            lost_under: 0.0,
             pitch: [0.0; BLOCK],
             pitch_now: 0.0,
             vibrato_reach: 0.0,
@@ -257,6 +269,8 @@ impl Strip {
         let (left, right) = c.pan_gains();
         self.left.set(gain * left, snap);
         self.right.set(gain * right, snap);
+        let swelled = curve(channels.master.volume) * curve(c.volume.max(FADED_IN));
+        self.may_be = swelled * left.max(right);
         self.narrow
             .set((c.pan.max(1) as f32 - 64.0).abs() / 63.0, snap);
         self.reverb.set(c.reverb as f32 / 127.0, snap);
