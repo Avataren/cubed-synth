@@ -1313,23 +1313,23 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
 
 | | voices, most and mean | engines | built in | of real time | worst block of 2667 us |
 |---|---:|---:|---:|---:|---:|
-| a jazz group, seven channels | 17, 10 | 9 | 39 ms | 3.4 % | 0.3 ms |
-| an orchestra, fourteen channels | 38, 18 | 15 | 48 ms | 5.6 % | 0.4 ms |
-| a band, eight channels | 53, 34 | 15 | 23 ms | 9.6 % | 0.6 ms |
-| all sixteen channels at once, more than songs ask for (`--dense`) | 64, 60 | 21 | 62 ms | 19.5 % | 1.3 ms |
-| the same with `max_voices` 32 | 32, 30 | 21 | 61 ms | 11.3 % | 0.9 ms |
-| the band in wasm (node, `test/native_cost.mjs`) | | | 62 ms | 15 % | 1.9 ms |
-| the orchestra in wasm | | | 90 ms | 7.5 % | 2.2 ms |
+| the middle one of 496 songs, their first 30 s | 14, 8 | 4 | 8 ms | 2.5 % | 0.3 ms |
+| one that nine in ten cost less than | 42, 27 | 16 | 26 ms | 5.5 % | 1.1 ms |
+| the dearest | 56, 38 | 10 | 15 ms | 8.8 % | 1.3 ms |
+| all sixteen channels at once, more than songs ask for (`--dense`) | 64, 55 | 22 | 38 ms | 13.5 % | 1.2 ms |
+| the same with `max_voices` 32 | 32, 30 | 22 | 38 ms | 8.2 % | 0.9 ms |
+| the dearest in wasm (node, `test/native_cost.mjs`) | | | 64 ms | 10 % | 0.8 ms |
+| one a little over the middle, in wasm | | | 70 ms | 3.6 % | 0.6 ms |
 
-At 96 kHz the shares double: the band takes 19 %, and `--dense` 38 % with a worst block of 1.29 ms out of 1.33, so give a synth fewer voices there.
+At 96 kHz the shares double: `--dense` takes 26 %, with a worst block of 1.2 ms out of 1.33, so give a synth fewer voices there.
 
-The shares are by the clock, which other work on the computer moves. `midi_costs` counts instructions instead, which it does not: eleven dear songs of
-26 voices on average take 811 million for a second of sound.
+The shares are by the clock, which other work on the computer moves (the songs ran six at a time). `midi_costs` counts instructions instead, which it does not: the 496 songs
+take 342 million for a second of sound on average, the dearest 995 million, and eleven dear ones of 27 voices, their first 15 s, 696 million.
 
 A voice of the bank that sounds alone in its engine takes 6 to 13 us of a 2667 us block (10 for the middle program, 6 for the middle drum), an engine with nothing to play none. The
 chorus of the mixer (oversampled) takes 150 us a block while a channel sends to it. An engine takes 1 to 4 MB (strings 2.7, an
 organ 1.9, a trumpet 0.8) and 1 to 4 ms to build at the default polyphony; the 47 drums of General MIDI are 27 MB together, the ten a song strikes some 7.
-The bank itself is read once, at the first song or synth, in about 20 ms (it is part of the wasm module's 5.7 MB, 1.6 MB gzipped).
+The bank itself is read once, at the first song or synth, in about 20 ms (it is part of the wasm module's 7.6 MB, 2.2 MB gzipped).
 
 **Limits.** Attack, decay and release time (controllers 72, 73, 75) are read and not played: changing an envelope of a sounding engine
 makes a dip in the sound. The reverb and chorus *types* a GS, XG or GM2 file asks for are ignored, as are poly and mono aftertouch destinations (GM2's
@@ -1351,25 +1351,25 @@ Of all the instructions the songs take without it, this is saved (the median of 
 
 | | first time through | second | third |
 |---|---:|---:|---:|
-| 64 MB | 17 % (-1 to 51) | 39 % (7 to 76) | 43 % (11 to 84) |
-| 32 MB | 16 % (0 to 51) | 30 % (5 to 75) | 33 % (6 to 80) |
+| 64 MB | 15 % (-1 to 52) | 30 % (6 to 77) | 32 % (8 to 84) |
+| 32 MB | 12 % (0 to 51) | 21 % (3 to 76) | 25 % (6 to 81) |
 
-Songs with few long notes that vary gain the most, slow music for a full string section next to nothing: of twenty others, one saved nothing at all.
+Songs with few long notes that vary gain the most, slow music for a full string section next to nothing.
 
-* **It is no cure for peaks.** The dearest block of a round is 9 % cheaper the first time and 20 % the second in the middle one of these songs, but nothing and 4 % in the worst, and the
-  dearest second of a first round, in which most notes are recorded, can be up to 3 % dearer than without. What a machine can only just play, it still can only just.
+* **It is no cure for peaks.** The dearest block of a round is 8 % cheaper the first time and 19 % the second in the middle one of these songs, and in the worst 4 % dearer the first time and
+  no cheaper the second: most notes of a first round are recorded, which takes a little more than to play them. What a machine can only just play, it still can only just.
 * **Memory** is taken once, when the song is loaded, by every song that has the option: 64 MB is good in a program of its own, 32 MB in a browser, where a
   module never gives memory back and the song is built on the audio thread (it takes 20 to 35 ms more). Who builds the next song while the last one plays needs it twice there, 64 MB in all.
   When it is full, notes that come often make room for themselves, and the others are made as always.
 * **`songs::open_song` and the worklet** build their synths with the defaults: they have no recordings until somebody gives them a switch. (A worklet that was built with 32 MB as the default saved the same share.)
 * **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and of the macros the patch uses, and the velocities that are within 1.4 dB of each other
-  (109 to 127, 50 to 57; half of that where the tone follows them closely). Within them the level is corrected by what was measured of the patch: 0.3 dB are left on average, 2 at worst (the contrabass).
+  (109 to 127, 50 to 57; half of that where the tone follows them closely). Within them the level is corrected by what was measured of the patch, and a test holds each sound to within 1 dB of that.
   Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live.
 * **A note may be shorter than its recording.** It goes over to the recorded release in 8 to 48 ms, longer the slower that is. A bar of wood, a bell or a drum rings on as if nothing were, and the noise of the
   hand on an upright bass is as loud after a long note as after a short one. What a patch does was measured, too.
 * **It is not the same sound twice.** Patches that vary from note to note have two or four recordings of a note, which take turns, and notes that are struck together never share one: two trombones on one note stay two. Still,
-  the same file, bank and seed give other samples than without the option (and the same ones each time). Of 404 channels of these songs, in the first and the second round, 400 are as near to the live ones as
-  two live performances with different seeds are to each other (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, three string sections and an electric bass, are up to 0.6 dB further away in the spectrum or 0.9 dB in the level. Nobody has listened to them yet.
+  the same file, bank and seed give other samples than without the option (and the same ones each time). Of 441 channels of these songs, in the first and the second round, 438 are as near to the live ones as
+  two live performances with different seeds are to each other (0.3 dB in the mean spectrum, 0.5 dB in the level); the others are up to 0.4 dB further away in the spectrum or 0.6 dB in the level. Nobody has listened to them yet.
 * **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent on their way or get aftertouch, programs that play one note at a time, patches
   with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, a part from the moment its engine is edited, and what comes after the first 65,536 notes of a song. A held note whose patch or
   controllers are moved by hand goes over to its patch in 60 ms, which begins the note again beside it: strings and choirs are 2 to 3 dB softer for 50 ms, an organ 3 dB louder for 25. (With every voice of the part taken it is a gap of 6 ms.)
