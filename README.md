@@ -1568,8 +1568,8 @@ For that a part of the MIDI player keeps the one voice from note to note where t
 There are 32 sounds of our own: by keys, with a pedal, an amplifier or an echo behind them, and twelve patterns. Controllers 74 (brightness) and 71 turn the cutoff and the resonance from one end of the instrument's
 knobs to the other, from wherever a sound has them at rest (`cutoff_hand`, `resonance_hand`: a sound that is set beyond the instrument stays there); the wheel makes the envelope deeper, breath the decay up to four times as long.
 The sounds are levelled by a line with accents (-25.5 LUFS, no peak over -7 dBFS on one channel), as an accent stands 9 to 11 dB over a plain note.
-A pattern goes at the song's tempo, from the key on, and the filter's moves beside it go with it; `tempo` is the one it was written at. `"follows": "beat"` lets it stand on the song's beat instead, so that a key joins it
-where the song is, and `"nothing"` keeps it at its own `tempo`.
+The twelve go at the song's tempo, from the key on, and the filter's moves beside them go with it: `"follows": "key"` in their voice. `"beat"` lets a pattern stand on the song's beat instead, so that a key joins it
+where the song is. A pattern that says nothing of it, as those that are read from a file, keeps its own `tempo`.
 `midi::voice_bank` reads patterns for a close copy of the instrument (Behringer's TD-3), as system exclusive messages and as `.seq` files, with the knobs in the middle.
 
 The parts are those of Roland's service notes of 1982. The filter was held against a simulation of its circuit, transistor by transistor (the partials of a saw within 50 dB of the loudest are 0.1 to 0.8 dB apart in the root mean square, 2.3 at worst, near the resonance), and the accents' voltages against the same.

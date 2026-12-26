@@ -227,6 +227,7 @@ fn the_patterns_follow_the_song() {
     };
     assert_eq!(patterns().count(), 12);
     for sound in patterns() {
+        assert_eq!(sound["voice"]["follows"], "key", "{}", sound["name"]);
         let (own, half) = (sound["voice"]["tempo"].as_f64().unwrap(), 0.5);
         let told = |follows: &str, bpm: f64| {
             let mut voice = sound["voice"].clone();

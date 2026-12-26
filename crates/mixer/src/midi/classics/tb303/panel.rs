@@ -11,7 +11,7 @@
 //! | `cutoff`, `resonance`, `env_mod`, `decay`, `accent` | the knobs, 0 to 10 |
 //! | `pattern` | one to sixteen steps with blanks between them: a note in semitones from the key that is held, with `!` for an accent and `~` for a slide into the next; `=` is a tie, `-` a rest |
 //! | `tempo`, `triplets` | beats a minute (125), and three steps to a beat in the place of four (false) |
-//! | `follows` | whose tempo a pattern has: the song's, beginning with the `key` (what it is if nothing is said) or standing on the song's `beat`, or `nothing` but its own `tempo` |
+//! | `follows` | whose tempo a pattern has: the song's, beginning with the `key` or standing on the song's `beat`, or `nothing` but its own `tempo` (what it is if nothing is said) |
 //!
 //! and what is not on the instrument's panel:
 //!
@@ -174,16 +174,18 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
     // The options of the node's `tempo_sync`.
     let follows = match voice.get("follows").map(Value::as_str) {
         _ if !voice.contains_key("pattern") => 0,
-        None | Some(Some("key")) => 1,
+        None | Some(Some("nothing")) => 0,
+        Some(Some("key")) => 1,
         Some(Some("beat")) => 2,
-        Some(Some("nothing")) => 0,
         _ => return Err("'follows' is \"key\", \"beat\" or \"nothing\"".into()),
     };
     if let Some(pattern) = voice.get("pattern") {
         let steps = steps(pattern.as_str().ok_or("a pattern is a text")?)?;
         set.push(json!(["Acid", "pattern", true]));
         set.push(json!(["Acid", "tempo", tempo]));
-        set.push(json!(["Acid", "tempo_sync", follows]));
+        if follows > 0 {
+            set.push(json!(["Acid", "tempo_sync", follows]));
+        }
         set.push(json!(["Acid", "steps", steps.len()]));
         set.push(json!(["Acid", "division", i32::from(triplets)]));
         for (i, step) in steps.iter().enumerate() {
@@ -266,12 +268,22 @@ mod tests {
             let of = |key: &str| set.iter().find(|s| s[1] == key && s[0] == "tape_delay");
             of("tempo_sync").map(|_| of("division").unwrap()[2].clone())
         };
-        let pattern = |echo: f64, triplets: bool| json!({"pattern": "0 0", "echo": echo, "triplets": triplets});
+        let pattern = |echo: f64, triplets: bool| json!({"pattern": "0 0", "follows": "key", "echo": echo, "triplets": triplets});
         assert_eq!(division(pattern(3.0, false)), Some(json!("1/8 dotted")));
         assert_eq!(division(pattern(2.0, true)), Some(json!("1/4 triplet")));
         // Five steps are no note, and what plays its keys has a time of its own.
         assert_eq!(division(pattern(5.0, false)), None);
+        assert_eq!(division(json!({"pattern": "0 0", "echo": 3.0})), None);
         assert_eq!(division(json!({"echo": 3.0})), None);
+    }
+
+    /// What was written down before a pattern could follow a song has its own tempo.
+    #[test]
+    fn a_pattern_that_says_nothing_keeps_its_tempo() {
+        let voice = json!({"pattern": "0 0", "tempo": 90, "echo": 3.0, "moves": [0, 1]});
+        let program = program(&voice).unwrap();
+        let set = program["set"].as_array().unwrap();
+        assert!(set.iter().all(|s| s[1] != "tempo_sync"), "{set:?}");
     }
 
     #[test]
