@@ -14,9 +14,8 @@
 //!
 //! More force opens the corner of the string's wave, so a loud note is a bright one.
 //!
-//! It costs the same for four players as for a dozen, nearly, and no more for a high note
-//! than for a low one: one cycle of the sum is drawn every five milliseconds and read in
-//! between.
+//! One cycle of the sum is drawn every five milliseconds and read in between, so a dozen
+//! players cost little more than four.
 
 mod body;
 mod hair;
@@ -198,7 +197,7 @@ impl VoiceModule for Ensemble {
         let default = |index: usize| Self::SPEC.params[index].default as f32;
         let desk = DESK.get(ctx.sample_rate.to_bits(), || Desk::build(ctx.sample_rate));
         let mut players = Players::new(ctx.seed);
-        let frame = ((FRAME * ctx.sample_rate).round() as usize).max(16);
+        let frame = ((FRAME * ctx.sample_rate).round() as usize).clamp(16, hair::MORE);
         Ensemble {
             manner: Manner {
                 players: default(COUNT) as usize,

@@ -16,7 +16,7 @@ const HIGHEST: f32 = 16_000.0;
 
 /// Frames of it, and how many are there twice so that a stretch can be read in one go.
 const SIZE: usize = 1 << 15;
-const MORE: usize = 2048;
+pub const MORE: usize = 2048;
 
 pub struct Hair([Vec<f32>; BANDS]);
 

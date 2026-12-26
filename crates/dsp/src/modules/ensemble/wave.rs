@@ -256,8 +256,8 @@ impl Wave {
                 right[1] * force,
             ];
         }
-        // The lowest strings are the weakest: 3 dB down an octave under the cellos' lowest.
-        let deep = (hz * (1.0 / 70.0)).min(1.0).sqrt();
+        // The lowest strings are the weakest: 3 dB down for each octave under a cello's F.
+        let deep = (hz * (1.0 / 88.0)).min(1.0).sqrt();
         let all = |x: f32x4| x.to_array().iter().sum::<f32>();
         for (even, loudness) in self.even.iter_mut().zip(loudness) {
             let goal = deep / (2.0 * all(loudness * taken)).sqrt();
