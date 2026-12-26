@@ -1,6 +1,6 @@
-//! What a MIDI synth gives up because nobody hears it: voices that die away far under the rest
-//! of the music ([`SynthOptions::unheard_db`]). Every test plays the same messages to a synth
-//! that lets each voice ring to its end, and looks at what is missing.
+//! What a MIDI synth that is told to gives up because nobody hears it: notes that die away far
+//! under the rest of the music ([`SynthOptions::unheard_db`]). Every test plays the same messages
+//! to a synth that lets each voice ring to its end, and looks at what is missing.
 
 #![cfg(feature = "songs")]
 
@@ -141,11 +141,7 @@ fn pair(options: &SynthOptions) -> MidiSynth {
 
 #[test]
 fn a_tail_is_given_up_once_it_is_lost_under_the_rest() {
-    let tail = [
-        (0, cc(1, 7, 30)),
-        (4800, on(1, 72, 100)),
-        (9600, off(1, 72)),
-    ];
+    let tail = [(0, cc(1, 7, 64)), (4800, on(1, 72, 40)), (9600, off(1, 72))];
     let over = [(0, on(0, 48, 127))].into_iter().chain(tail);
     let heard = both(pair, 8 * SECOND, &over.collect::<Vec<_>>(), |_, _| {});
     let blocks = |heard: &Heard| heard.voices.iter().filter(|n| **n == 2).count();
@@ -275,6 +271,8 @@ fn what_is_given_up_of_real_sounds_is_far_under_the_music() {
         ("a crash with a dip", dipped),
         ("piano", note(2, (0, 0), 0, 60, 0.05)),
         ("harp", note(2, (0, 0), 46, 60, 0.05)),
+        ("tubular bells", note(2, (0, 0), 14, 60, 0.05)),
+        ("vibraphone", note(2, (0, 0), 11, 60, 0.05)),
         ("distorted guitar", note(3, (0, 0), 30, 52, 0.3)),
         ("sitar", note(3, (0, 0), 104, 60, 0.1)),
     ];
@@ -319,11 +317,10 @@ fn what_is_given_up_of_real_sounds_is_far_under_the_music() {
     }
 }
 
-/// A one-shot that starts softly and swells, by its patch or by its channel, is not over because
-/// its first moments are lost under the music: it would be missing as a whole.
+/// What starts softly and swells, by its patch or by its channel, is not over because its first
+/// moments are lost under the music: it would be missing as a whole.
 #[test]
-#[ignore = "fails: the rule does not know what a voice has yet to say"]
-fn a_one_shot_that_has_yet_to_swell_is_not_given_up() {
+fn what_has_yet_to_swell_is_not_given_up() {
     let mut organ = note(0, (0, 0), 16, 36, 9.0);
     organ.truncate(5);
     organ.extend([36, 43, 48, 52, 55, 60].map(|key| (0, on(0, key, 110))));
@@ -331,7 +328,9 @@ fn a_one_shot_that_has_yet_to_swell_is_not_given_up() {
         .kit(9, 0, !0)
         .kit(9, 24, !0)
         .program(0, (0, 0), 16)
-        .program(1, (3, 0), 125);
+        .program(1, (3, 0), 125)
+        .program(2, (0, 0), 14)
+        .program(3, (0, 0), 46);
     let struck = SECOND / 2;
     let mut scenes = Vec::new();
     for volume in [127, 110, 90, 80, 64, 50, 40] {
@@ -344,16 +343,23 @@ fn a_one_shot_that_has_yet_to_swell_is_not_given_up() {
         }
     }
     for low in [2, 5, 10] {
-        let mut scene = note(9, (0, 0), 0, 49, 0.1);
-        scene.push((0, cc(9, 11, low)));
-        let rise = (1..=16).map(|i| {
-            (
-                struck * 2 + i * 960,
-                cc(9, 11, (low + i as u8 * 8).min(127)),
-            )
-        });
-        scene.extend(rise);
-        scenes.push((format!("crash swelled in from {low}"), scene));
+        for (name, channel, scene) in [
+            ("crash", 9, note(9, (0, 0), 0, 49, 0.1)),
+            ("bells let go", 2, note(2, (0, 0), 14, 60, 0.1)),
+            ("a harp let go", 3, note(3, (0, 0), 46, 60, 0.1)),
+        ] {
+            // By the expression pedal and by the volume.
+            for (by, full) in [(11, 127), (7, 100)] {
+                let mut scene = scene.clone();
+                scene.push((0, cc(channel, by, low)));
+                let rise = (1..=16).map(|i| {
+                    let value = (low + i as u8 * 8).min(full);
+                    (struck * 2 + i * 960, cc(channel, by, value))
+                });
+                scene.extend(rise);
+                scenes.push((format!("{name}, swelled in by {by} from {low}"), scene));
+            }
+        }
     }
     let mut missing = Vec::new();
     for (name, mut messages) in scenes {
@@ -362,7 +368,7 @@ fn a_one_shot_that_has_yet_to_swell_is_not_given_up() {
             MidiSynth::new(MidiBank::general_midi(), sounds.uses(), RATE, options).unwrap()
         };
         let (nearest, when) = nearest(&both(build, 4 * SECOND, &messages, |_, _| {}));
-        println!("{name:30} {nearest:7.1} dB at {when:.2} s");
+        println!("{name:40} {nearest:7.1} dB at {when:.2} s");
         if nearest > -50.0 {
             missing.push(format!("{name}: {nearest:.1} dB of the mix at {when:.2} s"));
         }

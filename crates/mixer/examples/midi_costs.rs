@@ -2,7 +2,7 @@
 //! computer does not change.
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_costs --
-//!     [--bank bank.json] [--rate 48000] [--seconds 30] [--voices 64] [--unheard 66] [--flush]
+//!     [--bank bank.json] [--rate 48000] [--seconds 30] [--voices 64] [--unheard 72] [--flush]
 //!     song.mid ...
 //!
 //! The columns: millions of instructions and of cycles for a second of sound; the share of
@@ -12,10 +12,11 @@
 //! twice has the same instructions to a thousandth, so a change of the synth that saves
 //! one percent is seen in it.
 //!
-//! Only the rendering is counted. `--unheard` is how many dB under the mix a voice is given up
-//! (0: never). `--flush` lets the processor take numbers too small to
-//! matter (denormals) as zero, to see what they cost. The counters are Linux's on x86-64
-//! (`kernel.perf_event_paranoid` of 2 or less); elsewhere the first two columns are zeros.
+//! Only the rendering is counted. `--unheard` gives up what is so many dB under the mix
+//! (`SynthOptions::unheard_db`; 0 is never, as without it). `--flush` lets the processor take
+//! numbers too small to matter (denormals) as zero, to see what they cost. The counters are
+//! Linux's on x86-64 (`kernel.perf_event_paranoid` of 2 or less); elsewhere the first two
+//! columns are zeros.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

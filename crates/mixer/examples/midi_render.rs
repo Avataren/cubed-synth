@@ -2,7 +2,7 @@
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_render --
 //!     (song.mid | --dense) [out.wav] [--bank bank.json] [--rate 48000] [--seconds N]
-//!     [--voices 64] [--unheard 66]
+//!     [--voices 64] [--unheard 72]
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_render --
 //!     --levels [--bank bank.json]
@@ -12,8 +12,8 @@
 //! sounded, and what it cost: the time to build, the share of real time, the
 //! worst block. `--dense` plays a song written to be heavy instead of a file.
 //!
-//! `--unheard` gives up the voices that are so many dB under the mix, as the player does. Without
-//! it every voice rings to its end, so that two builds can be compared sample by sample.
+//! `--unheard` gives up what is so many dB under the mix (`SynthOptions::unheard_db`), which a
+//! player does only if it is told to.
 //!
 //! A bank may be a DX7's voices too (`.syx`): program 0 is the first.
 //!
@@ -53,7 +53,7 @@ fn options() -> Result<Options, String> {
         rate: 48_000.0,
         seconds: None,
         voices: SynthOptions::default().max_voices,
-        unheard: None,
+        unheard: SynthOptions::default().unheard_db,
         levels: false,
     };
     let mut dense = false;

@@ -40,9 +40,10 @@ pub struct SynthOptions {
     /// voice makes room. What bounds the cost of a song: 64 unless told
     /// otherwise, and 48 in a browser, where a voice costs half as much again.
     pub max_voices: usize,
-    /// A voice that nothing holds any more is given up when it is this many dB under the mix: its
-    /// key is up, or it is a drum's, and it dies away where nobody hears it. `None` lets every
-    /// voice ring to its end, which takes longer and is for comparing samples.
+    /// A note that was let go is given up once it has died away to this many dB under the mix.
+    /// `None` lets every voice ring to its end. For a computer that is too slow otherwise: at 72,
+    /// where nothing of it can be heard, it saves 2 % of what a song costs, at 66 3 %, and at 54,
+    /// where a quiet moment after a loud one may lose its tails, 6 to 9 %.
     pub unheard_db: Option<f32>,
     /// Two synths built from the same bank, sounds and seed play the same
     /// samples.
@@ -53,7 +54,7 @@ impl Default for SynthOptions {
     fn default() -> SynthOptions {
         SynthOptions {
             max_voices: if cfg!(target_arch = "wasm32") { 48 } else { 64 },
-            unheard_db: Some(66.0),
+            unheard_db: None,
             seed: 0x006D_6964_6900,
         }
     }

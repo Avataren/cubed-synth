@@ -14,9 +14,8 @@ const HELD_OVER_SECONDS: f32 = 3.0;
 
 /// What a voice was at is forgotten at so many dB a second. Most sounds die away more slowly, so
 /// it is only for the pauses there are in one, between the strokes of a scratch or in a tremolo
-/// that opens and closes: the louder it was, the longer it may pause. A drum has more of them.
-const RELEASED_FALL_DB: f32 = 100.0;
-const ONE_SHOT_FALL_DB: f32 = 60.0;
+/// that opens and closes: the louder it was, the longer it may pause.
+const FALL_DB: f32 = 100.0;
 /// How long a voice has to be lost until it is given up, and how long it then takes to fade.
 const LOST_SECONDS: f32 = 0.02;
 const LOST_FADE_SECONDS: f32 = 0.01;
@@ -67,8 +66,8 @@ impl Mix {
 pub(super) struct Presence {
     /// It was heard once: what has yet to begin is not over.
     heard: bool,
-    /// The highest level its channel has had while it sounded. A channel turned down for a
-    /// moment comes back.
+    /// The highest level its channel might have come to since it began. A channel turned down for
+    /// a moment comes back.
     channel: f32,
     /// How loud it is, or was a moment ago.
     level: f32,
@@ -76,22 +75,20 @@ pub(super) struct Presence {
     lost_for: u32,
 }
 
-/// Whether a voice that nothing holds any more is lost in the mix, for so long that it will not
-/// be heard again.
+/// Whether a voice that was let go is lost in the mix, for so long that it will not be heard
+/// again.
+///
+/// A one-shot never is. A reversed cymbal and a car that passes begin far under the music and
+/// swell, and nothing of a patch tells that they will.
 fn is_lost(voice: &mut Voice, peak: f32, strip: &Strip, pace: &Pace) -> bool {
     let start = &voice.start;
-    let held = voice.is_open() && !start.one_shot;
-    let ends = !held && !start.preview && !start.live && voice.is_sounding();
-    let fall = if start.one_shot {
-        ONE_SHOT_FALL_DB
-    } else {
-        RELEASED_FALL_DB
-    };
+    let one_of_the_song = !start.one_shot && !start.preview && !start.live;
+    let ends = one_of_the_song && !voice.is_open() && voice.is_sounding();
     // (For a step as small as a block a line is as good as the power.)
-    let keep = 1.0 - fall * std::f32::consts::LN_10 / 20.0 * BLOCK as f32 / pace.rate;
+    let keep = 1.0 - FALL_DB * std::f32::consts::LN_10 / 20.0 * BLOCK as f32 / pace.rate;
 
     let presence = &mut voice.presence;
-    presence.channel = presence.channel.max(strip.level());
+    presence.channel = presence.channel.max(strip.may_be);
     presence.level = (peak * presence.channel).max(presence.level * keep);
     presence.heard |= presence.level > strip.lost_under;
     // (Of a muted voice there is nothing to be told.)
