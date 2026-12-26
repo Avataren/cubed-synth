@@ -45,6 +45,7 @@ mod engine;
 mod ensemble;
 mod equalizer;
 mod flute;
+mod fm4;
 mod fm6;
 mod formant;
 mod fretted;
@@ -131,6 +132,7 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<ensemble::Ensemble>(),
     Module::voice::<bowed::Bowed>(),
     Module::voice::<flute::Flute>(),
+    Module::voice::<fm4::Fm4>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
