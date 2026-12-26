@@ -226,14 +226,14 @@ fn basses(bank: &mut Bank) {
     // snap back.
     let thumb = json!({
         "strike": 0.743, "position": 0.481, "hardness": 0, "angle": 1, "scratch": 0.045,
-        "action": 0, "clatter": 0.2, "rasp": 0.113, "rasp_time": 0.0553, "pickup": 0.163,
+        "action": 0, "clatter": 0.2, "rasp": 0.113, "rasp_time": 0.042, "pickup": 0.163,
         "second": 0.0977, "blend": 0.568, "humbucker": 0.0727, "near": 0.296, "tone": 1170,
         "peak": 0.072, "damping": 0.264, "decay": 18.6, "tension": 0.279, "stiffness": 0.576,
         "velocity": 0.74,
     });
     let hollow = json!({
         "low_freq": 400, "low_gain": -2.87, "mid1_freq": 1780, "mid1_gain": 5.63,
-        "mid1_q": 0.616, "high_freq": 3470, "high_gain": 5.75,
+        "mid1_q": 0.616, "high_freq": 3470, "high_gain": 5.75, "high_cut": 8000,
     });
     let thumb = bank.patch(slapped(
         "bass_thumb",
@@ -244,13 +244,13 @@ fn basses(bank: &mut Bank) {
     bank.program(bass_entry(36, &thumb, 0.86, json!({})));
     let torn = json!({
         "strike": 1, "position": 0.163, "hardness": 0.9, "angle": 0.5, "scratch": 0,
-        "action": 0.168, "clatter": 0.447, "rasp": 0.44, "rasp_time": 0.0305, "pickup": 0.115,
+        "action": 0.168, "clatter": 0.447, "rasp": 0.44, "rasp_time": 0.02, "pickup": 0.115,
         "second": 0.245, "blend": 0.0016, "humbucker": 0.35, "near": 0.276, "tone": 1150,
         "peak": 0, "damping": 0.245, "decay": 6.05, "tension": 0.0677, "stiffness": 0.677,
     });
     let hollow = json!({
         "low_freq": 120, "low_gain": 12, "mid1_freq": 1200, "mid1_gain": -12.9, "mid1_q": 0.44,
-        "high_freq": 3680, "high_gain": -15,
+        "high_freq": 3680, "high_gain": -15, "high_cut": 8000,
     });
     let torn = bank.patch(slapped("bass_torn", None, torn, hollow));
     bank.program(bass_entry(37, &torn, 1.6, json!({})));
