@@ -27,9 +27,12 @@ const LONG: usize = 1024;
 const FINE: usize = 4;
 
 /// Left alone, a dozen strings on one note cancel their fundamental for half a second and
-/// pile it up in the next, and the note limps. Players hear that and lean against it: by so
-/// much for the first partials.
-const LEAN: [f32; 4] = [0.35, 0.25, 0.15, 0.08];
+/// pile it up in the next. Players who heed each other lean against it: by so much at most for
+/// the first partials.
+const LEAN: [f32; 4] = [1.0, 0.7, 0.4, 0.2];
+
+/// Nepers a partial far above the corner of the string gains if that opens by an octave.
+const SLOPE: f32 = 2.0 * std::f32::consts::LN_2;
 
 /// What all voices share.
 pub struct Desk {
@@ -123,6 +126,10 @@ pub struct Wave {
     even: [f32; 2],
     /// How loud the noise of a bow is in each band.
     pub hair: [f32; BANDS],
+    /// How much louder a partial is, and each band of that noise, if the corners of the strings
+    /// open by an octave.
+    lift: Vec<f32>,
+    pub tilt: [f32; BANDS],
     from: Cycle,
     to: Cycle,
     /// The partials of the next cycle, and the cycle: left is the real part of it, right the
@@ -152,6 +159,8 @@ impl Wave {
             },
             even: [0.0; 2],
             hair: [0.0; BANDS],
+            lift: vec![0.0; PARTIALS],
+            tilt: [0.0; BANDS],
             from: Cycle::new(),
             to: Cycle::new(),
             plan: vec![Complex::new(0.0, 0.0); LONG],
@@ -241,7 +250,9 @@ impl Wave {
             let force = self.bodies.at(base + desk.octave[i]) * desk.share[i] * last;
             let round = 1.0 + square * first;
             let mild = force * round / (1.0 + square * plain);
-            let force = v(force * given * below * round / (1.0 + square * now));
+            let closed = 1.0 / (1.0 + square * now);
+            self.lift[i] = SLOPE * square * now * closed;
+            let force = v(force * given * below * round * closed);
 
             let [a, b, c, d] = desk.hall.at(at);
             let (re, im) = (straight + shared * a, shared * b);
@@ -287,15 +298,16 @@ impl Wave {
         // The noise of the hair goes through the same bodies. How loud it is all together is
         // the bow's business, not the note's.
         let mut noise = 1e-9;
-        for ((gain, hz), wide) in self.hair.iter_mut().zip(MIDDLE).zip(WIDE) {
+        for (band, (hz, wide)) in MIDDLE.into_iter().zip(WIDE).enumerate() {
             let square = hz * hz;
+            self.tilt[band] = SLOPE * square * now / (1.0 + square * now);
             let round = (1.0 + square * first) / (1.0 + square * now);
             // (A bow hisses less where the body is dull than the string sings there: its noise
             // goes by the skin of the string, not by the bridge alone.)
             let force = self.bodies.at(hz.log2());
             let force = force * force.powf(0.3);
             noise += force * force * wide;
-            *gain = force * round;
+            self.hair[band] = force * round;
         }
         // (Less of it high up, where little of a short string lies under the hair.)
         let short = exp2(-0.6 * (hz * (1.0 / 500.0)).max(1.0).log2());
@@ -306,18 +318,51 @@ impl Wave {
         self.size = size;
     }
 
+    /// How loud the first partials are if `players` of the same loudness stand there in their
+    /// cycles, where they are 1 on average.
+    pub fn sum(&self, ahead: &[f32; PLAYERS], players: usize) -> f32 {
+        let zero = f32x4::splat(0.0);
+        let mut heard = [[zero; 2]; LEAN.len()];
+        for row in 0..players.div_ceil(SEATS) {
+            let of = |lane: usize| row * SEATS + lane;
+            let there = |lane| (of(lane) < players) as u32 as f32;
+            let turn = |quarter: f32| {
+                f32x4::from_array(std::array::from_fn(|k| sin_cycle(ahead[of(k)] + quarter)))
+            };
+            let (cos, sin) = (turn(0.25), turn(0.0));
+            let mut at = [f32x4::from_array(std::array::from_fn(there)), zero];
+            for heard in &mut heard {
+                at = [at[0] * cos - at[1] * sin, at[0] * sin + at[1] * cos];
+                heard[0] += at[0];
+                heard[1] += at[1];
+            }
+        }
+        let all = |x: f32x4| x.to_array().iter().sum::<f32>();
+        let (mut power, mut mean) = (0.0, 1e-12);
+        let count = LEAN.len().min(self.partials);
+        for ((seat, [re, im]), one) in self.seats[..count].iter().zip(heard).zip(self.mean) {
+            for side in [0, 2] {
+                let (a, b) = (seat[side], seat[side + 1]);
+                power += all(re * a - im * b).powi(2) + all(re * b + im * a).powi(2);
+            }
+            mean += one * players as f32;
+        }
+        power / mean
+    }
+
     /// Draws the cycle the sound goes to next.
-    pub fn draw(&mut self, desk: &Desk, players: &Players) {
+    /// `heed`: how much the players lean against what cancels.
+    pub fn draw(&mut self, desk: &Desk, players: &Players, heed: f32) {
         std::mem::swap(&mut self.from, &mut self.to);
         let size = self.size;
         let groups = players.playing.div_ceil(SEATS);
         match groups {
-            1 => self.gather::<1>(players, size),
-            2 => self.gather::<2>(players, size),
-            3 => self.gather::<3>(players, size),
-            4 => self.gather::<4>(players, size),
-            5 => self.gather::<5>(players, size),
-            _ => self.gather::<{ PLAYERS / SEATS }>(players, size),
+            1 => self.gather::<1>(players, size, heed),
+            2 => self.gather::<2>(players, size, heed),
+            3 => self.gather::<3>(players, size, heed),
+            4 => self.gather::<4>(players, size, heed),
+            5 => self.gather::<5>(players, size, heed),
+            _ => self.gather::<{ PLAYERS / SEATS }>(players, size, heed),
         }
         let turn = &desk.turns[(size / SHORT).trailing_zeros() as usize];
         let plan = &mut self.plan[..size];
@@ -332,7 +377,7 @@ impl Wave {
 
     /// Adds up the players, `N` rows of one at each seat, for every partial.
     #[inline(never)]
-    fn gather<const N: usize>(&mut self, players: &Players, size: usize) {
+    fn gather<const N: usize>(&mut self, players: &Players, size: usize, heed: f32) {
         let load = |from: &[f32; PLAYERS], row: usize| {
             f32x4::from_array(std::array::from_fn(|seat| from[row * SEATS + seat]))
         };
@@ -349,7 +394,8 @@ impl Wave {
         let level = players.loud.iter().map(|x| x * x).sum::<f32>() + 1e-12;
         let wave = &mut self.plan[..size];
         wave.fill(Complex::new(0.0, 0.0));
-        for (i, seat) in self.seats[..self.partials].iter().enumerate() {
+        let seats = self.seats[..self.partials].iter();
+        for (i, (seat, lift)) in seats.zip(&self.lift).enumerate() {
             let (mut re, mut im) = (f32x4::splat(0.0), f32x4::splat(0.0));
             for (at, step) in at.iter_mut().zip(&step) {
                 *at = [
@@ -366,12 +412,13 @@ impl Wave {
                 re * seat[2] - im * seat[3],
                 re * seat[3] + im * seat[2],
             ]);
-            if let (Some(lean), true) = (LEAN.get(i), N > 1) {
+            if let (Some(lean), true) = (LEAN.get(i), N > 1 && heed > 0.0) {
                 let power = sum.to_array().iter().map(|x| x * x).sum::<f32>();
                 let short = 1.03 / (power / (self.mean[i] * level) + 0.03);
-                sum *= f32x4::splat(exp2(lean * short.log2()));
+                sum *= f32x4::splat(exp2(0.5 * heed * lean * short.log2()));
             }
-            let [lre, lim, rre, rim] = (sum * f32x4::splat(0.5)).to_array();
+            let [lre, lim, rre, rim] =
+                (sum * f32x4::splat(0.5 + 0.5 * players.open * lift)).to_array();
             wave[i + 1] = Complex::new(lre - rim, lim + rre);
             wave[size - 1 - i] = Complex::new(lre + rim, rre - lim);
         }

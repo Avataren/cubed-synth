@@ -16,13 +16,15 @@ pub const SEATS: usize = 4;
 const LOWEST: f32 = 5.0;
 const STEPS: f32 = 6.0;
 pub const POINTS: usize = 57;
+/// An instrument's is written down for every other of them.
+const THIRDS: usize = POINTS / 2 + 1;
 
 /// The mean of many instruments of one kind.
 struct Instrument {
     /// What the bridge's force (a sawtooth's: one over the number of the partial) is worth
     /// in the hall, Hz and dB: nothing below the air in the body, the wood, the hollow above
-    /// it, the hill of the bridge and the fall behind that.
-    curve: &'static [[f32; 2]],
+    /// it, the hill of the bridge and the fall behind that. In thirds of an octave from 32 Hz.
+    curve: [f32; THIRDS],
     /// Where the round corner of the string begins to be heard, in Hz: more force moves it.
     corner: f32,
     /// The key in the middle of its range.
@@ -32,84 +34,40 @@ struct Instrument {
 /// From the basses up. The violin's air at 280 Hz, its wood around 500 and its bridge's hill
 /// at 2400 are where George Bissinger's averages over many violins have them, and it falls by
 /// some 12 dB an octave above; the larger ones are its likes, lower by their size. The heights
-/// are round numbers for a whole section in a room, which is flatter than one instrument.
+/// are those of a whole section in a room, which is flatter than one instrument, set by
+/// measure until chords and tunes had the colour of recorded ones.
 const INSTRUMENTS: [Instrument; 4] = [
     Instrument {
-        curve: &[
-            [30.0, -12.0],
-            [45.0, -2.0],
-            [62.0, 5.0],
-            [100.0, 7.0],
-            [220.0, 5.5],
-            [450.0, 4.0],
-            [800.0, 0.5],
-            [1000.0, -1.5],
-            [1400.0, -5.0],
-            [2000.0, -8.5],
-            [2800.0, -14.0],
-            [4000.0, -21.0],
-            [6000.0, -27.0],
-            [12000.0, -34.0],
+        curve: [
+            -9.0, -3.0, 2.0, 6.0, 2.5, 3.0, 2.5, 6.0, 6.5, 6.0, 6.0, 4.0, 1.5, 1.0, 0.5, -0.5,
+            -3.0, -5.0, -8.0, -13.0, -17.5, -22.0, -25.0, -28.0, -30.0, -32.5, -34.0, -34.0, -34.0,
         ],
         corner: 700.0,
         middle: 31.0,
     },
     Instrument {
-        curve: &[
-            [55.0, -10.0],
-            [75.0, 1.0],
-            [105.0, 5.0],
-            [160.0, 4.0],
-            [270.0, -1.0],
-            [420.0, 2.0],
-            [600.0, 3.0],
-            [900.0, 1.5],
-            [1300.0, -2.0],
-            [2000.0, -1.0],
-            [2800.0, -3.5],
-            [4000.0, -8.5],
-            [5700.0, -15.0],
-            [8000.0, -21.0],
-            [12000.0, -28.0],
+        curve: [
+            -28.5, -20.5, -12.5, -4.5, 2.0, 4.5, 4.0, 3.0, 0.5, -2.0, -0.5, 0.5, 1.0, 0.5, 1.0,
+            -0.5, -2.0, -1.5, -1.5, -3.0, -5.5, -8.0, -11.5, -15.5, -20.5, -25.0, -28.0, -28.0,
+            -28.0,
         ],
         corner: 1400.0,
         middle: 46.0,
     },
     Instrument {
-        curve: &[
-            [100.0, -14.0],
-            [150.0, -6.0],
-            [210.0, -4.0],
-            [320.0, -1.5],
-            [450.0, 2.5],
-            [750.0, 2.0],
-            [1200.0, -1.5],
-            [2000.0, 1.0],
-            [2800.0, 0.0],
-            [4000.0, -4.5],
-            [5700.0, -10.5],
-            [8000.0, -16.5],
-            [12000.0, -25.0],
+        curve: [
+            -53.5, -45.5, -37.5, -29.5, -21.0, -13.5, -8.5, -5.0, -4.0, -3.5, -3.0, -1.5, -1.0,
+            -0.5, 2.0, 0.5, -1.5, 0.0, 1.0, -0.5, -2.5, -5.5, -9.5, -13.5, -15.5, -19.5, -23.5,
+            -23.5, -23.5,
         ],
         corner: 2000.0,
         middle: 58.0,
     },
     Instrument {
-        curve: &[
-            [150.0, -16.0],
-            [200.0, -8.0],
-            [280.0, -5.0],
-            [450.0, 0.0],
-            [700.0, -2.5],
-            [1100.0, -2.0],
-            [1700.0, 0.0],
-            [2500.0, 3.0],
-            [3300.0, 2.0],
-            [4500.0, 0.0],
-            [6000.0, -3.5],
-            [8000.0, -9.0],
-            [12000.0, -14.0],
-            [18000.0, -24.0],
+        curve: [
+            -69.5, -61.5, -53.5, -45.5, -37.5, -29.5, -21.5, -14.0, -7.5, -4.5, -1.0, 1.0, -0.5,
+            -2.0, -2.0, -3.0, -3.5, -0.5, 1.5, 2.5, 1.0, -1.0, -2.5, -6.0, -8.5, -11.0, -15.5,
+            -21.0, -23.5,
         ],
         corner: 2800.0,
         middle: 72.0,
@@ -124,26 +82,14 @@ const OVERLAP: f32 = 6.0;
 /// How much rounder the string's corner is for each octave above the middle, in octaves.
 const REACH: f32 = 0.45;
 
-fn decibels(curve: &[[f32; 2]], hz: f32) -> f32 {
-    let after = curve.iter().position(|[at, _]| *at > hz);
-    match after {
-        Some(0) => curve[0][1] - 24.0 * (curve[0][0] / hz).log2(),
-        Some(i) => {
-            let ([a, x], [b, y]) = (curve[i - 1], curve[i]);
-            x + (y - x) * (hz / a).log2() / (b / a).log2()
-        }
-        None => curve[curve.len() - 1][1],
-    }
-}
-
 /// The curves of all four, in dB at the points of [`Bodies`].
 pub struct Kinds([[f32; POINTS]; INSTRUMENTS.len()]);
 
 impl Kinds {
     pub fn build() -> Kinds {
-        let at = |i: usize| exp2(LOWEST + i as f32 / STEPS);
         Kinds(std::array::from_fn(|kind| {
-            std::array::from_fn(|i| decibels(INSTRUMENTS[kind].curve, at(i)))
+            let curve = &INSTRUMENTS[kind].curve;
+            std::array::from_fn(|i| 0.5 * (curve[i / 2] + curve[i.div_ceil(2)]))
         }))
     }
 }

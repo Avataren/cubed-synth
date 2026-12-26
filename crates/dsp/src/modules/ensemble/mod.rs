@@ -61,9 +61,13 @@ const WIDTH: usize = 24;
 const VELOCITY: usize = 25;
 const TUNE: usize = 26;
 const GAIN: usize = 27;
+const HEED: usize = 28;
+const BREATH: usize = 29;
 
 /// Seconds from one look at the players to the next.
 const FRAME: f32 = 256.0 / 48_000.0;
+/// Above this many Hz it is half of that.
+const HIGH: f32 = 200.0;
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LEVEL: f32 = 0.6;
@@ -71,8 +75,9 @@ const LEVEL: f32 = 0.6;
 /// How loud the noise of the hair is at the top of its setting, and that of a scrape.
 const HISS: f32 = 0.033;
 const SCRAPING: f32 = 0.22;
-/// A scrape is a darker noise than the hiss of a bow that runs, by band.
-const DARK: [f32; BANDS] = [1.6, 1.3, 0.75, 0.3];
+/// A scrape is a darker noise than the hiss of a bow that runs, by band: on a thin string and
+/// on a thick one.
+const DARK: [[f32; 2]; BANDS] = [[1.6, 1.6], [1.3, 1.0], [0.75, 0.45], [0.3, 0.12]];
 
 static DESK: Shared<u32, Desk> = Shared::new();
 
@@ -83,6 +88,7 @@ pub struct Ensemble {
     depth: f32,
     wood: f32,
     width: f32,
+    heed: f32,
     vel_brightness: f32,
     vel_attack: f32,
     velocity: f32,
@@ -99,10 +105,12 @@ pub struct Ensemble {
     struck: f32,
     /// How loud that makes it.
     level: f32,
-    /// How much longer than an A of 440 Hz it takes to speak: a thick string is slow.
-    heavy: f32,
     /// Samples of a frame, and how many of this one are gone.
     frame: usize,
+    /// How many there are in a low note's.
+    long: usize,
+    /// Seconds that go by until the next frame is heard in full: more than one of a new note.
+    ahead: f32,
     done: usize,
     /// Nothing sounds, and nothing has to be worked out.
     rests: bool,
@@ -154,7 +162,7 @@ impl VoiceModule for Ensemble {
                 .unit("x")
                 .log(),
             ParamSpec::float("body", "Body", 0.0, 1.0, 1.0),
-            ParamSpec::float("wood", "Wood and walls", 0.0, 1.0, 0.8),
+            ParamSpec::float("wood", "Wood and walls", 0.0, 1.0, 0.45),
             ParamSpec::float("brightness", "Brightness", 0.0, 1.0, 0.5)
                 .modulated_by(PortId::ParamMod1),
             ParamSpec::float("vel_brightness", "Velocity to brightness", 0.0, 1.0, 0.5),
@@ -191,6 +199,8 @@ impl VoiceModule for Ensemble {
             ParamSpec::float("velocity", "Velocity", 0.0, 1.0, 1.0),
             ParamSpec::int("tune", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::float("heed", "Heed", 0.0, 1.0, 0.3),
+            ParamSpec::float("breath", "Breath", 0.0, 1.0, 0.5),
         ],
     );
 
@@ -214,7 +224,9 @@ impl VoiceModule for Ensemble {
                 bite: default(BITE),
                 scrape: SCRAPING * default(SCRAPE),
                 bow: default(BOW),
+                breath: default(BREATH),
             },
+            heed: default(HEED),
             kind: default(KIND) as usize,
             size: default(SIZE),
             depth: default(BODY),
@@ -234,8 +246,9 @@ impl VoiceModule for Ensemble {
             sample_rate: ctx.sample_rate,
             struck: 1.0,
             level: LEVEL,
-            heavy: 1.0,
             frame,
+            long: frame,
+            ahead: 0.0,
             done: 0,
             rests: true,
             waits: false,
@@ -280,6 +293,8 @@ impl VoiceModule for Ensemble {
             VELOCITY => self.velocity = value,
             TUNE => self.pitch.tune(value),
             GAIN => self.gain.set(value),
+            HEED => self.heed = value,
+            BREATH => manner.breath = value,
             _ => {}
         }
     }
@@ -310,23 +325,28 @@ impl VoiceModule for Ensemble {
                         self.struck = kit::velocity(inputs, i);
                         let soft = 1.0 - self.velocity * (1.0 - self.struck * self.struck);
                         self.level = LEVEL * soft;
-                        self.heavy = (440.0 / hz[i]).powf(0.25);
                         let fresh = self.rests;
-                        let mut late = 0;
                         if fresh {
                             let kinds = &self.desk.kinds;
                             let bodies = &mut self.wave.bodies;
                             bodies.seat(kinds, hz[i], self.kind, self.size, self.depth);
                             self.middle = [1.0; 2];
+                            // Short frames for high notes, whose partials are few and drift fast.
+                            self.frame = if hz[i] > HIGH {
+                                self.long / 2
+                            } else {
+                                self.long
+                            };
                             // Somewhere in the next five milliseconds: a chord whose notes
                             // were all drawn at once would cost one block what the next
                             // could share, for as long as it is held.
-                            late = self.players.rng().next_u32() as usize % self.frame;
+                            let late = self.players.rng().next_u32() as usize % self.frame;
                             self.done = self.frame - late;
+                            self.ahead = (late + self.frame) as f32 * beat;
                             self.rests = false;
                             self.waits = true;
                         }
-                        self.players.start(&self.manner, fresh, late as f32 * beat);
+                        self.players.start(&self.manner, fresh, hz[i]);
                     }
                     Edge::Off => self.players.release(&self.manner),
                 }
@@ -339,7 +359,7 @@ impl VoiceModule for Ensemble {
             }
             if self.done >= self.frame {
                 self.done = 0;
-                self.waits = false;
+                let new = std::mem::take(&mut self.waits);
                 if self.players.silent() {
                     self.players.stop();
                     self.wave.stop();
@@ -351,14 +371,13 @@ impl VoiceModule for Ensemble {
                 let now = Moment {
                     hz: hz[at],
                     vibrato: vibrato[at],
-                    attack: attack[at] * quick * self.heavy,
+                    attack: attack[at] * quick,
                     tremolo: tremolo[at],
                     hair: HISS * hair[at],
                     level: self.level,
                 };
-                let all = self
-                    .players
-                    .step(&self.manner, &now, self.frame as f32 * beat);
+                let beats = std::mem::replace(&mut self.ahead, self.frame as f32 * beat);
+                let all = self.players.step(&self.manner, &now, beats);
                 self.middle = [self.middle[1], exp2(all.cents * (1.0 / 1200.0))];
                 let colour = Colour {
                     open: 3.0 * (brightness[at] - 0.5)
@@ -369,9 +388,18 @@ impl VoiceModule for Ensemble {
                 let count = self.players.playing;
                 self.wave
                     .aim(&self.desk, count, hz[at] * self.middle[1], colour);
-                self.wave.draw(&self.desk, &self.players);
+                if new {
+                    let wave = &self.wave;
+                    self.players
+                        .begin(&self.manner, hz[at], |ahead| wave.sum(ahead, count));
+                }
+                self.wave.draw(&self.desk, &self.players, self.heed);
+                let thick = self.players.deep.min(1.5) * (1.0 / 1.5);
                 self.noise = std::array::from_fn(|band| {
-                    self.wave.hair[band] * (all.hiss + all.scrape * DARK[band])
+                    let dark = DARK[band];
+                    let open = 1.0 + self.players.open * self.wave.tilt[band];
+                    let scrape = all.scrape * (dark[0] + (dark[1] - dark[0]) * thick);
+                    self.wave.hair[band] * (all.hiss * open + scrape)
                 });
             }
             let n = (self.frame - self.done).min(next - at);

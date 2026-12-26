@@ -19,6 +19,12 @@ const MISS_SECONDS: f32 = 0.05;
 /// How quickly what wanders does, in seconds.
 const STROLL: f32 = 0.6;
 
+/// How far the corners of the strings are shut as a note begins, in octaves.
+const SHUT: f32 = 0.55;
+
+/// How quickly the breath they share does.
+const BREATH: f32 = 0.35;
+
 /// How long the bow's noise takes to come and the turn of a bow to pass, in seconds.
 const TURN: f32 = 0.03;
 
@@ -42,6 +48,8 @@ pub struct Manner {
     pub scrape: f32,
     /// How long a bow lasts, in seconds: 0 is for ever.
     pub bow: f32,
+    /// How much all of them swell and ebb together.
+    pub breath: f32,
 }
 
 /// What may change from frame to frame.
@@ -108,6 +116,12 @@ pub struct Players {
     sway: All,
     /// How loud the note is, on its way there from the last.
     level: f32,
+    /// How far the note lies below middle C, in octaves.
+    pub deep: f32,
+    /// The breath they share: two slow steps after chance.
+    breath: [f32; 2],
+    /// How far that opens the corners of the strings, in octaves.
+    pub open: f32,
 }
 
 impl Players {
@@ -143,6 +157,9 @@ impl Players {
             stray,
             sway,
             level: 0.0,
+            deep: 0.0,
+            breath: [0.0; 2],
+            open: 0.0,
         }
     }
 
@@ -164,11 +181,11 @@ impl Players {
 
     /// The conductor's hand comes down. A note tied to the last one (`fresh` is false) keeps
     /// its bows on the strings: the hands move, and the arms only lean in again.
-    /// `late` is how many seconds the first step comes after it, which nobody waits twice.
-    pub fn start(&mut self, manner: &Manner, fresh: bool, late: f32) {
+    pub fn start(&mut self, manner: &Manner, fresh: bool, hz: f32) {
         self.gate = true;
         self.age = 0.0;
         self.since = 0.0;
+        self.deep = (262.0 / hz).max(1.0).min(8.0).log2();
         let n = manner.players.clamp(1, PLAYERS);
         if fresh {
             self.playing = n;
@@ -183,7 +200,7 @@ impl Players {
             let seat = ((k * hop) % n) as f32 + 0.5 + 0.7 * rng.bipolar();
             self.tune[k] = (1.0 - alone) * 1.7 * (2.0 * seat / n as f32 - 1.0);
             self.quick[k] = exp2(0.3 * rng.bipolar() * (1.0 - 0.7 * alone));
-            self.wait[k] = (manner.stagger * rng.unit() - late).max(0.0);
+            self.wait[k] = manner.stagger * rng.unit();
             self.miss[k] = SCOOP * (1.0 - 0.6 * alone) * (0.7 * rng.bipolar() - 0.3 * rng.unit());
             self.hand[k] = rng.unit() * (1.0 - alone);
             self.hand_rate[k] = 1.0 + 0.12 * rng.bipolar();
@@ -199,6 +216,39 @@ impl Players {
         }
         for desk in 0..SEATS {
             self.stroke[desk] = rng.unit();
+        }
+    }
+
+    /// Where in their cycles the players of a new note begin: of a few ways that chance offers the
+    /// one that is nearest to as loud as strangers are on average, as the note speaks and a
+    /// little later, when their tunings have taken them on. Else one short note in a few falls
+    /// into a hole between them. `loud` tells how loud that is, 1 on average.
+    pub fn begin(&mut self, manner: &Manner, hz: f32, loud: impl Fn(&All) -> f32) {
+        if self.playing < 3 {
+            return;
+        }
+        let part = hz * std::f32::consts::LN_2 / 1200.0;
+        let ways = [0.07, 0.22].map(|time| {
+            let slid = MISS_SECONDS * std::f32::consts::LOG2_E * (1.0 - exp2(-time / MISS_SECONDS));
+            let own = |k: usize| manner.spread * self.tune[k] + manner.drift * self.stray[k];
+            let way: All = std::array::from_fn(|k| part * (own(k) * time + self.miss[k] * slid));
+            way
+        });
+        let mut best = f32::INFINITY;
+        for _ in 0..4 {
+            let first: All = std::array::from_fn(|_| self.rng.unit());
+            let off = ways.iter().map(|way| {
+                let power = loud(&std::array::from_fn(|k| first[k] + way[k]));
+                (power + 0.1).log2().abs()
+            });
+            let off = off.sum::<f32>();
+            if off < best {
+                (best, self.ahead) = (off, first);
+            }
+            // Within a decibel or so is good enough.
+            if off < 0.8 {
+                break;
+            }
         }
     }
 
@@ -233,14 +283,15 @@ impl Players {
             self.sway[k] = self.sway[k] * keep + push * two;
         }
 
-        // The bow arm: two slow steps in a row, a curve that starts gently and is nine
-        // tenths there after `attack`.
+        // The bow arm: two steps in a row, nine tenths there after `attack`. The second is quick
+        // as the note begins, for a section is heard from the first moment on.
         let coef = if self.gate {
             time_coef(now.attack * 0.36, 1.0 / dt)
         } else {
             time_coef(manner.release * 0.145, 1.0 / dt)
         };
         let goal = self.gate as u32 as f32;
+        let follow = if self.gate { 8.0 } else { 2.5 };
         let settle = -dt / manner.settle.max(0.004);
         // A bow thrown at the string scrapes at once; one that is laid on it hisses no more
         // than it sings.
@@ -254,7 +305,7 @@ impl Players {
             let quick = if self.gate { quick } else { quick * quick };
             let c = ready as u32 as f32 * (coef * quick).min(1.0);
             self.arm[0][k] += c * (goal - self.arm[0][k]);
-            let second = (2.5 * c).min(1.0);
+            let second = (follow * c).min(1.0);
             self.arm[1][k] += second * (self.arm[0][k] - self.arm[1][k]);
             let begins = self.gate && ready && before <= self.wait[k];
             self.catch[k] = if begins {
@@ -273,8 +324,17 @@ impl Players {
                 self.stroke_rate[desk] = 1.0 + 0.25 * self.rng.bipolar();
             }
         }
-        // The bow digs in, and eases.
-        let dig = 1.0 + manner.bite * exp2(-self.age / 0.35);
+        // The bow digs in, and eases: more so into a thick string.
+        let dig = 1.0 + manner.bite * (1.0 + 0.8 * self.deep) * exp2(-self.age / 0.3);
+        // Whoever plays together swells and ebbs together, in strength and in brightness.
+        let push = 1.7 * (dt * (1.0 / BREATH)).sqrt() * (self.rng.bipolar() + self.rng.bipolar());
+        let [first, second] = &mut self.breath;
+        *first += push - *first * dt * (1.0 / BREATH);
+        *second += (*first - *second) * (dt * (2.0 / BREATH)).min(1.0);
+        self.open = 0.4 * manner.breath * *second;
+        // (A string that is taken hold of gives its lowest partials first.)
+        self.open -= SHUT * exp2(-self.age / 0.035);
+        let dig = dig * (1.0 + 0.1 * manner.breath * *second).max(0.3);
         self.level = if self.level == 0.0 {
             now.level
         } else {

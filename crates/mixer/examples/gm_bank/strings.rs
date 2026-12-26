@@ -7,9 +7,6 @@ use super::drums::{skin, skins};
 use super::patch::{knob, By, Node, Patch};
 use super::Bank;
 
-/// The `performance` node's vibrato.
-const VIBRATO: PortId = PortId::AudioOutput0;
-
 pub fn add(bank: &mut Bank) {
     solo(bank);
     plucked(bank);
@@ -20,85 +17,61 @@ pub fn add(bank: &mut Bank) {
     orchestra_hit(bank);
 }
 
-/// A solo string: the size of its body (1 is a violin), the bow's place (1 is at the
-/// bridge) and what else sets it apart.
+/// A solo string: its instrument and what its player does.
 struct Solo {
     program: u8,
     gain: f32,
+    instrument: &'static str,
+    /// How large it is among its kind.
     size: f32,
-    position: f32,
     brightness: f32,
-    /// How the bow presses, and how much more for a hard note.
-    pressure: [f32; 2],
-    /// Seconds until the bow has the string.
+    /// How rough the hair is: what hisses under the tone.
+    hair: f32,
+    /// How it bites into the string, and seconds until it has it.
+    bite: f32,
     attack: f32,
     /// How long the string rings when the bow has left it.
     release: f32,
-    /// The left hand's vibrato: Hz, and how wide (0.5 is 17 cents to each side).
+    /// The left hand's vibrato: Hz, and cents to each side.
     rate: f32,
     depth: f32,
     /// How long a bow lasts, in seconds.
     stroke: f32,
-    /// How it bites into the string. (On a thick one, a short stroke is little but the bite.)
-    bite: f32,
-    /// How much of the velocity goes into the level; the bow's pressure follows it too.
+    /// How much of the velocity goes into the level; the bow's force follows it too.
     dynamics: f32,
 }
 
-/// A string under a bow, in a body of wood whose resonances stay where they are while the note
-/// and its vibrato move over them.
-fn solo_patch(name: &str) -> Patch {
-    let mut p = Patch::new(name);
-    let bow = p.add(
-        "blown_bowed",
-        "Bow",
-        json!({"model": "Violin", "body": 1.0, "noise": 0.03}),
-    );
-    // The left hand: a vibrato that waits until the note is there. The wheel makes it
-    // more than twice as wide.
-    let hand = p.add(
-        "performance",
-        "Hand",
-        json!({"delay": 0.16, "fade": 0.35, "human": 0.7, "drift_rate": 0.8}),
-    );
-    let pitch = p.pitch();
-    let sway = (&hand, VIBRATO);
-    p.connect(sway, (&pitch, PortId::DetuneMod), By::Add, 0.35, 0);
-    p.knob(knob::WHEEL, &hand, PortId::ParamMod1, By::Add, 0.65);
-    // The hand shakes the string under the bow as well.
-    p.connect(sway, (&bow, PortId::ParamMod1), By::Add, 0.09, 0);
-    let velocity = p.velocity();
-    p.wire(&velocity, &bow, PortId::ParamMod2, By::Add, 0.45);
-    p.knob(knob::BRIGHTNESS, &bow, PortId::ParamMod2, By::Add, 0.6);
-    p.out(&bow, 1.0);
-    p
-}
-
-/// Violin, viola, cello and contrabass.
+/// Violin, viola, cello and contrabass: a string under a bow, on one body whose resonances
+/// stay where they are while the note and its vibrato move over them. The wheel makes the
+/// vibrato more than twice as wide.
 fn solo(bank: &mut Bank) {
-    let patch = bank.patch(solo_patch("strings_solo"));
-    // A cello in a room has less of its lowest and more of its chest than its string gives,
-    // and little above 3 kHz.
-    let mut cello = solo_patch("strings_cello");
-    let room = json!({"low_freq": 130.0, "low_gain": -4.0, "mid1_freq": 250.0, "mid1_gain": 5.0,
-        "mid1_q": 1.2, "high_freq": 2800.0, "high_gain": -6.0});
-    cello.add("equalizer", "Room", room);
-    let cello = bank.patch(cello);
+    let mut p = Patch::new("strings_solo");
+    let bow = p.add(
+        "bowed",
+        "Bow",
+        json!({"players": 1, "spread": 0.0, "drift": 3.0, "stagger": 0.0,
+            "vibrato_delay": 0.22, "velocity": 0.0, "vel_brightness": 1.0, "room": 0.45, "width": 0.5}),
+    );
+    p.knob(knob::WHEEL, &bow, PortId::ParamMod2, By::Add, 0.25);
+    p.knob(knob::BRIGHTNESS, &bow, PortId::ParamMod1, By::Add, 0.4);
+    p.out(&bow, 1.0);
+    let patch = bank.patch(p);
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.765, size: 1.0, position: 0.82, brightness: 0.3, pressure: [0.66, 0.7], attack: 0.055, release: 0.4, rate: 5.8, depth: 0.5, stroke: 3.0, bite: 0.5, dynamics: 0.7 },
-        Solo { program: 41, gain: 0.565, size: 1.3, position: 0.7, brightness: 0.13, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, bite: 0.5, dynamics: 0.6 },
-        Solo { program: 42, gain: 0.42, size: 2.4, position: 0.65, brightness: 0.09, pressure: [0.57, 0.6], attack: 0.06, release: 0.4, rate: 5.3, depth: 0.45, stroke: 3.2, bite: 0.5, dynamics: 0.5 },
-        Solo { program: 43, gain: 0.825, size: 3.6, position: 0.45, brightness: 0.02, pressure: [0.48, 0.5], attack: 0.045, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, bite: 0.2, dynamics: 0.45 },
+        Solo { program: 40, gain: 0.475, instrument: "Violin", size: 1.0, brightness: 0.36, hair: 0.2, bite: 0.5, attack: 0.03, release: 0.14, rate: 5.8, depth: 17.0, stroke: 3.0, dynamics: 1.0 },
+        Solo { program: 41, gain: 0.337, instrument: "Viola", size: 1.0, brightness: 0.36, hair: 0.2, bite: 0.5, attack: 0.035, release: 0.14, rate: 5.5, depth: 15.0, stroke: 3.0, dynamics: 0.95 },
+        Solo { program: 42, gain: 0.298, instrument: "Cello", size: 1.0, brightness: 0.36, hair: 0.3, bite: 0.3, attack: 0.04, release: 0.14, rate: 5.3, depth: 15.0, stroke: 3.2, dynamics: 0.85 },
+        Solo { program: 43, gain: 0.396, instrument: "Bass", size: 0.8, brightness: 0.5, hair: 0.3, bite: 0.3, attack: 0.04, release: 0.14, rate: 4.8, depth: 12.0, stroke: 2.8, dynamics: 0.8 },
     ];
     for s in &solos {
-        let patch = if s.program == 42 { &cello } else { &patch };
-        bank.program(solo_program(s, patch));
+        bank.program(solo_program(s, &patch));
     }
     let slow = Solo {
-        gain: 0.74,
-        attack: 0.35,
+        gain: 0.455,
+        attack: 0.3,
+        bite: 0.1,
+        release: 0.25,
         stroke: 4.5,
         ..solos[0]
     };
@@ -108,10 +81,10 @@ fn solo(bank: &mut Bank) {
 fn solo_program(s: &Solo, patch: &str) -> Value {
     json!({"program": s.program, "patch": patch, "gain": s.gain, "dynamics": s.dynamics, "polyphony": 6,
         "vibrato": {"wheel": 0}, "chorus": 0.3, "set": [
-        ["Bow", "size", s.size], ["Bow", "position", s.position], ["Bow", "brightness", s.brightness],
-        ["Bow", "pressure", s.pressure[0]],
-        ["Bow", "vel_pressure", s.pressure[1]], ["Bow", "attack", s.attack], ["Bow", "release", s.release], ["Bow", "stroke", s.stroke], ["Bow", "bite", s.bite],
-        ["Hand", "rate", s.rate], ["Hand", "depth", s.depth]]})
+        ["Bow", "instrument", s.instrument], ["Bow", "size", s.size],
+        ["Bow", "brightness", s.brightness], ["Bow", "hair", s.hair], ["Bow", "bite", s.bite], ["Bow", "attack", s.attack],
+        ["Bow", "release", s.release], ["Bow", "vibrato_rate", s.rate], ["Bow", "vibrato", s.depth],
+        ["Bow", "stroke", s.stroke]]})
 }
 
 /// The same program under another name, in the banks of the GS and the GM2 variations.
@@ -224,7 +197,7 @@ fn players(name: &str, settings: Value) -> (Patch, Node) {
 fn section(bank: &mut Bank) {
     let (p, _) = players(
         "strings_section",
-        json!({"players": 12, "attack": 0.065, "release": 0.57, "bite": 0.3, "width": 0.45}),
+        json!({"players": 12, "attack": 0.085, "release": 0.57, "bite": 0.3, "width": 0.45}),
     );
     let patch = bank.patch(p);
     let program = |number: u8, gain: f32, set: Value| {
