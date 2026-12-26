@@ -23,7 +23,8 @@ const TOP: f32 = 12.0;
 /// The transistor opens with the saw at this many volts under its emitter, and its collector stands
 /// this far under the emitter when it is open. A transistor needs 0.6 V: so the saw of the instrument
 /// that was recorded stands half a volt lower than the 12 and 5.5 V at Roland's picture say. Measured:
-/// the same 0.11 V, give or take 0.02, fits eleven notes from 65 to 215 Hz.
+/// 0.11 V, give or take 0.02, fits ten of twelve stretches of notes from 65 to 215 Hz, 0.14 and 0.16 the
+/// other two.
 const OPENS: f32 = 0.11;
 const DROP: f32 = 0.16;
 /// The output's rest.
