@@ -5,12 +5,13 @@
 //! the other. Meters, the frame clock and timing are published through
 //! atomics, so reading them never waits on the audio thread.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{fence, AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
+use cubed_dsp::beat::{Beat, BEAT_WORDS};
 
 use crate::{
     Analysis, BusId, BusMeter, Capture, Command, Event, Mixer, MixerConfig, Returned, TapSet,
@@ -153,6 +154,46 @@ struct Shared {
     freed_on_audio_thread: AtomicU64,
     warnings: AtomicU64,
     failed: AtomicBool,
+    beat: BeatCell,
+}
+
+/// Where the beat is, from the audio thread to the others: a reader that comes while it is
+/// written looks again.
+#[derive(Default)]
+struct BeatCell {
+    /// Odd while the words are written.
+    turn: AtomicU32,
+    words: [AtomicU64; BEAT_WORDS],
+}
+
+impl BeatCell {
+    fn store(&self, beat: &Beat) {
+        let turn = self.turn.load(Ordering::Relaxed);
+        self.turn.store(turn.wrapping_add(1), Ordering::Relaxed);
+        fence(Ordering::Release);
+        for (cell, word) in self.words.iter().zip(beat.to_words()) {
+            cell.store(word.to_bits(), Ordering::Relaxed);
+        }
+        self.turn.store(turn.wrapping_add(2), Ordering::Release);
+    }
+
+    /// `None` before the first one, and if every look met a writer.
+    fn load(&self, rate: f32) -> Option<Beat> {
+        for _ in 0..100 {
+            let turn = self.turn.load(Ordering::Acquire);
+            if turn == 0 {
+                return None;
+            }
+            let words =
+                std::array::from_fn(|i| f64::from_bits(self.words[i].load(Ordering::Relaxed)));
+            fence(Ordering::Acquire);
+            if turn % 2 == 0 && turn == self.turn.load(Ordering::Relaxed) {
+                return Some(Beat::from_words(&words, rate));
+            }
+            std::hint::spin_loop();
+        }
+        None
+    }
 }
 
 const METER_FIELDS: usize = 5;
@@ -176,6 +217,7 @@ impl Shared {
             freed_on_audio_thread: AtomicU64::new(0),
             warnings: AtomicU64::new(0),
             failed: AtomicBool::new(false),
+            beat: BeatCell::default(),
         }
     }
 }
@@ -259,6 +301,7 @@ impl Callback {
         let stats = self.mixer.stats();
         shared.frame.store(self.mixer.frame(), Ordering::Relaxed);
         shared.voices.store(stats.voices, Ordering::Relaxed);
+        shared.beat.store(&self.mixer.beat());
         for (i, cell) in shared
             .meters
             .as_chunks::<METER_FIELDS>()
@@ -689,6 +732,12 @@ impl NativeHost {
         }
     }
 
+    /// Where the beat is ([`Mixer::beat`]) after the block that was rendered last, for a synth that is built to
+    /// take the place of one that plays (`SynthSource::from_patch_on`). `None` before the first block.
+    pub fn beat(&self) -> Option<Beat> {
+        self.shared.beat.load(self.sample_rate as f32)
+    }
+
     pub fn failed(&self) -> bool {
         self.shared.failed.load(Ordering::Relaxed)
     }
@@ -709,6 +758,34 @@ impl Analysis for NativeHost {
 
     fn levels(&self, bus: BusId) -> Option<BusMeter> {
         self.meter(bus)
+    }
+}
+
+#[cfg(test)]
+mod beat_tests {
+    use super::*;
+
+    #[test]
+    fn a_beat_is_read_whole_while_it_is_written() {
+        let cell = Arc::new(BeatCell::default());
+        assert_eq!(cell.load(48_000.0), None);
+        let beat = |i: u64| Beat::running(60.0 + i as f64, 3.0 * i as f64, 48_000.0);
+        cell.store(&beat(1));
+        let writer = {
+            let cell = Arc::clone(&cell);
+            std::thread::spawn(move || (1..200_000).for_each(|i| cell.store(&beat(i % 100))))
+        };
+        let mut seen = 0;
+        while !writer.is_finished() {
+            if let Some(read) = cell.load(48_000.0) {
+                let i = read.bpm(0) - 60.0;
+                assert_eq!(read, beat(i as u64));
+                seen += 1;
+            }
+        }
+        writer.join().unwrap();
+        assert!(seen > 0);
+        assert_eq!(cell.load(48_000.0), Some(beat(199_999 % 100)));
     }
 }
 
