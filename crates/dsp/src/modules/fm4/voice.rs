@@ -141,8 +141,11 @@ pub struct Voice {
 
     ways: [Way; OPS],
     reverbs: [usize; OPS],
-    /// The key's place the rates above are for, and whether a setting moved them since.
-    place: f32,
+    /// What each operator loses for good, in octaves, and its detuning in Hz.
+    targets: [f32; OPS],
+    detunes: [f32; OPS],
+    /// The key that these four are for, and whether a setting moved them since.
+    key: f32,
     stale: bool,
 
     velocity: f32,
@@ -190,7 +193,9 @@ impl Voice {
                 decay_level: 0.0,
             }; OPS],
             reverbs: [0; OPS],
-            place: 0.0,
+            targets: [0.0; OPS],
+            detunes: [0.0; OPS],
+            key: 0.0,
             stale: true,
             velocity: 0.0,
             held: false,
@@ -305,7 +310,7 @@ impl Voice {
         self.held = true;
         self.dry = true;
         self.wobble.note_on();
-        self.find_ways(laws::place(note));
+        self.find_ways(whole_key(note));
         for k in 0..OPS {
             let envelope = &mut self.envelopes[k];
             if std::mem::replace(&mut self.whole[k], false) {
@@ -313,7 +318,7 @@ impl Voice {
             }
             envelope.start(fresh, &self.ways[k]);
             if fresh {
-                self.offsets[k] = self.offset(k, note);
+                self.offsets[k] = self.targets[k];
             }
         }
     }
@@ -323,10 +328,15 @@ impl Voice {
         self.envelopes.iter_mut().for_each(Envelope::release);
     }
 
-    /// Works out the chip's rates for a key's place.
-    fn find_ways(&mut self, place: f32) {
-        self.place = place;
+    /// Works out what depends on the key: the chip's rates, the levels and the detuning.
+    fn find_ways(&mut self, key: f32) {
+        self.key = key;
         self.stale = false;
+        let place = laws::place(key);
+        for k in 0..OPS {
+            self.targets[k] = self.offset(k, key);
+            self.detunes[k] = laws::detune(self.ops[k].detune, place);
+        }
         for (k, op) in self.ops.iter().enumerate() {
             let of = |rate| laws::rate(rate, op.key_rate, place);
             self.ways[k] = Way {
@@ -369,14 +379,15 @@ impl Voice {
         // Other wires are another sound: it goes down for a moment, they change, it comes back.
         if self.next != self.wires && self.duck <= 0.0 {
             self.wires = self.next;
+            self.stale = true;
         }
         let stay = self.next == self.wires;
         let by = if stay { 1.0 / DUCK } else { -1.0 / DUCK };
         self.duck = (self.duck + by).max(0.0).min(1.0);
 
-        let place = laws::place(c.note);
-        if self.stale || place != self.place {
-            self.find_ways(place);
+        let key = whole_key(c.note);
+        if self.stale || key != self.key {
+            self.find_ways(key);
         }
         self.wobble.pass(SECONDS);
         let moved = self.wobble.now(c.wheel);
@@ -407,8 +418,7 @@ impl Voice {
                 self.dry = false;
             }
 
-            let target = self.offset(k, c.note);
-            self.offsets[k] += (target - self.offsets[k]) * glide;
+            self.offsets[k] += (self.targets[k] - self.offsets[k]) * glide;
             let dip = if op.tremolo { moved.level } else { 0.0 };
             levels[k] = if ended {
                 0.0
@@ -426,7 +436,7 @@ impl Voice {
             let hz = if op.fixed {
                 self.ratios[k]
             } else {
-                (c.hz * bend + laws::detune(op.detune, place)) * self.ratios[k]
+                (c.hz * bend + self.detunes[k]) * self.ratios[k]
             };
             self.steps[k] = hz * cycle * if carrier { 1.0 } else { shifted };
         }
@@ -614,6 +624,11 @@ fn add(out: &mut [f32], wave: &[f32], gain: (f32, f32)) {
     for ((o, x), i) in out.iter_mut().zip(wave).zip(&COUNT) {
         *o += x * (gain.0 + gain.1 * i);
     }
+}
+
+/// The key a pitch belongs to: the one it has reached.
+fn whole_key(note: f32) -> f32 {
+    (note + 0.01).max(0.0).min(127.0).trunc()
 }
 
 /// Where the carriers stand from left to right, -1 to 1, when they are spread: the first of an
