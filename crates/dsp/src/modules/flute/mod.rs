@@ -26,16 +26,20 @@
 //! - **Attack**, **Tongue** (how much of the breath is there at once), **Accent**: how much more is
 //!   blown at first, and until when. **Scoop**: from how far below the note comes, or
 //!   from above.
+//! - **Puff**: air that rings in a bottle's next resonance before the note stands, so many times
+//!   the note's pitch, and for how long at middle C (lower notes take longer).
 //! - **Unsteady**: a breath that sways. **Vibrato** comes from the belly: loudness, colour and
 //!   pitch go together. **Flutter**: the tongue rolls an r. **Release**.
 
 mod pipe;
 mod player;
+mod puff;
 #[cfg(test)]
 mod tests;
 
 use self::pipe::{Blow, Build, Pipe};
 use self::player::{Asked, Manner, Player};
+use self::puff::{Puff, Shape};
 use super::kit::{self, exp2, Edge, Gate, Lane, Pitch};
 use super::reed::player::part;
 use super::{Context, VoiceModule};
@@ -73,6 +77,9 @@ const GAIN: usize = 28;
 const KEY_LEVEL: usize = 29;
 const PURER: usize = 30;
 const BESIDE: usize = 31;
+const PUFF: usize = 32;
+const PUFF_PITCH: usize = 33;
+const PUFF_TIME: usize = 34;
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LOUDNESS: f32 = -10.5;
@@ -108,6 +115,8 @@ pub struct Flute {
     quiet: f32,
     player: Player,
     pipe: Pipe,
+    puff: Puff,
+    puffs: Shape,
     /// The gain that makes every setting as loud as the breath asks, and its way there.
     level: f32,
     step: f32,
@@ -197,6 +206,11 @@ impl VoiceModule for Flute {
             ParamSpec::float("key_level", "Level by key", -6.0, 6.0, 0.0).unit("dB/oct"),
             ParamSpec::float("purer", "High notes purer", -1.0, 1.0, 0.6),
             ParamSpec::float("beside", "Air beside the pipe", 0.0, 1.0, 0.0),
+            ParamSpec::float("puff", "Puff", 0.0, 1.0, 0.0),
+            ParamSpec::float("puff_pitch", "Puff, times the note", 1.0, 12.0, 3.5).log(),
+            ParamSpec::float("puff_time", "Puff length", 0.01, 1.0, 0.18)
+                .unit("s")
+                .log(),
         ],
     );
 
@@ -247,6 +261,12 @@ impl VoiceModule for Flute {
             fresh: false,
             quiet: 0.0,
             player: Player::new(ctx.seed ^ 0x3f17),
+            puff: Puff::new(ctx.seed ^ 0x9bd1),
+            puffs: Shape {
+                level: default(PUFF),
+                pitch: default(PUFF_PITCH),
+                length: default(PUFF_TIME),
+            },
             level: 0.0,
             step: 0.0,
             rise: 0.0,
@@ -289,6 +309,9 @@ impl VoiceModule for Flute {
             KEY_LEVEL => self.key_level = value,
             PURER => b.purer = value,
             BESIDE => b.beside = value,
+            PUFF => self.puffs.level = value,
+            PUFF_PITCH => self.puffs.pitch = value,
+            PUFF_TIME => self.puffs.length = value,
             _ => {}
         }
     }
@@ -316,6 +339,7 @@ impl VoiceModule for Flute {
                 match what {
                     Edge::On => {
                         self.player.start(kit::velocity(inputs, i), self.sounding);
+                        self.puff.start();
                         if !self.sounding {
                             (self.sounding, self.fresh, self.done) = (true, true, self.tick);
                         }
@@ -352,6 +376,7 @@ impl VoiceModule for Flute {
     fn reset(&mut self) {
         self.gate.reset();
         self.player.reset();
+        self.puff.reset();
         self.sounding = false;
         self.done = self.tick;
         self.work.fill(0.0);
@@ -417,6 +442,12 @@ impl Flute {
             self.level += self.step;
             *x = (*x * self.level).max(-PEAK).min(PEAK);
             peak = peak.max(x.abs());
+        }
+        if self.puffs.level > 0.0 {
+            let loud = loud * kit::db_gain(LOUDNESS + by_key);
+            let rate = self.pipe.rate();
+            self.puff
+                .add(&mut self.work, &self.puffs, now.hz, loud, now.stops, rate);
         }
         // (A low wave is near nothing for a part of each cycle.)
         let gone = self.player.done() && peak < SILENT;
