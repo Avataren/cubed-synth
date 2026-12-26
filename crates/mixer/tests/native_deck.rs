@@ -1042,7 +1042,8 @@ fn the_adapter_passes_blocks_and_controls_on() {
 /// take a velocity: as loud as each other. Each note is alone in its song, since a track of
 /// cells cuts what still rings of the note before and a clip does not; and it is four seconds
 /// long, since voices that are out of tune with each other beat from wherever they start,
-/// which is not the same in the two.
+/// which is not the same in the two. No two strokes on a string are alike either, so that each
+/// level is the mean of sixteen.
 #[test]
 fn a_clip_is_as_loud_as_the_cells_it_was_made_of() {
     let bank = cubed_mixer::midi::MidiBank::general_midi();
@@ -1055,7 +1056,7 @@ fn a_clip_is_as_loud_as_the_cells_it_was_made_of() {
             let volume = format!("{:02X}", (velocity as u32 * 255 + 63) / 127);
             cells(&mut song, 0, 0, &[(0, "C-4", 1, &volume, "")]);
         }
-        let power = (0..4).map(|seed| {
+        let power = (0..16).map(|seed| {
             let build = NativeBuild {
                 seed: 77 + 1_000 * seed,
                 ..NativeBuild::default()
