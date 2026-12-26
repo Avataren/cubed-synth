@@ -145,8 +145,6 @@ fn run(options: Options) -> Result<(), String> {
     if let Some(out) = &options.stems {
         return stems(&options, out);
     }
-    // Read the bank before anything is timed.
-    MidiBank::general_midi();
     let counters = Counters::open();
     if counters.is_none() {
         eprintln!("midi_recordings: no counters here, only the clock");
@@ -157,6 +155,8 @@ fn run(options: Options) -> Result<(), String> {
     );
     for path in &options.songs {
         let sequence = read(path)?;
+        // What is made once, the bank and the tables of its patches, is not timed.
+        player(&sequence, &options, Recordings::Off)?;
         let on = Recordings::On {
             megabytes: options.megabytes,
         };

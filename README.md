@@ -1267,17 +1267,24 @@ let player = MidiSongPlayer::new(sequence, &bank, rate, &options)?;
 let saved = player.synth().recordings();               // notes played from memory, made into takes, live; bytes used
 ```
 
-@TABLE@
+Of all the instructions the songs take without it, this is saved (the median of 21 songs, eleven of the dearest and ten from the middle, and the least and the most of a song):
 
-* **It does not lower the peaks.** The first time through, the dearest block costs what it costs without. A song that is just within its time on a machine still is.
+| | first time through | second | third |
+|---|---:|---:|---:|
+| 64 MB | 19 % (0 to 54) | 43 % (9 to 80) | 50 % (11 to 85) |
+| 32 MB | 17 % (0 to 54) | 36 % (6 to 80) | 39 % (7 to 85) |
+
+Songs with few long notes that vary gain the most, slow music for a full string section next to nothing. The worklet saves the same share.
+
+* **It does not lower the peaks.** The dearest block of the first round costs what it costs without. What a machine can play only just, it still can only just.
 * **Memory** is taken once, when the song is loaded, by every song that has the option: 64 MB is good in a program of its own, 32 MB in a browser, where a
-  module never gives memory back and the song is built on the audio thread (@BUILD@). When it is full, notes that come often make room for themselves, and the others are made as always.
-* **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and the macros the patch uses, and 16 steps of velocity (8 where the tone
-  follows it closely). Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live. A note may be shorter than its recording: it goes
+  module never gives memory back and the song is built on the audio thread (it takes 20 to 35 ms more). When it is full, notes that come often make room for themselves, and the others are made as always.
+* **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and of the macros the patch uses, and 16 velocities next to each other (8 where the
+  tone follows them closely; the level is corrected). Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live. A note may be shorter than its recording: it goes
   over to the recorded release within 8 ms.
-* **It is not the same sound twice.** Patches that vary from note to note have two or four recordings, which take turns. Still, the same file, bank and seed give other samples than without
-  the option (and the same ones each time). Of @CHANNELS@ channels of these songs @FLOOR@ are as near to the live ones as two live performances with different seeds are to each other; the rest, single strings,
-  choirs and basses, are less than @WORST@ dB further away in the mean spectrum. Nobody has listened to all of it.
+* **It is not the same sound twice.** Patches that vary from note to note have two or four recordings of a note, which take turns. Still, the same file, bank and seed give other samples than without
+  the option (and the same ones each time). Of 372 channels of these songs, in the first and the second round, 360 are as near to the live ones as two live performances with different seeds are to each other
+  (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, string sections, choirs, basses and low brass, are up to 1.2 dB further away in the spectrum. Nobody has listened to them yet.
 * **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent or get aftertouch, programs that play one note at a time, patches
   with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, and a part from the moment its engine is edited. A held note whose patch or
   controllers are moved by hand goes over to its patch in 6 ms, from the start of the note.
