@@ -35,7 +35,8 @@
 //    this message only; a preview of a slot the song was not built with needs a 'songUpdate'. `armed`
 //    ([[track from 0, slot from 1], ...]) builds an engine for keys on those tracks (wire tag 36), and
 //    `engineLimit` and `noteLimit` say how much the song may ask for (0 or left out: the build's own, 96
-//    engines and 48 notes).
+//    engines and 48 notes). `ahead` (seconds; formats 0 to 7) has a worker play the song that far ahead of the
+//    sound, so that this thread only copies it: see 'worker' and ahead-worklet.js. 0 or left out: played here.
 //    A MIDI file (7: .mid, .kar, .rmi) is a song like the others: a channel is a MIDI channel, an order a
 //    bar, a row a sixteenth of it. It is built here as well, one synth engine for each program and drum
 //    it uses. Format 8 is no song but a MIDI synth to play: `bytes` is JSON (UTF-8), the sounds to build,
@@ -58,6 +59,9 @@
 //    params: Float32Array}  the effect's parameters in the order of
 //    `EffectKind::params()`, as many as cw_effect_param_count() (52 since the equaliser,
 //    kind 9; the other effects have at most 15); those left out are the effect's defaults
+//   {type: 'worker', port: MessagePort}  the other end is with a worker that runs ahead-worker.js: it plays the
+//    songs that say `ahead`. (ahead-worklet.js must be loaded as well; ahead-page.js does all this.) `port` null:
+//    the workers are gone, and what they played ends.
 //   {type: 'quiet', on}  the page is hidden (on) or shown again (off): while quiet the worklet posts no
 //    'taps', 'songpos' or 'songscope' (nothing draws them), and 'telemetry' only with events or about once a
 //    second, so a hidden page that the browser freezes does not wake to a backlog of messages. Songs keep
@@ -86,7 +90,8 @@
 //    gives it up.
 // To the page:
 //   {type: 'ready'}
-//   {type: 'song', source, ok, error?}  after each 'song' or 'synth' message
+//   {type: 'song', source, ok, error?, ahead?}  after each 'song' or 'synth' message. A song that said `ahead` gets
+//    the seconds it is played ahead of the sound, or 0: it is played here, for want of a worker
 //   {type: 'songUpdate', source, ok, left, done, error?}  after each 'songUpdate' and 'songStep': how
 //    many steps are left at least. `done`: the song is as the update has it, and what is left only gets
 //    engines back that were replaced, 50 ms later. `ok` false with `left` 0: the song is as it was. An
@@ -94,6 +99,8 @@
 //   {type: 'telemetry', frame, voices, rejected, badBatches,
 //    load, dropouts,  the share of its time this thread was busy (1: all of it) in the last quarter
 //    of a second, and how often sound was lost since the start
+//    ahead?,  if a worker plays songs, of each: {source, queued, least (the seconds that are made and not heard
+//    yet, now and at least since the last message), misses (how often there were none), load (of the worker)}
 //    events: ArrayBuffer (wire events), meters: Float32Array (5 per bus)}
 //   {type: 'swap', phase: 'started' | 'failed' | 'done' | 'cancelled', error?, old?,
 //    new?, frame?}  'started' (the synth is built, warming begins) or 'failed' answers
@@ -224,12 +231,16 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     this.meter = new LoadMeter();
     this.tapEvery = 1;
     this.songEvery = 1;
+    // The songs workers play (ahead-worklet.js), once the page has given one; and what their mixers are made like.
+    this.ahead = null;
+    this.asked = {};
     this.port.onmessage = (event) => this.receive(event.data);
   }
 
   receive(message) {
     if (message.type === 'quiet') {
       this.quiet = !!message.on;
+      if (!this.quiet) this.ahead?.shown();
     } else if (message.type === 'init') {
       this.init(message);
     } else if (this.exports) {
@@ -241,8 +252,9 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
 
   async init(message) {
     try {
-      const { instance } = await WebAssembly.instantiate(message.wasm, {});
-      const x = instance.exports;
+      // (Of a compiled module this is the instance, of its bytes both.)
+      const made = await WebAssembly.instantiate(message.wasm, {});
+      const x = (made.instance ?? made).exports;
       x.cw_init(
         sampleRate,
         message.maxVoices >>> 0,
@@ -253,6 +265,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
       );
       this.exports = x;
       this.offline = !!message.offline;
+      this.asked = { seedLo: message.seedLo, seedHi: message.seedHi, songHz: message.songHz };
       // Taps go out about `tapHz` times a second (a render quantum is 128 frames).
       this.tapEvery = Math.max(1, Math.round(sampleRate / 128 / (message.tapHz > 0 ? message.tapHz : TAP_HZ)));
       this.songEvery = Math.max(1, Math.round(sampleRate / 128 / (message.songHz > 0 ? message.songHz : SONG_HZ)));
@@ -307,6 +320,11 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         const at = x.cw_inbox(bytes.length);
         new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
         x.cw_apply(bytes.length);
+        this.ahead?.sent();
+      } else if (message.type === 'worker') {
+        this.useWorker(message.port);
+      } else if (message.type === 'song' && this.ahead?.takes(message)) {
+        this.ahead.open(message);
       } else if (message.type === 'clip') {
         const { left, right } = message;
         const frames = left.length;
@@ -319,6 +337,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         }
         x.cw_add_clip(message.id >>> 0, message.sampleRate, frames, channels);
       } else if (message.type === 'song') {
+        this.ahead?.forget(message.source);
         const bytes = new Uint8Array(message.bytes);
         const at = x.cw_file_buffer(bytes.length);
         new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
@@ -365,6 +384,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           this.songsOn = x.cw_song_count() > 0;
         }
         const reply = { type: 'song', source: message.source, ok };
+        if (message.ahead > 0) reply.ahead = 0;
         if (!ok) {
           // No TextDecoder in a worklet scope; the reason is ASCII.
           const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
@@ -400,6 +420,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         }
         this.port.postMessage(reply);
       } else if (message.type === 'synth') {
+        this.ahead?.forget(message.source);
         const bytes = new Uint8Array(message.bytes);
         const at = x.cw_file_buffer(bytes.length);
         new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
@@ -481,6 +502,16 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     }
   }
 
+  useWorker(port) {
+    if (!port) {
+      this.ahead?.dropWorkers();
+      return;
+    }
+    if (!globalThis.CubedAhead) throw new Error('ahead-worklet.js is not loaded');
+    this.ahead ??= new globalThis.CubedAhead(this);
+    this.ahead.addWorker(port);
+  }
+
   process(inputs, outputs) {
     const x = this.exports;
     const out = outputs[0];
@@ -499,6 +530,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     const memory = x.memory.buffer;
     out[0].set(new Float32Array(memory, x.cw_left(), frames));
     if (out.length > 1) out[1].set(new Float32Array(memory, x.cw_right(), frames));
+    if (this.ahead) this.ahead.played(x);
 
     this.blocks += 1;
     const eventBytes = x.cw_events_len();
@@ -515,6 +547,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           badBatches: x.cw_bad_batches(),
           load: this.meter.load,
           dropouts: this.meter.dropouts,
+          ...(this.ahead ? { ahead: this.ahead.report() } : null),
           events: events.buffer,
           meters,
         },
