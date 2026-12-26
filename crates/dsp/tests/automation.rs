@@ -379,6 +379,13 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("tremolo", &[("tremolo", 1.0), ("rosin", 0.8)]),
             set("octaves", &[("parts", 2.0), ("players", 7.0)]),
         ],
+        "ensemble" => vec![
+            set("tremolo", &[("tremolo", 1.0), ("scrape", 0.8)]),
+            set(
+                "alone",
+                &[("players", 1.0), ("bow", 0.3), ("instrument", 3.0)],
+            ),
+        ],
         "brass" => vec![
             set("growled", &[("growl", 0.7), ("flutter", 0.5)]),
             set("muted", &[("mute", 5.0), ("closed", 0.6)]),

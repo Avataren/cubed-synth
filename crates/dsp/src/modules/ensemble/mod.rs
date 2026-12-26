@@ -70,8 +70,8 @@ const FRAME: f32 = 256.0 / 48_000.0;
 const LEVEL: f32 = 0.6;
 
 /// How loud the noise of the hair is at the top of its setting, and that of a scrape.
-const HISS: f32 = 0.055;
-const SCRAPING: f32 = 0.32;
+const HISS: f32 = 0.033;
+const SCRAPING: f32 = 0.22;
 /// A scrape is a darker noise than the hiss of a bow that runs, by band.
 const DARK: [f32; BANDS] = [1.6, 1.3, 0.75, 0.3];
 
@@ -159,7 +159,7 @@ impl VoiceModule for Ensemble {
             ParamSpec::float("vel_brightness", "Velocity to brightness", 0.0, 1.0, 0.5),
             ParamSpec::float("hair", "Bow hair", 0.0, 1.0, 0.3).modulated_by(PortId::ParamMod4),
             ParamSpec::float("scrape", "Scrape", 0.0, 1.0, 0.4),
-            ParamSpec::float("settle", "Settling time", 0.01, 1.0, 0.08)
+            ParamSpec::float("settle", "Settling time", 0.01, 1.0, 0.06)
                 .unit("s")
                 .log(),
             ParamSpec::float("bite", "Bite", 0.0, 1.0, 0.2),

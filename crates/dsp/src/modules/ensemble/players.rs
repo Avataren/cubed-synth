@@ -181,7 +181,7 @@ impl Players {
             // alike and none has a hole in the middle.
             let seat = ((k * hop) % n) as f32 + 0.5 + 0.7 * rng.bipolar();
             self.tune[k] = (1.0 - alone) * 1.7 * (2.0 * seat / n as f32 - 1.0);
-            self.quick[k] = exp2(0.4 * rng.bipolar() * (1.0 - 0.7 * alone));
+            self.quick[k] = exp2(0.3 * rng.bipolar() * (1.0 - 0.7 * alone));
             self.wait[k] = manner.stagger * rng.unit();
             self.miss[k] = SCOOP * (1.0 - 0.6 * alone) * (0.7 * rng.bipolar() - 0.3 * rng.unit());
             self.hand[k] = rng.unit() * (1.0 - alone);
@@ -291,7 +291,7 @@ impl Players {
             let at = at - (at >= 1.0) as u32 as f32;
             if at < self.last[k] {
                 self.strength[k] = 1.0 + 0.3 * self.rng.bipolar();
-                self.catch[k] = self.catch[k].max(0.6 * now.tremolo * self.arm[1][k]);
+                self.catch[k] = self.catch[k].max(0.08 * now.tremolo * self.arm[1][k]);
             }
             self.last[k] = at;
             let speed = 1.0 - sin_cycle(0.5 * at + 0.25).powi(4);

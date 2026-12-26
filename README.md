@@ -209,6 +209,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `blown_bowed` | reeds, brass, flutes and bowed strings as the physics of the instrument; "Violin" is a bow on a body of wood |
 | `reed` | a reed on a tube, or free in its frame: oboes, clarinets, saxophones, bagpipes, accordions and mouth organs by what a maker and a player decide; notes in legato pass into one another |
 | `section` | up to sixteen bowed strings on one note, each with its own tuning, vibrato and bow arm, at four desks with a body each; in unison or in octaves |
+| `ensemble` | a crowd of up to twenty-four bowed strings, drawn as an ear has it: every partial a crowd of lines, bodies from the violin to the double bass and walls that stay where they are while the pitch moves, bows that scrape as they catch the string; cheaper than `section` |
 | `brass` | lips on a mouthpiece, a tube as long as the note and a bell: trumpet to tuba, alphorn and didgeridoo, one to four players; slurs over the partials, growl, flutter, and mutes that open and shut |
 | `piano` | a piano by its partials: strings in twos and threes that share a bridge, a felt hammer, a soundboard, dampers; or the quills and choirs of a harpsichord |
 | `fretted` | an electric guitar or a bass: a string that swings in two directions over frets or bare wood and hits them, a finger, a plectrum or a thumb, a palm, hammer-ons and slides, one or two magnetic pickups, and an amplifier that feeds it back |

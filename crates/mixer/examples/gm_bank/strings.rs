@@ -45,14 +45,14 @@ struct Solo {
     dynamics: f32,
 }
 
-/// Violin, viola, cello and contrabass: a string under a bow, in a body of wood whose
-/// resonances stay where they are while the note and its vibrato move over them.
-fn solo(bank: &mut Bank) {
-    let mut p = Patch::new("strings_solo");
+/// A string under a bow, in a body of wood whose resonances stay where they are while the note
+/// and its vibrato move over them.
+fn solo_patch(name: &str) -> Patch {
+    let mut p = Patch::new(name);
     let bow = p.add(
         "blown_bowed",
         "Bow",
-        json!({"model": "Violin", "body": 1.0, "noise": 0.06}),
+        json!({"model": "Violin", "body": 1.0, "noise": 0.03}),
     );
     // The left hand: a vibrato that waits until the note is there. The wheel makes it
     // more than twice as wide.
@@ -71,20 +71,33 @@ fn solo(bank: &mut Bank) {
     p.wire(&velocity, &bow, PortId::ParamMod2, By::Add, 0.45);
     p.knob(knob::BRIGHTNESS, &bow, PortId::ParamMod2, By::Add, 0.6);
     p.out(&bow, 1.0);
-    let patch = bank.patch(p);
+    p
+}
+
+/// Violin, viola, cello and contrabass.
+fn solo(bank: &mut Bank) {
+    let patch = bank.patch(solo_patch("strings_solo"));
+    // A cello in a room has less of its lowest and more of its chest than its string gives,
+    // and little above 3 kHz.
+    let mut cello = solo_patch("strings_cello");
+    let room = json!({"low_freq": 130.0, "low_gain": -4.0, "mid1_freq": 250.0, "mid1_gain": 5.0,
+        "mid1_q": 1.2, "high_freq": 2800.0, "high_gain": -6.0});
+    cello.add("equalizer", "Room", room);
+    let cello = bank.patch(cello);
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.83, size: 1.0, position: 0.75, brightness: 0.25, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.8, depth: 0.5, stroke: 3.0, bite: 0.5, dynamics: 0.7 },
-        Solo { program: 41, gain: 0.55, size: 1.3, position: 0.7, brightness: 0.13, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, bite: 0.5, dynamics: 0.6 },
+        Solo { program: 40, gain: 0.72, size: 1.0, position: 0.82, brightness: 0.3, pressure: [0.66, 0.7], attack: 0.055, release: 0.4, rate: 5.8, depth: 0.5, stroke: 3.0, bite: 0.5, dynamics: 0.7 },
+        Solo { program: 41, gain: 0.51, size: 1.4, position: 0.76, brightness: 0.17, pressure: [0.66, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, bite: 0.5, dynamics: 0.6 },
         Solo { program: 42, gain: 0.475, size: 2.4, position: 0.65, brightness: 0.09, pressure: [0.57, 0.6], attack: 0.06, release: 0.4, rate: 5.3, depth: 0.45, stroke: 3.2, bite: 0.5, dynamics: 0.5 },
         Solo { program: 43, gain: 0.79, size: 3.6, position: 0.45, brightness: 0.02, pressure: [0.48, 0.5], attack: 0.045, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, bite: 0.2, dynamics: 0.45 },
     ];
     for s in &solos {
-        bank.program(solo_program(s, &patch));
+        let patch = if s.program == 42 { &cello } else { &patch };
+        bank.program(solo_program(s, patch));
     }
     let slow = Solo {
-        gain: 0.8,
+        gain: 0.7,
         attack: 0.35,
         stroke: 4.5,
         ..solos[0]
@@ -126,6 +139,9 @@ fn plucked(bank: &mut Bank) {
     let pitch = (&p.pitch(), PortId::GlobalFrequency);
     let damping = PortId::ParamMod2;
     p.connect(pitch, (&plucked, damping), By::Add, -0.0004, 0);
+    // A short string is plucked nearer to its end, and snaps from the finger.
+    p.connect(pitch, (&plucked, PortId::ParamMod1), By::Add, -0.00006, 0);
+    p.connect(pitch, (&plucked, PortId::ParamMod3), By::Add, 0.0002, 0);
     // And they are plucked with no more force than the thin ones.
     p.connect(pitch, (&plucked, PortId::GainMod), By::Add, 0.00015, 0);
     p.out(&plucked, 1.0);
@@ -221,7 +237,8 @@ fn section(bank: &mut Bank) {
         ["Players", "release", 0.8],
         ["Players", "bite", 0.05],
         ["Players", "brightness", 0.44],
-        ["Players", "settle", 0.3],
+        ["Players", "settle", 0.12],
+        ["Players", "scrape", 0.2],
         ["Players", "stagger", 0.06]
     ]);
     bank.program(program(49, 0.57, slow));

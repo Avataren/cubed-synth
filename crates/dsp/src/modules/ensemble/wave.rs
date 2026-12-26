@@ -164,7 +164,6 @@ impl Wave {
         }
         // The next note is another one, whatever its pitch.
         self.hz = 0.0;
-        self.even = [0.0; 2];
     }
 
     /// Works out what the bodies and the hall make of each partial at `hz`, if that moved by
@@ -179,6 +178,7 @@ impl Wave {
         if !moved && still && (colour.open - self.colour.open).abs() < 0.01 {
             return;
         }
+        let leaps = (hz - self.hz).abs() > 0.03 * self.hz;
         (self.hz, self.colour) = (hz, colour);
         // Up to where a section has nothing but the noise of its hair: small bodies go on for
         // longer, and so do high notes, with a few strong partials.
@@ -220,6 +220,9 @@ impl Wave {
             let corner = 1.0 / (self.bodies.corner * exp2(open));
             corner * corner
         });
+        // Force opens the corner and does not lift the note itself, not even one that lies
+        // above it.
+        let below = (1.0 + hz * hz * now) / (1.0 + hz * hz * plain);
         let points = (hz / top, 1.0 / size as f32);
         let mut loudness = [v(1e-9); 2];
         for (i, seat) in self.seats[..count].iter_mut().enumerate() {
@@ -228,14 +231,14 @@ impl Wave {
             let square = at * at;
             // The bridge's force on the body. The very last partials come and go softly as the
             // pitch moves, and what the straight lines take of the high ones is given back.
-            let last = (8.0 * (1.0 - number * points.0) + 0.1).min(1.0);
+            let last = (8.0 * (1.0 - number * points.0) + 0.1).min(1.0).max(0.1);
             let x = number * points.1;
             let x = x * x;
             let given = 1.0 + x * (3.29 + 8.4 * x);
             let force = self.bodies.at(base + desk.octave[i]) * desk.share[i] * last;
             let round = 1.0 + square * first;
             let mild = force * round / (1.0 + square * plain);
-            let force = v(force * given * round / (1.0 + square * now));
+            let force = v(force * given * below * round / (1.0 + square * now));
 
             let [a, b, c, d] = desk.hall.at(at);
             let (re, im) = (straight + shared * a, shared * b);
@@ -258,9 +261,9 @@ impl Wave {
         let all = |x: f32x4| x.to_array().iter().sum::<f32>();
         for (even, loudness) in self.even.iter_mut().zip(loudness) {
             let goal = deep / (2.0 * all(loudness * taken)).sqrt();
-            // At once for a new note, and slowly while one glides: a vibrato that climbs over a
+            // At once for a new note, and slowly while one sways: a vibrato that climbs over a
             // resonance is heard as one.
-            *even = if *even == 0.0 {
+            *even = if leaps {
                 goal
             } else {
                 *even + 0.05 * (goal - *even)
@@ -288,7 +291,9 @@ impl Wave {
             noise += force * force * wide;
             *gain = force * round;
         }
-        let noise = deep / noise.sqrt();
+        // (Less of it high up, where little of a short string lies under the hair.)
+        let short = exp2(-0.6 * (hz * (1.0 / 500.0)).max(1.0).log2());
+        let noise = deep * short / noise.sqrt();
         self.hair = self.hair.map(|gain| gain * noise);
         // The air over a section.
         self.hair[BANDS - 1] *= 1.5;
