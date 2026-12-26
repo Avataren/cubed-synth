@@ -33,8 +33,8 @@ pub fn add(bank: &mut Bank) {
         (1.03, 0.82),
         json!({"lowest": 74, "breath": 0.7, "velocity": 0.6, "gap": 0.24, "focus": 0.72,
             "aim": 0.28, "holes": 650, "ring": 0.75, "lows": 0.28, "brightness": 0.55,
-            "air": 0.14, "hiss": 2340, "chiff": 0.19, "chiff_time": 0.013, "attack": 0.05,
-            "tongue": 0.19, "accent": 0.26, "settle": 0.17, "waver": 0.2, "vibrato": 0.25,
+            "air": 0.14, "hiss": 2340, "chiff": 0.3, "chiff_time": 0.013, "attack": 0.025,
+            "tongue": 0.4, "accent": 0.26, "settle": 0.17, "waver": 0.2, "vibrato": 0.25,
             "vibrato_delay": 0.35, "release": 0.06}),
     );
     // A breath, the octave for a moment, then the note. Its low notes are full of overtones,
@@ -44,8 +44,8 @@ pub fn add(bank: &mut Bank) {
         (0.85, 0.63),
         json!({"lowest": 60, "breath": 0.7, "velocity": 0.6, "gap": 0.5, "focus": 0.4,
             "aim": 0.79, "holes": 1880, "ring": 0.0, "lows": 0.21, "brightness": 0.2,
-            "air": 0.24, "hiss": 7000, "chiff": 0.56, "chiff_time": 0.028, "attack": 0.038,
-            "tongue": 0.65, "accent": 0.36, "settle": 0.048, "waver": 0.25, "vibrato": 0.3,
+            "air": 0.24, "hiss": 7000, "chiff": 0.3, "chiff_time": 0.028, "attack": 0.05,
+            "tongue": 0.7, "accent": 0.3, "settle": 0.048, "waver": 0.25, "vibrato": 0.3,
             "vibrato_delay": 0.35, "release": 0.2}),
     );
     // A windway makes the jet, and always the same one: it speaks at once, with a chirp, and
@@ -66,7 +66,7 @@ pub fn add(bank: &mut Bank) {
         (0.717, 0.57),
         json!({"pipe": "Stopped", "lowest": 55, "breath": 0.7, "velocity": 0.6, "gap": 0.2,
             "focus": 0.12, "aim": 0.51, "holes": 2230, "ring": 0.21, "lows": 0.51,
-            "brightness": 0.93, "air": 0.13, "hiss": 6000, "chiff": 0.28, "chiff_time": 0.055,
+            "brightness": 0.93, "air": 0.13, "hiss": 5000, "chiff": 0.28, "chiff_time": 0.055,
             "attack": 0.017, "tongue": 0.19, "accent": 0.3, "settle": 0.38, "waver": 0.25,
             "vibrato": 0.12, "vibrato_delay": 0.35, "release": 0.06}),
     );
@@ -76,7 +76,7 @@ pub fn add(bank: &mut Bank) {
         (0.91, 0.92),
         json!({"pipe": "Stopped", "lowest": 45, "breath": 0.7, "velocity": 0.6, "gap": 0.2,
             "focus": 0.48, "aim": 0.34, "holes": 310, "ring": 0.005, "lows": 0.38,
-            "brightness": 0.59, "air": 0.14, "hiss": 2750, "chiff": 0.7, "chiff_time": 0.081,
+            "brightness": 0.59, "air": 0.14, "hiss": 2750, "chiff": 0.6, "chiff_time": 0.081,
             "attack": 0.026, "tongue": 0.36, "accent": 0.7, "settle": 0.14, "waver": 0.25,
             "vibrato": 0.12, "vibrato_delay": 0.4, "release": 0.1}),
     );

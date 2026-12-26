@@ -195,7 +195,7 @@ fn a_vibrato_moves_pitch_and_loudness() {
         rig.blow(0.8, 1.0);
         let x = rig.hold(1.0);
         let (mut pitch, mut loud) = ((1e9f32, -1e9f32), (1e9f32, -1e9f32));
-        for x in x.chunks_exact(2400) {
+        for x in x.as_chunks::<2400>().0 {
             let (c, l) = (cents(x, hz(72.0), RATE), over(energy(x), 1.0));
             pitch = (pitch.0.min(c), pitch.1.max(c));
             loud = (loud.0.min(l), loud.1.max(l));
