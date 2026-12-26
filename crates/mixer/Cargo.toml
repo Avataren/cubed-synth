@@ -62,3 +62,7 @@ required-features = ["songs"]
 [[example]]
 name = "gm_bank"
 required-features = ["songs"]
+
+[[example]]
+name = "midi_costs"
+required-features = ["songs"]
