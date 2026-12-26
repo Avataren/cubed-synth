@@ -133,7 +133,7 @@ fn guitars(bank: &mut Bank) {
         "tone": 1300, "scratch": 0.13, "decay": 6.0, "damping": 0.5,
     });
     on(28, &direct, 0.264, 0, muted);
-    on(29, &crunch, 0.595, 1, json!({"humbucker": 0.5}));
+    on(29, &crunch, 0.58, 1, json!({"humbucker": 0.5}));
     on(30, &lead, 0.95, 1, json!({}));
     // A finger laid on a quarter of the open string: two octaves above it, and hardly anything
     // else. Plucked at an eighth, so that the next one of its partials stays out.
@@ -197,11 +197,11 @@ fn basses(bank: &mut Bank) {
 
     // The fingerboard is so near that the string sings against it (the "mwah").
     let fretless = json!({
-        "board": "Bare wood", "action": 0.35, "clatter": 0.3, "position": 0.3, "pickup": 0.13,
-        "hardness": 0.0, "decay": 20.0, "damping": 0.45, "tone": 700, "tension": 0.2,
-        "humbucker": 0.5, "peak": 0.3,
+        "board": "Bare wood", "action": 0.5, "clatter": 0.3, "position": 0.21, "pickup": 0.13,
+        "hardness": 0.35, "decay": 26.0, "damping": 0.4, "tone": 480, "tension": 0.2,
+        "humbucker": 0.5, "peak": 0.2,
     });
-    let mut entry = bass_entry(35, &electric, 0.72, fretless);
+    let mut entry = bass_entry(35, &electric, 0.75, fretless);
     entry["vibrato"] = json!({"rate": 4.8, "depth": 7, "delay": 0.45});
     entry["chorus"] = json!(1.0);
     bank.program(entry);
@@ -216,10 +216,10 @@ fn basses(bank: &mut Bank) {
     bank.program(bass_entry(36, &electric, 0.71, slap.clone()));
     let torn = json!({
         "strike": 0.05, "position": 0.17, "hardness": 0.8, "action": 0.5, "clatter": 0.75,
-        "angle": 1.0, "pickup": 0.12, "second": 0.06, "blend": 0.3, "tone": 2000,
+        "angle": 1.0, "pickup": 0.12, "second": 0.06, "blend": 0.3, "tone": 3500,
         "scratch": 0.05,
     });
-    bank.program(bass_entry(37, &electric, 0.91, with(slap, torn)));
+    bank.program(bass_entry(37, &electric, 0.96, with(slap, torn)));
 }
 
 // ---------------------------------------------------------------------------

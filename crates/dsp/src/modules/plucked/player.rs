@@ -290,8 +290,9 @@ impl Core {
         } else {
             // A thick wound string under the skin of a finger goes by fits and starts.
             let wound = (180.0 / hz).min(1.0) * (1.0 - 0.5 * stroke.hardness);
-            // A plectrum is through a course in a millisecond.
-            let apart = 0.0008 * exp2(-0.3 * harder) * (1.0 + 0.4 * self.rng.bipolar());
+            // A plectrum is through a course in less than half a millisecond. (With more, the two
+            // strings are heard to cancel the lowest partials of some keys.)
+            let apart = 0.00035 * exp2(-0.3 * harder) * (1.0 + 0.4 * self.rng.bipolar());
             self.release
                 .start(self.loud, set.noise * wound, apart, self.up);
         }

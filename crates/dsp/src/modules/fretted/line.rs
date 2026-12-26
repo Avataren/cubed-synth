@@ -122,9 +122,9 @@ pub struct Line {
     /// What the string was pushed with lately.
     pub(super) late: Late,
     /// Whether the string's end at the finger still is where the finger is: what the rows are
-    /// on average over some round trips, the weights so far and how many of how many ticks.
+    /// on average over some round trips, the weights so far and how many of how many frames.
     drift: Two,
-    drift_ticks: (usize, usize),
+    drift_frames: (usize, usize),
     /// The mean power of a row.
     pub power: f32,
     pub(super) power_coef: f32,
@@ -186,7 +186,7 @@ impl Line {
             feed: Feed::default(),
             late: Late::default(),
             drift: [0.0; 2],
-            drift_ticks: (0, 16),
+            drift_frames: (0, 0),
             power: 0.0,
             power_coef: 0.0,
             loudest: 0.0,
@@ -206,7 +206,7 @@ impl Line {
         self.feed.s = [0.0; 2];
         (self.feed.power, self.feed.push, self.feed.goal) = (0.0, 0.0, 0.0);
         (self.power, self.loudest) = (0.0, 0.0);
-        (self.drift, self.drift_ticks.0) = ([0.0; 2], 0);
+        (self.drift, self.drift_frames.0) = ([0.0; 2], 0);
     }
 
     pub(super) fn row(&self, age: usize) -> Two {
@@ -274,18 +274,23 @@ impl Line {
 
     /// Looks after the finger's end, with what the last `n` rows add up to.
     fn settle(&mut self, sum: Two, n: usize) {
-        let (tick, ticks) = self.drift_ticks;
+        if self.drift_frames.0 == 0 {
+            // (Six round trips of the string as it is now: the partials cancel in that window. In
+            // a shorter one they do not, and the string would be moved nearer to the frets.)
+            self.drift_frames.1 = (6 * self.cells).max(12 * TICK);
+        }
+        let (at, all) = self.drift_frames;
         // (Seen through a window that the partials cancel in.)
-        let much = 1.0 - (TAU * (tick as f32 + 0.5) / ticks as f32).cos();
-        let much = much / (ticks * n) as f32;
+        let much = 1.0 - (TAU * (at as f32 + 0.5 * n as f32) / all as f32).cos();
+        let much = much / all as f32;
         self.drift = [self.drift[0] + much * sum[0], self.drift[1] + much * sum[1]];
-        self.drift_ticks.0 += 1;
-        if tick + 1 >= ticks {
+        self.drift_frames.0 += n;
+        if at + n >= all {
             let mean = std::mem::take(&mut self.drift);
             if mean[0] * mean[0] + mean[1] * mean[1] > 1e-5 * self.power {
                 self.straighten(mean);
             }
-            self.drift_ticks = (0, (6 * self.cells / TICK).max(12));
+            self.drift_frames.0 = 0;
         }
     }
 
@@ -323,7 +328,7 @@ impl Line {
             mean = [mean[0] + row[0], mean[1] + row[1]];
         }
         self.straighten(mean.map(|m| m / cells as f32));
-        (self.drift, self.drift_ticks) = ([0.0; 2], (0, 16));
+        (self.drift, self.drift_frames.0) = ([0.0; 2], 0);
         self.aim(self.way, self.way, TICK);
     }
 

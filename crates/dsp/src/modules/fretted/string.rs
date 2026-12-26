@@ -379,7 +379,7 @@ impl Str {
             (self.line.hand, self.at) = (self.line.place(0.96), 0.96);
             Stroke {
                 hold: [0.0; 2],
-                blow: [-0.9 * loud, 0.2 * loud],
+                blow: [-0.65 * loud, 0.2 * loud],
                 period: self.period,
                 slip: 0.0012,
                 scratch: 0.0,

@@ -116,7 +116,7 @@ fn guitars(bank: &mut Bank) {
     ));
     // The lower courses have a string an octave up beside them, the upper ones a second one.
     bank.program(other(
-        with(guitar(25, &steel, 1.62), json!({"dynamics": 0.88})),
+        with(guitar(25, &steel, 1.5), json!({"dynamics": 0.88})),
         8,
         1,
         "12-string Guitar",
@@ -128,7 +128,7 @@ fn guitars(bank: &mut Bank) {
         ]),
     ));
     bank.program(other(
-        guitar(25, &steel, 1.75),
+        guitar(25, &steel, 1.56),
         16,
         2,
         "Mandolin",

@@ -498,3 +498,28 @@ fn high_harmonics_ring_without_the_open_string() {
         assert!(open < it - 10.0, "{n}: {it} {open}");
     }
 }
+
+#[test]
+fn a_string_that_swings_clear_of_the_frets_does_not_hear_them() {
+    // Neither when it is plucked nor when its length changes is it to be moved nearer to them.
+    let bent = |t: f32| 45.0 - (((t - 0.3) / 0.12).floor() + 1.0).max(0.0).min(6.0) * 0.6;
+    for key in [33.0, 45.0] {
+        let run = |clatter: f32, scratch: f32| {
+            let set = [
+                (LOW, 28.0),
+                (CLATTER, clatter),
+                (ACTION, 0.68),
+                (SCRATCH, scratch),
+            ];
+            Rig::new(RATE, 5, &set).play(1.2, |t| (key - 45.0 + bent(t), t < 1.15, 0.8))
+        };
+        for scratch in [0.0, 0.01] {
+            let (with, without) = (run(1.0, scratch), run(0.0, scratch));
+            for from in [0.1, 0.4, 0.7, 1.0] {
+                let less = level(&with, RATE, from, from + 0.1);
+                let less = less - level(&without, RATE, from, from + 0.1);
+                assert!(less.abs() < 1.0, "{key} {scratch} {from}: {less}");
+            }
+        }
+    }
+}
