@@ -18,6 +18,8 @@ pub const STEP: usize = 8;
 pub const FIRST_KEY: f32 = 7.0;
 /// No line plays higher than this key of the chip.
 pub const LAST_KEY: f32 = 113.0;
+/// The chip counts so many.
+pub const KEYS: f32 = 128.0;
 
 /// What an envelope moves.
 #[derive(Clone, Copy, Debug, PartialEq)]

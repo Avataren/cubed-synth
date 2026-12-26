@@ -1,6 +1,6 @@
 {
 "sounds": [
-  {"id": "stand-in", "name": "Stand-in", "category": "Stand-ins", "note": 60, "patch": "plain"}
+  {"id": "stand-in", "name": "Stand-in", "category": "Stand-ins", "note": 60, "voice": {"lines": "1 and 1", "l2_cents": 7}}
 ],
 "kits": []
 }

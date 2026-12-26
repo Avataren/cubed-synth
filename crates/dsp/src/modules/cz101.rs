@@ -9,9 +9,9 @@
 //! The settings are the numbers of the instrument's panel, so a tone is taken over one by one, and
 //! the arithmetic is the chip's ([`waves`] and [`steps`] say where it is from). A clean tone is
 //! worked out at twice the chip's 40 kHz and without its 2048 steps a cycle: the partials are the
-//! same, but what lies between them is lower. On a bright saw at C5 that is -52 dB in the chip and
-//! -80 here, and where it is worst, a resonance at C7, -13 and -45 (15 and 32 dB better in the
-//! usual register). With `grain` it is the chip's way, noise and all.
+//! same, but what lies between them (aliases, and the noise of the steps) is lower: with a bright
+//! saw at C5 -80 dB of the whole where the chip has -52, and where it is worst, with a resonance
+//! at C7, -45 where it has -13. With `grain` it is the chip's way, noise and all.
 //!
 //! What differs else: each note has a vibrato of its own where the instrument has one for all,
 //! levels and depths move in lines of 0.2 ms, and the eight voices do not share a converter of

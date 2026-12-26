@@ -325,9 +325,14 @@ impl Voice {
         }
         let [level, wave, pitch] = part.envelopes.map(|e| e.value);
 
-        let bent = pitch + bend;
-        let raised = bent.min((steps::LAST_KEY - key).max(0.0)) + away + second.unwrap_or(0.0);
-        let hz = (c.hz * kit::semitones(raised)).min(19_000.0);
+        let highest = steps::LAST_KEY - c.key;
+        let raised = (away + bend).min(highest) + pitch + second.unwrap_or(0.0);
+        // Noise may throw it above all keys of the chip, and there the wave stands still.
+        let hz = if c.key + raised < steps::KEYS {
+            c.hz * kit::semitones(raised)
+        } else {
+            0.0
+        };
 
         // The chip bends no further than that a flank takes four of its samples.
         let limit = (1024.0 - hz * (4.0 * 2048.0 / CHIP)).max(0.0);
