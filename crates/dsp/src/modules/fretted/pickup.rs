@@ -52,6 +52,10 @@ impl Late {
         (self.hits, self.touched, self.feeds) = (hits, touched, feeds);
     }
 
+    pub(super) fn hits(&self) -> bool {
+        self.hits
+    }
+
     pub(super) fn any(&self) -> bool {
         self.hand.is_some() || self.hits || self.touched || self.feeds
     }

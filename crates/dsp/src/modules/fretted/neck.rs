@@ -33,6 +33,8 @@ pub struct Settings {
     pub course: usize,
     pub spread: f32,
     pub low: f32,
+    pub rasp: f32,
+    pub rasp_time: f32,
 }
 
 /// How many semitones up the neck a note is: the lowest is an open string, those of the lowest

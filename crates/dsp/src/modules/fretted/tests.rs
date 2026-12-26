@@ -289,6 +289,59 @@ fn a_string_low_over_the_frets_clatters() {
     assert!(wood > free + 5.0, "{free} {wood}");
 }
 
+/// A slapped string: the thumb throws it on the frets.
+const SLAP: [(usize, f32); 7] = [
+    (LOW, 28.0),
+    (STRIKE, 1.0),
+    (HARDNESS, 0.1),
+    (SCRATCH, 0.0),
+    (POSITION, 0.45),
+    (ACTION, 0.0),
+    (CLATTER, 0.2),
+];
+
+/// The thumb is soft and only the winding on the frets is not: first a thump, then the crack, and
+/// then the tone.
+#[test]
+fn a_slap_thumps_and_then_cracks() {
+    for key in [28.0, 38.0, 50.0] {
+        let slap = |rasp: f32, velocity: f32| {
+            let all = [&SLAP[..], &[(RASP, rasp)]].concat();
+            Rig::new(RATE, 5, &all).note(key, velocity, 0.6, 0.0)
+        };
+        let (dull, rough) = (slap(0.0, 0.8), slap(0.35, 0.8));
+        let crack = |x: &[f32]| above(x, 3_500.0, 0.008, 0.03);
+        assert!(crack(&rough) > crack(&dull) + 6.0, "key {key}");
+        let (thump, later) = (
+            above(&rough, 3_500.0, 0.0, 0.004),
+            above(&rough, 3_500.0, 0.25, 0.5),
+        );
+        assert!(crack(&rough) > thump + 6.0, "key {key}: {thump}");
+        assert!(crack(&rough) > later + 6.0, "key {key}: {later}");
+        // A soft one hardly does.
+        let soft = slap(0.35, 0.25);
+        assert!(crack(&rough) > crack(&soft) + 3.0, "key {key}");
+        // It is a colour, not a louder note.
+        let more = level(&rough, RATE, 0.0, 0.5) - level(&dull, RATE, 0.0, 0.5);
+        assert!(more.abs() < 3.0, "key {key}: {more} dB");
+    }
+}
+
+/// However hard and long the string lies on the frets, what it does to itself there stays small.
+#[test]
+fn a_rasp_cannot_feed_itself() {
+    for rate in [44_100.0, 48_000.0, 192_000.0] {
+        let hard = [(RASP, 1.0), (RASP_TIME, 0.3), (CLATTER, 1.0), (DECAY, 60.0)];
+        let all = [&SLAP[..], &hard[..]].concat();
+        let x = Rig::new(rate, 3, &all).note(28.0, 1.0, 2.0, 0.0);
+        assert!(peak(&x) < 6.0, "{rate} Hz: {}", peak(&x));
+        assert!(
+            level(&x, rate, 1.5, 2.0) < level(&x, rate, 0.0, 0.5),
+            "{rate} Hz"
+        );
+    }
+}
+
 #[test]
 fn a_finger_on_the_middle_leaves_the_octave() {
     let x = Rig::new(RATE, 2, &[(HARMONIC, 2.0)]).note(52.0, 0.8, 1.5, 0.0);

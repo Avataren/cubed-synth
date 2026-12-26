@@ -145,3 +145,91 @@ impl Scratch {
         }
     }
 }
+
+/// A wound string is a coil of wire. Where a slap throws it on the frets its turns rasp over the
+/// metal: a rough burst that begins with the blow, runs along the string and dies with its highs.
+/// The harder the string presses the louder it is, and only while the stroke is young.
+#[derive(Clone, Copy, Debug)]
+pub struct Rasp {
+    level: f32,
+    /// How hard the string pressed in the last [`TICK`] frames: what it does comes that much
+    /// later, so it is the same in blocks of any size.
+    pressed: [f32; TICK],
+    at: usize,
+    /// The same with its edges rounded.
+    hard: f32,
+    follow: f32,
+    fresh: f32,
+    ages: f32,
+    /// What of the noise is low, to be left out.
+    low: f32,
+    low_coef: f32,
+}
+
+impl Default for Rasp {
+    fn default() -> Rasp {
+        Rasp {
+            level: 0.0,
+            pressed: [0.0; TICK],
+            at: 0,
+            hard: 0.0,
+            follow: 1.0,
+            fresh: 0.0,
+            ages: 0.0,
+            low: 0.0,
+            low_coef: 1.0,
+        }
+    }
+}
+
+impl Rasp {
+    /// How loud the noise is to the push it comes from, how fast it follows (in seconds), and
+    /// where it begins, in Hz: found by measuring a slapped electric bass.
+    const LOUD: f32 = 30.0;
+    const FOLLOW: f32 = 0.001;
+    const ABOVE: f32 = 4_500.0;
+    /// No string presses harder: what comes back from the frets cannot build itself up.
+    const MOST: f32 = 0.25;
+
+    /// A stroke begins; its rasp is there for about `seconds`.
+    pub fn start(&mut self, level: f32, seconds: f32, rate: f32) {
+        let fades = |seconds: f32| (-1.0 / (seconds * rate)).exp();
+        *self = Rasp {
+            // (As loud at any rate.)
+            level: Rasp::LOUD * level * (rate / 48_000.0).sqrt(),
+            follow: 1.0 - fades(Rasp::FOLLOW),
+            fresh: 1.0,
+            ages: fades(seconds),
+            low_coef: one_pole(Rasp::ABOVE, rate),
+            ..Rasp::default()
+        };
+    }
+
+    pub fn sounds(&self) -> bool {
+        self.level > 0.0 && self.fresh > 1e-3
+    }
+
+    /// What the string pressed with in the frames that were just worked out.
+    pub fn hear(&mut self, pressed: impl Iterator<Item = f32>) {
+        if self.sounds() {
+            for force in pressed {
+                self.pressed[self.at] = force;
+                self.at = (self.at + 1) % TICK;
+            }
+        }
+    }
+
+    /// Adds the noise that the pressure of a tick ago makes.
+    pub fn add(&mut self, push: &mut [Two], rng: &mut Rng) {
+        for (i, push) in push.iter_mut().enumerate() {
+            let force = self.pressed[(self.at + i) % TICK].min(Rasp::MOST);
+            self.hard += self.follow * (force - self.hard);
+            self.fresh *= self.ages;
+            let noise = rng.bipolar();
+            self.low += self.low_coef * (noise - self.low);
+            let x = self.level * self.fresh * self.hard * (noise - self.low);
+            push[0] += x;
+            push[1] += 0.5 * x;
+        }
+    }
+}

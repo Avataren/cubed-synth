@@ -117,6 +117,14 @@ impl Line {
         }
     }
 
+    /// How hard the string pressed on the frets in each of the last `n` frames.
+    pub fn pressed(&self, n: usize) -> impl Iterator<Item = f32> + '_ {
+        let hits = self.late.hits();
+        self.late.frets[..n]
+            .iter()
+            .map(move |force| if hits { force.reduce_sum() } else { 0.0 })
+    }
+
     /// Whether the frets count in the next `n` frames.
     pub(super) fn hits(&mut self, n: usize, pushed: bool) -> bool {
         if !self.frets.hold.simd_gt(f32x4::splat(0.0)).any() {

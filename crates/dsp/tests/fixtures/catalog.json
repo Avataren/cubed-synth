@@ -16412,6 +16412,27 @@
           "max": 2,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "rasp",
+          "kind": "float",
+          "label": "Fret rasp",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.015,
+          "key": "rasp_time",
+          "kind": "float",
+          "label": "Rasp length",
+          "max": 0.3,
+          "min": 0.003,
+          "unit": "s"
         }
       ],
       "singleton": false,
