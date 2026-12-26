@@ -200,6 +200,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `va_oscillator` | an analogue synthesizer's oscillator: saw, pulse, triangle and sub from one phase, hard sync, FM through zero, unison up to 8, drift |
 | `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing, with its LFO for vibrato and tremolo and its pitch envelope; a DX7's voice is taken over number by number |
 | `tines` | electric pianos: a tine or a reed under a hammer, read by a pickup, so that a hard stroke barks and the bark dies first |
+| `fm4` | four operators with eight waves, eight algorithms: the TX81Z's way of FM, at the rate of its chip, with fine and fixed ratios, envelopes with a floor (the shift) and a reverb rate, its LFO; a voice of it is taken over number by number |
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
 | `spectral_pad` | sections, choirs, organs and glass, drawn as a spectrum with every partial as wide as a crowd plays it; two can be morphed |
 | `string` | a string that is plucked, struck by a hammer or driven by a sound, one to four of them with their coupling or with a player each, on a guitar's body or a violin's; also a comb |
@@ -1434,6 +1435,18 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 <!-- tr808 -->
 
 <!-- tx81z -->
+#### TX81Z
+
+The Yamaha TX81Z of 1987: FM with four operators, each with one of eight waves. All of it is in the node `fm4`, which runs at the rate of the chip
+(55,930 Hz, a YM2414) and turns that into the host's, so that what folds back does so where it does in the instrument; `clean` runs it at twice the
+rate. A voice in `classics/tx81z/sounds.json` has the numbers of the instrument's panel, and two voices may sound together, one on each side
+(`"both"`, `"apart"` in cents), as two instruments of a performance do. A file of the instrument is read whether it is a bulk dump of 32 voices (`VMEM`)
+or single ones (`ACED` and `VCED`); a DX21's, DX27's or DX100's is one too, all sines.
+
+Next to a model of the chip that counts in its whole numbers, 128 voices of the instrument at three keys and three velocities are 0.12 dB apart at the median over
+third octaves and all of a note's time (0.4 dB for a bank of effects, whose LFO is noise). Next to two recordings of the real one, the first half second is 0.2 to
+0.3 dB apart at the median. What differs: the noise of its converter is left out, a voice that still sounds is not cut to begin again, and the breath
+controller is taken to be blown. Of the performances only the layers are there; their echo, their panning and their chords are not.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 

@@ -43,7 +43,7 @@ const INSIDE: f64 = 8.0;
 
 pub(super) const TX81Z: Classic = Classic {
     source: PresetSource::Tx81z,
-    ready: false,
+    ready: true,
     tags: &["tx", "yamaha", "fm", "synth"],
     patches: include_str!("patches.json"),
     sounds: include_str!("sounds.json"),
@@ -78,7 +78,8 @@ fn program(value: &Value) -> Result<Map<String, Value>, String> {
     let program = json!({
         "patch": patch,
         "set": set,
-        "gain": 1.0 / INSIDE,
+        // Twice what the patches have too much, which brings most voices near the other banks.
+        "gain": 2.0 / INSIDE,
         "polyphony": 12,
         // A velocity goes to the operators that feel it, and to nothing else.
         "dynamics": 0,
@@ -89,4 +90,83 @@ fn program(value: &Value) -> Result<Map<String, Value>, String> {
         "glide": voice.glide(),
     });
     Ok(program.as_object().cloned().unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cubed_dsp::modules;
+
+    fn settings(program: &Map<String, Value>) -> Vec<(String, String, Value)> {
+        let set = program["set"].as_array().unwrap();
+        let text = |v: &Value| v.as_str().unwrap().to_owned();
+        let one = |s: &Value| (text(&s[0]), text(&s[1]), s[2].clone());
+        set.iter().map(one).collect()
+    }
+
+    /// A setting that the node does not have would be passed over in silence, and one that a
+    /// voice leaves out would be the node's own.
+    #[test]
+    fn a_voice_sets_everything_the_node_has() {
+        let program = program(&Tx81zVoice::default().json()).unwrap();
+        let set: Vec<String> = settings(&program).into_iter().map(|s| s.1).collect();
+        let spec = modules::spec_of("fm4").unwrap();
+        for key in &set {
+            assert!(spec.params.iter().any(|p| p.key == *key), "no {key}");
+        }
+        for param in spec.params {
+            // What an instrument has no number for, and the pitch that is used if it is fixed.
+            let own = [
+                "active",
+                "mod_depth",
+                "mod_shift",
+                "eg_time",
+                "width",
+                "gain",
+                "clean",
+                "lfo_wheel",
+            ];
+            let left_out = own.contains(&param.key)
+                || param.key.starts_with("detune_")
+                || param.key.ends_with("_hz");
+            assert!(
+                left_out || set.iter().any(|k| k == param.key),
+                "{}",
+                param.key
+            );
+        }
+    }
+
+    #[test]
+    fn two_voices_are_two_nodes_of_a_patch() {
+        let voice = |level: i32| json!({"operators": [{"level": level}, {}, {}, {}]});
+        let two = json!({"both": [voice(99), voice(50)], "apart": 10});
+        let two = program(&two).unwrap();
+        assert_eq!(two["patch"], "tx81z-two");
+        let set = settings(&two);
+        for (node, key, value) in [
+            ("TX81Z", "op1_level", json!(99)),
+            ("Second TX81Z", "op1_level", json!(50)),
+            ("TX81Z", "detune_cents", json!(-5.0)),
+            ("Second TX81Z", "detune_cents", json!(5.0)),
+        ] {
+            let is = set.iter().find(|s| s.0 == node && s.1 == key).unwrap();
+            assert_eq!(is.2, value, "{node}.{key}");
+        }
+        let one = |value: Value| program(&value).unwrap_err();
+        assert!(one(json!({"both": [voice(1)]})).contains("two voices"));
+        assert!(one(json!({"both": [voice(1), {"level": 3}]})).contains("no 'level'"));
+    }
+
+    #[test]
+    fn one_note_at_a_time_glides() {
+        let voice = json!({"mono": 1, "portamento": 50, "operators": [{}, {}, {}, {}]});
+        let voice = program(&voice).unwrap();
+        assert_eq!(
+            (&voice["mono"], &voice["legato"]),
+            (&json!(true), &json!(true))
+        );
+        let glide = voice["glide"].as_f64().unwrap();
+        assert!((0.4..0.7).contains(&glide), "{glide}");
+    }
 }

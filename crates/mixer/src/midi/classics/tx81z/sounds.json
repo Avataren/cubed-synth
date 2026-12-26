@@ -1,6 +1,233 @@
 {
 "sounds": [
-  {"id": "stand-in", "name": "Stand-in", "category": "Stand-ins", "note": 60, "voice": {"algorithm": 5, "operators": [{"level": 99}, {"level": 70}, {}, {}]}}
+  {"id": "rubber-step", "name": "Rubber Step", "category": "Bass", "note": 36, "tags": ["bass", "round", "pluck"], "db": 0.0,
+    "voice": {"algorithm": 3, "feedback": 6, "transpose": 12, "operators": [
+      {"coarse": 0, "level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [31, 7, 12, 4, 9]},
+      {"coarse": 0, "level": 80, "velocity": 2, "level_scaling": 10, "rate_scaling": 1, "envelope": [31, 12, 9, 6, 8]},
+      {"wave": 2, "coarse": 8, "level": 74, "velocity": 3, "level_scaling": 20, "rate_scaling": 1, "envelope": [31, 18, 3, 8, 8]},
+      {"level": 77, "velocity": 2, "level_scaling": 20, "envelope": [31, 11, 10, 5, 8]}]}},
+  {"id": "hollow-post", "name": "Hollow Post", "category": "Bass", "note": 36, "tags": ["bass", "hollow"], "db": 6.8,
+    "voice": {"algorithm": 5, "feedback": 5, "operators": [
+      {"wave": 3, "level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [31, 8, 12, 5, 9]},
+      {"coarse": 8, "level": 76, "velocity": 3, "level_scaling": 15, "rate_scaling": 1, "envelope": [31, 13, 8, 6, 9]},
+      {"detune": 2, "level": 92, "velocity": 2, "envelope": [31, 10, 11, 5, 9]},
+      {"wave": 5, "coarse": 10, "level": 74, "velocity": 4, "level_scaling": 25, "rate_scaling": 1, "envelope": [31, 17, 5, 8, 9]}]}},
+  {"id": "long-fingers", "name": "Long Fingers", "category": "Bass", "note": 36, "tags": ["bass", "fretless", "mono", "glide"], "db": 0.3,
+    "voice": {"algorithm": 3, "mono": 1, "portamento": 28, "lfo_speed": 30, "lfo_delay": 62, "lfo_pitch": 14, "wheel_pitch": 40, "operators": [
+      {"level": 99, "velocity": 1, "envelope": [24, 5, 13, 2, 9]},
+      {"level": 72, "velocity": 2, "level_scaling": 10, "envelope": [22, 9, 11, 3, 8]},
+      {"coarse": 8, "level": 66, "velocity": 3, "level_scaling": 20, "envelope": [26, 14, 7, 5, 8]},
+      {"wave": 3, "level": 72, "velocity": 2, "level_scaling": 20, "envelope": [18, 6, 12, 2, 8]}]}},
+  {"id": "wire-pop", "name": "Wire Pop", "category": "Bass", "note": 36, "tags": ["bass", "slap", "bright"], "db": 1.3,
+    "voice": {"algorithm": 4, "feedback": 7, "operators": [
+      {"level": 99, "velocity": 2, "rate_scaling": 1, "envelope": [31, 9, 11, 6, 10]},
+      {"wave": 6, "coarse": 16, "level": 87, "velocity": 4, "level_scaling": 30, "rate_scaling": 1, "envelope": [31, 20, 0, 0, 9]},
+      {"level": 82, "velocity": 2, "level_scaling": 15, "rate_scaling": 1, "envelope": [31, 11, 10, 6, 9]},
+      {"coarse": 10, "level": 75, "velocity": 3, "level_scaling": 25, "envelope": [31, 14, 7, 8, 9]}]}},
+  {"id": "square-foot", "name": "Square Foot", "category": "Bass", "note": 36, "tags": ["bass", "synth", "held"], "db": -1.3,
+    "voice": {"algorithm": 2, "feedback": 7, "operators": [
+      {"level": 99, "velocity": 1, "envelope": [31, 0, 15, 0, 9]},
+      {"coarse": 8, "level": 74, "velocity": 2, "level_scaling": 15, "envelope": [31, 14, 10, 4, 9]},
+      {"wave": 7, "coarse": 8, "level": 66, "velocity": 2, "level_scaling": 20, "envelope": [31, 12, 10, 5, 8]},
+      {"level": 74, "velocity": 3, "level_scaling": 20, "envelope": [31, 13, 11, 4, 8]}]}},
+  {"id": "glass-tine", "name": "Glass Tine", "category": "Keys", "note": 60, "tags": ["electric piano", "bell"], "db": 4.7,
+    "voice": {"algorithm": 5, "operators": [
+      {"level": 99, "velocity": 2, "level_scaling": 8, "rate_scaling": 1, "envelope": [31, 8, 12, 5, 7]},
+      {"level": 72, "velocity": 3, "level_scaling": 30, "rate_scaling": 1, "envelope": [31, 8, 11, 6, 7]},
+      {"detune": 2, "level": 92, "velocity": 3, "level_scaling": 15, "rate_scaling": 2, "envelope": [31, 10, 9, 7, 7]},
+      {"coarse": 42, "level": 74, "velocity": 4, "level_scaling": 45, "rate_scaling": 2, "envelope": [31, 15, 5, 9, 8]}]}},
+  {"id": "velvet-tine", "name": "Velvet Tine", "category": "Keys", "note": 60, "tags": ["electric piano", "soft", "tremolo"], "db": 2.0,
+    "voice": {"algorithm": 5, "lfo_speed": 28, "lfo_level": 34, "level_sense": 1, "lfo_wave": 2, "wheel_level": 50, "wheel_pitch": 0, "operators": [
+      {"detune": -1, "level": 99, "velocity": 2, "level_scaling": 8, "rate_scaling": 1, "envelope": [30, 7, 12, 5, 7], "tremolo": 1},
+      {"level": 69, "velocity": 3, "level_scaling": 30, "rate_scaling": 1, "envelope": [31, 8, 11, 6, 7]},
+      {"detune": 2, "level": 95, "velocity": 2, "level_scaling": 8, "rate_scaling": 1, "envelope": [30, 7, 12, 5, 7], "tremolo": 1},
+      {"coarse": 10, "level": 65, "velocity": 4, "level_scaling": 40, "rate_scaling": 1, "envelope": [31, 14, 6, 8, 7]}]}},
+  {"id": "reed-keys", "name": "Reed Keys", "category": "Keys", "note": 60, "tags": ["electric piano", "reed", "bark"], "db": -1.1,
+    "voice": {"algorithm": 4, "feedback": 5, "operators": [
+      {"level": 99, "velocity": 1, "level_scaling": 8, "rate_scaling": 1, "envelope": [31, 8, 11, 6, 9]},
+      {"wave": 3, "level": 71, "velocity": 4, "level_scaling": 30, "rate_scaling": 1, "envelope": [31, 9, 11, 6, 8]},
+      {"coarse": 8, "level": 68, "velocity": 3, "level_scaling": 35, "rate_scaling": 1, "envelope": [31, 11, 9, 7, 8]},
+      {"coarse": 16, "level": 77, "velocity": 4, "level_scaling": 45, "rate_scaling": 1, "envelope": [31, 16, 4, 8, 8]}]}},
+  {"id": "parlour-upright", "name": "Parlour Upright", "category": "Keys", "note": 60, "tags": ["piano", "upright"], "db": 2.7,
+    "voice": {"algorithm": 3, "feedback": 6, "operators": [
+      {"level": 99, "velocity": 2, "level_scaling": 12, "rate_scaling": 2, "envelope": [31, 8, 11, 7, 8]},
+      {"detune": 1, "level": 78, "velocity": 2, "level_scaling": 35, "rate_scaling": 2, "envelope": [31, 9, 11, 7, 8]},
+      {"coarse": 10, "detune": -1, "level": 70, "velocity": 3, "level_scaling": 45, "rate_scaling": 2, "envelope": [31, 12, 8, 8, 8]},
+      {"wave": 2, "detune": 2, "level": 77, "velocity": 2, "level_scaling": 40, "rate_scaling": 2, "envelope": [31, 9, 10, 7, 8]}]}},
+  {"id": "clatter-clav", "name": "Clatter Clav", "category": "Keys", "note": 60, "tags": ["clavinet", "funk", "short"], "db": -0.8,
+    "voice": {"algorithm": 3, "feedback": 7, "operators": [
+      {"level": 99, "velocity": 2, "rate_scaling": 1, "envelope": [31, 10, 11, 8, 12]},
+      {"coarse": 10, "level": 81, "velocity": 2, "level_scaling": 35, "rate_scaling": 1, "envelope": [31, 11, 10, 8, 10]},
+      {"wave": 5, "level": 66, "velocity": 2, "level_scaling": 30, "rate_scaling": 1, "envelope": [31, 11, 10, 8, 10]},
+      {"level": 78, "velocity": 2, "level_scaling": 30, "rate_scaling": 1, "envelope": [31, 11, 10, 8, 10]}]}},
+  {"id": "two-quills", "name": "Two Quills", "category": "Keys", "note": 60, "tags": ["harpsichord", "bright"], "db": 3.3,
+    "voice": {"algorithm": 5, "feedback": 7, "operators": [
+      {"wave": 3, "level": 99, "rate_scaling": 1, "envelope": [31, 9, 10, 8, 10]},
+      {"coarse": 10, "level": 77, "velocity": 1, "level_scaling": 30, "rate_scaling": 1, "envelope": [31, 10, 11, 7, 9]},
+      {"wave": 5, "coarse": 8, "detune": 2, "level": 93, "rate_scaling": 1, "envelope": [31, 10, 10, 8, 10]},
+      {"coarse": 16, "level": 74, "velocity": 1, "level_scaling": 40, "rate_scaling": 1, "envelope": [31, 10, 11, 7, 9]}]}},
+  {"id": "four-bars", "name": "Four Bars", "category": "Organ", "note": 60, "tags": ["organ", "drawbar", "percussion"], "db": 0.6,
+    "voice": {"algorithm": 8, "feedback": 3, "lfo_speed": 33, "lfo_pitch": 6, "pitch_sense": 4, "wheel_pitch": 60, "operators": [
+      {"coarse": 0, "level": 99, "envelope": [30, 0, 15, 0, 13]},
+      {"fine": 8, "level": 94, "envelope": [30, 0, 15, 0, 13]},
+      {"detune": 1, "level": 97, "envelope": [30, 0, 15, 0, 13]},
+      {"coarse": 13, "level": 91, "level_scaling": 15, "envelope": [31, 14, 10, 0, 13]}]}},
+  {"id": "seaside-combo", "name": "Seaside Combo", "category": "Organ", "note": 60, "tags": ["organ", "combo", "reedy"], "db": 3.4,
+    "voice": {"algorithm": 8, "lfo_speed": 35, "lfo_pitch": 18, "pitch_sense": 5, "wheel_pitch": 30, "operators": [
+      {"wave": 5, "level": 99, "envelope": [29, 0, 15, 0, 13]},
+      {"wave": 3, "coarse": 8, "detune": 2, "level": 93, "envelope": [29, 0, 15, 0, 13]},
+      {"wave": 5, "coarse": 13, "detune": -2, "level": 88, "level_scaling": 12, "envelope": [29, 0, 15, 0, 13]},
+      {"wave": 7, "coarse": 0, "level": 84, "envelope": [29, 0, 15, 0, 13]}]}},
+  {"id": "loft-pipes", "name": "Loft Pipes", "category": "Organ", "note": 60, "tags": ["organ", "pipe", "flutes"], "db": -0.7,
+    "voice": {"algorithm": 7, "reverb": 4, "operators": [
+      {"detune": -1, "level": 99, "envelope": [19, 0, 15, 0, 10]},
+      {"coarse": 8, "detune": 2, "level": 91, "envelope": [20, 0, 15, 0, 10]},
+      {"coarse": 13, "level": 90, "level_scaling": 15, "envelope": [21, 0, 15, 0, 10]},
+      {"wave": 5, "level": 58, "level_scaling": 20, "envelope": [18, 0, 15, 0, 9]}]}},
+  {"id": "front-row", "name": "Front Row", "category": "Brass", "note": 60, "tags": ["brass", "section"], "db": -0.4,
+    "voice": {"algorithm": 3, "feedback": 7, "lfo_speed": 31, "lfo_delay": 60, "lfo_pitch": 8, "wheel_pitch": 45, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [19, 9, 14, 0, 9]},
+      {"level": 79, "velocity": 3, "level_scaling": 18, "rate_scaling": 1, "envelope": [15, 9, 13, 0, 8]},
+      {"detune": 1, "level": 62, "velocity": 2, "level_scaling": 20, "envelope": [20, 14, 9, 0, 8]},
+      {"detune": -1, "level": 74, "velocity": 2, "level_scaling": 25, "envelope": [16, 11, 12, 0, 8]}]}},
+  {"id": "round-horn", "name": "Round Horn", "category": "Brass", "note": 60, "tags": ["brass", "horn", "soft"], "db": -0.5,
+    "voice": {"algorithm": 1, "lfo_speed": 30, "lfo_delay": 65, "lfo_pitch": 9, "wheel_pitch": 40, "operators": [
+      {"level": 99, "velocity": 1, "envelope": [16, 8, 13, 0, 8]},
+      {"level": 72, "velocity": 2, "level_scaling": 25, "envelope": [13, 9, 12, 0, 8]},
+      {"level": 58, "velocity": 2, "level_scaling": 25, "envelope": [15, 10, 10, 0, 8]},
+      {"coarse": 0, "level": 50, "velocity": 1, "envelope": [17, 12, 8, 0, 8]}]}},
+  {"id": "wide-fanfare", "name": "Wide Fanfare", "category": "Brass", "note": 60, "tags": ["brass", "section", "wide"], "db": 4.1,
+    "voice": {"apart": 9, "both": [
+    {"algorithm": 3, "feedback": 7, "lfo_speed": 30, "lfo_delay": 60, "lfo_pitch": 8, "wheel_pitch": 45, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [18, 9, 14, 0, 8]},
+      {"level": 78, "velocity": 2, "level_scaling": 18, "rate_scaling": 1, "envelope": [14, 9, 13, 0, 8]},
+      {"coarse": 8, "level": 60, "velocity": 2, "level_scaling": 25, "envelope": [18, 13, 9, 0, 8]},
+      {"level": 74, "velocity": 2, "level_scaling": 25, "envelope": [15, 11, 12, 0, 8]}]},
+    {"algorithm": 5, "feedback": 6, "lfo_speed": 33, "lfo_delay": 55, "lfo_pitch": 8, "wheel_pitch": 45, "operators": [
+      {"detune": -1, "level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [20, 9, 14, 0, 8]},
+      {"level": 77, "velocity": 3, "level_scaling": 20, "rate_scaling": 1, "envelope": [16, 10, 12, 0, 8]},
+      {"coarse": 8, "detune": 1, "level": 91, "velocity": 1, "rate_scaling": 1, "envelope": [21, 10, 13, 0, 8]},
+      {"level": 73, "velocity": 3, "level_scaling": 22, "envelope": [17, 12, 11, 0, 8]}]}]}},
+  {"id": "slow-bows", "name": "Slow Bows", "category": "Strings", "note": 60, "tags": ["strings", "ensemble", "slow"], "db": -3.7,
+    "voice": {"algorithm": 5, "feedback": 7, "lfo_speed": 30, "lfo_delay": 45, "lfo_pitch": 10, "reverb": 4, "wheel_pitch": 40, "operators": [
+      {"detune": -2, "level": 97, "envelope": [13, 0, 15, 0, 6]},
+      {"level": 74, "velocity": 1, "level_scaling": 22, "envelope": [15, 6, 14, 0, 6]},
+      {"detune": 2, "level": 97, "envelope": [12, 0, 15, 0, 6]},
+      {"level": 74, "velocity": 1, "level_scaling": 25, "envelope": [15, 5, 14, 0, 6]}]}},
+  {"id": "two-desks", "name": "Two Desks", "category": "Strings", "note": 60, "tags": ["strings", "ensemble", "wide"], "db": 2.0,
+    "voice": {"apart": 11, "both": [
+    {"algorithm": 5, "feedback": 7, "lfo_speed": 30, "lfo_delay": 40, "lfo_pitch": 11, "reverb": 3, "wheel_pitch": 40, "operators": [
+      {"detune": -2, "level": 98, "velocity": 1, "envelope": [15, 0, 15, 0, 7]},
+      {"level": 75, "velocity": 1, "level_scaling": 22, "envelope": [17, 6, 14, 0, 7]},
+      {"detune": 1, "level": 97, "velocity": 1, "envelope": [14, 0, 15, 0, 7]},
+      {"level": 74, "velocity": 1, "level_scaling": 25, "envelope": [17, 5, 14, 0, 7]}]},
+    {"algorithm": 3, "feedback": 7, "lfo_speed": 32, "lfo_delay": 47, "lfo_pitch": 10, "reverb": 3, "wheel_pitch": 40, "operators": [
+      {"detune": 2, "level": 99, "velocity": 1, "envelope": [14, 0, 15, 0, 7]},
+      {"coarse": 8, "level": 66, "velocity": 1, "level_scaling": 25, "envelope": [17, 6, 14, 0, 7]},
+      {"coarse": 10, "level": 45, "level_scaling": 25, "envelope": [17, 0, 15, 0, 7]},
+      {"level": 73, "velocity": 1, "level_scaling": 25, "envelope": [17, 5, 14, 0, 7]}]}]}},
+  {"id": "paper-choir", "name": "Paper Choir", "category": "Pad", "note": 60, "tags": ["pad", "voices", "soft"], "db": 1.1,
+    "voice": {"algorithm": 6, "lfo_speed": 28, "lfo_delay": 50, "lfo_pitch": 12, "reverb": 3, "wheel_pitch": 40, "operators": [
+      {"detune": -2, "level": 97, "envelope": [12, 0, 15, 0, 6]},
+      {"wave": 3, "detune": 2, "level": 94, "envelope": [11, 0, 15, 0, 6]},
+      {"wave": 5, "coarse": 8, "detune": 1, "level": 88, "level_scaling": 12, "envelope": [10, 0, 15, 0, 6]},
+      {"wave": 2, "level": 55, "velocity": 1, "level_scaling": 15, "envelope": [9, 0, 15, 0, 6]}]}},
+  {"id": "slow-glass", "name": "Slow Glass", "category": "Pad", "note": 60, "tags": ["pad", "glass", "moving"], "db": -3.7,
+    "voice": {"algorithm": 5, "lfo_speed": 12, "lfo_level": 40, "level_sense": 1, "lfo_pitch": 0, "reverb": 3, "operators": [
+      {"detune": -2, "level": 99, "envelope": [13, 5, 13, 0, 5]},
+      {"coarse": 12, "level": 63, "velocity": 2, "level_scaling": 20, "envelope": [10, 4, 11, 0, 5]},
+      {"wave": 3, "detune": 2, "level": 95, "envelope": [12, 5, 13, 0, 5]},
+      {"coarse": 22, "level": 60, "velocity": 2, "level_scaling": 30, "envelope": [12, 5, 10, 0, 5], "tremolo": 1}]}},
+  {"id": "far-harbour", "name": "Far Harbour", "category": "Pad", "note": 60, "tags": ["pad", "wide", "slow"], "db": 2.6,
+    "voice": {"apart": 14, "both": [
+    {"algorithm": 5, "feedback": 5, "lfo_speed": 20, "lfo_delay": 30, "lfo_pitch": 9, "reverb": 3, "wheel_pitch": 40, "operators": [
+      {"detune": -1, "level": 99, "envelope": [11, 0, 15, 0, 5]},
+      {"level": 68, "level_scaling": 20, "envelope": [8, 3, 13, 0, 5]},
+      {"wave": 3, "coarse": 0, "detune": 1, "level": 93, "envelope": [12, 0, 15, 0, 5]},
+      {"coarse": 8, "level": 66, "level_scaling": 25, "envelope": [9, 4, 12, 0, 5]}]},
+    {"algorithm": 7, "lfo_speed": 24, "lfo_delay": 35, "lfo_pitch": 9, "reverb": 3, "wheel_pitch": 40, "operators": [
+      {"wave": 5, "detune": 2, "level": 97, "envelope": [12, 0, 15, 0, 5]},
+      {"coarse": 8, "detune": -2, "level": 90, "envelope": [10, 0, 15, 0, 5]},
+      {"coarse": 10, "detune": 1, "level": 84, "level_scaling": 15, "envelope": [9, 0, 15, 0, 5]},
+      {"coarse": 16, "level": 64, "level_scaling": 30, "envelope": [8, 4, 11, 0, 5]}]}]}},
+  {"id": "straight-square", "name": "Straight Square", "category": "Lead", "note": 72, "tags": ["lead", "square", "mono"], "db": -8.9,
+    "voice": {"algorithm": 5, "mono": 1, "portamento": 20, "lfo_speed": 33, "lfo_delay": 55, "lfo_pitch": 12, "wheel_pitch": 50, "operators": [
+      {"detune": -1, "level": 99, "envelope": [28, 0, 15, 0, 11]},
+      {"coarse": 8, "level": 69, "level_scaling": 14, "envelope": [30, 0, 15, 0, 11]},
+      {"detune": 1, "level": 95, "envelope": [28, 0, 15, 0, 11]},
+      {"coarse": 8, "level": 67, "level_scaling": 14, "envelope": [30, 0, 15, 0, 11]}]}},
+  {"id": "torn-saw", "name": "Torn Saw", "category": "Lead", "note": 72, "tags": ["lead", "saw", "mono", "hard"], "db": -3.0,
+    "voice": {"algorithm": 4, "feedback": 7, "mono": 1, "portamento": 16, "lfo_speed": 34, "lfo_delay": 55, "lfo_pitch": 14, "wheel_pitch": 60, "operators": [
+      {"level": 99, "velocity": 1, "envelope": [30, 6, 14, 0, 10]},
+      {"detune": 2, "level": 76, "velocity": 2, "level_scaling": 16, "envelope": [31, 8, 13, 0, 10]},
+      {"coarse": 8, "level": 68, "velocity": 2, "level_scaling": 20, "envelope": [31, 8, 12, 0, 10]},
+      {"detune": -1, "level": 78, "velocity": 2, "level_scaling": 16, "envelope": [31, 7, 13, 0, 10]}]}},
+  {"id": "tin-harp", "name": "Tin Harmonica", "category": "Lead", "note": 72, "tags": ["lead", "harmonica", "reedy"], "db": -3.3,
+    "voice": {"algorithm": 3, "feedback": 6, "lfo_speed": 33, "lfo_delay": 45, "lfo_pitch": 10, "lfo_level": 25, "level_sense": 1, "wheel_pitch": 40, "operators": [
+      {"level": 99, "velocity": 1, "envelope": [20, 6, 14, 0, 10], "tremolo": 1},
+      {"wave": 5, "coarse": 8, "level": 75, "velocity": 2, "level_scaling": 20, "envelope": [19, 7, 13, 0, 9]},
+      {"level": 52, "velocity": 1, "envelope": [20, 0, 15, 0, 9]},
+      {"coarse": 10, "level": 66, "velocity": 2, "level_scaling": 25, "envelope": [18, 8, 12, 0, 9]}]}},
+  {"id": "cane-flute", "name": "Cane Flute", "category": "Lead", "note": 72, "tags": ["lead", "flute", "breath"], "db": -2.5,
+    "voice": {"algorithm": 4, "feedback": 7, "lfo_speed": 32, "lfo_delay": 55, "lfo_pitch": 12, "wheel_pitch": 40, "operators": [
+      {"level": 99, "velocity": 1, "envelope": [18, 7, 14, 0, 9]},
+      {"level": 54, "velocity": 2, "level_scaling": 15, "envelope": [17, 0, 15, 0, 9]},
+      {"level": 63, "velocity": 1, "envelope": [23, 17, 8, 0, 9]},
+      {"coarse": 17, "level": 94, "envelope": [31, 15, 8, 0, 9]}]}},
+  {"id": "high-tower", "name": "High Tower", "category": "Bells", "note": 60, "tags": ["bell", "tubular"], "db": 1.4,
+    "voice": {"algorithm": 5, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [31, 6, 9, 5, 4]},
+      {"coarse": 12, "level": 79, "velocity": 2, "level_scaling": 15, "rate_scaling": 1, "envelope": [31, 6, 10, 5, 4]},
+      {"detune": 2, "level": 92, "velocity": 2, "rate_scaling": 1, "envelope": [31, 7, 8, 5, 4]},
+      {"coarse": 5, "level": 76, "velocity": 2, "level_scaling": 15, "rate_scaling": 1, "envelope": [31, 7, 9, 5, 4]}]}},
+  {"id": "comb-box", "name": "Comb Box", "category": "Bells", "note": 72, "tags": ["bell", "music box", "small"], "db": 6.5,
+    "voice": {"algorithm": 5, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 2, "envelope": [31, 8, 9, 7, 6]},
+      {"coarse": 19, "level": 72, "velocity": 3, "level_scaling": 30, "rate_scaling": 2, "envelope": [31, 13, 6, 9, 6]},
+      {"coarse": 13, "level": 92, "velocity": 2, "level_scaling": 20, "rate_scaling": 1, "envelope": [31, 11, 8, 9, 7]},
+      {"coarse": 18, "level": 66, "velocity": 3, "level_scaling": 25, "rate_scaling": 1, "envelope": [31, 14, 5, 9, 6]}]}},
+  {"id": "rosewood", "name": "Rosewood", "category": "Bells", "note": 60, "tags": ["mallet", "marimba", "wood"], "db": 9.2,
+    "voice": {"algorithm": 5, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 2, "envelope": [31, 10, 8, 9, 7]},
+      {"level": 66, "velocity": 3, "rate_scaling": 2, "envelope": [31, 16, 5, 12, 8]},
+      {"coarse": 13, "level": 92, "velocity": 3, "level_scaling": 10, "rate_scaling": 2, "envelope": [31, 14, 6, 13, 9]},
+      {"coarse": 23, "level": 74, "velocity": 4, "level_scaling": 20, "rate_scaling": 2, "envelope": [31, 19, 2, 14, 9]}]}},
+  {"id": "thumb-tines", "name": "Thumb Tines", "category": "Bells", "note": 60, "tags": ["mallet", "kalimba", "plucked"], "db": 5.6,
+    "voice": {"algorithm": 5, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [31, 9, 10, 8, 8]},
+      {"coarse": 16, "level": 70, "velocity": 4, "level_scaling": 20, "rate_scaling": 1, "envelope": [31, 17, 3, 10, 8]},
+      {"coarse": 18, "level": 90, "velocity": 3, "level_scaling": 20, "rate_scaling": 1, "envelope": [31, 14, 6, 11, 9]},
+      {"wave": 3, "level": 68, "velocity": 3, "envelope": [31, 13, 7, 10, 8]}]}},
+  {"id": "motor-bars", "name": "Motor Bars", "category": "Bells", "note": 60, "tags": ["mallet", "vibraphone", "tremolo"], "db": 4.6,
+    "voice": {"algorithm": 5, "lfo_speed": 32, "lfo_level": 42, "level_sense": 1, "wheel_level": 50, "wheel_pitch": 0, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [31, 6, 12, 6, 6], "tremolo": 1},
+      {"coarse": 13, "level": 56, "velocity": 4, "level_scaling": 20, "rate_scaling": 1, "envelope": [31, 12, 8, 9, 7], "tremolo": 1},
+      {"coarse": 13, "level": 90, "velocity": 3, "level_scaling": 15, "rate_scaling": 1, "envelope": [31, 10, 8, 8, 7], "tremolo": 1},
+      {"coarse": 22, "level": 64, "velocity": 4, "level_scaling": 25, "rate_scaling": 1, "envelope": [31, 16, 4, 10, 7]}]}},
+  {"id": "oil-drum", "name": "Oil Drum", "category": "Bells", "note": 60, "tags": ["mallet", "steel drum"], "db": -1.0,
+    "voice": {"algorithm": 3, "operators": [
+      {"level": 99, "velocity": 1, "rate_scaling": 1, "envelope": [31, 9, 10, 8, 8]},
+      {"coarse": 8, "detune": 2, "level": 75, "velocity": 3, "level_scaling": 20, "rate_scaling": 1, "envelope": [27, 11, 9, 9, 8]},
+      {"coarse": 10, "level": 66, "velocity": 2, "rate_scaling": 1, "envelope": [24, 13, 7, 9, 8]},
+      {"level": 69, "velocity": 3, "rate_scaling": 1, "envelope": [31, 13, 8, 10, 8]}]}},
+  {"id": "shore", "name": "Shore", "category": "Effects", "note": 60, "tags": ["effect", "noise", "sea"], "db": 2.1,
+    "voice": {"algorithm": 8, "feedback": 5, "lfo_wave": 3, "lfo_speed": 92, "lfo_pitch": 99, "pitch_sense": 7, "reverb": 2, "wheel_pitch": 0, "operators": [
+      {"coarse": 5, "level": 99, "envelope": [8, 5, 9, 3, 5]},
+      {"coarse": 12, "level": 93, "envelope": [7, 6, 8, 3, 5]},
+      {"coarse": 24, "level": 86, "level_scaling": 10, "envelope": [6, 7, 7, 3, 6]},
+      {"coarse": 43, "level": 80, "level_scaling": 20, "envelope": [6, 8, 5, 4, 6]}]}},
+  {"id": "coin-door", "name": "Coin Door", "category": "Effects", "note": 72, "tags": ["effect", "arcade", "game"], "db": 2.8,
+    "voice": {"algorithm": 5, "lfo_wave": 1, "lfo_speed": 38, "lfo_pitch": 99, "pitch_sense": 7, "lfo_sync": 1, "operators": [
+      {"wave": 7, "coarse": 8, "level": 99, "envelope": [31, 10, 8, 8, 7]},
+      {"wave": 5, "coarse": 10, "level": 70, "envelope": [31, 12, 8, 9, 7]},
+      {"wave": 8, "coarse": 10, "level": 90, "envelope": [31, 12, 7, 9, 7]},
+      {"coarse": 16, "level": 66, "envelope": [31, 16, 5, 9, 7]}]}},
+  {"id": "hull-knock", "name": "Hull Knock", "category": "Effects", "note": 48, "tags": ["drum", "tom", "metal"], "db": 8.7,
+    "voice": {"algorithm": 5, "feedback": 6, "operators": [
+      {"level": 99, "velocity": 2, "envelope": [31, 12, 7, 12, 8]},
+      {"coarse": 1, "level": 80, "velocity": 3, "envelope": [31, 16, 4, 14, 8]},
+      {"coarse": 5, "level": 90, "velocity": 3, "envelope": [31, 15, 5, 13, 8]},
+      {"coarse": 12, "level": 86, "velocity": 4, "envelope": [31, 19, 0, 0, 8]}]}}
 ],
 "kits": []
 }
