@@ -1437,14 +1437,15 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 **TR-808.** Roland's drum machine of 1980 has no recordings in it and no presets: a pulse strikes a few resonators or opens a few
 transistors, and that is each sound. So the node `tr808` works out the circuits, from the values in Roland's service notes: bass drum, snare,
 three toms, three congas, rim shot, claves, clap, maracas, cowbell, cymbal and two hats. `crates/dsp/src/modules/tr808/net.rs` turns a list of
-resistors, capacitors and amplifiers into a filter; the transistors and diodes between them are solved for each sample. The velocity is the accent, a trigger
-of 4 to 14 volts, and what it does to a sound follows from that: a tom starts up to 16 % higher, the maracas swell for longer. Beside recordings of one real
-machine half of the third-octave bands are within 1.2 dB and nine in ten within 4.5; a dozen values that no document gives were fitted to the same recordings. The metal runs at twice the rate.
+resistors, capacitors and amplifiers into a filter; the transistors and diodes between them are solved for each sample. The velocity is the accent: 64 is a
+trigger of 4 volts, the machine without one, 127 one of 14, and what it does to a sound follows from that: a tom starts up to 20 % higher, the maracas swell for longer.
+(Under 64 the sound is only turned down; the machine has nothing there.) Beside recordings of one real machine half of the third-octave bands are within 1.4 dB and nine in ten
+within about 5; a dozen values that no document gives were fitted to the same recordings. The metal runs at twice the rate and is dear: a cymbal costs as much as seven voices of `fm6`.
 
 `midi::classic_bank("tr808")` has 32 sounds and three kits for the drum channel (`tr808/kit/0` and up): 0 is the machine with its knobs near the middle, 1 has long
-drums that are driven, 2 is a machine of the first year with parts of its own. The three hats cut each other. Each kit answers 39 keys between 35 and 82;
-where General MIDI asks for what the machine does not have (a splash, bongos, wood blocks) one of its circuits is tuned to stand in.
-"Boom Bass" and "Cowbell Keys" play melodies. Controllers 74 and 71 turn the tone and the decay of whatever a channel plays.
+drums that are driven, 2 is an early machine, with the snare and the clap of the first lots and parts that are a little off. The three hats cut each other. Each kit answers the 61 keys from 27 to 87, each at velocity 100 as loud as the
+same key of the kit "Analog"; where General MIDI asks for what the machine does not have (a splash, bongos, wood blocks) one of its circuits is tuned to stand in.
+"Boom Bass" and "Cowbell Keys" play melodies; every key of the bass starts and falls alike. Controllers 74 and 71 turn the tone and the decay of whatever a channel plays.
 The kit "Analog" of General MIDI (program 25) is another, older one, and stays what it was.
 
 <!-- tx81z -->
