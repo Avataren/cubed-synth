@@ -88,7 +88,7 @@ fn solo(bank: &mut Bank) {
     #[rustfmt::skip]
     let solos = [
         Solo { program: 40, gain: 0.765, size: 1.0, position: 0.82, brightness: 0.3, pressure: [0.66, 0.7], attack: 0.055, release: 0.4, rate: 5.8, depth: 0.5, stroke: 3.0, bite: 0.5, dynamics: 0.7 },
-        Solo { program: 41, gain: 0.53, size: 1.4, position: 0.76, brightness: 0.17, pressure: [0.66, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, bite: 0.5, dynamics: 0.6 },
+        Solo { program: 41, gain: 0.565, size: 1.3, position: 0.7, brightness: 0.13, pressure: [0.6, 0.7], attack: 0.055, release: 0.4, rate: 5.5, depth: 0.45, stroke: 3.0, bite: 0.5, dynamics: 0.6 },
         Solo { program: 42, gain: 0.42, size: 2.4, position: 0.65, brightness: 0.09, pressure: [0.57, 0.6], attack: 0.06, release: 0.4, rate: 5.3, depth: 0.45, stroke: 3.2, bite: 0.5, dynamics: 0.5 },
         Solo { program: 43, gain: 0.825, size: 3.6, position: 0.45, brightness: 0.02, pressure: [0.48, 0.5], attack: 0.045, release: 0.4, rate: 4.8, depth: 0.35, stroke: 2.8, bite: 0.2, dynamics: 0.45 },
     ];
@@ -231,7 +231,7 @@ fn section(bank: &mut Bank) {
         json!({"program": number, "patch": patch, "gain": gain, "polyphony": 12, "reverb": 1.2,
             "chorus": 0.7, "vibrato": {"wheel": 0}, "set": set})
     };
-    bank.program(program(48, 0.425, json!([])));
+    bank.program(program(48, 0.44, json!([])));
     let slow = json!([
         ["Players", "attack", 0.43],
         ["Players", "release", 0.8],

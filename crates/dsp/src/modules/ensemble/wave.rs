@@ -258,6 +258,9 @@ impl Wave {
         }
         // The lowest strings are the weakest: 3 dB down for each octave under a cello's F.
         let deep = (hz * (1.0 / 88.0)).min(1.0).sqrt();
+        // And the highest are a few partials that a soft bow takes most of, which is made up
+        // for by 2 dB.
+        let deep = deep * (1.0 + 0.25 * ((hz - 800.0) * 0.002).max(0.0).min(1.0));
         let all = |x: f32x4| x.to_array().iter().sum::<f32>();
         for (even, loudness) in self.even.iter_mut().zip(loudness) {
             let goal = deep / (2.0 * all(loudness * taken)).sqrt();
