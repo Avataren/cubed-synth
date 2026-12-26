@@ -3,7 +3,7 @@
 
 use super::metal::{band, sink, swing, Band, Cluster};
 use super::net::{uf, Net, Part};
-use super::parts::{voicing, Load, Swing, DIODE};
+use super::parts::{voicing, Load, Swing, DIODE, FORWARD};
 use super::tee::{LEVEL_FARADS, LEVEL_OHMS};
 use super::Settings;
 use cubed_simd::fast::Bounded;
@@ -21,6 +21,9 @@ pub struct Cymbal {
     /// The long envelope, that of the low band, and what it keeps of a sample.
     long: f32,
     long_keep: f32,
+    /// What Q20, which carries the long envelope on, takes out of its capacitor in a sample, for
+    /// an ampere at its emitter.
+    lean: f32,
     high: Net<6, 0, 1, 1>,
     high_rings: bool,
     middle: Net<5, 1, 1, 1>,
@@ -38,6 +41,7 @@ impl Cymbal {
             load: Load::default(),
             long: 0.0,
             long_keep: 0.0,
+            lean: 0.0,
             high: Net::default(),
             high_rings: false,
             middle: Net::default(),
@@ -55,6 +59,7 @@ impl Cymbal {
         // The decay knob: a microfarad through 0.47 to 2.47 megohms.
         let ohms = 0.47e6 + 2e6 * s.knob;
         self.long_keep = (-1.0 / (ohms * 1e-6 * s.decay * self.rate)).exp();
+        self.lean = 1.0 / (FORWARD * 1e-6 * s.decay * self.rate);
         // 1 the envelope, 2 its second part, 3 the collector, 4 to 6 the high-pass, 7 its
         // amplifier.
         let high = [
@@ -160,6 +165,10 @@ impl Cymbal {
         let [bright] = self.bands[1].step(&[sum], &[]);
         self.long *= self.long_keep;
         let long = [(self.long - DIODE).at_least(0.0)];
+        // The follower's emitter feeds R92 and R89 to ground and the low band's envelope through
+        // R105. With the knob far up its base takes as much as the knob itself.
+        let amperes = long[0] * (1.0 / 43e3) + (long[0] - self.low.held(0)) * (1.0 / 33e3);
+        self.long -= amperes.at_least(0.0) * self.lean;
         // The high band is over long before the others.
         let (high, [a]) = if self.high_rings {
             self.high.open(&[])
