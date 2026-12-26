@@ -53,8 +53,11 @@ const LFO_PITCH: usize = 18;
 const LFO_LEVEL: usize = 19;
 const LFO_PITCH_SENSE: usize = 20;
 const LFO_LEVEL_SENSE: usize = 21;
+const WHEEL: usize = 22;
+const WHEEL_PITCH: usize = 23;
+const WHEEL_LEVEL: usize = 24;
 /// The first operator's first parameter.
-const FIRST_OP: usize = 22;
+const FIRST_OP: usize = 25;
 const PER_OP: usize = 16;
 
 /// The names of the waves say how they look: the manual only numbers them.
@@ -142,7 +145,7 @@ pub struct Fm4 {
     gate: Gate,
     feedback: Lane,
     depth: Lane,
-    shift: Lane,
+    wheel: Lane,
     time: Lane,
     width: Lane,
     gain: Lane,
@@ -210,6 +213,8 @@ impl Fm4 {
             LFO_LEVEL => set.to_level = value,
             LFO_PITCH_SENSE => set.pitch_sense = value,
             LFO_LEVEL_SENSE => set.level_sense = value,
+            WHEEL_PITCH => set.wheel_to_pitch = value,
+            WHEEL_LEVEL => set.wheel_to_level = value,
             _ => {}
         }
         self.voice.wobble.tune();
@@ -237,7 +242,7 @@ impl VoiceModule for Fm4 {
             modulated(PortId::ParamMod1, "Mod depth"),
             modulated(PortId::ParamMod2, "Feedback"),
             modulated(PortId::ParamMod3, "Envelope time"),
-            modulated(PortId::ParamMod4, "Modulator shift"),
+            modulated(PortId::ParamMod4, "LFO wheel"),
         ],
         &[
             audio_out(PortId::AudioOutput0, "Left"),
@@ -249,9 +254,7 @@ impl VoiceModule for Fm4 {
             ParamSpec::float("feedback", "Feedback", 0.0, 7.0, 0.0).modulated_by(PortId::ParamMod2),
             ParamSpec::float("mod_depth", "Mod depth", 0.0, 2.0, 1.0)
                 .modulated_by(PortId::ParamMod1),
-            ParamSpec::float("mod_shift", "Modulator shift", -24.0, 24.0, 0.0)
-                .unit("st")
-                .modulated_by(PortId::ParamMod4),
+            ParamSpec::float("mod_shift", "Modulator shift", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("eg_time", "Envelope time", 0.25, 4.0, 1.0)
                 .log()
                 .modulated_by(PortId::ParamMod3),
@@ -273,6 +276,10 @@ impl VoiceModule for Fm4 {
             ParamSpec::int("lfo_level", "LFO to level", 0.0, 99.0, 0.0),
             ParamSpec::int("lfo_pitch_sense", "Pitch sensitivity", 0.0, 7.0, 5.0),
             ParamSpec::int("lfo_level_sense", "Level sensitivity", 0.0, 3.0, 2.0),
+            ParamSpec::float("lfo_wheel", "LFO wheel", 0.0, 1.0, 0.0)
+                .modulated_by(PortId::ParamMod4),
+            ParamSpec::int("wheel_pitch", "Wheel to pitch", 0.0, 99.0, 50.0),
+            ParamSpec::int("wheel_level", "Wheel to level", 0.0, 99.0, 0.0),
         ](1, 99.0)(2, 70.0)(3, 0.0)(4, 0.0)),
     );
 
@@ -287,7 +294,7 @@ impl VoiceModule for Fm4 {
             gate: Gate::default(),
             feedback: lane(FEEDBACK),
             depth: lane(MOD_DEPTH),
-            shift: lane(MOD_SHIFT),
+            wheel: lane(WHEEL),
             time: lane(EG_TIME),
             width: lane(WIDTH),
             gain: lane(GAIN),
@@ -307,7 +314,7 @@ impl VoiceModule for Fm4 {
             ALGORITHM => self.voice.set_algorithm((value as usize).max(1) - 1),
             FEEDBACK => self.feedback.set(value),
             MOD_DEPTH => self.depth.set(value),
-            MOD_SHIFT => self.shift.set(value),
+            MOD_SHIFT => self.voice.shift = value,
             EG_TIME => self.time.set(value),
             WIDTH => self.width.set(value),
             OCT..=CENTS => {
@@ -324,7 +331,8 @@ impl VoiceModule for Fm4 {
                 self.voice.set_inner(1 + (value != 0.0) as usize);
                 self.halves = [Decimator::new(), Decimator::new()];
             }
-            LFO_WAVE..=LFO_LEVEL_SENSE => self.set_lfo(index, value),
+            WHEEL => self.wheel.set(value),
+            LFO_WAVE..=WHEEL_LEVEL => self.set_lfo(index, value),
             _ if index >= FIRST_OP => {
                 let (op, field) = ((index - FIRST_OP) / PER_OP, (index - FIRST_OP) % PER_OP);
                 self.voice.set_op(op, field, value);
@@ -352,7 +360,7 @@ impl VoiceModule for Fm4 {
         let (left, right) = (&mut left[..frames], &mut right[..frames]);
         self.feedback.fill(inputs, frames);
         self.depth.fill(inputs, frames);
-        self.shift.fill(inputs, frames);
+        self.wheel.fill(inputs, frames);
         self.time.fill(inputs, frames);
         self.width.fill(inputs, frames);
         let port = PortId::CombinedGate;
@@ -378,7 +386,7 @@ impl VoiceModule for Fm4 {
                     note,
                     depth: self.depth.at(at),
                     feedback: self.feedback.at(at),
-                    shift: self.shift.at(at),
+                    wheel: self.wheel.at(at),
                     time: self.time.at(at),
                     width: self.width.at(at),
                 });

@@ -80,8 +80,8 @@ pub struct Controls {
     pub note: f32,
     pub depth: f32,
     pub feedback: f32,
-    /// Semitones the modulators are shifted by.
-    pub shift: f32,
+    /// How much of its wheel's share the LFO gets, 0 to 1.
+    pub wheel: f32,
     pub time: f32,
     pub width: f32,
 }
@@ -126,8 +126,10 @@ const COUNT: [f32; INNER] = {
 
 pub struct Voice {
     pub wobble: Wobble,
+    /// Semitones the modulators are shifted by.
+    pub shift: f32,
     /// 0 to 7.
-    pub reverb: f32,
+    reverb: f32,
     ops: [Op; OPS],
     /// The algorithm and the operators' waves, what they are to be, and how far the sound is
     /// down for the change.
@@ -169,6 +171,7 @@ impl Voice {
     pub fn new() -> Voice {
         Voice {
             wobble: Wobble::new(),
+            shift: 0.0,
             reverb: 0.0,
             ops: [Op {
                 ratio: 1.0,
@@ -377,10 +380,10 @@ impl Voice {
             self.find_ways(place);
         }
         self.wobble.pass(SECONDS);
-        let moved = self.wobble.now();
+        let moved = self.wobble.now(c.wheel);
         let time = SECONDS / c.time;
         let bend = kit::exp2(moved.pitch);
-        let shifted = kit::exp2(c.shift * (1.0 / 12.0));
+        let shifted = kit::exp2(self.shift * (1.0 / 12.0));
         let cycle = (1.0 / laws::CHIP_RATE) as f32 / self.inner as f32;
 
         let mut levels = [0.0; OPS];

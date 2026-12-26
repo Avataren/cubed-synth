@@ -17,6 +17,9 @@ pub struct Settings {
     pub sync: bool,
     pub to_pitch: f32,
     pub to_level: f32,
+    /// What the wheel adds to both when it is all the way up.
+    pub wheel_to_pitch: f32,
+    pub wheel_to_level: f32,
     /// 0 to 7 and 0 to 3.
     pub pitch_sense: f32,
     pub level_sense: f32,
@@ -53,6 +56,8 @@ impl Wobble {
                 sync: false,
                 to_pitch: 0.0,
                 to_level: 0.0,
+                wheel_to_pitch: 0.0,
+                wheel_to_level: 0.0,
                 pitch_sense: 0.0,
                 level_sense: 0.0,
             },
@@ -106,10 +111,13 @@ impl Wobble {
         }
     }
 
-    pub fn now(&self) -> Moved {
+    /// Where it is now, with the wheel at 0 to 1. The wait and the slow opening are for the depth
+    /// the voice has by itself; what the wheel adds is there at once.
+    pub fn now(&self, wheel: f32) -> Moved {
         let s = &self.set;
-        let bends = s.to_pitch > 0.0 && s.pitch_sense > 0.0;
-        let dips = s.to_level > 0.0 && s.level_sense > 0.0;
+        let (by_pitch, by_level) = (wheel * s.wheel_to_pitch, wheel * s.wheel_to_level);
+        let bends = (s.to_pitch > 0.0 || by_pitch > 0.0) && s.pitch_sense > 0.0;
+        let dips = (s.to_level > 0.0 || by_level > 0.0) && s.level_sense > 0.0;
         if !bends && !dips {
             return Moved::default();
         }
@@ -121,12 +129,12 @@ impl Wobble {
         let (up, taken) = self.wave();
         let mut moved = Moved::default();
         if bends {
-            let sense = laws::PITCH_SENSE[(s.pitch_sense as usize).min(7)];
-            moved.pitch = up * opened * laws::lfo_to_pitch(s.to_pitch) * sense;
+            let depth = laws::lfo_to_pitch(s.to_pitch * opened + by_pitch);
+            moved.pitch = up * depth * laws::PITCH_SENSE[(s.pitch_sense as usize).min(7)];
         }
         if dips {
-            let sense = laws::LEVEL_SENSE[(s.level_sense as usize).min(3)];
-            moved.level = taken * laws::lfo_to_level(s.to_level, opened) * sense;
+            let depth = laws::lfo_to_level(s.to_level * opened + by_level);
+            moved.level = taken * depth * laws::LEVEL_SENSE[(s.level_sense as usize).min(3)];
         }
         moved
     }

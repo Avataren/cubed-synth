@@ -273,12 +273,12 @@ pub fn lfo_wait(delay: f32) -> f32 {
 
 /// How much of the pitch depth is there, 0 to 1, at a setting of 0 to 99.
 pub fn lfo_to_pitch(setting: f32) -> f32 {
-    setting * (1.0 / 99.0)
+    (setting * (1.0 / 99.0)).min(1.0)
 }
 
 /// The same for the levels. It is steep: at half the setting it is an eighth.
-pub fn lfo_to_level(setting: f32, opened: f32) -> f32 {
-    let x = (setting * (165.0 / 64.0) * opened).max(0.0).min(255.0);
+pub fn lfo_to_level(setting: f32) -> f32 {
+    let x = (setting * (165.0 / 64.0)).max(0.0).min(255.0);
     (16.0 * log2(256.0 / (256.0 - x)) * (1.0 / 127.0)).min(1.0)
 }
 
