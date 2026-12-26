@@ -11,8 +11,9 @@
 //! found them out for MAME, checked against recordings of a CZ-1 (Michael Rickard's, on
 //! kasploosh.com): the partials up to 13 kHz are 0.06 to 0.18 dB apart in the mean, those of the
 //! pulse up to 0.29 (three of its windows could not be told from the recording).
-//! One thing differs from MAME: the resonance goes through the cosine `depth / 64` times and not
-//! once more, 15.3 times on the A at 221 Hz.
+//! One thing differs from MAME: where the depth is as far up as the key allows, the resonance goes
+//! through the cosine `depth / 64` times and not once more, 15.3 times on the A at 221 Hz. Below
+//! that it is `(depth + 8) / 64` times; what that rests on is said where the voice does it.
 
 use crate::modules::kit;
 use cubed_simd::fast;

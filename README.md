@@ -1427,14 +1427,15 @@ Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes 
 <!-- cz101 -->
 **Casio CZ-101** (`cz101`; its kin CZ-1000, 3000, 5000, 1 and 230S have the same format). 47 sounds: basses, leads, brass, strings, pads, keys, bells, plucked strings and effects. All of it is one
 node, `phase_distortion`, whose settings are the numbers of the instrument's panel. The arithmetic of the waves, the envelopes, the vibrato and the noise is that of its sound chip (NEC's µPD933, as MAME's
-model describes it, and the firmware's annotated listing for what the keys do), corrected where recordings of a CZ-1 say otherwise: a resonance goes 1/64 of the depth through the cosine in a cycle,
-not one more. Next to those recordings the partials up to 13 kHz are 0.1 to 0.3 dB apart in the mean for each wave, the noise 0.7 and a ring modulation 1.4 to 2.4 dB; next to a model of the
-chip that counts as it does, 260 tones of the factory are 0.05 to 0.09 dB apart at the median over 24 bands and all of a note's time, on three keys. `midi::voice_bank` reads the tones as the instruments send them, with a CZ-1's names (its
-velocity settings are left out).
+model describes it, and the firmware's annotated listing for what the keys do), corrected in two places where recordings of a CZ-1 say otherwise. A number of a level is 0.5 dB, 64 dB from the loudest to
+silence, where MAME has 78. A resonance goes `(depth + 8) / 64` times through the cosine in a cycle, at most `limit / 64` (the limit is where the chip stops bending on that key), where MAME has one turn more.
+Next to those recordings the partials up to 13 kHz are 0.1 to 0.3 dB apart in the mean for each wave, the noise 0.7 and a ring modulation, held note against note, 0.1 to 0.2 dB (from one pair of voices to another the instrument itself is 25 µs apart, which is up to 1 dB); next to a model of the
+chip that counts as it does, 260 tones of the factory are 0.05 to 0.07 dB apart at the median over 24 bands and all of a note's time, on three keys. `midi::voice_bank` reads the tones as the instruments send them, with a CZ-1's names and what
+its velocity does to the level and to the wave (not to the pitch; how much a step of it is has no source).
 
 What differs on purpose: the waves are worked out at twice the chip's 40 kHz and without its 2048 steps a cycle, which leaves the partials and takes 20 to 50 dB off what lies between them (the switch `grain` has the chip's way); each note has
-its own vibrato; and the velocity, which a CZ-101 does not know, can open the wave (`vel_wave`). Brightness (controller 74) moves the top of any wave's spectrum as a filter's cutoff would, resonance (71) is how
-much one line does to the other where they are modulated, and `width` puts the two lines to the sides. A voice of a sound is a tone in hexadecimal or an object of settings: `classics/cz101/mod.rs`.
+its own vibrato; and the velocity, which a CZ-101 does not know, can open the wave (`vel_wave`, 4 octaves from the softest to the hardest at 1). Brightness (`bright`, controller 74: 3 octaves up or down) moves the top of any wave's spectrum as a filter's cutoff would, as far up as the chip
+bends on that key; resonance (71) is how much one line does to the other where they are modulated, and `width` puts the two lines to the sides. A voice of a sound is a tone in hexadecimal or an object of settings: `classics/cz101/mod.rs`.
 
 <!-- juno106 -->
 
