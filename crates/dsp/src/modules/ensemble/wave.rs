@@ -13,7 +13,7 @@ use cubed_simd::f32x4;
 use rustfft::num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 
-use super::body::{Bodies, Hall, SEATS};
+use super::body::{Bodies, Hall, Kinds, SEATS};
 use super::hair::{Hair, BANDS, MIDDLE, WIDE};
 use super::players::{Players, PLAYERS};
 use crate::modules::kit::{exp2, sin_cycle};
@@ -33,6 +33,7 @@ const LEAN: [f32; 4] = [0.35, 0.25, 0.15, 0.08];
 
 /// What all voices share.
 pub struct Desk {
+    pub kinds: Kinds,
     hall: Hall,
     pub hair: Hair,
     /// Transforms of 64, 128 and so on points.
@@ -46,6 +47,7 @@ impl Desk {
     pub fn build(sample_rate: f32) -> Desk {
         let mut planner = FftPlanner::<f32>::new();
         Desk {
+            kinds: Kinds::build(),
             hall: Hall::build(),
             hair: Hair::build(sample_rate),
             turns: std::array::from_fn(|i| planner.plan_fft_inverse(SHORT << i)),
@@ -160,7 +162,8 @@ impl Wave {
 
     pub fn stop(&mut self) {
         for cycle in [&mut self.from, &mut self.to] {
-            cycle.wave.fill(0.0);
+            cycle.size = SHORT;
+            cycle.wave[..2 * SHORT + 2].fill(0.0);
         }
         // The next note is another one, whatever its pitch.
         self.hz = 0.0;

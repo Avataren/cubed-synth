@@ -136,6 +136,18 @@ fn decibels(curve: &[[f32; 2]], hz: f32) -> f32 {
     }
 }
 
+/// The curves of all four, in dB at the points of [`Bodies`].
+pub struct Kinds([[f32; POINTS]; INSTRUMENTS.len()]);
+
+impl Kinds {
+    pub fn build() -> Kinds {
+        let at = |i: usize| exp2(LOWEST + i as f32 / STEPS);
+        Kinds(std::array::from_fn(|kind| {
+            std::array::from_fn(|i| decibels(INSTRUMENTS[kind].curve, at(i)))
+        }))
+    }
+}
+
 /// The bodies under one note.
 #[derive(Clone)]
 pub struct Bodies {
@@ -156,7 +168,7 @@ impl Bodies {
 
     /// Whoever plays `hz`: `kind` 0 is whose range it is in, 1 to 4 the violins to the
     /// basses. `size` 2 is a body twice as long, `depth` how much of the curve is heard.
-    pub fn seat(&mut self, hz: f32, kind: usize, size: f32, depth: f32) {
+    pub fn seat(&mut self, kinds: &Kinds, hz: f32, kind: usize, size: f32, depth: f32) {
         let key = 69.0 + 12.0 * (hz.max(8.0) * (1.0 / 440.0)).log2();
         let at = match kind {
             // Smaller bodies are for higher notes: so is the place where they change.
@@ -170,9 +182,18 @@ impl Bodies {
         let low = (at as usize).min(INSTRUMENTS.len() - 2);
         let (a, b, part) = (&INSTRUMENTS[low], &INSTRUMENTS[low + 1], at - low as f32);
         let between = |x: f32, y: f32| x + (y - x) * part;
+        // A body twice as long has the curve of a small one an octave down.
+        let shift = STEPS * size.log2();
+        let whole = shift.floor();
+        let rest = shift - whole;
+        let (one, two) = (&kinds.0[low], &kinds.0[low + 1]);
         for (i, point) in self.curve.iter_mut().enumerate() {
-            let hz = exp2(LOWEST + i as f32 / STEPS) * size;
-            let db = between(decibels(a.curve, hz), decibels(b.curve, hz));
+            let near = |i: i32| {
+                let i = i.clamp(0, POINTS as i32 - 1) as usize;
+                between(one[i], two[i])
+            };
+            let place = i as i32 + whole as i32;
+            let db = near(place) + rest * (near(place + 1) - near(place));
             *point = exp2(db * depth * 0.166_096_4);
         }
         self.corner = between(a.corner, b.corner) / size;

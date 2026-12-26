@@ -106,6 +106,8 @@ pub struct Ensemble {
     done: usize,
     /// Nothing sounds, and nothing has to be worked out.
     rests: bool,
+    /// The note has begun and nothing of it is drawn yet.
+    waits: bool,
     desk: Arc<Desk>,
     players: Players,
     wave: Wave,
@@ -236,6 +238,7 @@ impl VoiceModule for Ensemble {
             frame,
             done: 0,
             rests: true,
+            waits: false,
             wave: Wave::new(ctx.sample_rate, &desk),
             reader: Reader::new(players.rng()),
             desk,
@@ -311,9 +314,9 @@ impl VoiceModule for Ensemble {
                         let fresh = self.rests;
                         let mut late = 0;
                         if fresh {
-                            self.wave
-                                .bodies
-                                .seat(hz[i], self.kind, self.size, self.depth);
+                            let kinds = &self.desk.kinds;
+                            let bodies = &mut self.wave.bodies;
+                            bodies.seat(kinds, hz[i], self.kind, self.size, self.depth);
                             self.middle = [1.0; 2];
                             // Somewhere in the next five milliseconds: a chord whose notes
                             // were all drawn at once would cost one block what the next
@@ -321,6 +324,7 @@ impl VoiceModule for Ensemble {
                             late = self.players.rng().next_u32() as usize % self.frame;
                             self.done = self.frame - late;
                             self.rests = false;
+                            self.waits = true;
                         }
                         self.players.start(&self.manner, fresh, late as f32 * beat);
                     }
@@ -335,6 +339,7 @@ impl VoiceModule for Ensemble {
             }
             if self.done >= self.frame {
                 self.done = 0;
+                self.waits = false;
                 if self.players.silent() {
                     self.players.stop();
                     self.wave.stop();
@@ -370,6 +375,10 @@ impl VoiceModule for Ensemble {
                 });
             }
             let n = (self.frame - self.done).min(next - at);
+            if self.waits {
+                (self.done, at) = (self.done + n, at + n);
+                continue;
+            }
             let [left, right] = &mut self.sides;
             let (left, right) = (&mut left[at..at + n], &mut right[at..at + n]);
             let [from, to] = self.middle.map(|middle| middle * beat);
@@ -408,6 +417,7 @@ impl VoiceModule for Ensemble {
         self.reader.stop();
         self.done = 0;
         self.rests = true;
+        self.waits = false;
     }
 }
 
