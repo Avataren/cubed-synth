@@ -108,16 +108,15 @@ pub fn add(bank: &mut Bank) {
         }),
         json!({"dynamics": 1.2}),
     ));
-    // A field of a pan among its neighbours, its octave and twelfth swelling in.
+    // One note of a drum, struck with rubber: it opens after the stroke, octave by octave.
     bank.program(on(
         &steel,
         114,
-        1.03,
+        0.62,
         json!({
-            "body": "Steel pan", "joined": "Row of notes", "joint": 0.06, "joined_decay": 0.52,
-            "balance": 0.3, "swing": 0.35, "place": 0.61, "hardness": 0.85, "vel_hardness": 1.0,
-            "noise": 0.02,
-            "brightness": 0.75, "decay": 0.7, "damping": 0.0,
+            "body": "Steel drum", "joined": "Nothing", "swing": 0.72, "place": 0.0,
+            "hardness": 0.43, "vel_hardness": 1.0, "noise": 0.11, "brightness": 0.79, "decay": 1.65,
+            "damping": 0.26,
         }),
         json!({"one_shot": true}),
     ));

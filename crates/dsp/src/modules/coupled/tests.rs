@@ -438,6 +438,51 @@ fn a_swinging_pan_gives_its_octave_after_the_stroke() {
     assert!(grows > plain + 2.0, "{grows:.1} dB against {plain:.1}");
 }
 
+/// Two octaves above the note is hardly struck: the note feeds it, it is loudest after some
+/// twenty swings of the note, and it is gone before the note is.
+#[test]
+fn a_steel_drum_opens_after_the_stroke_and_stays_in_tune() {
+    for key in [55.0, 64.0, 74.0] {
+        let settings = [
+            (BODY, body("Steel drum")),
+            (JOINED_TO, 0.0),
+            (SWING, 0.72),
+            (PLACE, 0.00),
+            (HARDNESS, 0.43),
+        ];
+        let sound = Rig::new(RATE, &settings).note(key, 1.0, 0.6);
+        let swing = 1.0 / hz(key);
+        let level = |times: f64, from: f32, long: f32| {
+            let sound = part(&sound, RATE, from, from + long);
+            db(tone(sound, RATE, times * hz(key) as f64) as f32)
+        };
+        let struck = level(4.0, 0.0, 4.0 * swing);
+        let open = level(4.0, 18.0 * swing, 4.0 * swing);
+        let late = level(4.0, 0.35, 0.03);
+        assert!(
+            open > struck + 6.0,
+            "key {key}: {struck:.1} dB, then {open:.1}"
+        );
+        let (note, end) = (
+            level(1.0, 18.0 * swing, 4.0 * swing),
+            level(1.0, 0.35, 0.03),
+        );
+        assert!(
+            open - late > note - end + 6.0,
+            "key {key}: it falls {:.1} dB, the note {:.1}",
+            open - late,
+            note - end
+        );
+        // No fifth to be taken for the melody.
+        assert!(
+            level(1.498, 0.1, 0.05) < level(1.0, 0.1, 0.05) - 15.0,
+            "a fifth at key {key}"
+        );
+        let off = cents_off(part(&sound, RATE, 0.0, 0.6), RATE, hz(key));
+        assert!(off.abs() < 10.0, "{off:.1} cents off at key {key}");
+    }
+}
+
 #[test]
 fn it_never_runs_away() {
     // Every kind of body on every other, with the strongest of everything, and what comes in

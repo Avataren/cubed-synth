@@ -5,6 +5,7 @@
 //! how well it is heard. The numbers are Euler's bar and Bessel's skin where theory is right,
 //! and what makers file and tuners measure where it is not.
 
+use super::bank::Climb;
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
@@ -63,6 +64,7 @@ pub const BODIES: &[&str] = &[
     "Wooden box",
     "Air in a vessel",
     "Row of notes",
+    "Steel drum",
 ];
 /// The same as the other body: it may also be missing.
 pub const JOINED: &[&str] = &[
@@ -85,6 +87,7 @@ pub const JOINED: &[&str] = &[
     "Wooden box",
     "Air in a vessel",
     "Row of notes",
+    "Steel drum",
 ];
 
 pub const MATERIALS: &[&str] = &[
@@ -231,6 +234,8 @@ pub struct Body {
     /// How much a wide swing feeds its overtones, and how much it raises the pitch.
     pub feeds: f32,
     pub sharpens: f32,
+    /// Which mode feeds which, if not each is fed by the one below it.
+    pub climbs: &'static [Climb],
     /// Where it is usually struck and where it is usually joined: 0 its middle, 1 its edge.
     pub usual: f32,
     pub joint: f32,
@@ -256,6 +261,7 @@ impl Body {
             airy: false,
             feeds: 0.0,
             sharpens: 0.0,
+            climbs: &[],
             usual: 0.3,
             joint: 0.0,
             contact: 1.0,
@@ -308,6 +314,11 @@ impl Body {
         self
     }
 
+    fn climbs(mut self, climbs: &'static [Climb]) -> Body {
+        self.climbs = climbs;
+        self
+    }
+
     /// The modes' movement at `place`, 0 to 1.
     pub fn shape_at(&self, place: f32, out: &mut [f32; MODES]) {
         let at = place.max(0.0).min(1.0) * (PLACES - 1) as f32;
@@ -339,6 +350,31 @@ pub fn place(usual: f32, setting: f32) -> f32 {
         usual + (1.0 - usual) * (2.0 * setting - 1.0)
     }
 }
+
+/// How the high modes of a steel drum grow out of the note: the note turns into its octave, that
+/// into the one above, and these two with the note into 5, 6 and 8 times it.
+const CLIMBS: [Climb; 5] = [
+    Climb {
+        modes: [0, 4, 0],
+        much: 3.9,
+    },
+    Climb {
+        modes: [4, 12, 4],
+        much: 7.3,
+    },
+    Climb {
+        modes: [12, 11, 12],
+        much: 6.3,
+    },
+    Climb {
+        modes: [12, 6, 0],
+        much: 0.97,
+    },
+    Climb {
+        modes: [12, 7, 4],
+        much: 0.052,
+    },
+];
 
 /// The bodies of [`BODIES`], built once for all voices.
 pub fn bodies() -> &'static [Body] {
@@ -513,6 +549,30 @@ fn build() -> Vec<Body> {
         mode(35.5, 0.05, 1.6, Skin(1, 4)),
         mode(41.2, 0.05, 1.6, Skin(6, 1)),
     ];
+    // The same out of an oil drum, played with rubber. Its octave and the one above that are
+    // hardly struck: the note's own swing feeds them (CLIMBS), so they bloom after the stroke
+    // and are gone before the note. What belongs to no octave is soft; a loud fifth would be
+    // heard as the melody. (In the first of each four: 1, 2, 3 and 4 times the note.)
+    let drum = [
+        mode(1.0, 1.0, 0.91, Whole),
+        mode(1.498, 0.0026, 7.0, Whole),
+        mode(2.31, 0.018, 0.3, Skin(1, 1)),
+        mode(2.57, 0.004, 2.8, Skin(1, 1)),
+        mode(2.001, 1.1, 1.7, Skin(1, 1)),
+        mode(0.81, 0.004, 1.9, Whole),
+        mode(5.01, 1.0, 4.6, Skin(2, 1)),
+        mode(6.01, 0.0073, 1.2, Skin(3, 1)),
+        mode(2.985, 0.32, 0.47, Skin(1, 1)),
+        mode(4.6, 0.037, 2.0, Skin(2, 1)),
+        mode(7.0, 0.032, 7.0, Skin(3, 1)),
+        mode(8.03, 0.21, 3.0, Skin(2, 2)),
+        mode(4.004, 0.73, 2.0, Skin(2, 1)),
+        mode(9.0, 0.15, 0.81, Skin(3, 2)),
+        mode(10.4, 0.011, 0.95, Skin(5, 1)),
+        mode(12.2, 0.06, 0.97, Skin(3, 2)),
+        mode(13.9, 0.1, 0.3, Skin(1, 3)),
+        mode(17.9, 0.0094, 0.68, Skin(2, 3)),
+    ];
     // A box: the air in it breathes through its hole, then the top and the back, then a crowd.
     let wooden = [
         (1.0, 1.0, 1.0),
@@ -590,6 +650,10 @@ fn build() -> Vec<Body> {
             .touched(0.5, 0.5, 0.32)
             .airy(),
         Body::new(&row, Loss(1.2, 1.0, 0.8)).touched(0.5, 0.5, 0.32),
+        Body::new(&drum, Loss(1.4, 13.0, 0.034))
+            .touched(0.35, 1.0, 0.32)
+            .swings(1.0, 0.0)
+            .climbs(&CLIMBS),
     ]
 }
 

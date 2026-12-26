@@ -93,9 +93,10 @@ fn no_parameter_of_the_banks_patches_clicks_on_a_lane() {
         println!("  {times:.2} times {name}");
     }
     // (A string that meets its fret beats against it anew: a wave of many samples, no step.
-    // `automation.rs` gives it as much.)
+    // `automation.rs` gives it as much. And partials that are swept upwards while they ring
+    // keep their size and swing faster: a smooth wave, but steeper than at rest.)
     let most = |name: &str| {
-        if name.starts_with("string.buzz") {
+        if name.starts_with("string.buzz") || name.starts_with("coupled.stretch") {
             3.0
         } else {
             2.0

@@ -194,7 +194,7 @@ impl VoiceModule for Fretted {
                 0,
             ),
             ParamSpec::float("spread", "String detune", 0.0, 30.0, 6.0).unit("cents"),
-            ParamSpec::int("lowest", "Lowest string", 12.0, 72.0, 40.0).unit("st"),
+            ParamSpec::int("lowest", "Lowest string", 12.0, 72.0, 40.0).unit("key"),
             ParamSpec::int("detune_semi", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("detune_cents", "Fine tune", -100.0, 100.0, 0.0).unit("cents"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),

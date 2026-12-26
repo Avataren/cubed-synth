@@ -280,6 +280,31 @@ impl Ringing {
         [sum(joint), sum(hand)]
     }
 
+    /// The same for a pan whose note is tuned in octaves: `climbs` says which mode turns into
+    /// which by the swing of a third, and how much of `trades` that is. By a turn nothing is won
+    /// or lost.
+    #[inline(always)]
+    fn climb(&mut self, trades: f32, climbs: &[Climb]) {
+        if self.live < 4 {
+            return;
+        }
+        let all = |side: &[Four; FOURS]| [0, 1, 2, 3].map(|g| side[g].to_array());
+        let (mut x, y) = (all(&self.x), all(&self.y));
+        for climb in climbs {
+            let [low, high, by] = climb.modes;
+            let sin = (trades * climb.much * y[by / 4][by % 4])
+                .max(-0.25)
+                .min(0.25);
+            let cos = 1.0 - sin * sin * (0.5 + 0.125 * sin * sin);
+            let (a, b) = (x[low / 4][low % 4], x[high / 4][high % 4]);
+            x[low / 4][low % 4] = cos * a - sin * b;
+            x[high / 4][high % 4] = sin * a + cos * b;
+        }
+        for (to, x) in self.x.iter_mut().zip(x) {
+            *to = Four::from_array(x);
+        }
+    }
+
     /// Turns the energy of the modes four apart into one another by `angle` (its sine). The
     /// twins, the second half from `half` on, among themselves.
     #[inline(always)]
@@ -295,6 +320,13 @@ impl Ringing {
             self.x[g] = sin * low + cos * high;
         }
     }
+}
+
+/// One mode that turns into another by the swing of a third: the place of each, and how easily.
+#[derive(Clone, Copy, Debug)]
+pub struct Climb {
+    pub modes: [usize; 3],
+    pub much: f32,
 }
 
 /// What the joint feels of a body's modes a frame on, and of a blow, of one that sets aside
@@ -380,6 +412,8 @@ pub struct Pair {
     /// How far a swing of the first mode turns the modes into one another, and where that
     /// body's twins begin.
     pub trades: f32,
+    /// If not each turns into the next: which into which.
+    pub climbs: &'static [Climb],
     pub twins: usize,
 }
 
@@ -392,6 +426,7 @@ impl Pair {
             versin: 0.0,
             across: [0.0; 3],
             trades: 0.0,
+            climbs: &[],
             twins: 0,
         }
     }
@@ -470,8 +505,12 @@ impl Pair {
                     .frame::<GLIDE, false>([0.0, 0.0, to_far, 0.0], &mut sums);
             }
             if self.trades != 0.0 {
-                let swing = self.near.y[0].to_array()[0];
-                self.near.trade(self.trades * swing, self.twins);
+                if self.climbs.is_empty() {
+                    let swing = self.near.y[0].to_array()[0];
+                    self.near.trade(self.trades * swing, self.twins);
+                } else {
+                    self.near.climb(self.trades, self.climbs);
+                }
                 [a, v] = self.near.speeds();
             }
             ears[0][i] += sum(sums[0]) + buzz;

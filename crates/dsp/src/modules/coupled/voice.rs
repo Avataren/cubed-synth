@@ -356,6 +356,7 @@ impl Voice {
             let angle = std::f32::consts::TAU * hz / self.rate;
             let force = 0.03 * set.swing * body.feeds * self.velocity;
             self.pair.trades = (force * angle / self.full.max(1e-6)).min(100.0);
+            self.pair.climbs = body.climbs;
         }
     }
 
