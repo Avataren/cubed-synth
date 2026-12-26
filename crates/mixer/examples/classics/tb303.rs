@@ -9,23 +9,23 @@ pub fn patches() -> Vec<Patch> {
     vec![panel(), pedal(), echo(), amp(), moves()]
 }
 
-/// The octaves the brightness controller turns the filter by, over those of the cutoff's range: one
-/// down and one up. At rest it adds one, so a cutoff is set an octave lower than it is meant.
-const AN_OCTAVE_EACH_WAY: f32 = 2.0 / 7.966;
+/// The octaves that breath makes the decay longer by, over those of the decay's range: two, so up to
+/// four times as long.
+const LONGER: f32 = 2.0 / 7.381;
 
-/// The instrument, with its filter on the controllers.
+/// The instrument, with four of its knobs on the controllers. Brightness and resonance turn theirs
+/// from one end of the panel to the other, from wherever a sound has them: a controller at rest is in
+/// the middle, where a hand leaves its knob alone.
 fn acid(p: &mut Patch) -> Node {
-    let acid = p.add("acid", "Acid", json!({ "gain": 1.0 }));
-    p.knob(
-        knob::BRIGHTNESS,
-        &acid,
-        PortId::CutoffMod,
-        By::Add,
-        AN_OCTAVE_EACH_WAY,
+    let acid = p.add(
+        "acid",
+        "Acid",
+        json!({ "gain": 1.0, "cutoff_hand": 0.0, "resonance_hand": 0.0 }),
     );
-    p.knob(knob::RESONANCE, &acid, PortId::ResonanceMod, By::Times, 2.0);
+    p.knob(knob::BRIGHTNESS, &acid, PortId::ModIndex, By::Add, 1.0);
+    p.knob(knob::RESONANCE, &acid, PortId::WetDryMix, By::Add, 1.0);
     p.knob(knob::WHEEL, &acid, PortId::EnvelopeMod, By::Add, 0.7);
-    p.knob(knob::BREATH, &acid, PortId::ParamMod4, By::Add, 0.5);
+    p.knob(knob::BREATH, &acid, PortId::ParamMod1, By::Add, LONGER);
     acid
 }
 

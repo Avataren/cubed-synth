@@ -155,12 +155,7 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
     };
     let mut set = vec![
         json!(["Acid", "wave", wave]),
-        // (The brightness controller, at rest in the middle, puts an octave on it.)
-        json!([
-            "Acid",
-            "cutoff",
-            0.5 * cutoff_hz(knob(voice, "cutoff", 5.0)?)
-        ]),
+        json!(["Acid", "cutoff", cutoff_hz(knob(voice, "cutoff", 5.0)?)]),
         json!(["Acid", "resonance", knob(voice, "resonance", 6.0)?]),
         json!(["Acid", "env_mod", audio(knob(voice, "env_mod", 5.0)?)]),
         json!(["Acid", "decay", decay_seconds(knob(voice, "decay", 4.0)?)]),
