@@ -1336,6 +1336,53 @@ makes a dip in the sound. The reverb and chorus *types* a GS, XG or GM2 file ask
 controller routing), GS drum-map edits by NRPN and XG's effect kits. Channel 10 (9 here) plays drums unless the file says otherwise by GS or XG. A file for more than
 one MIDI port has sixteen channels here: what plays on a second port moves to channels nothing else uses, while there are any. A live synth in the mixer takes three-byte messages, no system exclusives.
 
+### Notes played from memory
+
+A song plays most of its notes more than once. With `SynthOptions::recordings` a synth keeps what its voices play and plays it from
+memory when the note comes again. It is **off** unless you turn it on, and meant for a song that goes round:
+
+```rust
+let options = SynthOptions { recordings: Recordings::On { megabytes: 64 }, ..SynthOptions::default() };
+let player = MidiSongPlayer::new(sequence, &bank, rate, &options)?;
+let saved = player.synth().recordings();               // notes played from memory, made into takes, live; bytes used
+```
+
+Of all the instructions the songs take without it, this is saved (the median of 21 songs, eleven of the dearest and ten from the middle, and the least and the most of a song):
+
+| | first time through | second | third |
+|---|---:|---:|---:|
+| 64 MB | 17 % (-1 to 51) | 39 % (7 to 76) | 43 % (11 to 84) |
+| 32 MB | 16 % (0 to 51) | 30 % (5 to 75) | 33 % (6 to 80) |
+
+Songs with few long notes that vary gain the most, slow music for a full string section next to nothing: of twenty others, one saved nothing at all.
+
+* **It is no cure for peaks.** The dearest block of a round is 9 % cheaper the first time and 20 % the second in the middle one of these songs, but nothing and 4 % in the worst, and the
+  dearest second of a first round, in which most notes are recorded, can be up to 3 % dearer than without. What a machine can only just play, it still can only just.
+* **Memory** is taken once, when the song is loaded, by every song that has the option: 64 MB is good in a program of its own, 32 MB in a browser, where a
+  module never gives memory back and the song is built on the audio thread (it takes 20 to 35 ms more). Who builds the next song while the last one plays needs it twice there, 64 MB in all.
+  When it is full, notes that come often make room for themselves, and the others are made as always.
+* **`songs::open_song` and the worklet** build their synths with the defaults: they have no recordings until somebody gives them a switch. (A worklet that was built with 32 MB as the default saved the same share.)
+* **What a recording is.** The voice as it leaves its patch, for one key, bend, position of the wheel and of the macros the patch uses, and the velocities that are within 1.4 dB of each other
+  (109 to 127, 50 to 57; half of that where the tone follows them closely). Within them the level is corrected by what was measured of the patch: 0.3 dB are left on average, 2 at worst (the contrabass).
+  Level, pan, volume, sends, the patch's effects, the pitch wheel and which voice gives way to which stay live.
+* **A note may be shorter than its recording.** It goes over to the recorded release in 8 to 48 ms, longer the slower that is. A bar of wood, a bell or a drum rings on as if nothing were, and the noise of the
+  hand on an upright bass is as loud after a long note as after a short one. What a patch does was measured, too.
+* **It is not the same sound twice.** Patches that vary from note to note have two or four recordings of a note, which take turns, and notes that are struck together never share one: two trombones on one note stay two. Still,
+  the same file, bank and seed give other samples than without the option (and the same ones each time). Of 404 channels of these songs, in the first and the second round, 400 are as near to the live ones as
+  two live performances with different seeds are to each other (0.3 dB in the mean spectrum, 0.5 dB in the level); the others, three string sections and an electric bass, are up to 0.6 dB further away in the spectrum or 0.9 dB in the level. Nobody has listened to them yet.
+* **What stays live**: whatever is played by hand (messages on top of the song, previews, `MidiSynthSource`), notes that glide, are bent on their way or get aftertouch, programs that play one note at a time, patches
+  with an LFO that runs on between the notes (50, 51, 80, 81, 86 to 90, 93 to 95), oversampled ones, a part from the moment its engine is edited, and what comes after the first 65,536 notes of a song. A held note whose patch or
+  controllers are moved by hand goes over to its patch in 60 ms, which begins the note again beside it: strings and choirs are 2 to 3 dB softer for 50 ms, an organ 3 dB louder for 25. (With every voice of the part taken it is a gap of 6 ms.)
+
+**The measured laws** are in `midi/recordings/laws.rs`, one line for each sound of the crate's bank, by the hash of its patch. A patch that is not in it (another bank, a DX7's voice, a sound you changed) is recorded for each velocity by
+itself, so it sounds right and saves less. Whoever changes a patch or a node of the bank has a test that fails, `the_laws_are_those_of_the_bank`, until the table is written again:
+
+```
+LAWS_WRITE=1 cargo test --release -p cubed-mixer --features songs --lib the_laws_are      # a minute and a half
+```
+
+`cargo run --release -p cubed-mixer --features songs --example midi_recordings -- --megabytes 64 --rounds 3 song.mid ..` says what it saves of your songs, round by round.
+
 ### The bank of the crate
 
 `MidiBank::general_midi()` has all 128 programs, 102 variations (those of GS and GM2, and electric guitars, basses, lutes, harps and zithers that these do not know) and 166 drums in nine kits (Standard, Room, Power, Electronic,

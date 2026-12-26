@@ -15,10 +15,13 @@ use cubed_dsp::AutomationFrame;
 
 use super::bank::{Playing, Vibrato, WheelSetting};
 use super::ending;
+use super::recordings::{Library, Patch};
 use super::sends::peak;
 use super::strip::{Strip, MACROS};
-use super::voice::{NoteStart, Pace, Stage, Voice, HELD};
+use super::voice::{NoteStart, Pace, Source, Stage, Voice, HELD};
 use super::BLOCK;
+
+mod tape;
 
 /// Voices past the polyphony, for notes that start while a taken voice fades.
 const SPARE_VOICES: usize = 3;
@@ -87,6 +90,9 @@ pub(crate) struct Part {
     patch_gain: bool,
     /// The patch has a node of [`ONE_TO_A_KEY`].
     one_to_a_key: bool,
+    /// What the patch is to a recording. No takes at all once somebody has had the engine in
+    /// hand: from then on it plays live.
+    recorded: Patch,
     /// The engine runs: a voice sounds, or the patch's effects ring on.
     awake: bool,
     quiet: u32,
@@ -111,6 +117,13 @@ impl Part {
         })
         .map_err(|e| format!("patch '{}': {e}", build.name))?;
         let has_effects = !engine.effect_ids().is_empty();
+        let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
+        let mut recorded = Patch::of(build.name, build.patch, &doc);
+        if engine.oversampling() > 1 {
+            recorded.takes = 0;
+        }
+        // The wheel sways the pitch whatever the patch does with it.
+        recorded.macros |= (build.vibrato.wheel > 0.0) as u8;
         let pan = (build.pan != 0.0).then(|| {
             let angle = (build.pan + 1.0) * std::f32::consts::FRAC_PI_4;
             let (right, left) = angle.sin_cos();
@@ -130,10 +143,11 @@ impl Part {
             chorus: build.playing.chorus,
             has_effects,
             patch_gain: build.patch_gain,
-            one_to_a_key: PatchDoc::from_json(build.patch).is_ok_and(|doc| {
+            one_to_a_key: {
                 let one = |node: &NodeInfo| ONE_TO_A_KEY.contains(&node.type_name.as_str());
                 doc.nodes().iter().any(one)
-            }),
+            },
+            recorded,
             awake: false,
             quiet: 0,
             left: [0.0; BLOCK],
@@ -194,7 +208,18 @@ impl Part {
         self.voices[v].give_up(pace.frames(seconds));
     }
 
-    /// Starts a note at `frame`, taking a voice from another if need be.
+    /// How many notes the key of a note may have sounding, and how long the oldest takes to go for
+    /// one more.
+    pub(crate) fn strokes(&self, note: &NoteStart) -> (usize, f32) {
+        if self.one_to_a_key {
+            (1, give_way(note.key))
+        } else {
+            (note.per_key, RESTRIKE_SECONDS)
+        }
+    }
+
+    /// Starts a note at `frame`, taking a voice from another if need be. Returns the voice, unless
+    /// the note has to wait for one.
     pub(crate) fn start(
         &mut self,
         frame: usize,
@@ -202,13 +227,9 @@ impl Part {
         order: u64,
         strip: &Strip,
         pace: &Pace,
-    ) {
+    ) -> Option<usize> {
         let same_key = |v: &Voice| v.is_sounding() && v.start.key == note.key;
-        let (most, seconds) = if self.one_to_a_key {
-            (1, give_way(note.key))
-        } else {
-            (note.per_key, RESTRIKE_SECONDS)
-        };
+        let (most, seconds) = self.strokes(&note);
         if self.voices.iter().filter(|v| same_key(v)).count() >= most {
             let oldest = self.voices.iter().filter(|v| same_key(v)).map(|v| v.order);
             if let Some(oldest) = oldest.min() {
@@ -226,7 +247,7 @@ impl Part {
         let free = self.voices.iter().position(|v| v.stage == Stage::Free);
         if let Some(v) = free.or_else(|| self.voices.iter().position(unheard)) {
             self.voices[v].begin(v, frame, note, order, strip, pace, &mut self.lanes);
-            return;
+            return Some(v);
         }
         // It waits for a voice that is fading: one nothing waits for yet, else the
         // one whose note has waited longest, which is then never heard.
@@ -241,6 +262,7 @@ impl Part {
             // Whatever it was fading for, there is a note waiting now.
             voice.give_up(pace.frames(STEAL_SECONDS));
         }
+        None
     }
 
     /// The voice of this part that would be missed least.
@@ -414,8 +436,10 @@ impl Part {
         }
     }
 
-    /// The engine, for a lane or a hand that moves a parameter.
+    /// The engine, for a lane or a hand that moves a parameter. What was recorded of its notes is
+    /// not what it plays from now on.
     pub(crate) fn engine(&mut self) -> &mut AudioEngine {
+        self.recorded.takes = 0;
         &mut self.engine
     }
 
@@ -541,18 +565,35 @@ impl Part {
     /// Renders the block into `left` and `right`; false if there is nothing in it.
     /// The strip's lanes are written.
     pub(crate) fn render(&mut self, strip: &Strip, pace: &Pace) -> bool {
+        self.render_with(strip, pace, None)
+    }
+
+    /// The same with the song's recordings, for a part whose notes were [cued](Self::cue).
+    pub(crate) fn render_with(
+        &mut self,
+        strip: &Strip,
+        pace: &Pace,
+        mut library: Option<&mut Library>,
+    ) -> bool {
         if !self.awake {
             return false;
         }
         for v in 0..self.voices.len() {
             if self.voices[v].stage != Stage::Free {
                 self.write(v, BLOCK, strip, pace);
-                self.voices[v].fill_macros(v, strip, &mut self.lanes);
+                if !self.voices[v].is_played() {
+                    self.voices[v].fill_macros(v, strip, &mut self.lanes);
+                }
             }
+        }
+        if let Some(library) = library.as_deref_mut() {
+            self.look_at_recordings(library, strip, pace);
         }
         self.follow_wheel(strip.macros[0].at[BLOCK - 1]);
         let (left, right) = (&mut self.left, &mut self.right);
-        if self.patch_gain {
+        if let Some(library) = library.as_deref_mut() {
+            self.sound_with(library, pace);
+        } else if self.patch_gain {
             self.engine
                 .process_with_frame_instrument(&self.lanes, left, right);
         } else {
@@ -571,7 +612,7 @@ impl Part {
                 self.free(v);
             }
         }
-        self.settle(strip, pace);
+        self.settle(strip, pace, library);
 
         if self.voices.iter().any(|v| v.stage != Stage::Free) || top > 1e-5 {
             self.quiet = 0;
@@ -595,12 +636,18 @@ impl Part {
     }
 
     fn free(&mut self, v: usize) {
-        self.engine.reset_voice(v);
+        // (The patch of a note from a recording is at rest already.)
+        if !self.voices[v].is_played() {
+            self.engine.reset_voice(v);
+        }
         self.voices[v].rest(v, &mut self.lanes);
     }
 
     /// What the engine made of a voice in the last block: its peak, and whether it goes on.
     fn sound_of(&self, v: usize) -> (f32, bool) {
+        if let Source::Played(head, _) = &self.voices[v].source {
+            return (head.peak, !head.is_over());
+        }
         let peak = self.engine.voice_peaks().get(v).copied().unwrap_or(0.0);
         (peak, self.engine.voice_active(v))
     }
@@ -613,14 +660,15 @@ impl Part {
             return pan;
         }
         let voices = self.engine.voice_peaks().iter().map(|x| x * x);
-        // (What rings on without a voice is louder than any.)
+        // (What rings on without a voice is louder than any. So is a take that is played: then a
+        // voice beside it counts as louder than it is, and is kept longer.)
         let voices = voices.sum::<f32>().sqrt().max(1e-9);
         (peak(&self.left, &self.right) / voices).max(1.0) * pan
     }
 
     /// After a block: frees the voices that are done, and starts the notes that
     /// waited for them.
-    fn settle(&mut self, strip: &Strip, pace: &Pace) {
+    fn settle(&mut self, strip: &Strip, pace: &Pace, mut library: Option<&mut Library>) {
         let gain = if strip.lost_under > 0.0 {
             self.gain_after_voices()
         } else {
@@ -633,12 +681,23 @@ impl Part {
             let (peak, goes_on) = self.sound_of(v);
             let voice = &mut self.voices[v];
             voice.loud = peak.max(voice.loud * 0.9);
-            if voice.is_spent() || (!voice.is_open() && !goes_on) {
+            // (A take is over when it is, whatever its key does.)
+            let ended = !goes_on && (!voice.is_open() || voice.is_played());
+            if voice.is_spent() || ended {
+                if let (Source::Kept(take, _), Some(library)) =
+                    (voice.source, library.as_deref_mut())
+                {
+                    library.kept(take, !voice.is_fading());
+                }
                 let next = voice.next.take();
                 self.free(v);
                 if let Some((note, order)) = next {
                     self.voices[v].begin(v, 0, note, order, strip, pace, &mut self.lanes);
                 }
+                continue;
+            }
+            if voice.is_played() {
+                voice.next_block(pace);
                 continue;
             }
             let engine = &self.engine;

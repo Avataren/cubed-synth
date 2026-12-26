@@ -1,7 +1,7 @@
 //! When a voice that still sounds, or could, is over because nobody hears it.
 
 use super::strip::Strip;
-use super::voice::{Pace, Voice};
+use super::voice::{Pace, Source, Voice};
 use super::BLOCK;
 
 /// A voice this far under its level is not heard (-90 dB).
@@ -79,10 +79,12 @@ pub(super) struct Presence {
 /// again.
 ///
 /// A one-shot never is. A reversed cymbal and a car that passes begin far under the music and
-/// swell, and nothing of a patch tells that they will.
+/// swell, and nothing of a patch tells that they will. Nor is one that is being recorded: its
+/// take is heard again where the mix is not as loud.
 fn is_lost(voice: &mut Voice, peak: f32, strip: &Strip, pace: &Pace) -> bool {
     let start = &voice.start;
-    let one_of_the_song = !start.one_shot && !start.preview && !start.live;
+    let kept = matches!(voice.source, Source::Kept(..));
+    let one_of_the_song = !start.one_shot && !start.preview && !start.live && !kept;
     let ends = one_of_the_song && !voice.is_open() && voice.is_sounding();
     // (For a step as small as a block a line is as good as the power.)
     let keep = 1.0 - FALL_DB * std::f32::consts::LN_10 / 20.0 * BLOCK as f32 / pace.rate;

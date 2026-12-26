@@ -135,6 +135,11 @@ impl Lane {
         self.now = self.target;
     }
 
+    /// Where it is now, and where it goes.
+    pub(crate) fn way(&self) -> (f32, f32) {
+        (self.now, self.target)
+    }
+
     /// Whether the lane holds one value from `from` on.
     pub(crate) fn is_flat(&self, from: usize, to: usize) -> bool {
         self.now == self.target && self.at[from] == self.at[to - 1]
@@ -405,6 +410,17 @@ impl Strip {
                 lane.now = lane.target;
             }
         }
+    }
+
+    /// The vibrato's settings as messages give them: the wheel's reach, and the rate, the depth
+    /// and the delay of the program's own.
+    pub(crate) fn vibrato(&self) -> [i16; 4] {
+        [
+            (self.vibrato_reach * 128.0) as i16,
+            (self.vibrato_rate * 64.0) as i16,
+            (self.vibrato_depth * 64.0) as i16,
+            (self.vibrato_delay * 64.0) as i16,
+        ]
     }
 
     /// The pitch the channel is at now.

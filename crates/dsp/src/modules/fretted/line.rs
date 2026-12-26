@@ -271,7 +271,9 @@ impl Line {
     fn straighten(&mut self, mean: Two) {
         self.shift([-mean[0], -mean[1]]);
         for k in 0..FRETS {
-            let span = (self.frets.place[k].b - self.frets.place[k].a) as f32;
+            // (A string too short to have a place for a fret has its two ends the wrong way round.)
+            let Place { a, b } = self.frets.place[k];
+            let span = b as f32 - a as f32;
             self.lay(k, self.frets.height[k] - span * mean[0], false);
         }
     }

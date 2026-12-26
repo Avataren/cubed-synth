@@ -13,6 +13,7 @@
 //!   of [`BLOCK`] frames.
 //! * [`MidiSongPlayer`] plays a file on one, as a song like any other
 //!   (`songs::open_song`, transport, levels, scopes).
+//!   With [`Recordings`] on it plays notes that come again from memory.
 //! * [`MidiSynthSource`] is one played live, by `SourceEvent::Midi`.
 //! * [`presets`](fn@presets) lists the sounds of the bank and the game sounds for a browser,
 //!   and [`preset_json`] gives the patch of one.
@@ -46,6 +47,7 @@ pub(crate) mod part;
 mod player;
 mod presets;
 mod presets_table;
+mod recordings;
 pub(crate) mod sends;
 pub(crate) mod strip;
 mod synth;
@@ -59,6 +61,7 @@ pub use dx7::{dx7_bank, Dx7Voice};
 pub use live::{LiveSounds, MidiLivePlayer, MidiSynthSource};
 pub use player::MidiSongPlayer;
 pub use presets::{preset_json, presets, Preset, PresetKind, PresetSource};
+pub use recordings::{Recordings, RecordingsStatus};
 pub use sends::SendSpec;
 pub use strip::StripValues;
 pub use synth::{Instrument, MidiSynth, MissingSounds, SynthOptions};

@@ -9,11 +9,14 @@ use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
 use super::bank::{Drum, Kit, MidiBank, Playing, Program, Sound, Vibrato, WheelSetting};
 use super::ending::Mix;
 use super::master::Master;
-use super::part::{Claim, Part, PartBuild};
+use super::part::{Claim, Part, PartBuild, CHOKE_SECONDS, STEAL_SECONDS};
+use super::recordings::{Library, PartSound, Recordings, Rehearsal};
 use super::sends::{peak, Send};
 use super::strip::Strip;
 use super::voice::{NoteStart, Pace, HELD};
 use super::BLOCK;
+
+mod recorded;
 
 /// Notes one melodic key may have sounding: the one struck and the one before.
 const PER_KEY: usize = 2;
@@ -48,6 +51,10 @@ pub struct SynthOptions {
     /// Two synths built from the same bank, sounds and seed play the same
     /// samples.
     pub seed: u64,
+    /// Whether a song's notes that come again are played from memory: for a song that
+    /// goes round. Off unless told otherwise. (A synth that is played live has nothing
+    /// to look ahead at, and makes every note.)
+    pub recordings: Recordings,
 }
 
 impl Default for SynthOptions {
@@ -56,6 +63,7 @@ impl Default for SynthOptions {
             max_voices: if cfg!(target_arch = "wasm32") { 48 } else { 64 },
             unheard_db: None,
             seed: 0x006D_6964_6900,
+            recordings: Recordings::Off,
         }
     }
 }
@@ -159,6 +167,24 @@ struct Route {
     last_key: Option<u8>,
 }
 
+impl Route {
+    const NONE: Route = Route {
+        // No channel can be set to this, so the first look finds a change.
+        selection: Selection {
+            drums: false,
+            bank: (255, 255),
+            program: 255,
+        },
+        built: None,
+        exact: false,
+        down: KeysDown {
+            keys: [0; 16],
+            count: 0,
+        },
+        last_key: None,
+    };
+}
+
 /// The sounds that were asked for and not built, for a host to read from any
 /// thread. It has one place per channel: the latest is there.
 #[derive(Debug, Default)]
@@ -234,6 +260,13 @@ pub struct MidiSynth {
     scopes: Vec<[f32; BLOCK]>,
     scopes_on: bool,
     missing: Arc<MissingSounds>,
+    /// What the parts are to a recording.
+    sounds: Vec<PartSound>,
+    library: Option<Box<Library>>,
+    /// The song's event that is being dealt with, by its number.
+    event: Option<u32>,
+    /// The song is gone through without a sound.
+    rehearsal: Option<Box<Rehearsal>>,
 }
 
 impl MidiSynth {
@@ -268,8 +301,9 @@ impl MidiSynth {
             channel_parts[channel as usize] = (from, plan.parts.len());
         }
         let mut parts = Vec::with_capacity(plan.parts.len());
+        let mut sounds: Vec<PartSound> = Vec::with_capacity(plan.parts.len());
         for (i, planned) in plan.parts.iter().enumerate() {
-            parts.push(Part::build(
+            let part = Part::build(
                 &PartBuild {
                     channel: planned.channel,
                     patch: &bank.patch_json(planned.sound),
@@ -283,28 +317,27 @@ impl MidiSynth {
                     seed: options.seed.wrapping_add(i as u64),
                 },
                 &pace,
-            )?);
+            )?;
+            let same = |p: &PlannedPart| p.sound == planned.sound && p.vibrato == planned.vibrato;
+            let first = plan.parts[..i].iter().position(same);
+            let mut patch = *part.recorded();
+            if planned.mono {
+                patch.takes = 0;
+            }
+            sounds.push(PartSound {
+                sound: first.map_or(i as u16, |first| sounds[first].sound),
+                patch,
+            });
+            parts.push(part);
         }
         let settings = bank.settings();
         let receiver = Receiver::new();
-        let nothing = Route {
-            // No channel can be set to this, so the first look finds a change.
-            selection: Selection {
-                drums: false,
-                bank: (255, 255),
-                program: 255,
-            },
-            built: None,
-            exact: false,
-            down: KeysDown::default(),
-            last_key: None,
-        };
         let mut synth = MidiSynth {
             rate,
             pace,
             receiver,
             strips: vec![Strip::new(rate); CHANNELS],
-            routes: [nothing; CHANNELS],
+            routes: [Route::NONE; CHANNELS],
             built: plan.built,
             parts,
             channel_parts,
@@ -320,6 +353,10 @@ impl MidiSynth {
             scopes: vec![[0.0; BLOCK]; CHANNELS],
             scopes_on: false,
             missing: Arc::default(),
+            sounds,
+            library: None,
+            event: None,
+            rehearsal: None,
         };
         for channel in 0..CHANNELS {
             synth.follow(channel);
@@ -411,6 +448,9 @@ impl MidiSynth {
                 self.receive(|receiver, sink| receiver.message(message, sink));
                 self.follow(channel);
                 if let Message::PolyPressure { key, pressure, .. } = message {
+                    if let Some(rehearsal) = &mut self.rehearsal {
+                        rehearsal.press(channel, key & 0x7F);
+                    }
                     for part in self.parts_of(channel) {
                         self.parts[part].press(key & 0x7F, pressure & 0x7F);
                     }
@@ -509,6 +549,9 @@ impl MidiSynth {
             }
         }
         self.master.run(left, right);
+        if let Some(library) = &mut self.library {
+            library.next_block();
+        }
     }
 
     fn render_channel(
@@ -536,7 +579,7 @@ impl MidiSynth {
         strip.fill(BLOCK);
         let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
         for part in parts.iter_mut() {
-            if !part.render(strip, &self.pace) {
+            if !part.render_with(strip, &self.pace, self.library.as_deref_mut()) {
                 continue;
             }
             strip.place(&mut part.left, &mut part.right);
@@ -616,6 +659,9 @@ impl MidiSynth {
         };
         if self.routes[channel].selection != selection {
             self.select(channel, selection);
+        }
+        if let Some(rehearsal) = &mut self.rehearsal {
+            rehearsal.changed(channel, &self.strips[channel]);
         }
     }
 
@@ -734,7 +780,9 @@ impl MidiSynth {
                     }
                     return;
                 };
-                if hit.group != 0 {
+                if let Some(rehearsal) = self.rehearsal.as_mut().filter(|_| hit.group != 0) {
+                    rehearsal.choke(channel, hit.group, key, CHOKE_SECONDS);
+                } else if hit.group != 0 {
                     for part in self.parts_of(channel) {
                         let strip = &self.strips[channel];
                         self.parts[part].choke(hit.group, key, strip.filled, strip, &self.pace);
@@ -748,6 +796,9 @@ impl MidiSynth {
     fn note_off(&mut self, channel: usize, key: u8) {
         if self.go_back(channel, key) {
             return;
+        }
+        if let Some(rehearsal) = &mut self.rehearsal {
+            return rehearsal.release(channel, key, self.pace.shortest_gate);
         }
         // The note may be of a program the channel has left.
         for part in self.parts_of(channel) {
@@ -809,6 +860,9 @@ impl MidiSynth {
         if sound.legato && self.slide(sound.part, from, &start) {
             return;
         }
+        if let Some(rehearsal) = &mut self.rehearsal {
+            rehearsal.release(channel, from, self.pace.shortest_gate);
+        }
         // Without legato, or when the note was taken away meanwhile.
         for part in self.parts_of(channel) {
             let strip = &self.strips[channel];
@@ -819,6 +873,9 @@ impl MidiSynth {
 
     fn silence_channel(&mut self, channel: usize) {
         self.routes[channel].down = KeysDown::default();
+        if let Some(rehearsal) = &mut self.rehearsal {
+            return rehearsal.silence(channel, STEAL_SECONDS);
+        }
         for part in self.parts_of(channel) {
             let strip = &self.strips[channel];
             self.parts[part].silence(strip.filled, strip, &self.pace);
@@ -847,11 +904,21 @@ impl MidiSynth {
     }
 
     fn slide(&mut self, part: usize, from: u8, to: &NoteStart) -> bool {
-        let strip = &self.strips[self.parts[part].channel as usize];
+        let channel = self.parts[part].channel as usize;
+        if let Some(rehearsal) = &mut self.rehearsal {
+            let held = rehearsal.holds(channel, from);
+            rehearsal.slide(channel, from, to.key);
+            return held;
+        }
+        let strip = &self.strips[channel];
         self.parts[part].slide(from, to, strip.filled, strip, &self.pace)
     }
 
     fn cut_open(&mut self, part: usize) {
+        if self.rehearsal.is_some() {
+            // (A program that plays one note at a time is not recorded.)
+            return;
+        }
         let strip = &self.strips[self.parts[part].channel as usize];
         self.parts[part].cut_open(strip.filled, strip, &self.pace);
     }
@@ -860,13 +927,21 @@ impl MidiSynth {
     fn start(&mut self, part: usize, start: NoteStart) {
         let channel = self.parts[part].channel as usize;
         let frame = self.strips[channel].filled;
+        if let Some(rehearsal) = &mut self.rehearsal {
+            let of = (part, &self.sounds[part]);
+            let strokes = self.parts[part].strokes(&start);
+            return rehearsal.start(of, channel, &start, &self.strips[channel], strokes);
+        }
         if self.voices() >= self.max_voices {
             self.make_room(frame);
         }
         self.notes_started += 1;
         let strip = &mut self.strips[channel];
         strip.idle = false;
-        self.parts[part].start(frame, start, self.notes_started, strip, &self.pace);
+        let voice = self.parts[part].start(frame, start, self.notes_started, strip, &self.pace);
+        if let Some(voice) = voice {
+            self.cue(part, voice, &start);
+        }
     }
 
     /// Gives up the least missed voice of the whole synth.
@@ -945,6 +1020,7 @@ struct PlannedPart<'a> {
     sound: &'a Sound,
     playing: Playing,
     polyphony: usize,
+    mono: bool,
     vibrato: Vibrato,
     wheel: &'a [WheelSetting],
     pan: f32,
@@ -1013,6 +1089,7 @@ impl<'a> Plan<'a> {
             sound: &program.sound,
             playing: program.playing,
             polyphony,
+            mono: program.mono,
             vibrato: program.vibrato,
             wheel: &program.wheel,
             pan: 0.0,
@@ -1087,6 +1164,7 @@ fn drum_part<'a>(
         sound: &drum.sound,
         playing: drum.playing,
         polyphony: drum.playing.polyphony,
+        mono: false,
         vibrato: Vibrato {
             rate: 1.0,
             depth: 0.0,
