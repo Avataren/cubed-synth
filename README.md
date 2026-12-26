@@ -1444,11 +1444,16 @@ harder is an accent (`accent_from`; softer ones are all alike, as the instrument
 An accent is louder, its envelope is short, and it charges a capacitor that opens the filter: the second and third in a row open it further, and the plain note after them is still bright.
 For that a part of the MIDI player keeps the one voice from note to note where the patch has an `acid` node.
 
-There are 32 sounds of our own: by keys, with a pedal, an amplifier or an echo behind them, and twelve patterns. The brightness controller (74) turns the cutoff an octave each way, 71 the resonance, the wheel the envelope's depth, breath the drive.
+There are 32 sounds of our own: by keys, with a pedal, an amplifier or an echo behind them, and twelve patterns. Controllers 74 (brightness) and 71 turn the cutoff and the resonance from one end of the instrument's
+knobs to the other, from wherever a sound has them at rest (`cutoff_hand`, `resonance_hand`: a sound that is set beyond the instrument stays there); the wheel makes the envelope deeper, breath the decay up to four times as long.
+The sounds are levelled by a line with accents (-25.5 LUFS, no peak over -7 dBFS on one channel), as an accent stands 9 to 11 dB over a plain note.
+A pattern keeps the tempo of its sound, as the echo and the filter's moves beside it do: nothing here follows a song's tempo. To play one along with a song, set `tempo` to the song's (it has an input as well).
 `midi::voice_bank` reads patterns for a close copy of the instrument (Behringer's TD-3), as system exclusive messages and as `.seq` files, with the knobs in the middle.
 
-The parts are those of Roland's service notes of 1982. The filter was held against a simulation of its circuit, transistor by transistor (the partials of a saw within 50 dB of the loudest are 0.1 to 0.8 dB apart in the root mean square, 2.3 at worst, near the resonance), and the square and
-the accents' voltages against the same. What is a choice: the resonance stops just short of singing (beyond 1 it sings), and the instrument's delay of 4 ms before each note is left out.
+The parts are those of Roland's service notes of 1982. The filter was held against a simulation of its circuit, transistor by transistor (the partials of a saw within 50 dB of the loudest are 0.1 to 0.8 dB apart in the root mean square, 2.3 at worst, near the resonance), and the accents' voltages against the same.
+The whole was then held against a recording of an instrument ("The Sound of Roland TB-303 for Wikipedia" on Wikimedia Commons, measured only): with nothing but the knobs fitted, the first twelve to sixteen partials over the first 0.3 to 0.4 s of a note are 0.8 to 2.1 dB apart, saw and square, plain and accented.
+The simulation had the square a twentieth of a period too narrow; its width is the recording's (0.52 of a period at 76 Hz, 0.50 at 109, 0.45 at 215).
+What is a choice: the resonance stops just short of singing (beyond 1 it sings), and the instrument's delay of 4 ms before each note is left out.
 A voice costs 51 million instructions for a second of sound, five times an `fm6`, nearly all of it in the filter, which runs at twice the rate; a whole sound costs about what General MIDI's synth leads do.
 
 <!-- tr808 -->

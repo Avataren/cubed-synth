@@ -13,6 +13,16 @@ const STEP: usize = 5_760;
 
 /// Plays keys of (step, steps, key, velocity) with a panel and gives the sound, a slice a step.
 fn play(panel: serde_json::Value, keys: &[(f32, f32, u8, u8)], steps: usize) -> Vec<Vec<f32>> {
+    turned(panel, &[], keys, steps)
+}
+
+/// The same with controllers turned before the first key.
+fn turned(
+    panel: serde_json::Value,
+    controllers: &[(u8, u8)],
+    keys: &[(f32, f32, u8, u8)],
+    steps: usize,
+) -> Vec<Vec<f32>> {
     let voice = Voice {
         name: "Panel".into(),
         voice: panel,
@@ -20,6 +30,17 @@ fn play(panel: serde_json::Value, keys: &[(f32, f32, u8, u8)], steps: usize) -> 
     let bank = TB303.bank_of_voices("Test", &[voice]).unwrap();
     let sounds = LiveSounds::new().program(0, (0, 0), 0);
     let mut synth = MidiSynth::new(&bank, sounds.uses(), RATE, &SynthOptions::default()).unwrap();
+    for &(controller, value) in controllers {
+        let channel = 0;
+        synth.message(
+            0,
+            Message::ControlChange {
+                channel,
+                controller,
+                value,
+            },
+        );
+    }
     let mut events = Vec::new();
     for (at, long, key, velocity) in keys {
         let frame = |steps: f32| (steps * STEP as f32) as usize;
@@ -101,4 +122,31 @@ fn a_note_under_a_held_one_slides_and_has_its_own_accent() {
     assert!(louder > 2.0, "{louder}");
     // Up to the slide they are the same.
     assert!((db(&accent[0][..5_000]) - db(&plain[0][..5_000])).abs() < 0.01);
+}
+
+/// The resonance's controller turned up all the way is the instrument's knob turned up, which rings
+/// and does not sing: no sound may grow by it as one that sings would, by 12 dB and more.
+#[test]
+fn the_resonance_controller_does_not_make_it_sing() {
+    let panel = json!({ "cutoff": 2.5, "resonance": 9.5, "env_mod": 8, "decay": 4.5 });
+    let key = |i: usize| (i as f32, 0.55, 36, if i % 4 == 1 { 120 } else { 90 });
+    let keys: Vec<_> = (0..8).map(key).collect();
+    let level = |value: u8| db(&turned(panel.clone(), &[(71, value)], &keys, 8).concat());
+    let (rest, full) = (level(64), level(127));
+    println!("at rest {rest} dB, turned up {full} dB");
+    assert!((full - rest).abs() < 3.0, "{rest} {full}");
+}
+
+/// The brightness controller has all of the instrument's knob, wherever a sound has set it.
+#[test]
+fn the_brightness_controller_goes_from_end_to_end() {
+    let at = |cutoff: f32, value: u8| {
+        let panel = json!({ "cutoff": cutoff, "env_mod": 0, "resonance": 3 });
+        bright(&turned(panel, &[(74, value)], &[(0.0, 3.0, 36, 90)], 3).concat())
+    };
+    for (value, end) in [(0, 0.0), (127, 10.0)] {
+        let (low, high, there) = (at(2.0, value), at(8.0, value), at(end, 64));
+        println!("{value}: {low} {high}, the knob at {end}: {there}");
+        assert!((low - there).abs() < 0.5 && (high - there).abs() < 0.5);
+    }
 }
