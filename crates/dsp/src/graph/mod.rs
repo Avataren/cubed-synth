@@ -1,6 +1,7 @@
 mod buffer_pool;
 mod graph;
 mod modulation_processor;
+mod nodes;
 #[cfg(test)]
 mod tests;
 mod types;

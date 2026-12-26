@@ -272,6 +272,11 @@ impl<'a> Inputs<'a> {
         self.ports.insert(port, sources);
     }
 
+    /// Leaves a port without sources, as if nothing were connected.
+    pub fn remove(&mut self, port: &PortId) {
+        self.ports.remove(port);
+    }
+
     pub fn len(&self) -> usize {
         self.ports.len()
     }

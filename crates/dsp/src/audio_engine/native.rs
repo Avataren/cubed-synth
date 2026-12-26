@@ -1964,10 +1964,7 @@ impl AudioEngine {
                 continue;
             }
 
-            self.voice_left.fill(0.0);
-            self.voice_right.fill(0.0);
-
-            // Process the full block_size
+            // The voice writes both sides of the whole block.
             voice.process_audio(
                 gate_buffer,
                 frequency_buffer,

@@ -1,5 +1,6 @@
 use crate::{
     graph::{ModulationTransformation, ModulationType},
+    modules::kit::flat,
     nodes::{GlobalVelocityNode, Lfo},
     traits::Note,
     AudioGraph, AudioNode, MacroManager, ModulationTarget, NodeId, PortId,
@@ -65,10 +66,42 @@ impl Ring {
 /// anything else comes from a broken host or settings no filter stands.
 fn sounds_sane(samples: &[f32]) -> bool {
     const ABSURD: f32 = 1e6;
+    const TOP: u32 = 1 << 31;
     // Without its sign a sample's bits order as its size does, with the infinities
-    // and what is no number above all others.
-    let size = |x: &f32| (x.to_bits() & 0x7fff_ffff) as i32;
-    samples.iter().map(size).fold(0, i32::max) < ABSURD.to_bits() as i32
+    // and what is no number above all others. This added, they reach the top bit from
+    // the absurd on.
+    const LIFT: u32 = TOP - ABSURD.to_bits();
+    let lifted = |x: &f32| (x.to_bits() & !TOP) + LIFT;
+    samples.iter().fold(0, |all, x| all | lifted(x)) < TOP
+}
+
+/// One of a voice's controls over a block, looked at once.
+enum Control<'a> {
+    /// One sane number all through, as it nearly always is.
+    Flat(f32),
+    Moving(&'a [f32]),
+}
+
+impl<'a> Control<'a> {
+    /// `None` if there is anything in it that is not sane.
+    fn of(lane: &'a [f32]) -> Option<Control<'a>> {
+        match flat(lane) {
+            Some(value) => sounds_sane(&[value]).then_some(Control::Flat(value)),
+            None => sounds_sane(lane).then_some(Control::Moving(lane)),
+        }
+    }
+
+    /// The lane, or the one number that stands for it.
+    fn values(&self) -> &[f32] {
+        match self {
+            Control::Flat(value) => std::slice::from_ref(value),
+            Control::Moving(lane) => lane,
+        }
+    }
+
+    fn rises_above_zero(&self) -> bool {
+        self.values().iter().fold(false, |any, x| any | (*x > 0.0))
+    }
 }
 
 impl Voice {
@@ -166,7 +199,9 @@ impl Voice {
     //     osc_id
     // }
 
-    pub fn update_active_state(&mut self) {
+    /// After a block. True for a voice that only its sound keeps running and that has stopped
+    /// falling: it would go on for ever.
+    pub fn update_active_state(&mut self) -> bool {
         // For physical modeling synths like Karplus-Strong:
         // We need to keep processing even after envelopes finish
         // as the resonant structures (comb filters, etc.) need to decay naturally
@@ -186,38 +221,40 @@ impl Voice {
         let released = std::mem::replace(&mut self.was_releasing, has_active_envelopes);
         let gated = std::mem::replace(&mut self.was_gated, gate_active);
         let endless = self.graph.drones || self.graph.macro_drones;
-        let has_audio_output = !endless
+        let held = gate_active || has_active_envelopes;
+        // What it sounds like is asked only where nothing else keeps it running.
+        let mut level = None;
+        let rings = !held
+            && !endless
             && if released {
                 self.end_sounds(1)
             } else if gated {
                 self.end_sounds(4)
             } else {
-                self.has_significant_audio_output()
+                // -80 dB
+                const SILENCE_THRESHOLD: f32 = 0.0001;
+                *level.insert(self.output_level()) > SILENCE_THRESHOLD
             };
-
-        let held = gate_active || has_active_envelopes;
-        self.active = held || has_audio_output;
-        if held || !has_audio_output {
+        self.active = held || rings;
+        if !rings {
             self.ring = Ring::NEW;
+            return false;
         }
+        let level = level.unwrap_or_else(|| self.output_level());
+        self.ring.goes_on(level, self.buffer_size)
     }
 
-    /// Ends a voice that only its sound keeps running once that no longer dies
+    /// Ends a voice that only its sound keeps running and that no longer dies
     /// away (a filter that oscillates by itself): its host would never get it back.
     fn end_endless_ring(&mut self, left: &mut [f32], right: &mut [f32]) {
-        if !self.active || self.was_gated || self.was_releasing {
-            return;
-        }
-        if self.ring.goes_on(self.output_level(), self.buffer_size) {
-            for side in [left, right] {
-                let step = 1.0 / side.len().max(1) as f32;
-                for (i, x) in side.iter_mut().enumerate() {
-                    *x *= 1.0 - (i + 1) as f32 * step;
-                }
+        for side in [left, right] {
+            let step = 1.0 / side.len().max(1) as f32;
+            for (i, x) in side.iter_mut().enumerate() {
+                *x *= 1.0 - (i + 1) as f32 * step;
             }
-            self.active = false;
-            self.ring = Ring::NEW;
         }
+        self.active = false;
+        self.ring = Ring::NEW;
     }
 
     /// Whether a node has more to say after the gate: an envelope in its release.
@@ -227,23 +264,16 @@ impl Voice {
 
     /// The left and right buffers the output node last wrote.
     fn output_buffers(&self) -> impl Iterator<Item = &[f32]> {
-        [PortId::AudioOutput0, PortId::AudioOutput1]
-            .into_iter()
-            .filter_map(|port| self.graph.node_buffers.get(&(self.output_node, port)))
-            .map(|&index| self.graph.buffer_pool.copy_out(index))
+        let ours = self.graph.output_node == Some(self.output_node);
+        (self.graph.sides().into_iter())
+            .flatten()
+            .filter(move |_| ours)
     }
 
     /// Whether one of the block's last `count` samples is anything but zero.
     fn end_sounds(&self, count: usize) -> bool {
         self.output_buffers()
             .any(|buffer| buffer.iter().rev().take(count).any(|x| *x != 0.0))
-    }
-
-    /// Whether the voice is still heard, envelopes or not (a string, a comb).
-    fn has_significant_audio_output(&self) -> bool {
-        // -80 dB
-        const SILENCE_THRESHOLD: f32 = 0.0001;
-        self.output_level() > SILENCE_THRESHOLD
     }
 
     /// The RMS of the block the output node last wrote, of the louder side.
@@ -256,7 +286,7 @@ impl Voice {
 
     //this doesn't quite work yet, dont use
     pub fn has_active_lfos(&self) -> bool {
-        self.graph.nodes.iter().any(|(_id, node)| {
+        self.graph.nodes.values().any(|node| {
             if let Some(lfo) = node.as_any().downcast_ref::<Lfo>() {
                 lfo.is_active()
             } else {
@@ -341,11 +371,18 @@ impl Voice {
     }
 
     pub fn update_macro(&mut self, macro_index: usize, values: &[f32]) -> Result<(), String> {
-        if self.follows_macro(macro_index) && !sounds_sane(values) {
-            return Ok(());
+        let pool = &mut self.graph.buffer_pool;
+        if !self.macro_manager.has_targets(macro_index) {
+            // Nobody reads it, sane or not. (An index there is none of is an error.)
+            return self.macro_manager.update_macro(macro_index, values, pool);
         }
-        self.macro_manager
-            .update_macro(macro_index, values, &mut self.graph.buffer_pool)
+        match Control::of(values) {
+            Some(Control::Flat(value)) if values.len() == self.buffer_size => {
+                self.macro_manager.hold_macro(macro_index, value, pool)
+            }
+            Some(_) => self.macro_manager.update_macro(macro_index, values, pool),
+            None => Ok(()),
+        }
     }
 
     /// Whether macro `index` drives anything.
@@ -360,11 +397,6 @@ impl Voice {
         output_left: &mut [f32],
         output_right: &mut [f32],
     ) {
-        // First, let's process the audio - we need to do this before checking
-        // has_significant_audio_output to have valid output buffers to analyze
-
-        let gate_present = gate_buffer.iter().any(|&g| g > 0.0);
-
         // A pitch that is no number would stay in what follows the pitch: it is no
         // note at all.
         let played = [
@@ -372,70 +404,55 @@ impl Voice {
             self.current_frequency,
             self.current_velocity,
         ];
-        let lanes = [gate_buffer, frequency_buffer, &played];
-        if !lanes.into_iter().all(sounds_sane) {
+        let controls = (Control::of(gate_buffer)).zip(Control::of(frequency_buffer));
+        let Some((gate, pitch)) = controls.filter(|_| sounds_sane(&played)) else {
             self.break_off(output_left, output_right);
             return;
-        }
+        };
 
-        if self.is_active() || gate_present {
-            // Normal processing path for active voices
-            let single_gate = [self.current_gate];
-            let gate_slice = if gate_buffer.is_empty() {
-                &single_gate
-            } else {
-                gate_buffer
-            };
-
-            // Use full gate buffer so envelopes see per-sample changes.
-            self.graph.set_gate(gate_slice);
-            let single_frequency = [self.current_frequency];
-            let frequency_slice = if frequency_buffer.is_empty() {
-                &single_frequency
-            } else {
-                frequency_buffer
-            };
-
-            self.graph.set_frequency(frequency_slice);
-            self.graph.set_velocity(&[self.current_velocity]);
-            let note = Note {
-                frequency: frequency_slice,
-            };
-            for node in self.graph.nodes.values_mut() {
-                node.note(&note);
-            }
-            self.graph.process_audio_with_macros(
-                Some(&self.macro_manager),
-                output_left,
-                output_right,
-            );
-            if !sounds_sane(output_left) || !sounds_sane(output_right) {
-                // It would go round in a filter or a feedback loop for good.
-                self.break_off(output_left, output_right);
-                return;
-            }
-        } else {
+        if !self.is_active() && !gate.rises_above_zero() {
             self.rest(1);
-            // Clear the output
             output_left.fill(0.0);
             output_right.fill(0.0);
             return;
         }
 
-        // Update the active state for the next cycle
-        self.update_active_state();
-        self.end_endless_ring(output_left, output_right);
+        // The whole lanes, so that envelopes see what changes from sample to sample. A host
+        // without lanes has one number for each.
+        let single = [self.current_gate];
+        self.graph.set_gate(match gate.values() {
+            [] => &single,
+            gate => gate,
+        });
+        let single = [self.current_frequency];
+        self.graph.set_frequency(match pitch.values() {
+            [] => &single,
+            pitch => pitch,
+        });
+        self.graph.set_velocity(&[self.current_velocity]);
+        let note = Note {
+            frequency: match frequency_buffer {
+                [] => &single,
+                lane => lane,
+            },
+        };
+        for node in self.graph.nodes.values_mut() {
+            node.note(&note);
+        }
+        self.graph
+            .process_audio_with_macros(Some(&self.macro_manager), output_left, output_right);
+        // (One side of a mono sound is a copy of the other.)
+        let stereo = self.graph.sides()[1].is_some();
+        if !sounds_sane(output_left) || (stereo && !sounds_sane(output_right)) {
+            // It would go round in a filter or a feedback loop for good.
+            self.break_off(output_left, output_right);
+            return;
+        }
 
-        // Debug info can be helpful during development
-        // if self.is_active() {
-        //     web_sys::console::log_1(&format!(
-        //         "Voice {} active: gate={}, has_env={}, has_output={}",
-        //         self.id,
-        //         self.current_gate > 0.0,
-        //         self.has_active_envelopes(),
-        //         self.has_significant_audio_output()
-        //     ).into());
-        // }
+        // What the voice is in the next block.
+        if self.update_active_state() {
+            self.end_endless_ring(output_left, output_right);
+        }
     }
 
     /// A block that went wrong: silence, and nothing of it stays.
@@ -460,5 +477,83 @@ impl Voice {
 
     pub fn buffer_size(&self) -> usize {
         self.buffer_size
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sane_is_every_number_below_a_million() {
+        for (x, sane) in [
+            (0.0, true),
+            (-0.0, true),
+            (1e-42, true),
+            (999_999.9, true),
+            (-999_999.9, true),
+            (1e6, false),
+            (-1e6, false),
+            (f32::MAX, false),
+            (f32::INFINITY, false),
+            (f32::NEG_INFINITY, false),
+            (f32::NAN, false),
+            (-f32::NAN, false),
+        ] {
+            assert_eq!(sounds_sane(&[x]), sane, "{x}");
+            for at in [0, 1, 6, 10] {
+                let mut block = [0.25; 11];
+                block[at] = x;
+                assert_eq!(sounds_sane(&block), sane, "{x} at {at}");
+                assert_eq!(Control::of(&block).is_some(), sane);
+            }
+            let flat = matches!(Control::of(&[x; 11]), Some(Control::Flat(y)) if y == x);
+            assert_eq!(flat, sane, "{x}");
+        }
+        assert!(sounds_sane(&[]));
+        assert!(!Control::of(&[]).unwrap().rises_above_zero());
+        assert!(!Control::of(&[0.0; 4]).unwrap().rises_above_zero());
+        assert!(Control::of(&[0.0, 0.0, 0.1]).unwrap().rises_above_zero());
+    }
+
+    /// The buffer of a macro is written only when the macro moves: it must be right all the same.
+    #[test]
+    fn a_macro_that_moves_between_still_blocks_is_read_right() {
+        let mut voice = Voice::new(0, 4);
+        let to = voice.graph.global_frequency_node.unwrap();
+        let ramp = [0.1, 0.2, 0.3, 0.4];
+        // Nothing listens yet: nothing is written.
+        voice.update_macro(1, &[0.7; 4]).unwrap();
+        voice
+            .add_macro_modulation(
+                1,
+                to,
+                PortId::DetuneMod,
+                1.0,
+                ModulationType::Additive,
+                ModulationTransformation::None,
+            )
+            .unwrap();
+        let index = voice.macro_manager.get_macro_buffer_idx(1).unwrap();
+        let now = |voice: &Voice| voice.graph.buffer_pool.copy_out(index).to_vec();
+        assert_eq!(now(&voice), [0.0; 4]);
+        for (given, wanted) in [
+            ([0.7; 4], [0.7; 4]),
+            ([0.7; 4], [0.7; 4]),
+            (ramp, ramp),
+            ([0.7; 4], [0.7; 4]),
+            // What is no number is not taken.
+            ([f32::NAN; 4], [0.7; 4]),
+            ([0.0, 0.0, 1e9, 0.0], [0.7; 4]),
+            ([0.0; 4], [0.0; 4]),
+        ] {
+            voice.update_macro(1, &given).unwrap();
+            assert_eq!(now(&voice), wanted);
+        }
+        voice.update_macro(1, &[0.5; 4]).unwrap();
+        voice.clear_macros();
+        voice.update_macro(1, &[0.5; 4]).unwrap();
+        assert_eq!(now(&voice), [0.5; 4]);
+        assert!(voice.update_macro(4, &ramp).is_err());
     }
 }

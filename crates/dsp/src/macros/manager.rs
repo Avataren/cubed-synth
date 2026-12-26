@@ -73,8 +73,7 @@ impl MacroManager {
     pub fn target_ports(&self) -> u64 {
         self.macros
             .iter()
-            .flat_map(|m| m.get_targets())
-            .fold(0, |bits, t| bits | 1u64 << t.port_id.index())
+            .fold(0, |bits, m| bits | m.target_ports())
     }
 
     /// Update a macro’s buffer without per‐call allocation.
@@ -112,14 +111,32 @@ impl MacroManager {
             ));
         }
 
+        self.macros[macro_index].held = None;
         let (given, rest) = dest_buffer.split_at_mut(values.len());
         given.copy_from_slice(values);
         rest.fill(0.0);
         Ok(())
     }
 
+    /// A macro is at `value` for the whole block, as it mostly was in the block before.
+    pub(crate) fn hold_macro(
+        &mut self,
+        macro_index: usize,
+        value: f32,
+        buffer_pool: &mut AudioBufferPool,
+    ) -> Result<(), String> {
+        let macro_mod = (self.macros.get_mut(macro_index))
+            .ok_or_else(|| format!("Invalid macro index: {}", macro_index))?;
+        if macro_mod.held != Some(value.to_bits()) {
+            macro_mod.held = Some(value.to_bits());
+            buffer_pool.fill(macro_mod.get_value_buffer_idx(), value);
+        }
+        Ok(())
+    }
+
     pub fn clear(&mut self, buffer_pool: &mut AudioBufferPool) {
-        for macro_mod in &self.macros {
+        for macro_mod in &mut self.macros {
+            macro_mod.held = None;
             buffer_pool.clear(macro_mod.get_value_buffer_idx());
         }
     }

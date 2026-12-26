@@ -17,7 +17,7 @@ use rustc_hash::FxHashMap;
 ///
 /// 2. Runtime Processing:
 ///    - Global inputs (gate, frequency) are written to their dedicated buffers
-///    - Nodes are processed in topological order
+///    - Nodes are processed in topological order: they stand in a row in it
 ///    - For each node:
 ///      - Input buffers are prepared (either from source nodes or global inputs)
 ///      - Node processes its inputs and writes to its output buffers
@@ -27,7 +27,7 @@ use rustc_hash::FxHashMap;
 /// Key optimizations:
 /// - Buffer pool prevents audio buffer allocations during processing
 /// - Pre-computed processing order eliminates runtime dependency checks
-/// - Vec-based storage enables efficient node lookup
+/// - A block goes along the row of nodes and looks none up
 /// - Connection information is cached to minimize lookup overhead
 /// - Temporary buffers are reused across processing cycles
 ///
@@ -37,6 +37,7 @@ use rustc_hash::FxHashMap;
 ///
 use super::{
     buffer_pool::AudioBufferPool,
+    nodes::Nodes,
     types::{Connection, ConnectionKey, ModulationTransformation, NodeId},
     ModulationSource,
 };
@@ -67,7 +68,7 @@ use crate::{
 use crate::{AudioNode, Inputs, MacroManager, Outputs, PortId};
 
 pub struct AudioGraph {
-    pub(crate) nodes: FxHashMap<NodeId, Box<dyn AudioNode>>,
+    pub(crate) nodes: Nodes,
     pub(crate) connections: FxHashMap<ConnectionKey, Connection>,
     pub(crate) processing_order: Vec<NodeId>,
     pub(crate) buffer_size: usize,
@@ -87,13 +88,20 @@ pub struct AudioGraph {
         )>,
     >,
     pub(crate) temp_buffer_indices: Vec<usize>,
-    /// What each node in processing order reads and writes, worked out when
-    /// the graph changes so a block only follows it.
+    /// What each node reads and writes, in the order of the row of nodes, worked out
+    /// when the graph changes so a block only follows it.
     plan: Vec<NodePlan>,
+    /// Every buffer a node writes.
+    written: Vec<usize>,
+    /// The output node's place in the row, and the buffers of its left and right.
+    heard: Option<usize>,
+    sides: [Option<usize>; 2],
+    /// The gate buffer holds this number all through (its bits).
+    held_gate: Option<u32>,
     /// The graph changed since `plan` was made.
     plan_dirty: bool,
-    /// The nodes whose time goes on while the voice is silent.
-    running_on: Vec<NodeId>,
+    /// The places of the nodes whose time goes on while the voice is silent.
+    running_on: Vec<usize>,
     /// Between `begin_edit` and `end_edit`: the order and the plan wait.
     editing: bool,
     /// The sources handed to nodes, kept between blocks (empty) so building
@@ -141,7 +149,7 @@ impl AudioGraph {
         let gate_buffer_idx = buffer_pool.acquire(buffer_size);
 
         Self {
-            nodes: FxHashMap::default(),
+            nodes: Nodes::default(),
             connections: FxHashMap::default(),
             processing_order: Vec::new(),
             buffer_size,
@@ -151,6 +159,10 @@ impl AudioGraph {
             input_connections: FxHashMap::default(),
             temp_buffer_indices: Vec::new(),
             plan: Vec::new(),
+            written: Vec::new(),
+            heard: None,
+            sides: [None; 2],
+            held_gate: None,
             plan_dirty: true,
             running_on: Vec::new(),
             editing: false,
@@ -185,6 +197,9 @@ impl AudioGraph {
         self.node_buffers.clear();
         self.temp_buffer_indices.clear();
         self.plan.clear();
+        self.written.clear();
+        self.heard = None;
+        self.sides = [None; 2];
         self.running_on.clear();
         self.plan_dirty = true;
 
@@ -604,7 +619,7 @@ impl AudioGraph {
     }
 
     pub fn get_node(&self, node_id: NodeId) -> Option<&dyn AudioNode> {
-        self.nodes.get(&node_id).map(|node| node.as_ref())
+        self.nodes.get(&node_id)
     }
 
     pub fn get_node_mut(&mut self, node_id: NodeId) -> Option<&mut Box<dyn AudioNode>> {
@@ -633,7 +648,7 @@ impl AudioGraph {
         let mut in_degree: FxHashMap<NodeId, usize> = FxHashMap::default();
 
         // Initialize in-degrees for all nodes to 0
-        for &node_id in self.nodes.keys() {
+        for node_id in self.nodes.ids() {
             in_degree.insert(node_id, 0);
         }
 
@@ -670,7 +685,7 @@ impl AudioGraph {
 
         // If there is a cycle (or some nodes were not reached), add any remaining nodes.
         if self.processing_order.len() < self.nodes.len() {
-            for &node_id in self.nodes.keys() {
+            for node_id in self.nodes.ids() {
                 if !self.processing_order.contains(&node_id) {
                     self.processing_order.push(node_id);
                 }
@@ -683,16 +698,15 @@ impl AudioGraph {
 
     pub fn set_gate(&mut self, gate: &[f32]) {
         let buffer = &mut self.buffer_pool.buffers[self.gate_buffer_idx];
-
-        if gate.is_empty() {
-            buffer.fill(0.0);
+        if let [] | [_] = gate {
+            let gate = gate.first().copied().unwrap_or(0.0);
+            if self.held_gate != Some(gate.to_bits()) {
+                buffer.fill(gate);
+                self.held_gate = Some(gate.to_bits());
+            }
             return;
         }
-
-        if gate.len() == 1 {
-            buffer.fill(gate[0]);
-            return;
-        }
+        self.held_gate = None;
 
         let copy_len = gate.len().min(buffer.len());
         buffer[..copy_len].copy_from_slice(&gate[..copy_len]);
@@ -749,10 +763,9 @@ impl AudioGraph {
         if self.plan_dirty {
             self.rebuild_plan();
         }
-        let macros = macro_manager.filter(|m| m.has_active_macros());
         // A macro writes to a node's output only when it targets an output
         // port; one that targets an input reaches it as a connection.
-        let macros = macros.filter(|m| m.target_ports() & self.output_ports != 0);
+        let macros = macro_manager.filter(|m| m.target_ports() & self.output_ports != 0);
         self.macro_drones = macros.is_some();
         if let Some(manager) = macros {
             manager.copy_values(
@@ -764,10 +777,8 @@ impl AudioGraph {
 
         // Every output starts the block silent (a node may leave one alone,
         // and one read before its node runs is read as silence).
-        for plan in &self.plan {
-            for &(_, buffer_idx) in &plan.outputs {
-                self.buffer_pool.clear(buffer_idx);
-            }
+        for &buffer in &self.written {
+            self.buffer_pool.clear(buffer);
         }
 
         // Every slice below comes from these buffers, which do not move while
@@ -775,106 +786,53 @@ impl AudioGraph {
         // (`NodePlan::conflict`), so its shared and mutable slices never alias.
         let buffers = self.buffer_pool.buffers.as_mut_ptr();
         let mut sources: Vec<ModulationSource<'_>> = std::mem::take(&mut self.source_scratch);
-        for plan in &self.plan {
-            let Some(node) = self.nodes.get_mut(&plan.id) else {
-                continue;
-            };
-            if !node.should_process() {
-                for &(_, buffer_idx) in &plan.outputs {
-                    self.buffer_pool.clear(buffer_idx);
-                }
-                continue;
-            }
-            if plan.conflict {
+        // One pair of maps for all nodes, empty from one to the next.
+        let (mut inputs, mut outputs) = (Inputs::new(), Outputs::new());
+        for (plan, node) in self.plan.iter().zip(self.nodes.values_mut()) {
+            if plan.conflict || !node.should_process() {
                 continue;
             }
             sources.clear();
-            for source in &plan.sources {
+            sources.extend(plan.sources.iter().map(|source| ModulationSource {
                 // SAFETY: an index the plan took from this graph's buffers.
-                let buffer = unsafe { (*buffers.add(source.buffer)).as_slice() };
-                sources.push(ModulationSource {
-                    buffer,
-                    amount: source.amount,
-                    mod_type: source.mod_type,
-                    transformation: source.transformation,
-                });
-            }
-            let mut inputs = Inputs::new();
+                buffer: unsafe { (*buffers.add(source.buffer)).as_slice() },
+                amount: source.amount,
+                mod_type: source.mod_type,
+                transformation: source.transformation,
+            }));
+            // SAFETY: the list stays as it is until `inputs` is empty again.
+            let list = unsafe { std::slice::from_raw_parts(sources.as_ptr(), sources.len()) };
             for (port, range) in &plan.ports {
-                inputs.insert(*port, &sources[range.clone()]);
+                inputs.insert(*port, &list[range.clone()]);
             }
-            let mut outputs = Outputs::new();
-            for &(port, buffer_idx) in &plan.outputs {
+            for &(port, buffer) in &plan.outputs {
                 // SAFETY: as above; no input of this node is an output of it.
-                let buffer = unsafe { (*buffers.add(buffer_idx)).as_mut_slice() };
-                outputs.insert(port, buffer);
+                outputs.insert(port, unsafe { (*buffers.add(buffer)).as_mut_slice() });
             }
             node.process(&inputs, &mut outputs, self.buffer_size);
             if let (Some(manager), false) = (macros, outputs.is_empty()) {
                 manager.apply_modulation(0, &self.macro_values, &self.macro_spans, &mut outputs);
             }
+            for (port, _) in &plan.ports {
+                inputs.remove(port);
+            }
+            for (port, _) in &plan.outputs {
+                outputs.remove(port);
+            }
         }
         self.source_scratch = recycle(sources);
 
-        // --- Final Output ---
-        if let Some(output_node_id) = self.output_node {
-            // Check if the output node itself was processed (i.e., is active)
-            let output_node_active = self
-                .nodes
-                .get(&output_node_id)
-                .is_some_and(|n| n.is_active());
-
-            if output_node_active {
-                if let Some(&left_buffer_idx) = self
-                    .node_buffers
-                    .get(&(output_node_id, PortId::AudioOutput0))
-                {
-                    let left_buffer = self.buffer_pool.copy_out(left_buffer_idx);
-                    let len = output_left.len().min(left_buffer.len());
-
-                    // Copy valid data
-                    output_left[..len].copy_from_slice(&left_buffer[..len]);
-
-                    // IMPROVED: Use fill instead of loop for remainder
-                    if len < output_left.len() {
-                        output_left[len..].fill(0.0);
-                    }
-
-                    if let Some(&right_buffer_idx) = self
-                        .node_buffers
-                        .get(&(output_node_id, PortId::AudioOutput1))
-                    {
-                        let right_buffer = self.buffer_pool.copy_out(right_buffer_idx);
-                        let len = output_right.len().min(right_buffer.len());
-
-                        output_right[..len].copy_from_slice(&right_buffer[..len]);
-
-                        if len < output_right.len() {
-                            output_right[len..].fill(0.0);
-                        }
-                    } else {
-                        // Mono output case: copy left to right
-                        let len = output_right.len().min(left_buffer.len());
-                        output_right[..len].copy_from_slice(&left_buffer[..len]);
-
-                        if len < output_right.len() {
-                            output_right[len..].fill(0.0);
-                        }
-                    }
-                } else {
-                    // Output node active but required buffer not found? Fill with silence.
-                    output_left.fill(0.0);
-                    output_right.fill(0.0);
-                }
-            } else {
-                // Output node is not active, fill with silence
-                output_left.fill(0.0);
-                output_right.fill(0.0);
-            }
-        } else {
-            // No output node set, fill with silence
-            output_left.fill(0.0);
-            output_right.fill(0.0);
+        // What the output node made, if there is one and it is on; a mono sound on both sides.
+        let on = (self.heard.and_then(|at| self.nodes.at(at))).is_some_and(|node| node.is_active());
+        let [left, right] = self.sides;
+        for (output, side) in [(output_left, left), (output_right, right.or(left))] {
+            let made = match side.filter(|_| on && left.is_some()) {
+                Some(buffer) => self.buffer_pool.copy_out(buffer),
+                None => &[],
+            };
+            let n = output.len().min(made.len());
+            output[..n].copy_from_slice(&made[..n]);
+            output[n..].fill(0.0);
         }
     } // End process_audio_with_macros
 }
@@ -889,14 +847,21 @@ impl AudioGraph {
 
     /// Tells the nodes that run on without being rendered that `samples` went by.
     pub(crate) fn rest(&mut self, samples: usize) {
-        for id in &self.running_on {
-            if let Some(node) = self.nodes.get_mut(id) {
+        for &at in &self.running_on {
+            if let Some(node) = self.nodes.at(at) {
                 node.rest(samples);
             }
         }
     }
 
-    /// Works out, for every node in processing order, its output buffers and
+    /// The buffers of what the voice sounds like on the left and the right. Without the second the
+    /// first is on both sides.
+    pub(crate) fn sides(&self) -> [Option<&[f32]>; 2] {
+        self.sides
+            .map(|side| side.map(|buffer| self.buffer_pool.copy_out(buffer)))
+    }
+
+    /// Puts the nodes in processing order and works out, for each, its output buffers and
     /// the sources reaching its inputs, as the block renderer reads them:
     /// the global gate first for a node that takes it, then the connections
     /// in the order they were made, grouped by port.
@@ -906,13 +871,11 @@ impl AudioGraph {
             return;
         }
         self.plan.clear();
+        self.nodes.line_up(&self.processing_order);
         self.running_on.clear();
-        self.running_on.extend(
-            self.nodes
-                .iter()
-                .filter(|(_, node)| node.runs_on())
-                .map(|(&id, _)| id),
-        );
+        let runs_on = |(at, node): (usize, &dyn AudioNode)| node.runs_on().then_some(at);
+        self.running_on
+            .extend(self.nodes.values().enumerate().filter_map(runs_on));
         for &id in &self.processing_order {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -974,18 +937,21 @@ impl AudioGraph {
                 ));
             }
             self.plan.push(NodePlan {
-                id,
                 outputs,
                 sources,
                 ports: fed,
                 conflict,
             });
         }
-        self.output_ports = self
-            .plan
-            .iter()
-            .flat_map(|p| &p.outputs)
-            .fold(0, |bits, (port, _)| bits | 1u64 << port.index());
+        let outputs = || self.plan.iter().flat_map(|p| &p.outputs);
+        self.output_ports = outputs().fold(0, |bits, (port, _)| bits | 1u64 << port.index());
+        self.written.clear();
+        self.written.extend(outputs().map(|(_, buffer)| *buffer));
+        self.heard = self.output_node.and_then(|id| self.nodes.place(&id));
+        self.sides = [PortId::AudioOutput0, PortId::AudioOutput1].map(|port| {
+            let id = self.output_node?;
+            self.node_buffers.get(&(id, port)).copied()
+        });
         // Room for the most sources any node takes, so a block never grows it.
         let most = self.plan.iter().map(|p| p.sources.len()).max().unwrap_or(0);
         self.source_scratch.reserve(most);
@@ -1036,7 +1002,6 @@ impl AudioGraph {
 
 /// One node's part of a block, worked out ahead.
 struct NodePlan {
-    id: NodeId,
     /// Its output ports and their buffers.
     outputs: Vec<(PortId, usize)>,
     /// Every source reaching it, grouped by input port.

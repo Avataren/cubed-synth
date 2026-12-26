@@ -16,7 +16,7 @@ mod tests {
         let mut nodes_by_type = FxHashMap::default();
         let mut connections = Vec::new();
 
-        for (node_id, node) in &graph.nodes {
+        for (node_id, node) in graph.nodes.iter() {
             let (node_type, node_name) = if node.as_any().is::<AnalogOscillator>() {
                 ("oscillator", "Analog Oscillator")
             } else if node.as_any().is::<Mixer>() {
