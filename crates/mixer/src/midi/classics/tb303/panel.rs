@@ -11,6 +11,7 @@
 //! | `cutoff`, `resonance`, `env_mod`, `decay`, `accent` | the knobs, 0 to 10 |
 //! | `pattern` | one to sixteen steps with blanks between them: a note in semitones from the key that is held, with `!` for an accent and `~` for a slide into the next; `=` is a tie, `-` a rest |
 //! | `tempo`, `triplets` | beats a minute (125), and three steps to a beat in the place of four (false) |
+//! | `follows` | whose tempo a pattern has: the song's, beginning with the `key` (what it is if nothing is said) or standing on the song's `beat`, or `nothing` but its own `tempo` |
 //!
 //! and what is not on the instrument's panel:
 //!
@@ -126,7 +127,7 @@ pub(super) fn text(steps: &[Step]) -> String {
 
 /// The voice as a program of a bank.
 pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
-    const KEYS: [&str; 13] = [
+    const KEYS: [&str; 14] = [
         "wave",
         "cutoff",
         "resonance",
@@ -136,6 +137,7 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
         "pattern",
         "tempo",
         "triplets",
+        "follows",
         "patch",
         "echo",
         "moves",
@@ -168,10 +170,19 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
             "the tempo is 40 to 300 beats a minute, not {tempo}"
         ));
     }
+    // The options of the node's `tempo_sync`.
+    let follows = match voice.get("follows").map(Value::as_str) {
+        _ if !voice.contains_key("pattern") => 0,
+        None | Some(Some("key")) => 1,
+        Some(Some("beat")) => 2,
+        Some(Some("nothing")) => 0,
+        _ => return Err("'follows' is \"key\", \"beat\" or \"nothing\"".into()),
+    };
     if let Some(pattern) = voice.get("pattern") {
         let steps = steps(pattern.as_str().ok_or("a pattern is a text")?)?;
         set.push(json!(["Acid", "pattern", true]));
         set.push(json!(["Acid", "tempo", tempo]));
+        set.push(json!(["Acid", "tempo_sync", follows]));
         set.push(json!(["Acid", "steps", steps.len()]));
         set.push(json!(["Acid", "division", i32::from(triplets)]));
         for (i, step) in steps.iter().enumerate() {
@@ -199,6 +210,11 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
         let moves = moves.ok_or("'moves' is a list of one to eight numbers")?;
         set.push(json!(["Moves", "count", moves.len()]));
         set.push(json!(["Moves", "rate", 1.0 / beat]));
+        if follows > 0 {
+            set.push(json!(["Moves", "tempo_sync", true]));
+            set.push(json!(["Moves", "division", "1/4"]));
+            set.push(json!(["Moves", "restart", follows == 1]));
+        }
         for (i, level) in moves.iter().enumerate() {
             set.push(json!(["Moves", format!("level{}", i + 1), level]));
         }
@@ -270,6 +286,7 @@ mod tests {
             json!({"pattern": 3}),
             json!({"tempo": 10}),
             json!({"moves": []}),
+            json!({"pattern": "0", "follows": "me"}),
             json!({"set": 1}),
         ] {
             assert!(program(&wrong).is_err(), "{wrong}");

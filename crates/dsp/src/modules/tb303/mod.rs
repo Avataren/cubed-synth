@@ -11,7 +11,8 @@
 //!   does nothing else here.
 //! - *Patterns*: with `pattern` on, a held key plays up to sixteen steps, each a note, a rest or a
 //!   tie, with accents and slides of its own ([`pattern`]); the key transposes it. The tempo is the
-//!   node's own: it does not know a song's.
+//!   node's own, or with `tempo_sync` the song's, whatever that does: then the pattern begins with the
+//!   key, or it stands on the song's beat, as if it had been started with the song.
 //!
 //! Whoever plays it turns the filter while it runs. `cutoff_hand` and `resonance_hand` are for that:
 //! with one in the middle its knob stands where it is set, and from there it goes to the ends that the
@@ -26,6 +27,8 @@
 //! Robin Schmidt published with his Open303 (facts, not code).
 
 mod circuit;
+#[cfg(test)]
+mod in_time_tests;
 mod ladder;
 mod pattern;
 #[cfg(test)]
@@ -38,7 +41,7 @@ use self::voice::{Core, Heard, Played};
 use super::kit::{Edge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, control_out, modulated, system, Category, NodeSpec, ParamSpec};
-use crate::traits::{Inputs, Outputs, PortId};
+use crate::traits::{Inputs, Note, Outputs, PortId};
 
 const WAVE: usize = 1;
 const CUTOFF: usize = 2;
@@ -69,7 +72,11 @@ const NOTE: usize = 26;
 const STEP: usize = NOTE + STEPS;
 const CUTOFF_HAND: usize = STEP + STEPS;
 const RESONANCE_HAND: usize = CUTOFF_HAND + 1;
-const PARAMS: usize = RESONANCE_HAND + 1;
+const TEMPO_SYNC: usize = RESONANCE_HAND + 1;
+const PARAMS: usize = TEMPO_SYNC + 1;
+
+/// `tempo_sync`: on the song's beat.
+const ON_BEAT: f32 = 2.0;
 
 /// The parameters with a control input, in the order of [`Heard::lane`].
 const LANES: [usize; 11] = [
@@ -222,6 +229,17 @@ impl VoiceModule for Acid {
                 .modulated_by(PortId::ModIndex),
             ParamSpec::float("resonance_hand", "Resonance by hand", 0.0, 1.0, 0.5)
                 .modulated_by(PortId::WetDryMix),
+            ParamSpec::enumeration(
+                "tempo_sync",
+                "Tempo from",
+                &[
+                    "Its own",
+                    "The song, from the key on",
+                    "The song, on its beat",
+                ],
+                0,
+            )
+            .fresh(1.0),
         ],
     );
 
@@ -262,6 +280,10 @@ impl VoiceModule for Acid {
             }
             _ => {}
         }
+    }
+
+    fn note(&mut self, note: &Note<'_>) {
+        self.core.beat = note.beat;
     }
 
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {

@@ -8,6 +8,7 @@ use super::pattern::{Event, Pattern};
 use super::wave::Wave;
 use super::*;
 use crate::modules::kit::{self, exp2, tanh, Oversample2, Rng};
+use crate::Beat;
 
 /// The envelopes are worked out this often, counted from the note's start.
 const TICK: usize = 8;
@@ -94,6 +95,8 @@ pub struct Core {
     rate: f32,
     pub set: [f32; PARAMS],
     pub pattern: Pattern,
+    /// Where the song's beat is in the block.
+    pub beat: Beat,
     wave: Wave,
     ladder: Ladder,
     circuit: Circuit,
@@ -134,6 +137,7 @@ impl Core {
             rate,
             set,
             pattern: Pattern::new(),
+            beat: Beat::default(),
             // (The oscillator of the instrument never stops: a note finds it anywhere.)
             wave: Wave::new(2.0 * rate, Rng::new(ctx.seed).unit()),
             ladder: Ladder::new(2.0 * rate),
@@ -212,14 +216,40 @@ impl Core {
         self.loudness = 1.0 - felt + felt * velocity;
         if self.set[PATTERN] >= 0.5 {
             self.playing = true;
-            self.pattern.start();
+            match self.place_in_song(at) {
+                Some(place) => self.pattern.join(place),
+                None if self.set[TEMPO_SYNC] > 0.0 => self.pattern.start_in_time(),
+                None => self.pattern.start(),
+            }
             if !self.sounding {
-                self.wake(heard, at, self.pattern.notes[0]);
+                self.wake(heard, at, self.pattern.pitch());
             }
         } else {
             self.playing = false;
             self.start(heard, at, 0.0, self.hard(heard, at));
         }
+    }
+
+    /// Steps of the pattern in a beat.
+    fn steps_a_beat(&self) -> f64 {
+        if self.set[DIVISION] >= 0.5 {
+            3.0
+        } else {
+            4.0
+        }
+    }
+
+    fn steps_a_frame(&self, heard: &Heard<'_>, at: usize) -> f64 {
+        if self.set[TEMPO_SYNC] > 0.0 {
+            return self.beat.pace(at) * self.steps_a_beat();
+        }
+        f64::from(heard.lane[7][at]) * self.steps_a_beat() / (60.0 * f64::from(self.rate))
+    }
+
+    /// How many steps a frame is from the start of the song, if the pattern stands on its beat.
+    fn place_in_song(&self, at: usize) -> Option<f64> {
+        let stands = self.set[TEMPO_SYNC] == ON_BEAT && self.beat.runs(at);
+        stands.then(|| self.beat.place(at) * self.steps_a_beat())
     }
 
     /// Whether the note at a frame is struck hard enough for an accent.
@@ -350,9 +380,15 @@ impl Core {
             let mut until = to;
             let mut rate = 0.0;
             if self.playing {
-                // Steps for a frame.
-                let beat = if self.set[DIVISION] >= 0.5 { 3.0 } else { 4.0 };
-                rate = f64::from(heard.lane[7][at]) * beat / (60.0 * f64::from(self.rate));
+                rate = self.steps_a_frame(heard, at);
+                match self.place_in_song(at) {
+                    // (It is looked at once a tick at least.)
+                    Some(place) => self.pattern.stand(place, (2 * TICK) as f64 * rate),
+                    None => self.pattern.leave(),
+                }
+                if self.set[TEMPO_SYNC] > 0.0 {
+                    until = self.beat.next_turn(at).map_or(to, |turn| turn.min(to));
+                }
                 self.follow(heard, at);
                 until = until.min(at + self.pattern.wait(rate).max(1));
             }

@@ -4,6 +4,11 @@
 //! pulses its step has, then the gate falls. After a step that slides, and into a tie, it stays up:
 //! the envelopes are not started again and the pitch goes over within some 60 ms. (Roland's service
 //! notes and Robin Whittle's description of the sequencer.)
+//!
+//! It goes round from the key, or it stands on a song's beat: then the first step is where the song
+//! begins, and the steps are where the song says ([`Pattern::stand`]).
+
+use crate::modules::steps::EARLY;
 
 /// The most steps of a pattern.
 pub const STEPS: usize = 16;
@@ -40,6 +45,13 @@ pub struct Pattern {
     /// The step that sounds, and how much of a step has passed since it should have begun.
     now: usize,
     at: f64,
+    /// Its number since the key, or from the start of the song, where the pairs of the swing are
+    /// counted by that: a round of an odd number of steps would shift them. And whether it stands on
+    /// the song's beat.
+    number: Option<i64>,
+    stands: bool,
+    /// The song went elsewhere: what sounds ends first.
+    cut: bool,
     /// The gate stays up until the next step begins, and the note slides into the next one,
     /// however many ties are between them.
     held: bool,
@@ -59,6 +71,9 @@ impl Pattern {
             swing: 0.0,
             now: 0,
             at: 0.0,
+            number: None,
+            stands: false,
+            cut: false,
             held: false,
             slides: false,
             up: false,
@@ -69,11 +84,88 @@ impl Pattern {
     /// From the first step.
     pub fn start(&mut self) {
         (self.now, self.at) = (0, 0.0);
+        (self.number, self.stands, self.cut) = (None, false, false);
         (self.held, self.up, self.due) = (false, false, true);
     }
 
+    /// From the first step, in time with a song.
+    pub fn start_in_time(&mut self) {
+        self.start();
+        self.number = Some(0);
+    }
+
+    /// Where a step of a song begins, in steps from its start.
+    fn begin(&self, number: i64) -> f64 {
+        let behind = if number % 2 == 0 { 0.0 } else { self.swing };
+        number as f64 + behind
+    }
+
+    /// The step a place in the song is in.
+    fn find(&self, place: f64) -> i64 {
+        let number = place.floor() as i64;
+        if self.begin(number) > place {
+            number - 1
+        } else {
+            number
+        }
+    }
+
+    /// Goes in with the step that the song is in, `place` steps from its start, or with the next if
+    /// that is so near that the key was meant for it. Of a note whose gate has fallen nothing is
+    /// heard.
+    pub fn join(&mut self, place: f64) {
+        let number = self.find(place + EARLY);
+        self.start();
+        self.go(number, place);
+    }
+
+    fn go(&mut self, number: i64, place: f64) {
+        self.now = number.rem_euclid(self.steps.clamp(1, STEPS) as i64) as usize;
+        self.at = place - self.begin(number);
+        (self.number, self.stands) = (Some(number), true);
+        self.due = self.at < GATE;
+    }
+
+    /// The song is `place` steps from its start: in the step that sounds, or, by no more than
+    /// `near`, past its end; or elsewhere.
+    pub fn stand(&mut self, place: f64, near: f64) {
+        if let Some(number) = self.number.filter(|_| self.stands) {
+            let at = place - self.begin(number);
+            if (-EARLY - near..self.length() + near).contains(&at) {
+                self.at = at;
+                return;
+            }
+        }
+        let number = self.find(place + near);
+        if self.stands {
+            // A song that goes round may do so in the middle of a step or of a slide: if the pattern
+            // is where it would be anyway, it goes on.
+            let steps = self.steps.clamp(1, STEPS) as i64;
+            let over = self.at >= self.length() - near;
+            let at = place - self.begin(number) + if over { self.length() } else { 0.0 };
+            let here = (number - i64::from(over)).rem_euclid(steps) == self.now as i64;
+            if here && (self.at - at).abs() < near {
+                (self.number, self.at) = (Some(number - i64::from(over)), at);
+                return;
+            }
+        }
+        self.go(number, place);
+        self.cut = self.up;
+        (self.up, self.held) = (false, false);
+    }
+
+    /// The song stopped: the pattern goes on by itself.
+    pub fn leave(&mut self) {
+        self.stands = false;
+    }
+
+    /// The pitch of the step it is in.
+    pub fn pitch(&self) -> f32 {
+        self.notes[self.now]
+    }
+
     pub fn stop(&mut self) {
-        (self.up, self.due) = (false, false);
+        (self.up, self.due, self.cut) = (false, false, false);
     }
 
     fn kind(&self, step: usize) -> u8 {
@@ -82,7 +174,7 @@ impl Pattern {
 
     /// How long this step is: with swing the first of a pair is longer.
     fn length(&self) -> f64 {
-        if self.now.is_multiple_of(2) {
+        if self.number.unwrap_or(self.now as i64) % 2 == 0 {
             1.0 + self.swing
         } else {
             1.0 - self.swing
@@ -91,7 +183,7 @@ impl Pattern {
 
     /// What comes next, and in how many steps' time.
     fn next(&self) -> f64 {
-        if self.due {
+        if self.due || self.cut {
             0.0
         } else if self.up && !self.held {
             GATE - self.at
@@ -117,6 +209,9 @@ impl Pattern {
         if self.next() > 1e-9 {
             return None;
         }
+        if std::mem::take(&mut self.cut) {
+            return Some(Event::Off);
+        }
         if !self.due {
             if self.up && !self.held {
                 self.up = false;
@@ -124,6 +219,7 @@ impl Pattern {
             }
             self.at = (self.at - self.length()).max(0.0);
             self.now = (self.now + 1) % self.steps.clamp(1, STEPS);
+            self.number = self.number.map(|number| number + 1);
         }
         self.due = false;
         let kind = self.kind(self.now);

@@ -24,6 +24,7 @@ impl PatchDoc {
             // (What would follow it has to be in use.)
             let used = match node.type_name.as_str() {
                 "stages" => is_on("mode"),
+                "acid" => is_on("pattern"),
                 _ => true,
             };
             voice && used && is_on(SYNC)
@@ -40,9 +41,9 @@ mod tests {
     fn a_patch_says_whether_its_notes_follow_the_tempo() {
         let mut doc = PatchDoc::new("steps");
         assert!(!doc.notes_follow_tempo());
-        for (kind, use_it) in [("stages", "mode")] {
+        for (kind, use_it) in [("stages", "mode"), ("acid", "pattern")] {
             let id = doc.add_node(kind).unwrap();
-            // As an envelope it has no steps.
+            // As an envelope, and as a bass that plays its keys, it has no steps.
             assert!(!doc.notes_follow_tempo(), "{kind}");
             doc.set_param(&id, use_it, &json!(1)).unwrap();
             // New steps follow it; those of a stored patch, which says nothing of it, do not.

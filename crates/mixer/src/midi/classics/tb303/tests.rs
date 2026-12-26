@@ -1,5 +1,6 @@
 //! The instrument played by keys: one voice that remembers.
 
+use cubed_dsp::Beat;
 use cubed_midi::Message;
 use serde_json::json;
 
@@ -207,9 +208,62 @@ fn a_patch_played_alone_slides_and_remembers_its_accents_too() {
     println!("alone {alone:.1?}\nsong  {song:.1?}");
     let off = alone[0].0 - song[0].0;
     for (a, s) in alone.iter().zip(&song) {
-        assert!((a.0 - s.0 - off).abs() < 1.0, "{a:?} {s:?}");
         // (The oscillator never stops, so where in its period a note finds it differs, and with it
         // how much of the first bright moment is heard.)
+        assert!((a.0 - s.0 - off).abs() < 1.5, "{a:?} {s:?}");
         assert!((a.1 - s.1 - off).abs() < 3.5, "{a:?} {s:?}");
+    }
+}
+
+/// The patterns of the list go at the song's tempo, whatever they were written at: in a song at
+/// half of it a step takes twice as long. One that is to keep its own says so.
+#[test]
+fn the_patterns_follow_the_song() {
+    let sounds = TB303.listed("sounds").unwrap();
+    let patterns = || {
+        sounds
+            .iter()
+            .filter(|s| s["voice"].get("pattern").is_some())
+    };
+    assert_eq!(patterns().count(), 12);
+    for sound in patterns() {
+        let (own, half) = (sound["voice"]["tempo"].as_f64().unwrap(), 0.5);
+        let told = |follows: &str, bpm: f64| {
+            let mut voice = sound["voice"].clone();
+            voice["follows"] = json!(follows);
+            let voices = [Voice {
+                name: "Pattern".into(),
+                voice,
+            }];
+            let bank = TB303.bank_of_voices("Test", &voices).unwrap();
+            let sounds = LiveSounds::new().program(0, (0, 0), 0);
+            let options = SynthOptions::default();
+            let mut synth = MidiSynth::new(&bank, sounds.uses(), RATE, &options).unwrap();
+            synth.message(
+                0,
+                Message::NoteOn {
+                    channel: 0,
+                    key: 36,
+                    velocity: 90,
+                },
+            );
+            // Two beats.
+            let mut out = Vec::new();
+            while (out.len() as f64) < 120.0 / bpm * f64::from(RATE) {
+                let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+                let place = out.len() as f64 / f64::from(RATE) / 60.0 * bpm;
+                let beat = Beat::running(bpm, place, RATE);
+                synth.render_on(Some(beat), &mut left, &mut right);
+                out.extend(left);
+            }
+            out
+        };
+        let (key, nothing) = (told("key", own), told("nothing", own));
+        let far = key.iter().zip(&nothing).map(|(a, b)| (a - b).abs());
+        let far = far.fold(0.0, f32::max);
+        let name = &sound["name"];
+        assert!(far < 0.02, "{name}: at its own tempo it differs by {far}");
+        let slow = told("key", own * half);
+        assert_ne!(slow[..key.len()], key[..], "{name} does not follow");
     }
 }

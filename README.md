@@ -237,7 +237,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `polymod` | a whole voice of an analog polyphonic: two oscillators with sync, a filter of four poles in two makes, two envelopes, and oscillator B and the filter's envelope at audio rate onto the pitch of A, its pulse width and the filter (poly mod), without their aliasing; up to five of them on a key (unison or a chord), each a little out of the others' step |
 | `ring_mod` | one sound times another |
 | `stages` | an envelope with up to eight corners that may loop, or a row of steps, at a rate of its own or as notes of the song |
-| `acid` | the one voice of a TB-303: a saw or its hollow square, a ladder of diodes solved as a whole, an envelope that only falls, accents that pile up in a capacitor, slides, and a pattern of sixteen steps while a key is held |
+| `acid` | the one voice of a TB-303: a saw or its hollow square, a ladder of diodes solved as a whole, an envelope that only falls, accents that pile up in a capacitor, slides, and a pattern of sixteen steps while a key is held, at the song's tempo or its own |
 | `performance` | what a player adds: a vibrato that waits and is never quite even, a value of the note's own, the key, slow drift |
 | `combine` | arithmetic for signals: two made one, curves, thresholds, steps on a scale, sample and hold, slew |
 
@@ -283,6 +283,7 @@ plain, dotted and as a triplet. Entries are only added at its end.
 | node | with `tempo_sync` |
 |---|---|
 | `stages`, its row of steps | a step lasts a `division` (a sixteenth), in the place of `rate`. With `restart` the row begins with the key; without, it stands on the song's beat: the first step is where the song begins, and all voices are at the same one |
+| `acid`, its pattern | the song's tempo in the place of `tempo`, for steps of a sixteenth or a triplet: from the key on, or on the song's beat, the pattern as it would be had it begun with the song |
 
 A stored patch that says nothing of it sounds as it did; a node that `PatchDoc` or an editor adds starts with it on, where that is what one
 expects of it (the catalogue's `fresh`).
@@ -1559,7 +1560,8 @@ For that a part of the MIDI player keeps the one voice from note to note where t
 There are 32 sounds of our own: by keys, with a pedal, an amplifier or an echo behind them, and twelve patterns. Controllers 74 (brightness) and 71 turn the cutoff and the resonance from one end of the instrument's
 knobs to the other, from wherever a sound has them at rest (`cutoff_hand`, `resonance_hand`: a sound that is set beyond the instrument stays there); the wheel makes the envelope deeper, breath the decay up to four times as long.
 The sounds are levelled by a line with accents (-25.5 LUFS, no peak over -7 dBFS on one channel), as an accent stands 9 to 11 dB over a plain note.
-A pattern keeps the tempo of its sound, as the echo and the filter's moves beside it do: nothing here follows a song's tempo. To play one along with a song, set `tempo` to the song's (it has an input as well).
+A pattern goes at the song's tempo, from the key on, and the filter's moves beside it go with it; `tempo` is the one it was written at. `"follows": "beat"` lets it stand on the song's beat instead, so that a key joins it
+where the song is, and `"nothing"` keeps it at its own `tempo`.
 `midi::voice_bank` reads patterns for a close copy of the instrument (Behringer's TD-3), as system exclusive messages and as `.seq` files, with the knobs in the middle.
 
 The parts are those of Roland's service notes of 1982. The filter was held against a simulation of its circuit, transistor by transistor (the partials of a saw within 50 dB of the loudest are 0.1 to 0.8 dB apart in the root mean square, 2.3 at worst, near the resonance), and the accents' voltages against the same.

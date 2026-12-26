@@ -22110,6 +22110,18 @@
           "max": 1,
           "min": 0,
           "modulated_by": "WetDryMix"
+        },
+        {
+          "default": 0,
+          "fresh": 1,
+          "key": "tempo_sync",
+          "kind": "enum",
+          "label": "Tempo from",
+          "options": [
+            "Its own",
+            "The song, from the key on",
+            "The song, on its beat"
+          ]
         }
       ],
       "singleton": false,
