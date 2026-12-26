@@ -13,6 +13,8 @@
 
 #![cfg_attr(feature = "nightly", feature(portable_simd))]
 
+pub mod fast;
+
 #[cfg(feature = "nightly")]
 pub use std::simd::*;
 
