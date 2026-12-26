@@ -722,6 +722,21 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             ],
         )],
         // prophet5
+        "polymod" => vec![
+            set(
+                "poly mod",
+                &[
+                    ("sync", 1.0),
+                    ("pm_env", 4.0),
+                    ("pm_osc", 4.0),
+                    ("pm_pitch", 1.0),
+                    ("level_b", 0.0),
+                ],
+            ),
+            set("wheel", &[("wheel", 8.0), ("noise", 5.0)]),
+            set("hand on the wheel", &[("hand", 0.7)]),
+            set("stack", &[("unison", 5.0), ("detune", 15.0)]),
+        ],
         // tb303
         "acid" => vec![
             set(

@@ -93,6 +93,7 @@ mod juno106_chorus;
 mod juno106_voice;
 
 // prophet5
+mod prophet5;
 
 // tb303
 mod tb303;
@@ -156,6 +157,7 @@ pub const VOICE_MODULES: &[Module] = &[
     // juno106
     Module::voice::<juno106_voice::DcoVoice>(),
     // prophet5
+    Module::voice::<prophet5::Polymod>(),
     // tb303
     Module::voice::<tb303::Acid>(),
     // tr808

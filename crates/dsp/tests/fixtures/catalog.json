@@ -20553,6 +20553,691 @@
           "default_modulation": "bipolar",
           "id": 12,
           "kind": "control",
+          "label": "Frequency mod",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 15,
+          "kind": "control",
+          "label": "Cutoff",
+          "modulatable": true,
+          "port": "CutoffMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 16,
+          "kind": "control",
+          "label": "Resonance",
+          "modulatable": true,
+          "port": "ResonanceMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 18,
+          "kind": "control",
+          "label": "Filter envelope amount",
+          "modulatable": true,
+          "port": "EnvelopeMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Modulation wheel",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Brightness",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 14,
+          "kind": "control",
+          "label": "Poly mod: oscillator B",
+          "modulatable": true,
+          "port": "ModIndex",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Poly mod: filter envelope",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 31,
+          "kind": "control",
+          "label": "A pulse width",
+          "modulatable": true,
+          "port": "ParamMod4",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Audio",
+          "port": "AudioOutput0"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": true,
+          "key": "a_saw",
+          "kind": "bool",
+          "label": "A saw"
+        },
+        {
+          "default": false,
+          "key": "a_pulse",
+          "kind": "bool",
+          "label": "A pulse"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "a_semi",
+          "kind": "float",
+          "label": "A semitones",
+          "max": 36,
+          "min": -36,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 5,
+          "key": "a_width",
+          "kind": "float",
+          "label": "A pulse width",
+          "max": 10.6,
+          "min": 0,
+          "modulated_by": "ParamMod4"
+        },
+        {
+          "default": false,
+          "key": "sync",
+          "kind": "bool",
+          "label": "Sync A to B"
+        },
+        {
+          "default": true,
+          "key": "b_saw",
+          "kind": "bool",
+          "label": "B saw"
+        },
+        {
+          "default": false,
+          "key": "b_triangle",
+          "kind": "bool",
+          "label": "B triangle"
+        },
+        {
+          "default": false,
+          "key": "b_pulse",
+          "kind": "bool",
+          "label": "B pulse"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "b_semi",
+          "kind": "float",
+          "label": "B semitones",
+          "max": 84,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 6,
+          "key": "b_fine",
+          "kind": "float",
+          "label": "B fine",
+          "max": 100,
+          "min": 0,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 5,
+          "key": "b_width",
+          "kind": "float",
+          "label": "B pulse width",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "default": false,
+          "key": "b_low",
+          "kind": "bool",
+          "label": "B low frequency"
+        },
+        {
+          "default": true,
+          "key": "b_keyed",
+          "kind": "bool",
+          "label": "B follows the keys"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 7,
+          "key": "level_a",
+          "kind": "float",
+          "label": "Mix A",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 7,
+          "key": "level_b",
+          "kind": "float",
+          "label": "Mix B",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "noise",
+          "kind": "float",
+          "label": "Mix noise",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 3,
+          "key": "cutoff",
+          "kind": "float",
+          "label": "Cutoff",
+          "max": 10.6,
+          "min": 0,
+          "modulated_by": "CutoffMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "bright",
+          "kind": "float",
+          "label": "Brightness",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod2"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 2,
+          "key": "resonance",
+          "kind": "float",
+          "label": "Resonance",
+          "max": 10.6,
+          "min": 0,
+          "modulated_by": "ResonanceMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 4,
+          "key": "sweep",
+          "kind": "float",
+          "label": "Filter envelope amount",
+          "max": 10.6,
+          "min": 0,
+          "modulated_by": "EnvelopeMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "filter_keys",
+          "kind": "float",
+          "label": "Filter follows the keys",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "default": 0,
+          "key": "filter_kind",
+          "kind": "enum",
+          "label": "Filter",
+          "options": [
+            "Rev 3",
+            "Rev 1 and 2"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 3,
+          "key": "f_attack",
+          "kind": "float",
+          "label": "Filter attack",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 6,
+          "key": "f_decay",
+          "kind": "float",
+          "label": "Filter decay",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 5,
+          "key": "f_sustain",
+          "kind": "float",
+          "label": "Filter sustain",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 5,
+          "key": "f_release",
+          "kind": "float",
+          "label": "Filter release",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 2.5,
+          "key": "v_attack",
+          "kind": "float",
+          "label": "Volume attack",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 6,
+          "key": "v_decay",
+          "kind": "float",
+          "label": "Volume decay",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 8,
+          "key": "v_sustain",
+          "kind": "float",
+          "label": "Volume sustain",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 5,
+          "key": "v_release",
+          "kind": "float",
+          "label": "Volume release",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "pm_env",
+          "kind": "float",
+          "label": "Poly mod: filter envelope",
+          "max": 10.6,
+          "min": 0,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "pm_osc",
+          "kind": "float",
+          "label": "Poly mod: oscillator B",
+          "max": 10.6,
+          "min": 0,
+          "modulated_by": "ModIndex"
+        },
+        {
+          "default": false,
+          "key": "pm_pitch",
+          "kind": "bool",
+          "label": "Poly mod to pitch A"
+        },
+        {
+          "default": false,
+          "key": "pm_width",
+          "kind": "bool",
+          "label": "Poly mod to width A"
+        },
+        {
+          "default": false,
+          "key": "pm_filter",
+          "kind": "bool",
+          "label": "Poly mod to filter"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 7.5,
+          "key": "lfo_rate",
+          "kind": "float",
+          "label": "LFO rate",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "default": false,
+          "key": "lfo_saw",
+          "kind": "bool",
+          "label": "LFO saw"
+        },
+        {
+          "default": true,
+          "key": "lfo_triangle",
+          "kind": "bool",
+          "label": "LFO triangle"
+        },
+        {
+          "default": false,
+          "key": "lfo_square",
+          "kind": "bool",
+          "label": "LFO square"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "wheel",
+          "kind": "float",
+          "label": "Wheel mod, always there",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "hand",
+          "kind": "float",
+          "label": "Modulation wheel",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "wheel_mix",
+          "kind": "float",
+          "label": "Wheel: LFO to noise",
+          "max": 10.6,
+          "min": 0
+        },
+        {
+          "default": true,
+          "key": "wheel_a",
+          "kind": "bool",
+          "label": "Wheel to pitch A"
+        },
+        {
+          "default": true,
+          "key": "wheel_b",
+          "kind": "bool",
+          "label": "Wheel to pitch B"
+        },
+        {
+          "default": false,
+          "key": "wheel_width_a",
+          "kind": "bool",
+          "label": "Wheel to width A"
+        },
+        {
+          "default": false,
+          "key": "wheel_width_b",
+          "kind": "bool",
+          "label": "Wheel to width B"
+        },
+        {
+          "default": false,
+          "key": "wheel_filter",
+          "kind": "bool",
+          "label": "Wheel to filter"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "touch_filter",
+          "kind": "float",
+          "label": "Velocity to the sweep",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "touch_volume",
+          "kind": "float",
+          "label": "Velocity to the volume",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.4,
+          "key": "spread",
+          "kind": "float",
+          "label": "Voices differ",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "unison",
+          "kind": "int",
+          "label": "Voices to a key",
+          "max": 5,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune",
+          "kind": "float",
+          "label": "Unison detune",
+          "max": 50,
+          "min": 0,
+          "unit": "cents"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_2",
+          "kind": "int",
+          "label": "Second voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_3",
+          "kind": "int",
+          "label": "Third voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_4",
+          "kind": "int",
+          "label": "Fourth voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "interval_5",
+          "kind": "int",
+          "label": "Fifth voice of a key",
+          "max": 48,
+          "min": -24,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 1,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "reach",
+          "kind": "float",
+          "label": "Hand on the wheel reaches",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "glide",
+          "kind": "float",
+          "label": "Glide",
+          "max": 10.6,
+          "min": 0
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Poly-mod synth voice",
+      "type": "polymod"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
           "label": "Frequency",
           "modulatable": true,
           "port": "FrequencyMod",

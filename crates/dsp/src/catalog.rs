@@ -1392,6 +1392,8 @@ const NOT_AUTOMATED: &[(&str, &[&str])] = &[
     ("spectral_pad", &["detune_oct", "detune_semi"]),
     ("percussion", &["detune_oct"]),
     ("harmonic", &["detune_oct"]),
+    // A voice looks at it where a note begins: a lane does nothing in between.
+    ("polymod", &["glide"]),
     // How a patch from before the parameter is played: nothing to hear in a song.
     ("freeverb", &["rate_free"]),
 ];
