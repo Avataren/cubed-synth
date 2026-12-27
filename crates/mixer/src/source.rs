@@ -203,10 +203,15 @@ impl SourceVoice {
                 more
             }
         };
+        // A synth that is heard live and takes over from another rises exactly as the other falls,
+        // so that the voice or the guitar in both stays as loud. Any other ramp goes through the
+        // smoothing that every gain has, and is some 9 ms behind the fall.
+        let steady =
+            self.ramp.is_some() && matches!(source, Generator::Boxed(source) if source.listens());
         step_ramp(&mut self.gain, &mut self.ramp, n);
         let (fade_start, fade_end, fade_frames) = fade_step(&mut self.fade, n);
         let audible = fade_frames.unwrap_or(n).min(n);
-        let (gain_start, gain_end) = self.gain.advance(coeff);
+        let (gain_start, gain_end) = self.gain.advance(if steady { 0.0 } else { coeff });
         let (pan_start, pan_end) = self.pan.advance(coeff);
         let g0 = gain_start * fade_start;
         let g1 = gain_end * fade_end;

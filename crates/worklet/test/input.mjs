@@ -80,8 +80,7 @@ class Side {
   side.p.receive({ type: 'swap', source: 1, bytes: new Uint8Array(patch).buffer, play: playSource(2, 1, 1).buffer, oldVoice: 1, fadeFrames: 1000, held: [], warmBlocks: 20, monitor: true });
   const { most, off } = side.run(60);
   assert.ok(side.p.sent.some((m) => m.type === 'swap' && m.phase === 'done'));
-  // (Linear fades, the new one some milliseconds behind: `swaps` have that, whatever they play.)
-  assert.ok(most < 0.4 * CENTRE + 1e-3 && off < 0.12, `${most} ${off}`);
+  assert.ok(most < 0.4 * CENTRE + 1e-3 && off < 0.02, `as loud while it changes over: ${most} ${off}`);
   assert.ok(side.run(20).off < 1e-3, 'the new one goes on');
   // `monitor` counts for one message.
   side.p.receive(commands(stopVoice(1, 0)));

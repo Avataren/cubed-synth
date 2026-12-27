@@ -750,7 +750,8 @@ impl NativeHost {
     /// The input's delay in seconds: from the moment a frame is at the input until the callback
     /// begins that plays it. [`output_latency`](NativeHost::output_latency) goes on from there, so
     /// the two together are the way from in to out, but for what the converters of the input take
-    /// (its device tells that, if anybody does). `None` while nothing of an input is played: none
+    /// (its device tells that, if anybody does). A synth or a song adds up to 127 frames where the
+    /// output's blocks are no multiple of 128. `None` while nothing of an input is played: none
     /// is connected, it was only just, or it stands still.
     pub fn input_latency(&self) -> Option<f64> {
         self.input.as_ref()?.delay()

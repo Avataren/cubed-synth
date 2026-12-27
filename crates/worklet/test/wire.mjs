@@ -20,6 +20,8 @@ export const playSource = (voice, source, bus) => bytes(34, (v) => {
 export const stopVoice = (voice, frames) => bytes(13, (v) => { v.setUint8(0, 15); v.setBigUint64(1, BigInt(voice), true); v.setUint32(9, frames, true); });
 /** Whether a synth hears the computer's input (`SourceEvent::Monitor`). */
 export const monitor = (voice, on) => bytes(19, (v) => { v.setUint8(0, 24); v.setBigUint64(1, BigInt(voice), true); v.setUint8(9, 3); v.setUint8(10, on ? 1 : 0); });
+/** Whether a song's track hears it (`LiveControl::Monitor`): 0 no, 1 beside its clips, 2 instead of them. */
+export const monitorTrack = (voice, track, mode) => bytes(12, (v) => { v.setUint8(0, 36); v.setBigUint64(1, BigInt(voice), true); v.setUint8(9, 13); v.setUint8(10, track); v.setUint8(11, mode); });
 const control = (kind) => (voice, a = 0, b = 0, c = 0, long = 0) => bytes(24, (v) => {
   v.setUint8(0, 30); v.setBigUint64(1, BigInt(voice), true); v.setUint8(9, kind);
   v.setUint16(10, a, true); v.setUint16(12, b, true); v.setUint16(14, c, true); v.setUint32(20, long, true);
