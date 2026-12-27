@@ -609,15 +609,6 @@ impl Source for SynthSource {
     }
 }
 
-/// (Stands in for what the engine is getting.)
-trait HearsInput {
-    fn has_audio_input(&self) -> bool {
-        false
-    }
-    fn set_input(&mut self, _: &[f32], _: &[f32]) {}
-}
-impl HearsInput for AudioEngine {}
-
 /// The commands that replace the synth playing as voice `old` with the one
 /// prepared in `new.source` (the host sends `PrepareSource` first, with a
 /// [`SynthSource`] built by [`SynthSource::from_patch_with`]): the new voice
