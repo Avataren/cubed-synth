@@ -6,6 +6,12 @@
 // (The parts belong to the program that writes the bank, which uses all of them.)
 #![allow(dead_code)]
 
+#[path = "common/audio_rig.rs"]
+mod audio_rig;
+#[path = "common/audio_song.rs"]
+mod audio_song;
+#[path = "common/clip_song.rs"]
+mod clip_song;
 #[path = "../examples/audio_patches/measure.rs"]
 mod measure;
 #[path = "../examples/gm_bank/patch.rs"]
@@ -15,6 +21,8 @@ mod patches;
 #[path = "../examples/audio_patches/signals.rs"]
 mod signals;
 
+use cubed_mixer::songs::SongPlayer;
+use cubed_mixer::SongControl;
 use measure::{db, Rig, Stereo};
 use patches::{AudioPatch, For, PATCHES};
 
@@ -59,7 +67,7 @@ fn each_begins_with_an_input_and_has_one_voice_and_four_macros() {
             }
         };
         let state = &json["synthState"];
-        must(state["voiceCount"] == 1, "more than one voice");
+        must(state["layout"]["voiceCount"] == 1, "more than one voice");
         let inputs = json.to_string().matches("\"audio_input\"").count();
         must(inputs > 0, "no input");
         must(
@@ -183,5 +191,60 @@ fn no_gate_cuts_a_chord_that_dies_away() {
             )];
         }
         Vec::new()
+    });
+}
+
+/// A song stops in the middle of a long vowel: a hall and an echo ring on, die away and are gone, and
+/// nothing clicks.
+#[test]
+fn what_rings_on_after_a_stop_dies_away() {
+    const RATE: usize = signals::RATE;
+    let sung = signals::voice(0.0);
+    let sung: Vec<i16> = sung.iter().map(|x| (x * 32_767.0) as i16).collect();
+    all_patches(|patch| {
+        let mut song = clip_song::song(&[patch.json().to_string()], &[16; 8], 2);
+        let take = audio_song::take(0, (0, 0), 11.0, "sung");
+        let sound = audio_song::recording("sung", sung.clone(), RATE as f64);
+        audio_song::record(&mut song, 1, &[sound], vec![take]);
+        let mut rig = audio_rig::playing(&song);
+        let stop = rig.run(RATE * 13 / 2).left.len();
+        rig.player.control(SongControl::Stop);
+        rig.run(RATE * 16);
+        let out = Stereo {
+            left: rig.left.clone(),
+            right: rig.right.clone(),
+        };
+        let at = stop as f32 / RATE as f32;
+        let before = out.loudest(at - 0.5, at);
+        let mut wrong = Vec::new();
+        if before < -30.0 {
+            wrong.push(format!("not heard before the stop: {before:.0} dB"));
+        }
+        let step = |from: usize, to: usize| audio_rig::largest_step(&out.left[from..to]);
+        let (sounding, stopped) = (step(stop - RATE, stop), step(stop, stop + RATE));
+        if stopped > sounding {
+            wrong.push(format!(
+                "a step of {stopped:.3}, in the voice {sounding:.3}"
+            ));
+        }
+        // By half seconds: an echo may come back in one of them, never louder than half a second before.
+        let half = |i: usize| out.loudest(at + i as f32 * 0.5, at + (i + 1) as f32 * 0.5);
+        for i in 1..31 {
+            if half(i) > half(i - 1) + 1.0 && half(i) > before - 80.0 {
+                wrong.push(format!("louder again {} s after the stop", i as f32 * 0.5));
+            }
+        }
+        if half(30) > before - 60.0 {
+            wrong.push(format!("still {:.0} dB after 15 s", half(30)));
+        }
+        println!(
+            "{:<24} before {before:.0}, then {:.0} {:.0} {:.0} {:.0} dB after 0.25, 1, 2 and 4 s",
+            patch.name,
+            out.loudest(at + 0.25, at + 0.35),
+            out.loudest(at + 1.0, at + 1.1),
+            out.loudest(at + 2.0, at + 2.1),
+            out.loudest(at + 4.0, at + 4.1),
+        );
+        wrong
     });
 }

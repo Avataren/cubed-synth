@@ -131,8 +131,9 @@ fn gated(p: &mut Patch, threshold: f32) -> Node {
     sound
 }
 
-/// The input with its s and t held back: what lies above 5.5 kHz is taken out of the sound as far as it
-/// is louder than a voice has it elsewhere.
+/// The input with its s and t held back: as they come it goes over into itself without its top, by
+/// `most` of the way (0.5 takes 6 dB, 0.65 takes 9), and back. What is mixed is the sound and the sound through a
+/// low-pass, as the two add up without a dip or a hump where they meet.
 fn de_essed(p: &mut Patch, most: f32) {
     let input = input(p);
     p.out(&input, 1.0);
@@ -151,15 +152,18 @@ fn de_essed(p: &mut Patch, most: f32) {
     let hold = p.add(
         "combine",
         "De-esser",
-        json!({"a_amount": 4.0, "offset": -0.8, "low": 0.0, "high": most, "rise": 0.001, "fall": 0.02}),
+        json!({"a_amount": 4.0, "offset": -0.5, "low": 0.0, "high": most, "rise": 0.001, "fall": 0.02}),
     );
     p.mono(&level, &hold, 1.0);
-    let taken = p.add(
+    let dull = p.add(
         "zdf_filter",
-        "S band out",
-        json!({"model": "Clean 12 dB", "mode": "High", "cutoff": 5_500.0}),
+        "Without the S",
+        json!({"model": "Clean 12 dB", "mode": "Low", "cutoff": 4_500.0}),
     );
-    p.pair(&input, &taken, 1.0);
+    p.pair(&input, &dull, 1.0);
+    p.wire(&hold, &dull, PortId::GainMod, By::Times, 1.0);
+    p.out(&dull, 1.0);
+    let taken = p.add("audio_input", "S taken out", json!({"gain": UNITY}));
     p.wire(&hold, &taken, PortId::GainMod, By::Times, 1.0);
     p.out(&taken, -1.0);
 }
@@ -224,15 +228,15 @@ pub const PATCHES: &[AudioPatch] = &[
         about: "A voice as if one stood beside it: held together a little, clear, in a small bright room.",
         macros: ["Even", "Air", "Space", "Level"],
         build: |p| {
-            de_essed(p, 0.45);
+            de_essed(p, 0.5);
             p.add(
                 "equalizer",
                 "Clean-up",
                 json!({"low_cut": 85.0, "mid1_freq": 320.0, "mid1_gain": -2.0, "mid1_q": 1.0}),
             );
-            let comp = squeeze(p, [-24.0, 3.0, 4.0, 130.0, 9.0]);
-            p.knob_effect(FIRST, &comp, "thresholdDb", -12.0, -36.0);
-            p.knob_effect(FIRST, &comp, "makeupGainDb", 2.0, 17.5);
+            let comp = squeeze(p, [-18.0, 3.0, 4.0, 130.0, 6.0]);
+            p.knob_effect(FIRST, &comp, "thresholdDb", -8.0, -28.0);
+            p.knob_effect(FIRST, &comp, "makeupGainDb", 0.5, 11.5);
             let eq = p.add(
                 "equalizer",
                 "EQ",
@@ -255,7 +259,7 @@ pub const PATCHES: &[AudioPatch] = &[
         about: "Close and dark, with a little tape on it. For soft songs and thin voices.",
         macros: ["Warmth", "Tone", "Space", "Level"],
         build: |p| {
-            de_essed(p, 0.4);
+            de_essed(p, 0.5);
             let body = p.add(
                 "equalizer",
                 "Body",
@@ -265,7 +269,7 @@ pub const PATCHES: &[AudioPatch] = &[
             let tape = p.add("saturation", "Tape", json!({"active": true, "oversampling": 2, "mix": 0.5}));
             p.knob_effect(FIRST, &tape, "drive", 0.8, 3.2);
             // (After the tape: more of it is then not louder.)
-            squeeze(p, [-24.0, 3.0, 5.0, 180.0, 8.1]);
+            squeeze(p, [-18.0, 3.0, 5.0, 180.0, 4.7]);
             let eq = p.add("equalizer", "EQ", json!({"high_freq": 5_500.0, "high_cut": 16_000.0}));
             p.knob_effect(TONE, &eq, "high_gain", -9.0, 5.0);
             level(p, &eq);
@@ -284,15 +288,15 @@ pub const PATCHES: &[AudioPatch] = &[
         about: "In front of everything: held firmly, every word close, a shine on top.",
         macros: ["Even", "Air", "Space", "Level"],
         build: |p| {
-            de_essed(p, 0.7);
+            de_essed(p, 0.65);
             p.add(
                 "equalizer",
                 "Clean-up",
                 json!({"low_cut": 110.0, "mid1_freq": 300.0, "mid1_gain": -3.0, "mid1_q": 0.9}),
             );
-            let comp = squeeze(p, [-30.0, 4.0, 2.0, 90.0, 15.0]);
-            p.knob_effect(FIRST, &comp, "thresholdDb", -18.0, -42.0);
-            p.knob_effect(FIRST, &comp, "makeupGainDb", 6.4, 24.4);
+            let comp = squeeze(p, [-22.0, 4.0, 2.0, 90.0, 10.2]);
+            p.knob_effect(FIRST, &comp, "thresholdDb", -12.0, -32.0);
+            p.knob_effect(FIRST, &comp, "makeupGainDb", 3.4, 17.0);
             let eq = p.add(
                 "equalizer",
                 "EQ",
@@ -315,13 +319,13 @@ pub const PATCHES: &[AudioPatch] = &[
         about: "Alone on a large stage. Long notes and few words suit it.",
         macros: ["Size", "Air", "Space", "Level"],
         build: |p| {
-            de_essed(p, 0.45);
+            de_essed(p, 0.5);
             p.add(
                 "equalizer",
                 "Clean-up",
                 json!({"low_cut": 90.0, "mid1_freq": 320.0, "mid1_gain": -2.0}),
             );
-            squeeze(p, [-24.0, 3.0, 3.0, 150.0, 9.8]);
+            squeeze(p, [-18.0, 3.0, 3.0, 150.0, 6.0]);
             let eq = p.add("equalizer", "EQ", json!({"mid2_freq": 3_800.0, "mid2_gain": 1.0, "high_freq": 8_000.0}));
             p.knob_effect(TONE, &eq, "high_gain", -7.0, 7.0);
             level(p, &eq);
@@ -341,13 +345,13 @@ pub const PATCHES: &[AudioPatch] = &[
         about: "One quick echo from a tape right behind each word, as on old rock and roll records.",
         macros: ["Echo", "Tone", "Repeats", "Level"],
         build: |p| {
-            de_essed(p, 0.45);
+            de_essed(p, 0.55);
             p.add(
                 "equalizer",
                 "Clean-up",
                 json!({"low_cut": 100.0, "mid1_freq": 350.0, "mid1_gain": -2.0}),
             );
-            squeeze(p, [-24.0, 3.5, 3.0, 120.0, 10.6]);
+            squeeze(p, [-18.0, 3.5, 3.0, 120.0, 6.4]);
             let eq = p.add("equalizer", "EQ", json!({"mid2_freq": 3_000.0, "mid2_gain": 2.0, "high_freq": 7_000.0}));
             p.knob_effect(TONE, &eq, "high_gain", -8.0, 8.0);
             level(p, &eq);
@@ -383,7 +387,7 @@ pub const PATCHES: &[AudioPatch] = &[
             let dirt = p.add("saturation", "Carbon", json!({"active": true, "oversampling": 2, "mix": 1.0}));
             p.knob_effect(FIRST, &dirt, "drive", 1.0, 8.0);
             // (After the dirt: it makes the line as loud whatever that does.)
-            squeeze(p, [-28.0, 5.0, 1.0, 90.0, 9.0]);
+            squeeze(p, [-22.0, 5.0, 1.0, 90.0, 4.5]);
             let eq = p.add(
                 "equalizer",
                 "Earpiece",
@@ -552,7 +556,7 @@ pub const PATCHES: &[AudioPatch] = &[
             // (After the grit: more of it is then not louder.)
             let comp = squeeze(p, [-14.0, 4.0, 0.3, 160.0, 5.0]);
             p.knob_effect(FIRST, &comp, "thresholdDb", -8.0, -20.0);
-            p.knob_effect(FIRST, &comp, "makeupGainDb", 1.0, 7.6);
+            p.knob_effect(FIRST, &comp, "makeupGainDb", 0.8, 7.4);
             let eq = p.add(
                 "equalizer",
                 "EQ",
