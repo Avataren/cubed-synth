@@ -32,6 +32,7 @@
 #![allow(clippy::manual_clamp)]
 
 mod amp;
+mod audio_input;
 mod blast;
 #[cfg(test)]
 mod blow_rig;
@@ -171,6 +172,8 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<fm4::Fm4>(),
     // What plays by itself.
     Module::voice::<arpeggiator::Arpeggiator>(),
+    // What comes in from outside.
+    Module::voice::<audio_input::AudioInput>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
@@ -188,6 +191,9 @@ pub const EFFECT_MODULES: &[Module] = &[
     // juno106
     Module::effect::<juno106_chorus::BbdChorus>(),
 ];
+
+/// The node type that plays what comes in from outside.
+pub const HEARS: &str = "audio_input";
 
 /// The key of the modules' states in `synthState`.
 pub const STATE_MAP: &str = "modules";
@@ -255,6 +261,11 @@ pub trait VoiceModule: Send + 'static {
     /// needs the pitch and must not take it from a port (its output may move the
     /// pitch: that would be a cycle).
     fn note(&mut self, _note: &Note<'_>) {}
+
+    /// The sound that came in from outside for the block of the engine that comes next, at the
+    /// voice's rate: with oversampled voices it is what several calls of `render` play, one
+    /// part after the other. Only the module [`HEARS`] is asked.
+    fn hear(&mut self, _left: &[f32], _right: &[f32]) {}
 
     /// Whether the module has more to say after the gate has closed even if it is
     /// silent just now (a release stage at zero, a gap between two drops). While
@@ -504,6 +515,9 @@ impl<T: VoiceModule> AudioNode for VoiceNode<T> {
     }
     fn note(&mut self, note: &Note<'_>) {
         self.module.note(note);
+    }
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        self.module.hear(left, right);
     }
     fn keeps_sounding(&self) -> bool {
         self.active && self.module.keeps_sounding()

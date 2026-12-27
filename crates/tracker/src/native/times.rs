@@ -27,18 +27,20 @@ const MAX_ROUNDS: u8 = 200;
 
 /// Rows of one place of the order list that follow each other and are as long.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Span {
+pub struct TimeSpan {
     /// Seconds.
-    time: f64,
-    sec_per_row: f64,
+    pub time: f64,
+    pub sec_per_row: f64,
     /// How long the last of them is held after its end.
-    held: f64,
-    order: u16,
-    row: u16,
-    rows: u16,
+    pub held: f64,
+    pub order: u16,
+    pub row: u16,
+    pub rows: u16,
 }
 
-impl Span {
+type Span = TimeSpan;
+
+impl TimeSpan {
     fn end(&self) -> f64 {
         self.time + self.rows as f64 * self.sec_per_row + self.held
     }
@@ -197,8 +199,28 @@ impl SongTimes {
             None => steady_spans(song, &orders),
         };
 
+        SongTimes::from_parts(spans, starts, end)
+    }
+
+    /// What it is made of, for a wire: the rows in time; the song's ticks before each place of
+    /// the order list and at its end; and the song's end in seconds.
+    pub fn parts(&self) -> (&[TimeSpan], &[u64], f64) {
+        (&self.spans, &self.starts, self.end)
+    }
+
+    /// Of its [`parts`](Self::parts).
+    pub fn from_parts(spans: Vec<TimeSpan>, mut starts: Vec<u64>, end: f64) -> SongTimes {
         let mut by_place: Vec<u32> = (0..spans.len() as u32).collect();
         by_place.sort_by_key(|&i| (spans[i as usize].order, spans[i as usize].row));
+        if starts.is_empty() {
+            starts.push(0);
+        }
+        // (Whatever was sent, no pattern is shorter than nothing.)
+        let mut most = 0;
+        for start in &mut starts {
+            most = most.max(*start);
+            *start = most;
+        }
         SongTimes {
             spans,
             by_place,

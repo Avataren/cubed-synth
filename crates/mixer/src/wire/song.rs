@@ -23,7 +23,7 @@ use cubed_tracker::native::{Meter, Note, Output, Returns, Strip};
 use super::{tag, Reader, WireError, Writer};
 use crate::command::{Command, VoiceId};
 use crate::songs::{
-    ClipPlay, LanePlay, LaneTarget, LanesPlay, LiveControl, ParamLane, SongData, Spot,
+    ClipPlay, LanePlay, LaneTarget, LanesPlay, LiveControl, MonitorMode, ParamLane, SongData, Spot,
 };
 
 /// Bytes of a note, and of a lane's point.
@@ -308,6 +308,11 @@ pub(super) fn encode_live(w: &mut Writer, voice: VoiceId, control: &LiveControl)
                 w.f32(value);
             }
         }
+        LiveControl::Monitor { track, mode } => {
+            w.u8(13);
+            w.u8(track);
+            w.u8(mode as u8);
+        }
     }
 }
 
@@ -375,6 +380,15 @@ pub(super) fn decode_live(r: &mut Reader) -> Result<Command, WireError> {
             predelay: r.f32()?,
             tone: r.f32()?,
         }),
+        13 => LiveControl::Monitor {
+            track: r.u8()?,
+            mode: match r.u8()? {
+                0 => MonitorMode::Off,
+                1 => MonitorMode::With,
+                2 => MonitorMode::Only,
+                _ => return Err(WireError::Malformed(tag::SONG_LIVE)),
+            },
+        },
         // The tag is known; the kind is from a newer sender.
         _ => return Err(WireError::UnknownTag(tag::SONG_LIVE)),
     };
@@ -660,6 +674,10 @@ mod tests {
             LiveControl::NoteLimit(48),
             LiveControl::Hush {
                 tracks: 0x8000_0001,
+            },
+            LiveControl::Monitor {
+                track,
+                mode: MonitorMode::Only,
             },
         ];
         let mut all = Vec::new();

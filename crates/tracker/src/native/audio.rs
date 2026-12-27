@@ -302,6 +302,13 @@ pub struct AudioClip {
     pub name: Option<String>,
 }
 
+/// How loud a fade is, 0 to 1, where this part of it is over (0 to 1): a quarter of a sine, so
+/// that two clips that cross are as loud together as each is alone. A fade out is the same from
+/// its end.
+pub fn fade_level(part: f64) -> f64 {
+    (part.clamp(0.0, 1.0) * std::f64::consts::FRAC_PI_2).sin()
+}
+
 impl AudioClip {
     /// What is heard of it.
     pub fn playing(&self) -> &Take {

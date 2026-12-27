@@ -65,6 +65,20 @@ pub trait Source: Send {
     fn follow(&mut self, beat: &Beat) {
         let _ = beat;
     }
+
+    /// What comes in at the computer's input (`Mixer::set_input`), for the frames that the next
+    /// `render` writes: the mixer calls it right before that, with as many frames as `render` gets.
+    /// If it does not, nothing came in, so a source forgets what it heard once it has rendered. A
+    /// block can be of any length up to `MixerConfig::max_block`.
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        let _ = (left, right);
+    }
+
+    /// Whether what it hears would be heard of it now: somebody monitors through it. (A host that
+    /// has to go and get the input does so while one of them does.)
+    fn listens(&self) -> bool {
+        false
+    }
 }
 
 /// Something the host tells a playing source.

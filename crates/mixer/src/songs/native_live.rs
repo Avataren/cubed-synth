@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use cubed_tracker::native::{Meter, NativeProgram, Output, Returns, Strip};
 
+use super::native_audio::AudioPlay;
 use super::native_bank::CellEngine;
 use super::native_engine::TrackEngine;
 use super::native_play::{ClipPlay, LanesPlay, SongPlay};
@@ -45,6 +46,13 @@ pub enum SongData {
     Sends(Box<SongSends>),
     /// The patterns' cells, the order list, the start tempo and the number of tracks.
     Program(Box<SongProgram>),
+    /// The clips of recorded sound; `None`: the song has none any more. (The engine for a track
+    /// that is new to them comes before it.) A clip that is under way and still there goes on
+    /// without a break.
+    ///
+    /// Its places are those of the program the player has: after a [`Program`](Self::Program) no
+    /// clip starts until this has come, too, and then what has begun meanwhile comes in.
+    Audio(Option<Arc<AudioPlay>>),
 }
 
 impl SongData {
@@ -59,6 +67,7 @@ impl SongData {
             SongData::Paths(_) => "Paths",
             SongData::Sends(_) => "Sends",
             SongData::Program(_) => "Program",
+            SongData::Audio(_) => "Audio",
         }
     }
 }
@@ -114,4 +123,20 @@ pub enum LiveControl {
     Hush { tracks: u32 },
     /// The most notes of clips and keys at once.
     NoteLimit(u16),
+    /// Whether a track that plays recordings hears the computer's input
+    /// ([`Source::hear`](crate::source::Source::hear)) as well. It is heard on a muted track, too,
+    /// as keys by hand are, and whether the song plays or not.
+    Monitor { track: u8, mode: MonitorMode },
+}
+
+/// See [`LiveControl::Monitor`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MonitorMode {
+    /// Only its clips.
+    #[default]
+    Off,
+    /// Both.
+    With,
+    /// Only the input, while the track is recorded over: its clips rest.
+    Only,
 }
