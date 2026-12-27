@@ -441,9 +441,11 @@ impl Four {
         let way = (0..FOUR).map(|k| (goal[k] - self.far[k]).abs());
         let pieces = (way.fold(0.0, f32::max) * 2.0) as usize + 1;
         let short = (0..FOUR).map(|k| goal[k].min(self.far[k]));
-        let short = short.fold(f32::MAX, f32::min) as usize - 1;
+        let short = (short.fold(f32::MAX, f32::min) as usize).saturating_sub(1) & !3;
+        // (A string that was at rest has nothing on its way yet: a piece misses only silence.)
+        let short = if short == 0 { PIECE } else { short };
         let size = n.div_ceil(pieces).max(1);
-        (goal, size.next_multiple_of(4).min(short & !3).min(PIECE))
+        (goal, size.next_multiple_of(4).min(short).min(PIECE))
     }
 
     /// Gets a piece ready: `part` of the way, at its first frame and after its last, from where
