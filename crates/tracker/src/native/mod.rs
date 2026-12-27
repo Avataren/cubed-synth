@@ -39,6 +39,7 @@ mod patch;
 mod player;
 mod playing;
 mod program;
+mod times;
 mod zip;
 
 pub use audio::{AudioClip, AudioTrack, Recording, SongAudio, Take};
@@ -71,5 +72,6 @@ pub use program::{
     pattern_key, MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, PatternTicks,
     RampKind, MAX_CELLS, MAX_TRACKS, TICKS_PER_BEAT,
 };
+pub use times::SongTimes;
 
 pub use crate::profile::{Effect, EffectType, ExtSub};
