@@ -85,6 +85,8 @@ pub(crate) struct Part {
     vibrato: Vibrato,
     /// The effects' settings on the wheel, and where each one is.
     wheel: Vec<(WheelSetting, f32)>,
+    /// Shared string banks with a damper, controlled by CC64.
+    pedals: Vec<ParamEdit>,
     /// The gains of the sides, and how far the pan narrows a stereo sound; `None`
     /// at the centre.
     pan: Option<(f32, f32, f32)>,
@@ -124,6 +126,23 @@ impl Part {
         .map_err(|e| format!("patch '{}': {e}", build.name))?;
         let has_effects = !engine.effect_ids().is_empty();
         let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
+        // Resolve the controls once. The effect sits after the sum of voices,
+        // so it also responds while playing recorded notes or just the tail.
+        let pedals = doc
+            .effects()
+            .into_iter()
+            .filter(|n| n.type_name == "sympathetic")
+            .filter_map(|n| {
+                let pressure = doc.get_param(&n.id, "damper").ok()?.as_f64()?;
+                if pressure <= 0.0 {
+                    return None;
+                }
+                let spec = cubed_dsp::catalog::node_spec(&n.type_name)?;
+                let param = spec.params.iter().position(|p| p.key == "pedal")?;
+                let node = cubed_dsp::live::node_key(&n.id)?;
+                Some(ParamEdit::new(node, param as u16, f32::NAN))
+            })
+            .collect();
         let mut recorded = Patch::of(build.name, build.patch, &doc);
         if engine.oversampling() > 1 {
             recorded.takes = 0;
@@ -143,6 +162,7 @@ impl Part {
             voices: vec![Voice::new(); count],
             polyphony,
             vibrato: build.vibrato,
+            pedals,
             wheel: build.wheel.iter().map(|w| (*w, f32::NAN)).collect(),
             pan,
             reverb: build.playing.reverb,
@@ -614,6 +634,12 @@ impl Part {
             self.look_at_recordings(library, strip, pace);
         }
         self.follow_wheel(strip.macros[0].at[BLOCK - 1]);
+        for edit in &mut self.pedals {
+            if strip.pedal != edit.value {
+                edit.value = strip.pedal;
+                let _ = self.engine.edit_param(*edit);
+            }
+        }
         self.lanes.set_beat(pace.beat);
         let (left, right) = (&mut self.left, &mut self.right);
         if let Some(library) = library.as_deref_mut() {

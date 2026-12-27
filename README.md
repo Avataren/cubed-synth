@@ -1451,6 +1451,12 @@ cargo run --release -p cubed-mixer --features songs --example gm_bank -- out.jso
 
 The sounds were fitted by measurement, note by note, to a free sampled set (FluidR3, used for comparison only), and every program's level to its part in a
 mix (`BALANCE` in `main.rs`). Nobody's ears have been over them all. The furthest from the reference are the telephone, bird, helicopter and gunshot (124, 123, 125, 127), the glockenspiel, music box, clarinet and tubular bells.
+The acoustic pianos (0, 1, 3) use `bloom` to let low partials build under the hammer. A shared `sympathetic` effect
+lets other strings answer through the bridge. Set its `damper` above zero to make MIDI CC64 lift those dampers.
+Intermediate pedal values change the resonance continuously. The usual threshold of 64 still decides which released keys stay held.
+The acoustic guitars (24, 25) and harp (46) leave their sympathetic strings open.
+The string ensembles (48, 49) use `bow_pressure` to soften the high partials as the bow settles and to let friction die before the string on release.
+
 The guitar harmonics (31) sound two octaves above what is written, as those of the old modules do.
 The wheel of the organs (16 to 18) is the lever of their rotary speaker. An organ's percussion sounds on every note, not only on the first of a phrase.
 

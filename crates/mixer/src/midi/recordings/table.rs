@@ -43,7 +43,7 @@ const ALIKE: [&str; 25] = [
 ];
 
 /// Those within 1 dB: two takes in turn are enough. Any other patch gets four.
-const CLOSE: [&str; 74] = [
+const CLOSE: [&str; 75] = [
     "bass_upright",
     "bird_on_the_keys",
     "brass_alphorn",
@@ -89,6 +89,7 @@ const CLOSE: [&str; 74] = [
     "organ_tonewheel",
     "overtone_monk",
     "piano",
+    "piano_direct",
     "plucked_banjo",
     "plucked_berimbau",
     "plucked_harp",

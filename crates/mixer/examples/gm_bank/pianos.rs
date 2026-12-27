@@ -7,9 +7,9 @@ use super::keys::programs;
 use super::patch::{knob, By, Patch};
 use super::Bank;
 
-/// All of them are this one node. The level follows the velocity outside, by the bank.
-fn piano() -> Patch {
-    let mut p = Patch::new("piano");
+/// The level follows the velocity outside, by the bank.
+fn piano(name: &str) -> Patch {
+    let mut p = Patch::new(name);
     let node = p.add(
         "piano",
         "Strings",
@@ -22,15 +22,29 @@ fn piano() -> Patch {
 }
 
 pub fn add(bank: &mut Bank) {
-    let piano = bank.patch(piano());
+    let direct = bank.patch(piano("piano_direct"));
+    // A chromatic octave of low strings answers through the bridge. The
+    // sustain pedal lifts their dampers even while a key is held.
+    let mut grand = piano("piano");
+    grand.add(
+        "sympathetic",
+        "Free strings",
+        json!({"tuning": "All keys", "root": 48,
+        "strings": 12, "coupling": 0.58, "damper": 0.48, "decay": 4.8,
+        "damping": 0.28, "width": 0.94, "level": 2.0}),
+    );
+    let piano = bank.patch(grand);
     let table = json!([
-        {"program": 0, "patch": piano, "polyphony": 28, "gain": 1.91},
+        {"program": 0, "patch": piano, "polyphony": 28, "gain": 2.14, "set": {
+            "Strings": {"bloom": 1.0, "decay": 0.7, "damping": 0.32, "after": 0.4, "release": 0.97},
+        }},
         // Harder hammers, struck nearer to the end.
         {"program": 1, "patch": piano, "polyphony": 28, "gain": 2.05, "set": {
-            "Strings": {"hardness": 0.9, "vel_hardness": 0.2, "position": 0.115},
+            "Strings": {"hardness": 0.9, "vel_hardness": 0.2, "position": 0.115,
+                "bloom": 0.36, "decay": 1.16, "damping": 0.4, "after": 0.57, "release": 0.65},
         }},
         // Short thick strings, two for a note, over a pickup and no soundboard.
-        {"program": 2, "patch": piano, "polyphony": 20, "gain": 1.85, "set": {
+        {"program": 2, "patch": direct, "polyphony": 20, "gain": 1.85, "set": {
             "Strings": {"hardness": 1.0, "vel_hardness": 0.35, "damping": 0.62, "position": 0.13,
                 "strings": 2, "spread": 1.0, "stiffness": 1.8, "pickup": 0.8, "knock": 0.3,
                 "release": 0.4},
@@ -38,15 +52,16 @@ pub fn add(bank: &mut Bank) {
         // The strings of a note spread over 13 cents, and hammers gone hard: two pianos
         // for the price of one.
         {"program": 3, "patch": piano, "polyphony": 20, "gain": 1.88, "set": {
-            "Strings": {"spread": 13.0, "hardness": 0.9, "knock": 0.8, "decay": 0.8, "width": 1.0},
+            "Strings": {"spread": 13.0, "hardness": 0.9, "knock": 0.8, "decay": 1.4,
+                "bloom": 0.68, "release": 0.66, "width": 1.0},
         }},
         // The variations are where the Sound Canvas has them.
         {"program": 0, "bank": 16, "name": "Mellow Piano", "patch": piano, "polyphony": 28,
             "gain": 1.8, "set": {"Strings": {"hardness": 0.25, "vel_hardness": 0.4, "damping": 0.55,
-                "knock": 0.4}}},
+                "knock": 0.4, "bloom": 0.85, "release": 0.79}}},
         // Quills on two choirs of strings and a third an octave up. A quill lets go of its
         // string as it does, however the key is played.
-        {"program": 6, "patch": piano, "polyphony": 20, "gain": 1.80, "dynamics": 0.5, "set": {
+        {"program": 6, "patch": direct, "polyphony": 20, "gain": 1.80, "dynamics": 0.5, "set": {
             "Strings": {"exciter": 1, "position": 0.14, "strings": 2, "octave": 0.7,
                 "spread": 1.2, "decay": 0.7, "knock": 0.08, "growl": 0.0, "body": 0.6,
                 "vel_hardness": 0.1, "release": 0.3, "release_noise": 0.8},

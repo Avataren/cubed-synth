@@ -63,6 +63,7 @@ const TUNE: usize = 26;
 const GAIN: usize = 27;
 const HEED: usize = 28;
 const BREATH: usize = 29;
+const BOW_PRESSURE: usize = 30;
 
 /// Seconds from one look at the players to the next.
 const FRAME: f32 = 256.0 / 48_000.0;
@@ -203,6 +204,7 @@ impl VoiceModule for Ensemble {
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
             ParamSpec::float("heed", "Heed", 0.0, 1.0, 0.3),
             ParamSpec::float("breath", "Breath", 0.0, 1.0, 0.5),
+            ParamSpec::float("bow_pressure", "Bow pressure response", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -227,6 +229,7 @@ impl VoiceModule for Ensemble {
                 scrape: SCRAPING * default(SCRAPE),
                 bow: default(BOW),
                 breath: default(BREATH),
+                pressure: default(BOW_PRESSURE),
             },
             heed: default(HEED),
             kind: default(KIND) as usize,
@@ -297,6 +300,7 @@ impl VoiceModule for Ensemble {
             GAIN => self.gain.set(value),
             HEED => self.heed = value,
             BREATH => manner.breath = value,
+            BOW_PRESSURE => manner.pressure = value,
             _ => {}
         }
     }

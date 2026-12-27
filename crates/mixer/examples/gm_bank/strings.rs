@@ -105,7 +105,7 @@ fn plucked(bank: &mut Bank) {
     // A finger lets go with a snap, the short string dies away by itself (a pizzicato is
     // over before its key is up), and the wood knocks along.
     let pizzicato = json!({"position": 0.22, "hardness": 0.8, "vel_hardness": 0.8, "vel_level": 0.0,
-        "damping": 0.55, "decay": 1.2, "decay_key": 0.0, "strings": 4, "spread": 5.0, "scatter": 4.5,
+        "damping": 0.71, "decay": 1.12, "decay_key": 0.0, "strings": 4, "spread": 5.0, "scatter": 4.5,
         "stiffness": 0.05, "body": 1.0, "body_type": "Violin", "body_key": 1.0, "knock": 0.4,
         "noise": 1.0, "release": 3.0, "width": 0.9});
     let (mut p, plucked) = strung("strings_pizzicato", pizzicato);
@@ -178,7 +178,7 @@ fn players(name: &str, settings: Value) -> (Patch, Node) {
     let players = p.add("ensemble", "Players", settings);
     p.set(
         &players,
-        json!({"velocity": 0.0, "brightness": 0.39, "spread": 9.0}),
+        json!({"velocity": 0.0, "brightness": 0.407, "spread": 9.0}),
     );
     p.knob(knob::WHEEL, &players, PortId::ParamMod2, By::Add, 0.16);
     p.knob(knob::BRIGHTNESS, &players, PortId::ParamMod1, By::Add, 0.4);
@@ -190,7 +190,8 @@ fn players(name: &str, settings: Value) -> (Patch, Node) {
 fn section(bank: &mut Bank) {
     let (p, _) = players(
         "strings_section",
-        json!({"players": 12, "attack": 0.085, "release": 0.57, "bite": 0.3, "width": 0.45}),
+        json!({"players": 12, "attack": 0.085, "release": 0.59, "bite": 0.28, "width": 0.45,
+            "bow": 3.1, "bow_pressure": 0.72}),
     );
     let patch = bank.patch(p);
     let program = |number: u8, gain: f32, set: Value| {
@@ -199,13 +200,15 @@ fn section(bank: &mut Bank) {
     };
     bank.program(program(48, 0.44, json!([])));
     let slow = json!([
-        ["Players", "attack", 0.7],
+        ["Players", "attack", 0.68],
         ["Players", "release", 0.92],
         ["Players", "bite", 0.05],
-        ["Players", "brightness", 0.39],
+        ["Players", "brightness", 0.405],
         ["Players", "settle", 0.12],
         ["Players", "scrape", 0.2],
-        ["Players", "stagger", 0.06]
+        ["Players", "stagger", 0.035],
+        ["Players", "bow", 4.2],
+        ["Players", "bow_pressure", 0.55]
     ]);
     bank.program(program(49, 0.55, slow));
     // Fewer players near one microphone, on tape.
@@ -229,7 +232,7 @@ fn tremolo(bank: &mut Bank) {
             "strokes": 12.5, "vibrato": 6.0, "width": 0.45}),
     );
     // (So many short strokes bring the highs out by themselves.)
-    p.set(&players, json!({"brightness": 0.29}));
+    p.set(&players, json!({"brightness": 0.34, "bow_pressure": 0.3}));
     let patch = bank.patch(p);
     bank.program(
         json!({"program": 44, "patch": patch, "gain": 0.58, "polyphony": 12, "reverb": 1.2,

@@ -1659,6 +1659,26 @@
           "label": "Played",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "damper",
+          "kind": "float",
+          "label": "Damper pressure",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "pedal",
+          "kind": "float",
+          "label": "Sustain pedal",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -13803,6 +13823,16 @@
           "max": 1,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "bloom",
+          "kind": "float",
+          "label": "Soundboard rise",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -17722,6 +17752,16 @@
           "key": "breath",
           "kind": "float",
           "label": "Breath",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "bow_pressure",
+          "kind": "float",
+          "label": "Bow pressure response",
           "max": 1,
           "min": 0
         }

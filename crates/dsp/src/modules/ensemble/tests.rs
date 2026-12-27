@@ -346,3 +346,19 @@ fn a_note_is_there_soon_after_its_key() {
         );
     }
 }
+
+#[test]
+fn a_lighter_bow_loses_more_edge_than_fundamental() {
+    let bands = |pressure| {
+        let set = [(BOW_PRESSURE, pressure), (BOW, 1.2), (BREATH, 0.0)];
+        let [left, _] = Rig::new(RATE, 4, &set).note(60.0, 0.8, 2.0, 0.0);
+        [
+            sum(&spectrum(&left, 245.0, 275.0)),
+            sum(&spectrum(&left, 3000.0, 3600.0)),
+        ]
+    };
+    let [base, edge] = bands(0.0);
+    let [held, soft] = bands(1.0);
+    assert!(held > 0.8 * base);
+    assert!(soft / held < 0.6 * edge / base);
+}

@@ -1199,3 +1199,44 @@ fn garbage_is_played_without_harm_and_the_same_every_time() {
         "the same messages, the same sound"
     );
 }
+
+#[test]
+fn the_grand_pedal_opens_the_other_strings_while_a_key_is_still_down() {
+    let note = |pedal| {
+        let sounds = LiveSounds::new().program(0, (0, 0), 0);
+        let mut synth = MidiSynth::new(
+            MidiBank::general_midi(),
+            sounds.uses(),
+            RATE,
+            &SynthOptions::default(),
+        )
+        .unwrap();
+        play(
+            &mut synth,
+            48_000,
+            &[
+                (0, cc(0, 91, 0)),
+                (0, cc(0, 93, 0)),
+                (0, on(60, 105)),
+                (8192, cc(0, 64, pedal)),
+                (32_768, cc(0, 64, 0)),
+            ],
+        )
+    };
+    let up = note(0);
+    let difference = |pedal| {
+        let sound = note(pedal);
+        assert_eq!(up[..8192], sound[..8192]);
+        let error = |from, to| {
+            (from..to)
+                .map(|i: usize| (sound[i] - up[i]).powi(2))
+                .sum::<f32>()
+        };
+        let during = error(16_384, 32_768);
+        assert!(error(42_000, 48_000) < 0.05 * during);
+        during
+    };
+    let half = difference(64);
+    let down = difference(127);
+    assert!(half > 0.0 && down > half);
+}

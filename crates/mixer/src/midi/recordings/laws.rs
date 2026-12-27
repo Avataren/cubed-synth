@@ -20,6 +20,8 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x07262991, 0.89, 0.15, After::Falls), // 65 Sax Section
     (0x08fcbc06, 0.02, 0.00, After::Rings), // Analog, 40 Electric Snare
     (0x091d44cb, -0.06, -0.02, After::Rings), // 112 Tinkle Bell
+    (0x0a3944aa, -0.03, 0.01, After::Falls), // 45 Pizzicato Strings
+    (0x0bf5254b, 1.43, 0.20, After::Falls), // 57 Trombone
     (0x0c0cace9, 0.21, -0.15, After::Falls), // 15 Dulcimer
     (0x0c71105c, 0.11, 0.03, After::Rings), // Jazz, 38 Acoustic Snare
     (0x0c7854e5, 0.14, 0.03, After::Rings), // Standard, 66 Low Timbale
@@ -56,6 +58,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x25a0e102, -0.03, 0.01, After::Falls), // 46 Kora
     (0x264ce810, 0.80, 0.16, After::Falls), // 21 Accordion
     (0x27338011, 0.80, -0.10, After::Rings), // 125 Car Crash
+    (0x2766b885, -0.00, -0.00, After::Falls), // 46 Orchestral Harp
     (0x286db20c, 1.99, -0.04, After::Falls), // 27 Electric 12-string
     (0x2957d8ca, -0.31, -0.11, After::Falls), // 38 Acid Bass
     (0x29a4efdf, 1.83, -0.09, After::Falls), // 35 Fretless Bass
@@ -71,10 +74,12 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x30c2b653, -0.01, 0.01, After::Rings), // Standard, 41 Low Floor Tom
     (0x3103166e, 0.98, -0.03, After::Falls), // 104 Tanpura
     (0x323f2489, 0.35, 0.22, After::Falls), // 84 Lead 5 (charang)
+    (0x32c34a49, 0.02, 0.02, After::Falls), // 24 Acoustic Guitar (nylon)
     (0x32e36e01, 0.05, 0.03, After::Rings), // 121 Flute Key Click
     (0x33b28901, -0.04, -0.02, After::Falls), // 52 Choir Aahs 2
     (0x345be25e, 0.12, 0.05, After::Rings), // Room, 38 Acoustic Snare
     (0x348ff410, -0.09, -0.04, After::Rings), // Analog, 51 Ride Cymbal 1
+    (0x355f1482, 1.06, 0.17, After::Falls), // 58 Tuba
     (0x35f58836, -0.12, -0.04, After::Rings), // Standard, 59 Ride Cymbal 2
     (0x3644c3e9, 0.01, 0.01, After::Falls), // 52 Choir Aahs
     (0x36aa2e60, -0.14, -0.13, After::Rings), // 125 Car Stop
@@ -82,7 +87,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x3944a3bf, 0.21, 0.11, After::Rings), // Standard, 32 Square Click
     (0x39e4cad6, -0.02, -0.00, After::Falls), // 62 Jump Brass
     (0x3b77e1dc, 0.24, 0.06, After::Rings), // Standard, 74 Long Guiro
-    (0x3c419d2f, 1.68, 0.26, After::Falls), // 56 Trumpet
     (0x3d7cf30d, 0.00, -0.00, After::Falls), // 125 Car Engine
     (0x3f15e052, 0.08, 0.01, After::Falls), // 40 Violin
     (0x400d9931, 1.07, 0.19, After::Falls), // 60 War Horn
@@ -90,6 +94,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x41a24b5d, 0.01, -0.01, After::Rings), // Orchestra, 59 Concert Cymbal 1
     (0x42bfac45, -0.00, 0.01, After::Rings), // Room, 43 High Floor Tom
     (0x43a3edd5, -0.01, -0.00, After::Rings), // Dance, 35 Acoustic Bass Drum
+    (0x43f27682, -0.01, -0.00, After::Same), // 3 Honky-tonk Piano
     (0x456dca80, 0.02, -0.01, After::Rings), // Standard, 46 Open Hi-Hat
     (0x45b10b52, 1.96, -0.20, After::Falls), // 31 Guitar harmonics
     (0x4662542f, 0.15, 0.05, After::Falls), // 46 Aeolian Harp
@@ -104,7 +109,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x4ba9dbe4, 1.90, -0.06, After::Falls), // 30 Palm-muted Metal
     (0x4bfb4804, 0.01, 0.00, After::Falls), // 101 FX 6 (goblins)
     (0x4cc846c3, -0.20, -0.05, After::Falls), // 11 Vibraphone
-    (0x4cdcd80e, 1.12, 0.19, After::Falls), // 58 Tuba
     (0x4d12fdfa, 0.01, 0.01, After::Rings), // Room, 45 Low Tom
     (0x4d46ed48, -0.28, -0.08, After::Falls), // 124 Telephone Ring
     (0x4e059bd8, 1.05, 0.17, After::Falls), // 68 Oboe
@@ -117,10 +121,8 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x55624470, -0.01, -0.01, After::Rings), // Standard, 30 Scratch Pull
     (0x55ca1b32, 0.03, 0.00, After::Rings), // Dance, 39 Hand Clap
     (0x55ea1363, -0.25, -0.05, After::Rings), // 115 Castanets
-    (0x56bd077f, 0.24, 0.06, After::Falls), // 44 Tremolo Strings
     (0x56d4f567, 0.03, 0.00, After::Falls), // 96 FX 1 (rain)
     (0x56dff444, -0.00, -0.00, After::Rings), // Analog, 38 Acoustic Snare
-    (0x57308513, 0.05, -0.00, After::Falls), // 25 Acoustic Guitar (steel)
     (0x578b9fc1, -0.01, -0.01, After::Rings), // 115 Woodblock
     (0x5821bb2b, 0.09, 0.04, After::Falls), // 107 Guzheng
     (0x58624f5e, 0.10, 0.04, After::Rings), // Room, 48 Hi-Mid Tom
@@ -132,6 +134,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x5c5b7361, 0.07, 0.02, After::Falls), // 85 Lead 6 (voice)
     (0x5c5f9136, 0.57, -0.11, After::Falls), // 105 Berimbau
     (0x5c77c7e1, 1.21, 0.07, After::Falls), // 122 Wind
+    (0x5ca78300, -0.01, -0.00, After::Falls), // 6 Harpsichord
     (0x5d27b58c, 0.06, 0.04, After::Rings), // Room, 35 Acoustic Bass Drum
     (0x5ede3814, -0.59, -0.14, After::Rings), // 12 Marimba
     (0x5f1c5079, 0.90, -0.06, After::Falls), // 126 Applause
@@ -139,7 +142,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x6114c5ef, 0.00, 0.00, After::Falls), // 17 Percussive Organ
     (0x611f925d, -0.16, -0.09, After::Falls), // 102 FX 7 (echoes)
     (0x61759316, 0.05, 0.00, After::Falls), // 106 Tsugaru Shamisen
-    (0x61e8cdfa, 0.14, 0.02, After::Falls), // 48 String Ensemble 1
     (0x643f4945, -0.02, -0.01, After::Falls), // 19 Church Organ, 16'
     (0x64769ed9, 0.36, 0.09, After::Falls), // 71 Clarinet
     (0x6490f9cc, 0.08, 0.04, After::Rings), // Standard, 47 Low-Mid Tom
@@ -156,6 +158,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x68ef9958, -0.24, -0.06, After::Rings), // Analog, 56 Cowbell
     (0x692f05f6, 0.08, 0.02, After::Rings), // 117 Power Tom
     (0x69b0f787, 0.77, 0.15, After::Falls), // 71 Bass Clarinet
+    (0x6ba66c18, 1.72, 0.35, After::Falls), // 60 French Horn
     (0x6bb83245, 0.80, 0.09, After::Falls), // 123 Wolves
     (0x6cbbcce6, -0.11, -0.03, After::Falls), // 4 Detuned Electric Piano 1
     (0x6dadee0b, 0.04, 0.01, After::Rings), // Dance, 38 Acoustic Snare
@@ -165,8 +168,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x720e99d4, 0.66, -0.09, After::Falls), // 124 Wind Chimes
     (0x72b4e07e, -0.02, -0.01, After::Rings), // Analog, 41 Low Floor Tom
     (0x73028471, 2.21, -0.04, After::Falls), // 37 Bridge Cable
-    (0x74194bcb, -0.05, -0.01, After::Falls), // 0 Mellow Piano
-    (0x74278bf1, -0.10, -0.02, After::Falls), // 2 Electric Grand Piano
     (0x747b78ef, -0.12, -0.05, After::Rings), // Analog, 44 Pedal Hi-Hat
     (0x74a58a99, 0.07, 0.04, After::Rings), // Standard, 45 Low Tom
     (0x74a9c1b6, -0.01, -0.01, After::Rings), // Standard, 28 Slap
@@ -174,18 +175,19 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x78d3454b, 0.07, -0.01, After::Rings), // Standard, 58 Vibraslap
     (0x78d947c4, 0.05, 0.03, After::Rings), // Power, 43 High Floor Tom
     (0x79a2ccc0, -0.06, -0.03, After::Rings), // Electronic, 45 Low Tom
+    (0x79a8ed8a, 0.24, 0.07, After::Falls), // 48 60s Strings
     (0x79b50352, -0.07, -0.02, After::Falls), // 4 Electric Piano 1
     (0x7a8157e1, 0.19, 0.05, After::Falls), // 41 Viola
     (0x7c13ff7c, 0.08, 0.04, After::Rings), // Room, 47 Low-Mid Tom
     (0x7ca0b3fd, 0.00, 0.00, After::Falls), // 92 Glass Harmonica
     (0x7ccef295, 0.38, 0.12, After::Falls), // 125 Jetplane
+    (0x7d41fcb2, -0.03, -0.01, After::Falls), // 0 Acoustic Grand Piano
     (0x7d5ff7ee, -0.01, -0.00, After::Rings), // Dance, 37 Side Stick
     (0x7d714594, 1.14, 0.17, After::Falls), // 70 Bassoon
     (0x7d9993e9, -0.14, -0.02, After::Rings), // Electronic, 52 Reverse Cymbal
     (0x7e0b4837, 0.12, 0.03, After::Rings), // Power, 40 Electric Snare
     (0x7e198a3a, 0.12, 0.06, After::Falls), // 25 Resonator Guitar
     (0x8008a098, -0.04, -0.02, After::Rings), // Standard, 52 Chinese Cymbal
-    (0x801d01b1, -0.04, -0.01, After::Falls), // 1 Bright Acoustic Piano
     (0x806d1644, -0.01, 0.01, After::Rings), // 14 Carillon
     (0x807860d2, 0.35, 0.08, After::Falls), // 69 English Horn
     (0x8155458a, -0.13, -0.02, After::Falls), // 125 Starship
@@ -193,6 +195,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x81b122a3, 0.07, 0.03, After::Rings), // Jazz, 35 Acoustic Bass Drum
     (0x81ff9dbf, 0.04, 0.01, After::Rings), // Standard, 87 Open Surdo
     (0x828011c4, -0.03, 0.00, After::Rings), // Standard, 69 Cabasa
+    (0x83641033, 0.10, 0.03, After::Falls), // 25 Acoustic Guitar (steel)
     (0x83ba9ab5, -0.01, -0.02, After::Falls), // 43 Contrabass
     (0x83cbb837, -0.00, -0.00, After::Rings), // Analog, 37 Side Stick
     (0x841d71a3, -0.10, -0.03, After::Rings), // 108 Kalimba
@@ -210,6 +213,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x90797e88, 0.04, -0.00, After::Falls), // 42 Cello
     (0x907fce21, 0.05, 0.02, After::Rings), // Standard, 61 Low Bongo
     (0x90b09007, 1.39, 0.24, After::Falls), // 58 Euphonium
+    (0x90c550f8, -0.03, -0.01, After::Falls), // 1 Bright Acoustic Piano
     (0x90d5952d, -0.08, -0.02, After::Rings), // 10 Music Box
     (0x91672d60, 1.15, 0.31, After::Falls), // 84 Lead 5a (wire lead)
     (0x91e5cd9f, 0.12, 0.01, After::Falls), // 125 Helicopter
@@ -227,11 +231,10 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x9983abb8, 0.20, 0.05, After::Rings), // 116 Taiko Drum
     (0x99e144d9, -0.14, -0.05, After::Rings), // Standard, 67 High Agogo
     (0x9b6702c6, -0.09, -0.03, After::Rings), // Standard, 68 Low Agogo
-    (0x9bc5829d, 1.02, 0.21, After::Falls), // 61 Brass Section
-    (0x9bf5ccde, -0.06, -0.01, After::Falls), // 0 Acoustic Grand Piano
     (0x9bf9ef55, 0.11, 0.05, After::Rings), // Standard, 36 Bass Drum 1
     (0x9c2ca097, 1.13, 0.18, After::Falls), // 60 Stopped Horn
     (0x9d12b01f, -0.18, -0.05, After::Rings), // Standard, 76 Hi Wood Block
+    (0x9d24e35e, 0.99, 0.20, After::Falls), // 61 Brass Section
     (0x9d6b63a8, 0.23, -0.15, After::Falls), // 15 Santoor
     (0x9dc8f9c6, 0.01, 0.00, After::Rings), // 126 Punch
     (0xa005d257, 0.97, 0.21, After::Rings), // 120 Guitar Fret Noise
@@ -241,6 +244,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xa26c318e, 0.07, 0.04, After::Falls), // 99 FX 4 (atmosphere)
     (0xa5b712c5, -0.00, -0.00, After::Rings), // 127 Lasergun
     (0xa5ebff84, 1.29, 0.13, After::Falls), // 57 Bright Trombone
+    (0xa81e4a4e, 0.34, 0.06, After::Falls), // 49 String Ensemble 2
     (0xa86c83c3, -0.11, -0.04, After::Rings), // Standard, 81 Open Triangle
     (0xa889daf8, 0.19, 0.06, After::Rings), // Orchestra, 36 Concert Bass Drum 1
     (0xa90ed738, 1.96, -0.13, After::Falls), // 26 Pedal Steel
@@ -253,19 +257,17 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xaf11f54b, 0.78, 0.14, After::Falls), // 126 Screaming
     (0xaf40fd0c, 0.17, 0.06, After::Rings), // Electronic, 40 Electric Snare
     (0xafe7bbb2, -0.00, 0.01, After::Rings), // Standard, 43 High Floor Tom
-    (0xb00ba49e, 0.43, 0.09, After::Falls), // 49 String Ensemble 2
+    (0xb09d618e, 1.64, 0.25, After::Falls), // 56 Trumpet
     (0xb14908f3, 1.64, 0.40, After::Falls), // 123 Bird Tweet
     (0xb21e72b7, 1.60, 0.17, After::Falls), // 122 Rain
     (0xb289aaca, 0.51, 0.11, After::Rings), // Standard, 44 Pedal Hi-Hat
     (0xb2f21d58, 1.83, -0.15, After::Falls), // 32 Slapped Upright Bass
-    (0xb37b0924, 0.24, 0.07, After::Falls), // 48 60s Strings
-    (0xb3fcd7a6, 0.03, 0.02, After::Falls), // 24 Acoustic Guitar (nylon)
     (0xb4483e93, -0.02, -0.01, After::Falls), // 53 Voice Oohs
-    (0xb48f72d5, -0.05, 0.01, After::Falls), // 45 Pizzicato Strings
     (0xb48f75ed, 1.10, 0.16, After::Falls), // 60 Hunting Horns
     (0xb5de4934, 0.02, 0.01, After::Falls), // 46 Concert Harp
     (0xb6167e3b, 0.03, 0.00, After::Falls), // 63 SynthBrass 2
     (0xb69b53b5, -0.18, -0.03, After::Rings), // 12 Stone Marimba
+    (0xb749e6c9, -0.03, -0.01, After::Falls), // 0 Mellow Piano
     (0xb7b22b2f, -0.32, -0.09, After::Rings), // Standard, 75 Claves
     (0xb7fc8073, -0.01, -0.00, After::Falls), // 20 Reed Organ
     (0xb8505f84, 0.06, 0.04, After::Rings), // Standard, 35 Acoustic Bass Drum
@@ -303,16 +305,17 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xca6d39a6, 0.10, 0.04, After::Rings), // Jazz, 40 Electric Snare
     (0xcac698ae, 0.31, 0.07, After::Falls), // 124 Creaking Hinge
     (0xcaf0fd4d, 0.57, 0.08, After::Falls), // 52 Overtone Monk
+    (0xcc13c911, -0.10, -0.02, After::Falls), // 2 Electric Grand Piano
     (0xcd0bb523, 0.43, -0.09, After::Falls), // 74 Recorder
     (0xcd487927, -0.07, -0.03, After::Rings), // Standard, 70 Maracas
     (0xcec78d09, 0.73, 0.13, After::Falls), // 110 Fiddle
+    (0xcecee08e, 0.20, 0.05, After::Falls), // 44 Tremolo Strings
     (0xcf7f690b, 1.02, 0.18, After::Falls), // 58 Ship's Tuba
     (0xcf7f991a, -0.02, -0.02, After::Rings), // 100 FX 5 (brightness)
     (0xcfbf874c, -0.01, -0.01, After::Rings), // Analog, 62 Mute Hi Conga
     (0xd061feb4, -0.09, -0.27, After::Falls), // 29 Overdriven Guitar
     (0xd16a30c8, 0.02, 0.01, After::Rings), // Standard, 63 Open Hi Conga
     (0xd1d9ec90, 1.68, -0.04, After::Falls), // 28 Funk Guitar
-    (0xd22b0e20, -0.01, -0.00, After::Falls), // 6 Harpsichord
     (0xd2b0050c, -0.08, -0.00, After::Rings), // Standard, 82 Shaker
     (0xd3422bd3, 1.74, 0.34, After::Falls), // 60 Horn Section
     (0xd34ffe67, 2.03, -0.02, After::Falls), // 34 Electric Bass (pick)
@@ -320,12 +323,9 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xd7056307, 0.18, 0.05, After::Rings), // Orchestra, 38 Concert Snare
     (0xd77822d2, 1.52, 0.24, After::Falls), // 56 Cornet
     (0xd7adcd09, 0.21, 0.03, After::Rings), // Standard, 83 Jingle Bell
-    (0xd9269c6d, 1.48, 0.23, After::Falls), // 57 Trombone
     (0xd9af92be, 0.32, 0.09, After::Falls), // 40 Slow Violin
     (0xda42075b, -0.08, -0.04, After::Falls), // 38 Synth Bass 101
     (0xdb34c5d3, -0.00, 0.00, After::Falls), // 8 Toy Piano
-    (0xdc80f23c, 0.04, 0.02, After::Falls), // 46 Orchestral Harp
-    (0xdd8a96b8, 1.77, 0.36, After::Falls), // 60 French Horn
     (0xde65f212, -0.08, -0.03, After::Rings), // Analog, 46 Open Hi-Hat
     (0xde752626, 0.03, -0.07, After::Falls), // 107 Koto
     (0xdee7080b, -0.00, -0.20, After::Falls), // 30 Distortion Guitar
@@ -337,7 +337,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xe0a34258, 0.13, 0.04, After::Rings), // Electronic, 38 Acoustic Snare
     (0xe103870c, 0.00, 0.00, After::Falls), // 11 Bowed Vibraphone
     (0xe20dda64, 0.78, 0.15, After::Falls), // 65 Alto Sax
-    (0xe2aaf620, -0.04, -0.01, After::Falls), // 3 Honky-tonk Piano
     (0xe384cc8e, 0.10, 0.04, After::Rings), // Standard, 48 Hi-Mid Tom
     (0xe5095e3f, 0.25, -0.02, After::Falls), // 106 Shamisen
     (0xe629c33a, -0.03, -0.02, After::Falls), // 91 Pad 4 (choir)
@@ -356,6 +355,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xed1c0a9d, 2.11, 0.02, After::Falls), // 36 Growling Slap Bass
     (0xed84bb60, 2.03, -0.05, After::Falls), // 26 Electric Guitar (jazz)
     (0xeda69664, 0.50, 0.11, After::Falls), // 77 Shakuhachi
+    (0xee5b1afb, 0.15, 0.03, After::Falls), // 48 String Ensemble 1
     (0xeeff277b, -0.03, 0.00, After::Rings), // 14 Church Bell
     (0xefe13fa0, -0.01, 0.00, After::Rings), // Standard, 56 Cowbell
     (0xf0519bb1, 0.09, 0.02, After::Falls), // 125 Siren

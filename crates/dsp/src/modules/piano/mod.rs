@@ -56,6 +56,7 @@ const DETUNE_OCT: usize = 22;
 const DETUNE_SEMI: usize = 23;
 const DETUNE_CENTS: usize = 24;
 const GAIN: usize = 25;
+const BLOOM: usize = 26;
 
 const QUILL: usize = 1;
 
@@ -90,6 +91,7 @@ struct Settings {
     free_above: f32,
     release_noise: f32,
     variation: f32,
+    bloom: f32,
 }
 
 pub struct Piano {
@@ -213,6 +215,7 @@ impl VoiceModule for Piano {
             ParamSpec::int("detune_semi", "Semitones", -12.0, 12.0, 0.0).unit("st"),
             ParamSpec::float("detune_cents", "Fine tune", -100.0, 100.0, 0.0).unit("cents"),
             ParamSpec::float("gain", "Gain", 0.0, 1.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::float("bloom", "Soundboard rise", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -256,6 +259,7 @@ impl VoiceModule for Piano {
             FREE_ABOVE => set.free_above = value,
             RELEASE_NOISE => set.release_noise = value,
             VARIATION => set.variation = value,
+            BLOOM => set.bloom = value,
             WIDTH => self.width.set(value),
             DETUNE_OCT => self.tuning[0] = 12.0 * value,
             DETUNE_SEMI => self.tuning[1] = value,
@@ -424,7 +428,15 @@ impl Core {
         self.haze
             .start(size * self.loud, up_to, seconds, self.sample_rate);
         self.driving = true;
-        self.rise = blow.rise.map(|s| 1.0 - kit::time_coef(s, self.sample_rate));
+        // The low modes build over several string cycles. A hard blow seats the
+        // hammer sooner. Keep the prompt upper modes and the wood knock separate.
+        let mut rise = blow.rise;
+        if !strike.quill && set.bloom > 0.0 {
+            let build = set.bloom * (1.25 - 0.5 * velocity) * (4.0 / hz).clamp(0.005, 0.027);
+            rise[0] += build;
+            rise[1] += 0.14 * build;
+        }
+        self.rise = rise.map(|s| 1.0 - kit::time_coef(s, self.sample_rate));
         // As loud as the swing squared, which is what pulls: only wide swings growl.
         self.growl = set.growl * velocity * velocity * voicing::growl(hz);
         self.lean = voicing::lean(hz);

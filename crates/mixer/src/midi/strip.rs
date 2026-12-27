@@ -197,6 +197,8 @@ pub(crate) struct Strip {
     /// Nothing of the channel sounds: its values go straight to their targets, so
     /// a song's setup is in place at its first note.
     pub idle: bool,
+    /// Sustain pedal travel for dampers that glide in the instrument's effect.
+    pub pedal: f32,
 
     left: Lane,
     right: Lane,
@@ -243,6 +245,7 @@ impl Strip {
         Strip {
             filled: 0,
             idle: true,
+            pedal: 0.0,
             left: Lane::new(0.0),
             right: Lane::new(0.0),
             narrow: Lane::new(0.0),
@@ -270,6 +273,7 @@ impl Strip {
     pub(crate) fn follow(&mut self, channels: &Channels, channel: usize, bend: Option<f32>) {
         debug_assert!(channel < CHANNELS);
         let c = &channels[channel as u8];
+        self.pedal = c.sustain as f32 / 127.0;
         let snap = self.idle;
         let gain = channels.gain(channel as u8);
         let (left, right) = c.pan_gains();

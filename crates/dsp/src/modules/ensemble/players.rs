@@ -53,6 +53,8 @@ pub struct Manner {
     pub bow: f32,
     /// How much all of them swell and ebb together.
     pub breath: f32,
+    /// How strongly a change of bow pressure colours the sound.
+    pub pressure: f32,
 }
 
 /// What may change from frame to frame.
@@ -352,6 +354,15 @@ impl Players {
         let level = self.level * dig / (self.playing as f32).sqrt();
         let age = self.age;
         let begun = exp2(-age / MISS_SECONDS);
+        // After the initial catch, the arm relaxes into a lighter stroke. When the
+        // bow lifts, friction disappears before the string has stopped vibrating.
+        let pressure = manner.pressure;
+        let contact = if self.gate {
+            1.0
+        } else {
+            exp2(-self.since / TURN)
+        };
+        let mut turning = 0.0;
         let mut cents = [0.0; PLAYERS];
         let (mut sum, mut weight, mut hiss, mut noise) = (0.0, 1e-9, 0.0, 0.0);
         for k in 0..self.playing {
@@ -369,7 +380,12 @@ impl Players {
             if manner.bow > 0.0 {
                 self.turn[k] -= dt / manner.bow;
                 let off = self.turn[k] * manner.bow * (1.0 / TURN);
-                stroke *= 1.0 - 0.6 * exp2(-off * off);
+                let stopped = exp2(-off * off);
+                stroke *= 1.0 - 0.6 * stopped;
+                turning += stopped * self.arm[1][k];
+                if self.gate && off <= 0.0 && off > -dt / TURN {
+                    self.catch[k] = self.catch[k].max(0.22 * pressure * self.arm[1][k]);
+                }
                 if off < -4.0 {
                     self.turn[k] = 0.6 + 0.8 * self.rng.unit();
                 }
@@ -404,6 +420,16 @@ impl Players {
             self.ahead[k] = ahead - ahead.floor();
         }
         let each = 1.0 / self.playing as f32;
+        if pressure > 0.0 {
+            let relax = 1.0 - exp2(-age / (0.26 + 0.35 * now.attack));
+            let lift = 1.0 - contact;
+            let easing = 0.42 * relax + 0.5 * lift + 0.4 * turning * each;
+            // The wave linearises the change in colour, with a slope up to 2 ln 2.
+            self.open = (self.open - pressure * easing).max(-0.7);
+            let friction = 1.0 - pressure * lift;
+            hiss *= friction;
+            noise *= friction * friction;
+        }
         Together {
             cents: heard * middle,
             hiss: self.level * now.hair * hiss * each,

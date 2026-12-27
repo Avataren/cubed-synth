@@ -250,6 +250,7 @@ fn a_live_synth_takes_every_message_without_an_allocation() {
             });
             source.event(SourceEvent::NoteOff { note: roll() });
             source.event(SourceEvent::Midi([0xB3, 1, roll() & 127]));
+            source.event(SourceEvent::Midi([0xB0, 64, roll() & 127]));
             if roll() == 0 {
                 source.event(SourceEvent::AllNotesOff);
             }

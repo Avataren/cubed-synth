@@ -72,26 +72,37 @@ fn rolls(p: &mut Patch, string: &Node, most: f32) {
 fn guitars(bank: &mut Bank) {
     // Fingertips and nails on nylon and wound silk. The top takes the swing into it within a
     // few tenths of a second, the swing along it rings on: a note stands out and then stays.
-    let fingers = strung(
+    let (mut fingers, _) = strung(
         "plucked_fingers",
-        json!({"body_type": "Guitar", "hardness": 0.38, "position": 0.249, "damping": 0.183,
-            "decay": 11.5, "decay_key": 0.9, "load": 0.095, "knock": 0.74, "body": 0.3,
-            "body_size": 1.0, "noise": 0.48, "angle": 0.15, "stiffness": 0.41, "release": 0.032,
+        json!({"body_type": "Guitar", "hardness": 0.295, "position": 0.235, "damping": 0.125,
+            "decay": 12.4, "decay_key": 0.9, "load": 0.095, "knock": 0.84, "body": 0.36,
+            "body_size": 1.0, "noise": 0.38, "angle": 0.15, "stiffness": 0.41, "release": 0.032,
             "release_noise": 0.07, "tension": 0.047, "prompt": 0.13, "low_cut": 118.0,
             "wound": 0.15, "vel_hardness": 0.31}),
     );
-    let fingers = bank.patch(fingers.0);
+    // The strings that the fretting hand leaves open answer through the top.
+    free_strings(
+        &mut fingers,
+        json!({"tuning": "Guitar", "root": 40, "strings": 6,
+        "coupling": 0.43, "decay": 1.4, "damping": 0.48, "level": -7.0, "width": 0.8}),
+    );
+    let fingers = bank.patch(fingers);
     // A plectrum on steel, which pulls harder at the top: brighter, with a click, and a fall
     // that is deep at first.
-    let pick = strung(
+    let (mut pick, _) = strung(
         "plucked_pick",
-        json!({"body_type": "Flat-top", "hardness": 0.774, "position": 0.22, "damping": 0.203,
-            "decay": 12.1, "decay_key": 0.177, "load": 0.051, "knock": 1.19, "body": 0.99,
-            "body_size": 0.67, "noise": 0.48, "angle": 0.427, "stiffness": 0.6,
-            "release": 0.138, "release_noise": 0.26, "tension": 0.094, "prompt": 0.555,
+        json!({"body_type": "Flat-top", "hardness": 0.774, "position": 0.217, "damping": 0.156,
+            "decay": 13.2, "decay_key": 0.177, "load": 0.051, "knock": 1.27, "body": 0.99,
+            "body_size": 0.67, "noise": 0.48, "angle": 0.36, "stiffness": 0.6,
+            "release": 0.138, "release_noise": 0.26, "tension": 0.094, "prompt": 0.45,
             "wound": 0.05, "vel_hardness": 0.38}),
     );
-    let pick = bank.patch(pick.0);
+    free_strings(
+        &mut pick,
+        json!({"tuning": "Guitar", "root": 40, "strings": 6,
+        "coupling": 0.46, "decay": 1.8, "damping": 0.32, "level": -6.0, "width": 0.9}),
+    );
+    let pick = bank.patch(pick);
     // What the variations are made of: the same, on tops that hold a note evenly.
     let nylon = strung(
         "plucked_nylon",
@@ -352,11 +363,17 @@ fn drones(bank: &mut Bank) {
 /// sounds muffled. How a note falls is that of a real one, fast and then slowly.
 fn harp(bank: &mut Bank) {
     let settings = json!({"body_type": "Harp", "hardness": 0.435, "position": 0.222,
-        "damping": 0.336, "decay": 13.0, "decay_key": 0.064, "load": 0.083, "knock": 0.8,
-        "body": 0.34, "body_size": 0.82, "noise": 0.325, "angle": 0.195, "stiffness": 0.32,
-        "release": 5.1, "release_noise": 0.073, "tension": 0.039, "width": 0.76, "prompt": 0.15,
+        "damping": 0.32, "decay": 9.55, "decay_key": 0.064, "load": 0.083, "knock": 0.72,
+        "body": 0.34, "body_size": 0.82, "noise": 0.23, "angle": 0.11, "stiffness": 0.32,
+        "release": 2.36, "release_noise": 0.073, "tension": 0.039, "width": 0.76, "prompt": 0.08,
         "wound": 0.28, "quick": 0.26, "vel_hardness": 0.43});
-    let patch = bank.patch(strung("plucked_gut", settings).0);
+    let (mut p, _) = strung("plucked_gut", settings);
+    free_strings(
+        &mut p,
+        json!({"tuning": "All keys", "root": 48, "strings": 12,
+        "coupling": 0.5, "decay": 3.2, "damping": 0.31, "level": -1.0, "width": 1.0}),
+    );
+    let patch = bank.patch(p);
     bank.program(
         json!({"program": 46, "patch": patch, "gain": 1.74, "polyphony": 16, "reverb": 1.2,
         "chorus": 0.5}),

@@ -1503,6 +1503,7 @@ impl Deck {
         for (engine, fading) in engines.chain(leaving) {
             let track = engine.track as usize;
             if engine.is_awake() {
+                engine.strip.pedal = self.hands[track].pedal as u8 as f32;
                 engine.strip.fill(BLOCK);
             }
             let start = fading.as_deref().copied().unwrap_or(1.0);

@@ -98,19 +98,20 @@ fn programs(bank: &mut Bank) {
         bank,
         json!({"program": 56, "patch": "brass_trumpet", "gain": 0.536, "dynamics": 0.39,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 7, "delay": 0.5}}),
-        json!({}),
+        json!({"accent": 0.11, "settle": 0.085, "release": 0.07, "brightness": 0.455, "attack": 0.033}),
     );
     program(
         bank,
         json!({"program": 57, "patch": "brass_trombone", "gain": 0.45, "dynamics": 0.24,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 5, "delay": 0.6}}),
-        json!({}),
+        json!({"brightness": 0.47, "attack": 0.026, "accent": 0.08, "settle": 0.085, "release": 0.13}),
     );
     program(
         bank,
         json!({"program": 58, "patch": "brass_tuba", "gain": 0.645, "dynamics": 0.88,
             "polyphony": 8, "chorus": 0.3, "reverb": 0.7}),
-        json!({}),
+        json!({"brightness": 0.55, "tongue": 0.86, "attack": 0.014, "accent": 0.26,
+            "settle": 0.13, "release": 0.18}),
     );
     program(
         bank,
@@ -122,7 +123,8 @@ fn programs(bank: &mut Bank) {
         bank,
         json!({"program": 60, "patch": "brass_horn", "gain": 0.475, "dynamics": 0.44,
             "polyphony": 8, "chorus": 0.5, "reverb": 1.2}),
-        json!({}),
+        json!({"brightness": 0.115, "cup": 0.54, "bore": 0.33, "attack": 0.044,
+            "accent": 0.08, "settle": 0.15, "release": 0.255}),
     );
     program(
         bank,
@@ -130,8 +132,8 @@ fn programs(bank: &mut Bank) {
         // They come in together with a push, bright at once, and settle. The low ones have
         // larger instruments, so a chord is as loud at the bottom as at the top.
         json!({"pressure": 0.46, "vel_pressure": 0.56, "bore": 0.8, "bell": 0.38, "cup": 0.89,
-            "lips": 0.73, "brightness": 0.13, "breath": 0.14, "attack": 0.0045, "tongue": 0.16,
-            "search": 0.039, "spread": 0.95, "accent": 0.38, "settle": 0.2, "release": 0.024,
+            "lips": 0.73, "brightness": 0.18, "breath": 0.14, "attack": 0.0045, "tongue": 0.16,
+            "search": 0.039, "spread": 0.95, "accent": 0.32, "settle": 0.24, "release": 0.024,
             "key_level": -2.1}),
     );
 }

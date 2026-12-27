@@ -432,3 +432,15 @@ fn blow_cost() {
         println!("key {key}: first block {best:.1} us");
     }
 }
+
+#[test]
+fn the_board_builds_under_the_hammer_but_leaves_the_sustain_alone() {
+    for rate in [32_000.0, 48_000.0, 96_000.0] {
+        let play = |bloom| mono(&Rig::new(rate, &[(BLOOM, bloom)]).note(52.0, 0.7, 0.5));
+        let (plain, board) = (play(0.0), play(1.0));
+        let hit = (0.03 * rate) as usize;
+        let held = (0.3 * rate) as usize;
+        assert!(rms(&board[..hit]) < 0.85 * rms(&plain[..hit]));
+        assert!((rms(&board[held..]) / rms(&plain[held..]) - 1.0).abs() < 0.01);
+    }
+}

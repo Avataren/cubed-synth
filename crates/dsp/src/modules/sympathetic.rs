@@ -36,6 +36,8 @@ const HAND: usize = 9;
 const WIDTH: usize = 10;
 const LEVEL: usize = 11;
 const DRY: usize = 12;
+const DAMPER: usize = 13;
+const PEDAL: usize = 14;
 
 const LANES: usize = 4;
 const GROUPS: usize = 4;
@@ -143,6 +145,8 @@ struct Moving {
     coupling: f32,
     buzz: f32,
     hand: f32,
+    damper: f32,
+    pedal: f32,
     width: f32,
     level: f32,
     dry: f32,
@@ -154,6 +158,8 @@ impl Moving {
         step(&mut self.coupling, to.coupling);
         step(&mut self.buzz, to.buzz);
         step(&mut self.hand, to.hand);
+        step(&mut self.damper, to.damper);
+        step(&mut self.pedal, to.pedal);
         step(&mut self.width, to.width);
         step(&mut self.level, to.level);
         step(&mut self.dry, to.dry);
@@ -263,7 +269,9 @@ impl Sympathetic {
         let share = 0.0008 * exp2(8.0 * now.coupling);
         let (theirs, own) = (share.sqrt(), (1.0 - share).sqrt());
         // A hand on them takes so much a turn, of all alike.
-        let hand = Lanes::splat(1.0 - 0.5 * now.hand * now.hand);
+        // A sustain pedal lifts the dampers, leaving any hand damping in place.
+        let pressure = now.hand.max(now.damper * (1.0 - now.pedal));
+        let hand = Lanes::splat(1.0 - 0.5 * pressure * pressure);
         // (With more than this it hardly answers at all.)
         let bend = Lanes::splat(0.24 * now.buzz);
         let opens = Lanes::splat(1.0 / BUZZ_SWING);
@@ -346,6 +354,8 @@ impl EffectModule for Sympathetic {
                 .unit("dB")
                 .glides(),
             ParamSpec::float("dry", "Played", 0.0, 1.0, 1.0).glides(),
+            ParamSpec::float("damper", "Damper pressure", 0.0, 1.0, 0.0).glides(),
+            ParamSpec::float("pedal", "Sustain pedal", 0.0, 1.0, 0.0).glides(),
         ],
     );
 
@@ -370,6 +380,8 @@ impl EffectModule for Sympathetic {
             coupling: 0.5,
             buzz: 0.0,
             hand: 0.0,
+            damper: 0.0,
+            pedal: 0.0,
             width: 0.7,
             level: 1.0,
             dry: 1.0,
@@ -404,6 +416,8 @@ impl EffectModule for Sympathetic {
             COUPLING => self.goal.coupling = value,
             BUZZ => self.goal.buzz = value,
             HAND => self.goal.hand = value,
+            DAMPER => self.goal.damper = value,
+            PEDAL => self.goal.pedal = value,
             WIDTH => self.goal.width = value,
             LEVEL => self.goal.level = kit::db_gain(value),
             DRY => self.goal.dry = value,
