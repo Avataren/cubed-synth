@@ -240,6 +240,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `acid` | the one voice of a TB-303: a saw or its hollow square, a ladder of diodes solved as a whole, an envelope that only falls, accents that pile up in a capacitor, slides, and a pattern of sixteen steps while a key is held, at the song's tempo or its own |
 | `arpeggiator` | plays the notes of a chord one after the other from the one key a voice has: seventeen chords or up to eight steps of one's own with rests, over up to four octaves, up, down, both, at random or as written; note length, swing and accents, at the song's tempo unless it is told not to. Adding it wires it: its pitch moves the voice's, its gate strikes the envelopes. (`arpeggiator_generator` is an older node with one fixed pattern and no settings) |
 | `performance` | what a player adds: a vibrato that waits and is never quite even, a value of the note's own, the key, slow drift |
+| `audio_input` | what the host hands the engine to be heard: the computer's input or a song's recordings, in stereo, or one side of it, or both as one. A patch with it has one voice, which is held open while there is something to hear; without anything it is silent (see "The computer's input", and "Recordings" under the native synth tracker) |
 | `combine` | arithmetic for signals: two made one, curves, thresholds, steps on a scale, sample and hold, slew |
 
 | effect | what it is |
@@ -1169,6 +1170,19 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   36 carry the blocks and the settings (`wire/song.rs` has the layout: a clip is 22 bytes and 12 a note). `cargo run --release -p cubed-mixer --features songs
   --example clip_song -- song.cmod edited.cmod` writes a song of twelve tracks of notes on an engine each, and the same with a track and an instrument more;
   `EDITED=edited.cmod node crates/worklet/test/native_cost.mjs song.cmod` measures them (next but one).
+* **Recordings.** A song may hold recorded sound and clips of it on its tracks (`NativeSong::audio`). They are heard through the track's instrument for
+  audio, a patch with an `audio_input` node, so the patch, the strip and the lanes act on them as on notes. `songs::AudioPlay::new(&song, &times, rate)`
+  lays them out off the audio thread (`SongTimes` says when each tick is), and `SongData::Audio` exchanges the whole of it while the song plays: a clip that
+  is the same as before goes on without a break, one that is not is faded over. `SongFollow` does that by itself, and `with_recordings` puts sound in that
+  arrives later: until then a clip is silent, and it comes in at the right place.
+  - A clip begins at the frame at which a note on its tick would, and from there runs by the clock, not by the tempo. A recording at the output's
+    rate is copied frame by frame; any other goes through a windowed sinc (`cubed_dsp::resample`, 64 points, within -83 dB of the tone up to 9.5 kHz).
+    Each edge has a seam of 2 ms, which also is how a stop, a seek and the return of a loop let go. A start in the middle sounds as the same stretch
+    of a play from the beginning does. Up to 16 clips sound at once on a track; with more the oldest lets go.
+  - `LiveControl::Monitor { track, mode }` lets a track hear the computer's input (`Source::hear`) with its clips or in their place, also if the
+    track is muted, another is solo or the song stands still. In blocks of 128 that adds no delay, in others up to 127 frames.
+  - One track with a clip costs 2 us a block on a Ryzen 9 5950X at the output's rate, 5 us resampled and 10 us resampled in stereo (of 2667 us);
+    a track with nothing to play 0.2 us. Nothing allocates (`rt-check/tests/native_audio.rs`), and a song without recordings plays the same bits as before.
 * **MIDI files in and out.** `songs::import_midi(bytes, name, &ImportOptions)` makes a native song of a MIDI file: a clip a channel, controllers and bends as lanes, tempo
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`
   makes one `batch` for `NativeDoc::apply` that puts it into an open song from a row on, `midi_notes` gives the bare notes, and `midi_song_info` says what is in a file before that.
