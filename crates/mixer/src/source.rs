@@ -65,6 +65,20 @@ pub trait Source: Send {
     fn follow(&mut self, beat: &Beat) {
         let _ = beat;
     }
+
+    /// What comes in at the computer's input (`Mixer::set_input`), for the frames that the next
+    /// `render` writes: the mixer calls it right before that, with as many frames as `render` gets.
+    /// If it does not, nothing came in, so a source forgets what it heard once it has rendered. A
+    /// block can be of any length up to `MixerConfig::max_block`.
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        let _ = (left, right);
+    }
+
+    /// Whether what it hears would be heard of it now: somebody monitors through it. (A host that
+    /// has to go and get the input does so while one of them does.)
+    fn listens(&self) -> bool {
+        false
+    }
 }
 
 /// Something the host tells a playing source.
@@ -94,6 +108,10 @@ pub enum SourceEvent {
     /// Bytes that are no message, and system exclusives, do nothing. Other
     /// sources ignore it.
     Midi([u8; 3]),
+    /// Whether the player wants to hear the computer's input ([`Source::hear`]) through a synth
+    /// whose patch has an `audio_input` node: its voice stays open as long as this is on. Other
+    /// sources, and synths without that node, ignore it.
+    Monitor(bool),
 }
 
 /// What makes a source voice's sound.
@@ -142,6 +160,13 @@ impl SourceVoice {
     pub(crate) fn follow(&mut self, beat: &Beat) {
         if let Some(Generator::Boxed(source)) = &mut self.source {
             source.follow(beat);
+        }
+    }
+
+    /// See [`Source::hear`].
+    pub(crate) fn hear(&mut self, left: &[f32], right: &[f32]) {
+        if let Some(Generator::Boxed(source)) = &mut self.source {
+            source.hear(left, right);
         }
     }
 

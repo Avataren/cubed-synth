@@ -21,11 +21,21 @@
 //! the one voice of a patch from a note still held strikes anew, unless the patch glides or
 //! its `playing` ties notes (`mono` with `legato`). (`playing` is read
 //! by the tracker crate, so with the `songs` feature.)
+//!
+//! # The computer's input
+//!
+//! `SourceEvent::Monitor(true)` lets a player hear what comes in at the computer (a guitar, a
+//! voice; `Mixer::set_input`) through a patch that has an `audio_input` node, while its knobs are
+//! turned: the synth holds its voice open, at 440 Hz and full velocity. Keys that are played
+//! meanwhile move its pitch and velocity (a vocoder is played so), and do not close it. `false`
+//! lets go of it, and what rings rings out. ([`SynthBuild::monitor`] for a synth that is rebuilt
+//! meanwhile.) A patch without the node takes no notice.
 
 use cubed_dsp::audio_engine::native::AudioEngine;
 use cubed_dsp::{AutomationFrame, Beat};
 
 use crate::command::{Command, PlaySource, VoiceId};
+use crate::ear::Ear;
 use crate::source::{Source, SourceEvent};
 
 /// The engine renders blocks of this many frames.
@@ -189,6 +199,9 @@ pub struct SynthBuild {
     /// notes, so their envelopes are past the attack when the synth is swapped
     /// in. A note held for a second wants 100 or so; 0 starts them cold.
     pub warm_blocks: u32,
+    /// Whether it hears the computer's input from the start, as after `SourceEvent::Monitor`:
+    /// when the synth it replaces does.
+    pub monitor: bool,
 }
 
 /// A patch played by note events (`SourceEvent::NoteOn` / `NoteOff`). A free
@@ -215,6 +228,8 @@ pub struct SynthSource {
     beat: Option<Beat>,
     /// Where the output rests: not zero behind a bitcrusher, which has no zero.
     rest: [f32; 2],
+    /// The computer's input, for a patch that has a node for it.
+    ear: Ear,
     sample_rate: f32,
 }
 
@@ -258,6 +273,7 @@ impl SynthSource {
         for held in &build.held {
             source.note_on(held.note, held.velocity, 0);
         }
+        source.monitor(build.monitor);
         // The first block (effects and all) sizes the engine's buffers and plans
         // its graphs; the warm-up blocks go on from there.
         source.pass_block();
@@ -297,6 +313,8 @@ impl SynthSource {
 
     fn idle(engine: AudioEngine, voices: usize, sample_rate: f32) -> SynthSource {
         let voices = voices.max(1);
+        let sample_rate = sample_rate.max(1.0);
+        let hears = engine.has_audio_input();
         let mut frame = AutomationFrame::with_dimensions(voices, MACROS, ENGINE_BLOCK);
         frame.enable_gain_lanes();
         SynthSource {
@@ -313,7 +331,8 @@ impl SynthSource {
             silent_frames: 0,
             beat: None,
             rest: [0.0; 2],
-            sample_rate: sample_rate.max(1.0),
+            ear: Ear::new(if hears { ENGINE_BLOCK } else { 0 }, sample_rate),
+            sample_rate,
         }
     }
 
@@ -364,8 +383,11 @@ impl SynthSource {
         // that is held the pitch moves on and the envelopes with it. Any other note a voice
         // is taken from ends first, or the new one would start wherever its envelopes are,
         // often near silence.
+        // One that is held open for the input stays open.
+        let open = self.ear.is_on() && slot == 0;
         let slides = self.ties || self.engine.glides();
-        let legato = self.voices.len() == 1 && slides && !old.is_ending() && old.note != Some(note);
+        let tied = self.voices.len() == 1 && slides && !old.is_ending() && old.note != Some(note);
+        let legato = tied || open;
         let fading = if old.held > 0 && !legato {
             Some(Fading {
                 frequency: old.frequency,
@@ -391,17 +413,54 @@ impl SynthSource {
             level,
             level_now: if goes_on { old.level_now } else { level },
             started: self.notes_started,
-            release_in: (duration > 0).then_some(duration as u64),
+            release_in: (duration > 0 && !open).then_some(duration as u64),
         };
         self.silent_frames = 0;
     }
 
-    fn note_off(&mut self, note: u8) {
-        for voice in &mut self.voices {
-            if voice.note == Some(note) {
+    /// Lets go of the keys `which` says.
+    fn let_go(&mut self, which: impl Fn(Option<u8>) -> bool) {
+        for (i, voice) in self.voices.iter_mut().enumerate() {
+            if !which(voice.note) {
+                continue;
+            }
+            if self.ear.is_on() && i == 0 {
+                voice.note = None;
+            } else {
                 voice.let_go();
             }
         }
+    }
+
+    /// Holds the voice open for the computer's input, or lets go of it.
+    fn monitor(&mut self, on: bool) {
+        if on == self.ear.is_on() || !self.ear.is_there() {
+            return;
+        }
+        self.ear.turn(on);
+        let voice = &mut self.voices[0];
+        if !on {
+            // (A key that is still down keeps it.)
+            if voice.note.is_none() {
+                voice.let_go();
+            }
+            return;
+        }
+        voice.release_in = None;
+        if !voice.gate {
+            let level = self.law.map_or(1.0, |law| law.level(1.0));
+            let sounds = self.engine.voice_active(0);
+            *voice = VoiceState {
+                note: None,
+                gate: true,
+                velocity: 1.0,
+                frequency: 440.0,
+                level,
+                level_now: if sounds { voice.level_now } else { level },
+                ..*voice
+            };
+        }
+        self.silent_frames = 0;
     }
 
     /// Renders the next engine block, which nobody hears.
@@ -451,6 +510,9 @@ impl SynthSource {
             let gates = self.frame.gates_mut();
             gates[i * ENGINE_BLOCK..][..up].fill(1.0);
         }
+        if let Some([left, right]) = self.ear.take() {
+            self.engine.set_input(left, right);
+        }
         // The patch's macros (glided when they move) and its instrument gain.
         self.engine.fill_macro_values(&mut self.frame);
         self.engine
@@ -468,8 +530,17 @@ impl Source for SynthSource {
         self.beat = Some(*beat);
     }
 
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        self.ear.hear(left, right);
+    }
+
+    fn listens(&self) -> bool {
+        self.ear.listens()
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
         let n = left.len().min(right.len());
+        self.ear.begin(n);
         let mut at = 0;
         let mut moved = false;
         while at < n {
@@ -524,12 +595,9 @@ impl Source for SynthSource {
                 velocity,
                 duration,
             } => self.note_on(note, velocity, duration),
-            SourceEvent::NoteOff { note } => self.note_off(note),
-            SourceEvent::AllNotesOff => {
-                for voice in &mut self.voices {
-                    voice.let_go();
-                }
-            }
+            SourceEvent::NoteOff { note } => self.let_go(|held| held == Some(note)),
+            SourceEvent::AllNotesOff => self.let_go(|_| true),
+            SourceEvent::Monitor(on) => self.monitor(on),
             // A node the patch does not have is nothing to report here.
             SourceEvent::Param(edit) => {
                 let _ = self.engine.edit_param(edit);
@@ -540,6 +608,15 @@ impl Source for SynthSource {
         }
     }
 }
+
+/// (Stands in for what the engine is getting.)
+trait HearsInput {
+    fn has_audio_input(&self) -> bool {
+        false
+    }
+    fn set_input(&mut self, _: &[f32], _: &[f32]) {}
+}
+impl HearsInput for AudioEngine {}
 
 /// The commands that replace the synth playing as voice `old` with the one
 /// prepared in `new.source` (the host sends `PrepareSource` first, with a

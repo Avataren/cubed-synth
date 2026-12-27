@@ -353,7 +353,7 @@ impl SongPlayer for MidiLivePlayer {
                     }
                 }
             }
-            SourceEvent::Param(_) | SourceEvent::Song(_) => {}
+            SourceEvent::Param(_) | SourceEvent::Song(_) | SourceEvent::Monitor(_) => {}
         }
     }
 

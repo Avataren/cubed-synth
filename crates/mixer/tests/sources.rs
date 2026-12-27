@@ -375,3 +375,77 @@ fn a_sound_effect_plays_from_plain_data_and_ends() {
     );
     assert_ne!(a, b);
 }
+
+/// Plays what it hears, and keeps how many frames there were each time.
+struct Hears {
+    heard: Vec<[f32; 2]>,
+    calls: std::sync::Arc<std::sync::Mutex<Vec<usize>>>,
+}
+
+impl Source for Hears {
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        assert!(self.heard.is_empty(), "each block is heard once");
+        self.heard
+            .extend(left.iter().zip(right).map(|(l, r)| [*l, *r]));
+        self.calls.lock().unwrap().push(left.len());
+    }
+
+    fn listens(&self) -> bool {
+        true
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
+        assert!(self.heard.is_empty() || self.heard.len() == left.len());
+        for (i, (l, r)) in left.iter_mut().zip(right).enumerate() {
+            [*l, *r] = self.heard.get(i).copied().unwrap_or_default();
+        }
+        self.heard.clear();
+        true
+    }
+}
+
+#[test]
+fn every_source_hears_the_input_of_its_block_and_silence_calls_nothing() {
+    let mut mixer = mixer();
+    assert!(!mixer.listens(), "nobody is there");
+    let calls = std::sync::Arc::default();
+    let hears = |calls: &std::sync::Arc<_>| Hears {
+        heard: Vec::new(),
+        calls: std::sync::Arc::clone(calls),
+    };
+    play_source(&mut mixer, 1, 0, SFX, Box::new(hears(&calls)));
+    // One that starts in the middle of a block hears the rest of it.
+    mixer.apply(Command::PrepareSource(SourceId(1), Box::new(hears(&calls))));
+    mixer.apply(Command::PlaySource(PlaySource {
+        start: cubed_mixer::Start::AtFrame(100),
+        ..PlaySource::new(VoiceId(2), SourceId(1), MUSIC)
+    }));
+    assert!(mixer.listens());
+    let ramp: Vec<f32> = (0..128).map(|i| i as f32 / 1000.0).collect();
+    let half = vec![0.5; 128];
+    let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+    mixer.set_input(&ramp, &half);
+    mixer.process(&mut l, &mut r);
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+    assert!(near(l[99], 0.099) && near(l[100], 0.2) && near(l[127], 0.254));
+    assert!(near(r[99], 0.5) && near(r[100], 1.0));
+
+    // Only for the next block, and what is missing of that is silence.
+    mixer.process(&mut l, &mut r);
+    assert_eq!((l, r), ([0.0; 128], [0.0; 128]));
+    mixer.set_input(&ramp[..64], &half);
+    mixer.process(&mut l, &mut r);
+    assert!(near(r[63], 1.0) && r[64..].iter().all(|x| *x == 0.0));
+    // Silence is not handed on, and what is no number never.
+    mixer.set_input(&[0.0; 128], &[0.0; 128]);
+    mixer.process(&mut l, &mut r);
+    mixer.set_input(&[f32::NAN; 128], &half);
+    mixer.process(&mut l, &mut r);
+    assert!(l.iter().all(|x| *x == 0.0) && near(r[5], 1.0));
+    // More than a block has is left out.
+    mixer.set_input(&[0.25; 500], &[0.25; 500]);
+    let (l, _) = render(&mut mixer, 256);
+    assert!(near(l[127], 0.5) && l[128..].iter().all(|x| *x == 0.0));
+    let calls = calls.lock().unwrap();
+    assert_eq!(*calls, [128, 28, 128, 128, 128, 128, 128, 128]);
+}

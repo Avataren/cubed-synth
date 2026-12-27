@@ -299,6 +299,9 @@ pub struct Mixer {
     clock: BeatClock,
     /// The beat over the last block, how many frames that had, and whether it is a song's.
     beat: (Beat, usize, bool),
+    /// What came in for the next block ([`Mixer::set_input`]), and how many frames of it there are.
+    input: [Vec<f32>; 2],
+    input_frames: usize,
     // Scratch for rebuilding the order.
     indegree: Vec<u16>,
     stack: Vec<usize>,
@@ -340,6 +343,8 @@ impl Mixer {
             tempo: DEFAULT_BPM,
             clock: BeatClock::new(config.sample_rate),
             beat: (BeatClock::new(config.sample_rate).next(), 0, false),
+            input: std::array::from_fn(|_| vec![0.0; config.max_block]),
+            input_frames: 0,
             indegree: Vec::with_capacity(config.max_buses),
             stack: Vec::with_capacity(config.max_buses),
             new_order: Vec::with_capacity(config.max_buses),
@@ -585,6 +590,28 @@ impl Mixer {
                 }
             }
         }
+    }
+
+    /// What came in at the computer's input for the block that is rendered next: at most
+    /// `MixerConfig::max_block` frames, so a host with an input calls this and
+    /// [`process`](Mixer::process) in turn, with blocks no longer than that. Every source hears it
+    /// ([`Source::hear`]) once; without it, and for what is missing of it, they hear silence.
+    pub fn set_input(&mut self, left: &[f32], right: &[f32]) {
+        let n = left.len().min(right.len()).min(self.config.max_block);
+        let mut sounds = false;
+        for (kept, came) in self.input.iter_mut().zip([left, right]) {
+            kept[..n].copy_from_slice(&came[..n]);
+            keep_finite(&mut kept[..n]);
+            sounds |= kept[..n].iter().any(|x| *x != 0.0);
+        }
+        self.input_frames = if sounds { n } else { 0 };
+    }
+
+    /// Whether a source that plays would make something of an input ([`Source::listens`]): a host
+    /// need not fetch one otherwise.
+    pub fn listens(&self) -> bool {
+        let mut voices = self.voices.iter().flatten();
+        voices.any(|v| v.voice.source().is_some_and(|source| source.listens()))
     }
 
     /// Renders the next frames of the mix into `left` and `right`.
@@ -1161,8 +1188,15 @@ impl Mixer {
             tempo,
             clock,
             beat: last_beat,
+            input: [input_left, input_right],
+            input_frames,
             ..
         } = self;
+        let heard = std::mem::take(input_frames);
+        if heard > 0 && heard < n {
+            input_left[heard..n].fill(0.0);
+            input_right[heard..n].fill(0.0);
+        }
 
         for bus in buses.iter_mut().filter(|b| b.used) {
             bus.left[..n].fill(0.0);
@@ -1204,6 +1238,9 @@ impl Mixer {
                 Voice::Source(voice) => {
                     if Some(i) != conductor {
                         voice.follow(&beat.after(offset));
+                    }
+                    if heard > 0 {
+                        voice.hear(&input_left[offset..n], &input_right[offset..n]);
                     }
                     voice.render(
                         &mut bus.left[offset..n],

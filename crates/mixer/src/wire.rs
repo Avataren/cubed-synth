@@ -349,6 +349,13 @@ pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
                     w.f32(0.0);
                     w.u32(0);
                 }
+                // (Whether it is on is where a note is.)
+                SourceEvent::Monitor(on) => {
+                    w.u8(3);
+                    w.u8(on as u8);
+                    w.f32(0.0);
+                    w.u32(0);
+                }
                 // Encoded above, with a tag of their own.
                 SourceEvent::Param(_) | SourceEvent::Song(_) | SourceEvent::Midi(_) => {
                     unreachable!()
@@ -986,6 +993,7 @@ impl Reader<'_> {
                             duration,
                         },
                         1 => SourceEvent::NoteOff { note },
+                        3 => SourceEvent::Monitor(note != 0),
                         _ => SourceEvent::AllNotesOff,
                     },
                 }
@@ -1168,6 +1176,14 @@ mod tests {
             Command::SourceEvent {
                 voice,
                 event: SourceEvent::AllNotesOff,
+            },
+            Command::SourceEvent {
+                voice,
+                event: SourceEvent::Monitor(true),
+            },
+            Command::SourceEvent {
+                voice,
+                event: SourceEvent::Monitor(false),
             },
             Command::SourceEvent {
                 voice,

@@ -18,16 +18,20 @@
 //! host off the audio thread.
 //!
 //! The `native` feature adds [`native::NativeHost`], which runs a mixer in a
-//! cpal output callback with lock-free rings to and from the game thread.
+//! cpal output callback with lock-free rings to and from the game thread, and [`input`],
+//! live sound from another sound card for it.
 //! [`wire`] encodes commands and events as bytes for hosts that cross a
 //! message port (the `cubed-worklet` AudioWorklet).
 
 pub mod analysis;
 mod clip;
 mod command;
+mod ear;
 pub mod effects;
 pub mod engine;
 pub mod eq;
+#[cfg(feature = "native")]
+pub mod input;
 mod insert;
 #[cfg(feature = "songs")]
 pub mod midi;
