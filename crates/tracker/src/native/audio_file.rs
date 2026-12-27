@@ -178,14 +178,13 @@ fn recording_of(r: RecordingIn) -> Result<Recording, String> {
         }
         Some(_) => return Err("its key is not 16 hex digits".to_owned()),
     };
-    let lost = Recording::lost(
-        name_of(r.name)?,
-        rate,
-        r.channels.whole("channels", 1, 2)? as u8,
-        r.frames.whole("frames", 1, most)? as u64,
-        within(&r.gain, "gain", 0.0, 1000.0)? as f32,
-    );
-    Ok(lost.named(r.id, key))
+    let frames = r.frames.whole("frames", 1, most)? as u64;
+    let channels = r.channels.whole("channels", 1, 2)? as u8;
+    let gain = within(&r.gain, "gain", 0.0, 1000.0)? as f32;
+    let mut recording = Recording::missing(key.unwrap_or(0), rate, channels, gain, frames);
+    recording.name = name_of(r.name)?;
+    recording.id = r.id;
+    Ok(recording)
 }
 
 fn clip_of(c: ClipIn) -> Result<AudioClip, String> {
