@@ -56,9 +56,10 @@ fn blocks(
 ) -> Vec<f32> {
     let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
     let mut out = Vec::new();
-    for _ in 0..count {
+    for block in 0..count {
         frame.set_voice_values(0, if held { 1.0 } else { 0.0 }, 220.0, 1.0, 1.0);
         engine.fill_macro_values(frame);
+        give_input(engine, block * BLOCK);
         engine.process_with_frame_instrument(frame, &mut l, &mut r);
         out.extend_from_slice(&l);
     }
