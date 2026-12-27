@@ -82,7 +82,12 @@ fn a_clip_that_was_split_sounds_like_the_whole() {
         let mut whole = empty(2);
         let mut clip = take(0, (0, 100), 2.5, "r1");
         clip.takes[0].from = 0.1234;
-        record(&mut whole, 1, &[sound.clone()], vec![clip.clone()]);
+        record(
+            &mut whole,
+            1,
+            std::slice::from_ref(&sound),
+            vec![clip.clone()],
+        );
         let times = SongTimes::new(&whole);
         let start = times.seconds(0, 100);
         // Pieces at any ticks, one of them in the next pattern.
