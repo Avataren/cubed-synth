@@ -132,6 +132,44 @@ fn what_is_written_is_read_back() {
 }
 
 #[test]
+fn sound_that_comes_in_parts_gives_the_same_file() {
+    let mut rng = Rng(77);
+    for (name, samples, channels) in sounds() {
+        let whole = encode(&samples, channels, 48_000);
+        let each = channels as usize;
+        // (Steps of one frame take long: a part of the sounds will do for them.)
+        for step in [1, 4095, 4096, 4097, 10_000, 0] {
+            let mut encoder = Encoder::new(channels, 48_000, samples.len() / each);
+            let mut left = &samples[..];
+            while !left.is_empty() {
+                // (Samples, not frames, now and then: they are put together again.)
+                let count = match step {
+                    0 => 1 + rng.below(9000 * each),
+                    step => step * each,
+                };
+                let (now, after) = left.split_at(count.min(left.len()));
+                let before = encoder.written().len();
+                encoder.add(now);
+                left = after;
+                assert_eq!(encoder.samples(), samples.len() - left.len());
+                // What is written stays, and no block waits that is whole.
+                let blocks = encoder.samples() / (4096 * each);
+                let written = encoder.written();
+                assert!(before <= written.len());
+                assert!(blocks == 0 || written.len() > Encoder::HEAD, "{name}");
+                assert!(written[Encoder::HEAD..] == whole[Encoder::HEAD..written.len()]);
+            }
+            assert!(encoder.finish() == whole, "{name} by {step}");
+        }
+    }
+    // Half a frame at the end is none, as in one go.
+    let mut encoder = Encoder::new(2, 48_000, 0);
+    encoder.add(&[1, 2, 3, 4]);
+    encoder.add(&[5]);
+    assert_eq!(encoder.finish(), encode(&[1, 2, 3, 4], 2, 48_000));
+}
+
+#[test]
 fn random_sounds_come_back() {
     let mut rng = Rng(99);
     for round in 0..150 {
@@ -177,7 +215,7 @@ fn the_checksums_are_those_of_the_format() {
     assert_eq!(bits::crc8(b"123456789"), 0xF4);
     assert_eq!(bits::crc16(b"123456789"), 0xFEE8);
     let hex = |samples: &[i16]| -> String {
-        let sum = md5::of_samples(samples);
+        let sum = md5::Md5::new().finish(samples);
         sum.iter().map(|b| format!("{b:02x}")).collect()
     };
     assert_eq!(hex(&[]), "d41d8cd98f00b204e9800998ecf8427e");

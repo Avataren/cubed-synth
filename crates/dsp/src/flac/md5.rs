@@ -46,32 +46,55 @@ fn block(state: &mut [u32; 4], bytes: &[u8; 64]) {
     }
 }
 
-/// The MD5 of the samples as bytes, the lower first.
-pub fn of_samples(samples: &[i16]) -> [u8; 16] {
-    let mut state = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
-    let mut bytes = [0u8; 64];
-    let mut fill = |chunk: &[i16]| {
-        bytes = [0; 64];
-        for (b, s) in bytes.as_chunks_mut().0.iter_mut().zip(chunk) {
-            *b = s.to_le_bytes();
+/// The MD5 of samples as bytes, the lower first, made as they come.
+pub struct Md5 {
+    state: [u32; 4],
+    samples: u64,
+}
+
+/// The bytes of up to 32 samples, and zeros.
+fn bytes_of(samples: &[i16]) -> [u8; 64] {
+    let mut bytes = [0; 64];
+    for (b, s) in bytes.as_chunks_mut().0.iter_mut().zip(samples) {
+        *b = s.to_le_bytes();
+    }
+    bytes
+}
+
+impl Md5 {
+    pub fn new() -> Md5 {
+        Md5 {
+            state: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476],
+            samples: 0,
         }
-        bytes
-    };
-    let (whole, rest) = samples.as_chunks::<32>();
-    for chunk in whole {
-        block(&mut state, &fill(chunk));
     }
-    let mut last = fill(rest);
-    last[2 * rest.len()] = 0x80;
-    if rest.len() >= 28 {
-        block(&mut state, &last);
-        last = [0; 64];
+
+    /// Takes the next samples: thirty-twos of them, and what is left over for [`Self::finish`].
+    pub fn add<'a>(&mut self, samples: &'a [i16]) -> &'a [i16] {
+        let (whole, rest) = samples.as_chunks::<32>();
+        for chunk in whole {
+            block(&mut self.state, &bytes_of(chunk));
+        }
+        self.samples += 32 * whole.len() as u64;
+        rest
     }
-    last[56..].copy_from_slice(&(samples.len() as u64 * 16).to_le_bytes());
-    block(&mut state, &last);
-    let mut out = [0; 16];
-    for (o, s) in out.as_chunks_mut().0.iter_mut().zip(state) {
-        *o = s.to_le_bytes();
+
+    /// Takes the last samples.
+    pub fn finish(mut self, samples: &[i16]) -> [u8; 16] {
+        let rest = self.add(samples);
+        let mut last = bytes_of(rest);
+        last[2 * rest.len()] = 0x80;
+        if rest.len() >= 28 {
+            block(&mut self.state, &last);
+            last = [0; 64];
+        }
+        let bits = (self.samples + rest.len() as u64) * 16;
+        last[56..].copy_from_slice(&bits.to_le_bytes());
+        block(&mut self.state, &last);
+        let mut out = [0; 16];
+        for (o, s) in out.as_chunks_mut().0.iter_mut().zip(self.state) {
+            *o = s.to_le_bytes();
+        }
+        out
     }
-    out
 }

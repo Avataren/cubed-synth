@@ -4,7 +4,7 @@
 //! everywhere: the bytes do not depend on the machine.
 
 use super::bits::{crc16, crc8, Writer};
-use super::md5;
+use super::md5::Md5;
 
 /// Frames of a block.
 const BLOCK: usize = 4096;
@@ -478,73 +478,174 @@ fn put_head(out: &mut Vec<u8>, number: u32, frames: usize, rate: u32, pair: u8) 
 /// Writes a FLAC file: interleaved samples, two channels or (for any other number) one. The
 /// file can say rates from 1 to 655,350.
 pub fn encode(samples: &[i16], channels: u8, rate: u32) -> Vec<u8> {
-    let count = if channels == 2 { 2 } else { 1 };
-    let frames = samples.len() / count;
-    let samples = &samples[..frames * count];
-    let rate = rate.clamp(1, 655_350);
+    let frames = samples.len() / if channels == 2 { 2 } else { 1 };
+    let mut encoder = Encoder::new(channels, rate, frames);
+    encoder.add(samples);
+    encoder.finish()
+}
 
-    let mut out = Vec::with_capacity(samples.len() * 5 / 4 + 256);
-    out.extend_from_slice(b"fLaC");
-    // The one block before the sound; what is known at the end is filled in then.
-    out.extend([0x80, 0, 0, 34]);
-    out.extend([0; 34]);
+/// Writes a FLAC file of sound that comes in parts, or is taken in parts since all of it at once
+/// would take too long. In whatever parts, the file is that of [`encode`].
+pub struct Encoder {
+    count: usize,
+    rate: u32,
+    out: Vec<u8>,
+    blocks: Blocks,
+    md5: Md5,
+    /// Samples that do not fill a block yet.
+    rest: Vec<i16>,
+    /// The samples that came.
+    samples: usize,
+}
 
-    let mut work = Work {
-        window: window(BLOCK),
-        windowed: Vec::new(),
-        residual: Vec::new(),
-    };
-    let mut planned: Vec<Channel> = (0..if count == 2 { 4 } else { 1 })
-        .map(|_| Channel::new())
-        .collect();
-    let (mut smallest, mut largest) = (usize::MAX, 0);
-    for (number, block) in samples.chunks(BLOCK * count).enumerate() {
+/// What writes one block after the other.
+struct Blocks {
+    work: Work,
+    /// The channels, and for two their middle and their difference.
+    planned: Vec<Channel>,
+    written: u32,
+    smallest: usize,
+    largest: usize,
+}
+
+impl Encoder {
+    /// The bytes at the start of a file that are filled in by [`finish`](Self::finish), as they
+    /// say what is known then.
+    pub const HEAD: usize = 42;
+
+    /// As [`encode`]; `frames` is how many will come, as far as that is known.
+    pub fn new(channels: u8, rate: u32, frames: usize) -> Encoder {
+        let count = if channels == 2 { 2 } else { 1 };
+        let mut out = Vec::with_capacity(frames * count * 5 / 4 + 256);
+        out.extend_from_slice(b"fLaC");
+        // The one block before the sound.
+        out.extend([0x80, 0, 0, 34]);
+        out.resize(Encoder::HEAD, 0);
+        Encoder {
+            count,
+            rate: rate.clamp(1, 655_350),
+            out,
+            blocks: Blocks {
+                work: Work {
+                    window: window(BLOCK),
+                    windowed: Vec::new(),
+                    residual: Vec::new(),
+                },
+                planned: (0..if count == 2 { 4 } else { 1 })
+                    .map(|_| Channel::new())
+                    .collect(),
+                written: 0,
+                smallest: usize::MAX,
+                largest: 0,
+            },
+            md5: Md5::new(),
+            rest: Vec::new(),
+            samples: 0,
+        }
+    }
+
+    /// Takes the next samples, interleaved. A block is written when there are 4096 frames for
+    /// it: that is where the time goes.
+    pub fn add(&mut self, mut samples: &[i16]) {
+        let whole = BLOCK * self.count;
+        self.samples += samples.len();
+        if !self.rest.is_empty() {
+            let (more, after) = samples.split_at((whole - self.rest.len()).min(samples.len()));
+            self.rest.extend_from_slice(more);
+            samples = after;
+            if self.rest.len() < whole {
+                return;
+            }
+            self.md5.add(&self.rest);
+            self.blocks
+                .write(&self.rest, self.count, self.rate, &mut self.out);
+            self.rest.clear();
+        }
+        let blocks = samples.chunks_exact(whole);
+        self.rest.extend_from_slice(blocks.remainder());
+        for block in blocks {
+            self.md5.add(block);
+            self.blocks
+                .write(block, self.count, self.rate, &mut self.out);
+        }
+    }
+
+    /// How many samples have come.
+    pub fn samples(&self) -> usize {
+        self.samples
+    }
+
+    /// The file as far as it is written. All behind [`HEAD`](Self::HEAD) stays as it is.
+    pub fn written(&self) -> &[u8] {
+        &self.out
+    }
+
+    /// Writes the last, shorter block and the head, and gives the file.
+    pub fn finish(mut self) -> Vec<u8> {
+        let count = self.count;
+        let frames = self.samples / count;
+        // (A frame that is not whole is none.)
+        self.rest.truncate(self.rest.len() / count * count);
+        if !self.rest.is_empty() {
+            self.blocks
+                .write(&self.rest, count, self.rate, &mut self.out);
+        }
+        let sum = self.md5.finish(&self.rest);
+        let Blocks {
+            smallest, largest, ..
+        } = self.blocks;
+        let mut info = Vec::with_capacity(34);
+        let mut w = Writer::new(&mut info);
+        w.put(BLOCK as u32, 16);
+        w.put(BLOCK as u32, 16);
+        w.put(if frames == 0 { 0 } else { smallest as u32 }, 24);
+        w.put(largest as u32, 24);
+        w.put(self.rate, 20);
+        w.put(count as u32 - 1, 3);
+        w.put(15, 5);
+        w.put((frames as u64 >> 32) as u32 & 0xF, 4);
+        w.put(frames as u32, 32);
+        w.finish();
+        info.extend(sum);
+        self.out[8..Encoder::HEAD].copy_from_slice(&info);
+        self.out
+    }
+}
+
+impl Blocks {
+    fn write(&mut self, block: &[i16], count: usize, rate: u32, out: &mut Vec<u8>) {
+        let Blocks { work, planned, .. } = self;
         let n = block.len() / count;
         if n != work.window.len() {
             work.window = window(n);
         }
         let start = out.len();
         let (pair, written) = if count == 1 {
-            planned[0].plan(block.iter().map(|&x| x as i32), 16, &mut work);
+            planned[0].plan(block.iter().map(|&x| x as i32), 16, work);
             (0, [0, 0])
         } else {
             let (pairs, _) = block.as_chunks::<2>();
             let both = || pairs.iter().map(|f| (f[0] as i32, f[1] as i32));
-            planned[0].plan(both().map(|(l, _)| l), 16, &mut work);
-            planned[1].plan(both().map(|(_, r)| r), 16, &mut work);
-            planned[2].plan(both().map(|(l, r)| (l + r) >> 1), 16, &mut work);
-            planned[3].plan(both().map(|(l, r)| l - r), 17, &mut work);
+            planned[0].plan(both().map(|(l, _)| l), 16, work);
+            planned[1].plan(both().map(|(_, r)| r), 16, work);
+            planned[2].plan(both().map(|(l, r)| (l + r) >> 1), 16, work);
+            planned[3].plan(both().map(|(l, r)| l - r), 17, work);
             // Left and right, left and side, side and right, middle and side.
             [(1, [0, 1]), (8, [0, 3]), (9, [3, 1]), (10, [2, 3])]
                 .into_iter()
                 .min_by_key(|(_, [a, b])| planned[*a].size + planned[*b].size)
                 .unwrap_or((1, [0, 1]))
         };
-        put_head(&mut out, number as u32, n, rate, pair);
-        let mut w = Writer::new(&mut out);
+        put_head(out, self.written, n, rate, pair);
+        let mut w = Writer::new(out);
         for &c in &written[..count] {
             planned[c].write(&mut w);
         }
         w.finish();
         let sum = crc16(&out[start..]);
         out.extend(sum.to_be_bytes());
-        smallest = smallest.min(out.len() - start);
-        largest = largest.max(out.len() - start);
+        self.written += 1;
+        self.smallest = self.smallest.min(out.len() - start);
+        self.largest = self.largest.max(out.len() - start);
     }
-
-    let mut info = Vec::with_capacity(34);
-    let mut w = Writer::new(&mut info);
-    w.put(BLOCK as u32, 16);
-    w.put(BLOCK as u32, 16);
-    w.put(if frames == 0 { 0 } else { smallest as u32 }, 24);
-    w.put(largest as u32, 24);
-    w.put(rate, 20);
-    w.put(count as u32 - 1, 3);
-    w.put(15, 5);
-    w.put((frames as u64 >> 32) as u32 & 0xF, 4);
-    w.put(frames as u32, 32);
-    w.finish();
-    info.extend(md5::of_samples(samples));
-    out[8..42].copy_from_slice(&info);
-    out
 }

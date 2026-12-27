@@ -1,7 +1,8 @@
 //! FLAC files of 16 bits a sample and one or two channels: sound without loss in about half
 //! the room, for the recordings a song carries.
 //!
-//! [`encode`] and [`decode`] work on whole files in memory. What is written is a plain FLAC
+//! [`encode`] and [`decode`] work on whole files in memory; an [`Encoder`] takes the sound in
+//! parts. What is written is a plain FLAC
 //! file every program reads: blocks of 4096 frames, each channel predicted by a polynomial or
 //! by up to twelve coefficients of its own, what is left in Rice codes, and for two channels
 //! their middle and their difference where that is smaller. The same sound gives the same
@@ -19,7 +20,7 @@ mod md5;
 mod tests;
 
 pub use decode::decode;
-pub use encode::encode;
+pub use encode::{encode, Encoder};
 
 /// The most frames of a block.
 const MAX_BLOCK: usize = 65_536;

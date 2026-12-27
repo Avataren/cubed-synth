@@ -29,9 +29,11 @@
 //! [is missing](Recording::is_missing); everything else of the song is as it was.
 
 use std::collections::HashSet;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
 
 use cubed_dsp::flac;
+
+use super::zip::{crc32, crc32_joined};
 
 /// The most seconds of a recording.
 pub const MAX_RECORDING_SECONDS: f64 = 1800.0;
@@ -79,17 +81,77 @@ pub struct Recording {
 }
 
 /// What is made of a recording when it is first asked for. It says nothing the samples do not.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Made {
     key: OnceLock<u64>,
+    /// Set only by who has `packing`.
     packed: OnceLock<Packed>,
+    /// What [`Recording::pack_some`] has made so far.
+    packing: Mutex<Option<Box<Packing>>>,
+}
+
+/// (What is half made stays with the one it was begun for.)
+impl Clone for Made {
+    fn clone(&self) -> Made {
+        Made {
+            key: self.key.clone(),
+            packed: self.packed.clone(),
+            packing: Mutex::default(),
+        }
+    }
 }
 
 /// A recording as a FLAC file.
 #[derive(Clone)]
 pub(crate) struct Packed {
-    pub bytes: Arc<[u8]>,
+    pub bytes: Arc<Vec<u8>>,
     pub crc: u32,
+}
+
+/// A FLAC file that is being made.
+struct Packing {
+    encoder: flac::Encoder,
+    /// The sum of what is written behind the file's head, so far.
+    crc: u32,
+    summed: usize,
+}
+
+impl Packing {
+    fn new(r: &Recording) -> Packing {
+        let frames = r.samples.len() / r.channels as usize;
+        Packing {
+            encoder: flac::Encoder::new(r.channels, r.rate.round() as u32, frames),
+            crc: 0,
+            summed: flac::Encoder::HEAD,
+        }
+    }
+
+    /// Takes the next frames of the recording. True when it has all.
+    fn go_on(&mut self, r: &Recording, frames: usize) -> bool {
+        let left = &r.samples[self.encoder.samples().min(r.samples.len())..];
+        let now = frames.saturating_mul(r.channels as usize).min(left.len());
+        self.encoder.add(&left[..now]);
+        let written = self.encoder.written();
+        self.crc = sum_on(self.crc, &written[self.summed..]);
+        self.summed = written.len();
+        now == left.len()
+    }
+
+    fn finish(self) -> Packed {
+        let mut bytes = self.encoder.finish();
+        bytes.shrink_to_fit();
+        let last = sum_on(self.crc, &bytes[self.summed..]);
+        let (head, sound) = bytes.split_at(flac::Encoder::HEAD);
+        Packed {
+            crc: crc32_joined(crc32(head), last, sound.len()),
+            bytes: Arc::new(bytes),
+        }
+    }
+}
+
+/// The sum of data that goes on.
+fn sum_on(crc: u32, more: &[u8]) -> u32 {
+    crc32_joined(crc, crc32(more), more.len())
 }
 
 impl PartialEq for Made {
@@ -242,17 +304,47 @@ impl Recording {
         self.packing().map(|p| &p.bytes[..])
     }
 
-    pub(crate) fn packing(&self) -> Option<&Packed> {
-        if self.is_missing() {
-            return self.made.packed.get();
+    /// Goes on making what [`packed`](Self::packed) gives, by at most so many frames, and says
+    /// whether it is there: for a program that has only one thread and a picture to draw. The
+    /// work is done by blocks of 4096 frames, one whenever there are frames enough for it.
+    ///
+    /// It never waits: while another thread is at it, it does nothing. `packed` does what is
+    /// left. A clone begins anew. A recording that [is missing](Self::is_missing) has nothing to
+    /// pack.
+    pub fn pack_some(&self, frames: usize) -> bool {
+        if self.is_missing() || self.made.packed.get().is_some() {
+            return true;
         }
-        Some(self.made.packed.get_or_init(|| {
-            let bytes = flac::encode(&self.samples, self.channels, self.rate.round() as u32);
-            Packed {
-                crc: super::zip::crc32(&bytes),
-                bytes: bytes.into(),
-            }
-        }))
+        let mut held = match self.made.packing.try_lock() {
+            Ok(held) => held,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return self.made.packed.get().is_some(),
+        };
+        self.pack(&mut held, frames)
+    }
+
+    /// (Who has `held` is the only one who packs.)
+    fn pack(&self, held: &mut Option<Box<Packing>>, frames: usize) -> bool {
+        if self.made.packed.get().is_some() {
+            return true;
+        }
+        let mut packing = held.take().unwrap_or_else(|| Box::new(Packing::new(self)));
+        let done = packing.go_on(self, frames);
+        if done {
+            let _ = self.made.packed.set(packing.finish());
+        } else {
+            *held = Some(packing);
+        }
+        done
+    }
+
+    pub(crate) fn packing(&self) -> Option<&Packed> {
+        if !self.is_missing() && self.made.packed.get().is_none() {
+            let held = self.made.packing.lock();
+            let mut held = held.unwrap_or_else(PoisonError::into_inner);
+            self.pack(&mut held, usize::MAX);
+        }
+        self.made.packed.get()
     }
 
     /// Gives a missing recording the sound of its entry in the file, if that can be read and is
@@ -267,8 +359,8 @@ impl Recording {
             self.made.key = OnceLock::new();
         }
         let packed = Packed {
-            crc: super::zip::crc32(&packed),
-            bytes: packed.into(),
+            crc: crc32(&packed),
+            bytes: Arc::new(packed),
         };
         self.made.packed = packed.into();
     }

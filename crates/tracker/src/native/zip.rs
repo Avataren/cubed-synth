@@ -67,6 +67,37 @@ pub(crate) fn crc32(data: &[u8]) -> u32 {
     c ^ 0xFFFF_FFFF
 }
 
+/// The [`crc32`] of two pieces of data as one: `first` and `second` are those of the pieces,
+/// `len` the bytes of the second. So a sum can be made of what comes last.
+pub(crate) fn crc32_joined(first: u32, second: u32, len: usize) -> u32 {
+    // The first piece's sum moves on by a factor x for every bit of the second, modulo the CRC's
+    // polynomial. (The highest bit is the power 0.)
+    const ONE: u32 = 1 << 31;
+    let times = |a: u32, mut b: u32| {
+        let mut product = 0;
+        for power in (0..32).rev() {
+            if a >> power & 1 != 0 {
+                product ^= b;
+            }
+            b = if b & 1 != 0 {
+                (b >> 1) ^ 0xEDB8_8320
+            } else {
+                b >> 1
+            };
+        }
+        product
+    };
+    let (mut factor, mut square, mut left) = (ONE, ONE >> 8, len);
+    while left > 0 {
+        if left & 1 != 0 {
+            factor = times(square, factor);
+        }
+        square = times(square, square);
+        left >>= 1;
+    }
+    times(factor, first) ^ second
+}
+
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
 }
@@ -478,6 +509,16 @@ mod tests {
             crc32(b"The quick brown fox jumps over the lazy dog"),
             0x414F_A339
         );
+    }
+
+    #[test]
+    fn sums_of_pieces_give_the_sum_of_all() {
+        let data: Vec<u8> = (0..70_000u64).map(|i| ((i * i) >> 7) as u8).collect();
+        for at in [0, 1, 2, 42, 255, 256, 65_535, 65_536, 69_999, 70_000] {
+            let (a, b) = data.split_at(at);
+            let joined = crc32_joined(crc32(a), crc32(b), b.len());
+            assert_eq!(joined, crc32(&data), "{at}");
+        }
     }
 
     #[test]
