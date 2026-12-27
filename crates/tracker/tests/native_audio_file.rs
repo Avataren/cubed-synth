@@ -27,7 +27,7 @@ fn sound(count: usize, seed: u64) -> Vec<i16> {
 /// A recording of `frames` under an id.
 fn recording(id: &str, frames: usize, channels: u8, rate: f64) -> Arc<Recording> {
     let samples = sound(frames * channels as usize, frames as u64 + rate as u64);
-    let mut r = Recording::new(&format!("Take {id}"), samples.into(), channels, rate, 0.31);
+    let mut r = Recording::new(&format!("Take {id}"), samples, channels, rate, 0.31);
     if let Ok(r) = &mut r {
         r.id = id.to_owned();
     }
@@ -318,7 +318,7 @@ fn a_snapshot_has_keys_and_ids_and_no_sound() {
 fn keys_belong_to_the_sound() {
     let a = recording("r1", 4001, 1, 48_000.0);
     let same = |samples: Vec<i16>, channels, rate, gain| {
-        Recording::new("other", samples.into(), channels, rate, gain)
+        Recording::new("other", samples, channels, rate, gain)
             .unwrap()
             .key()
     };
@@ -336,6 +336,33 @@ fn keys_belong_to_the_sound() {
     }
     let silent = |n: usize, channels| same(vec![0; n], channels, 48_000.0, 1.0);
     assert!(keys.insert(silent(8, 1)) && keys.insert(silent(8, 2)) && keys.insert(silent(10, 2)));
+}
+
+#[test]
+fn a_recording_can_wait_for_its_sound() {
+    let whole = recording("r1", 5000, 2, 48_000.0);
+    let waiting = Recording::missing(whole.key(), 48_000.0, 2, 0.31, 5000);
+    assert!(waiting.is_missing() && waiting.packed().is_none());
+    assert_eq!(
+        (waiting.key(), waiting.seconds()),
+        (whole.key(), whole.seconds())
+    );
+    // Half of it, then all: the same recording, whatever has come of it.
+    let half = waiting.with_samples(Arc::new(whole.samples[..5000].to_vec()));
+    assert!(!half.is_missing());
+    assert_eq!((half.key(), half.frames), (whole.key(), 5000));
+    let mut there = half.with_samples(whole.samples.clone());
+    assert!(Arc::ptr_eq(&there.samples, &whole.samples));
+    assert_eq!(there.packed(), whole.packed());
+    (there.id, there.name) = (whole.id.clone(), whole.name.clone());
+    assert_eq!(there, *whole);
+    // Nobody knows the key: the sound says it once it is there.
+    let unknown = Recording::missing(0, 48_000.0, 2, 0.31, 5000);
+    assert_eq!(unknown.key(), 0);
+    assert_eq!(
+        unknown.with_samples(whole.samples.clone()).key(),
+        whole.key()
+    );
 }
 
 #[test]
@@ -378,7 +405,7 @@ fn what_comes_in_is_made_as_large_as_16_bits_allow() {
         assert!(Recording::from_frames("no", samples, channels, rate).is_err());
     }
     let long = vec![0i16; 1_800_001];
-    assert!(Recording::new("long", long.into(), 1, 1000.0, 1.0).is_err());
+    assert!(Recording::new("long", long, 1, 1000.0, 1.0).is_err());
 }
 
 #[test]

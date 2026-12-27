@@ -71,8 +71,9 @@ pub struct Recording {
     /// `sample / 32768 * gain` is how loud it came in. The samples are as large as 16 bits
     /// allow, so a quiet input keeps its detail.
     pub gain: f32,
-    /// Interleaved. Empty with `frames` over 0: the file has lost it.
-    pub samples: Arc<[i16]>,
+    /// Interleaved. Empty with `frames` over 0: the file has lost it. (A `Vec` within, so that
+    /// sound which arrives in parts becomes a recording without a copy.)
+    pub samples: Arc<Vec<i16>>,
     pub frames: u64,
     made: Made,
 }
@@ -109,7 +110,7 @@ impl Recording {
     /// ([`NativeDoc::add_recording`](super::edit::NativeDoc::add_recording)) gives it one.
     pub fn new(
         name: &str,
-        samples: Arc<[i16]>,
+        samples: Vec<i16>,
         channels: u8,
         rate: f64,
         gain: f32,
@@ -141,10 +142,45 @@ impl Recording {
             rate,
             channels,
             gain,
-            samples,
+            samples: Arc::new(samples),
             frames: frames as u64,
             made: Made::default(),
         })
+    }
+
+    /// A recording without its sound, as the wire of a song's audio and a file name it:
+    /// [`is_missing`](Self::is_missing), with this [`key`](Self::key) (0: nobody knows it).
+    pub fn missing(key: u64, rate: f64, channels: u8, gain: f32, frames: u64) -> Recording {
+        let made = Made::default();
+        if key != 0 {
+            let _ = made.key.set(key);
+        }
+        Recording {
+            id: String::new(),
+            name: String::new(),
+            rate,
+            channels,
+            gain,
+            samples: Arc::default(),
+            frames,
+            made,
+        }
+    }
+
+    /// The same recording with its sound, or as much of it as has come: it keeps its id, name,
+    /// length and key, which is not made again.
+    pub fn with_samples(&self, samples: Arc<Vec<i16>>) -> Recording {
+        let made = Made::default();
+        if let Some(&key) = self.made.key.get().filter(|key| **key != 0) {
+            let _ = made.key.set(key);
+        }
+        Recording {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            samples,
+            made,
+            ..*self
+        }
     }
 
     /// A recording of what came in, interleaved, made as large as 16 bits allow. What was of 16
@@ -219,29 +255,6 @@ impl Recording {
         }))
     }
 
-    /// One the file names, before its sound is looked for.
-    pub(super) fn named(mut self, id: String, key: Option<u64>) -> Recording {
-        self.id = id;
-        if let Some(key) = key {
-            self.made.key = key.into();
-        }
-        self
-    }
-
-    /// One whose sound is not there (yet).
-    pub(super) fn lost(name: String, rate: f64, channels: u8, frames: u64, gain: f32) -> Recording {
-        Recording {
-            id: String::new(),
-            name,
-            rate,
-            channels,
-            gain,
-            samples: Arc::new([]),
-            frames,
-            made: Made::default(),
-        }
-    }
-
     /// Gives a missing recording the sound of its entry in the file, if that can be read and is
     /// of at most `max` samples. What cannot be read is kept for the next file.
     pub(super) fn unpack(&mut self, packed: Vec<u8>, max: usize) {
@@ -250,7 +263,7 @@ impl Recording {
         if let Some(sound) = sound.filter(|s| s.channels == self.channels && s.frames() > 0) {
             // (The entry is the sound, whatever the song says of its length.)
             self.frames = sound.frames() as u64;
-            self.samples = sound.samples.into();
+            self.samples = Arc::new(sound.samples);
             self.made.key = OnceLock::new();
         }
         let packed = Packed {
