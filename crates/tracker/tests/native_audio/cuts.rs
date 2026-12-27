@@ -78,6 +78,8 @@ fn scattered(rng: &mut Rng) -> (NativeDoc, Vec<u32>) {
 }
 
 fn fades_fit(d: &NativeDoc, what: &str) {
+    let ids: std::collections::HashSet<u32> = all(d).iter().map(|c| c.0).collect();
+    assert_eq!(ids.len(), all(d).len(), "{what}: ids twice");
     for c in &d.audio().unwrap().clips {
         assert!(c.fade_in + c.fade_out <= c.seconds + 1e-12, "{what}: {c:?}");
         assert!(
@@ -388,4 +390,54 @@ fn clips_that_are_no_pieces_of_one_are_not_joined() {
     let c = clip(&d, a);
     assert!(close(c.seconds, 2.0) && c.fade_out == 0.2, "{c:?}");
     assert_eq!(all(&d).len(), 1);
+}
+
+#[test]
+fn a_clip_that_only_touches_another_is_left_alone() {
+    let mut d = recorded();
+    // One second each, without a gap: the one between is put there again.
+    let second = 8 * 240;
+    let place = |i: u32| {
+        json!({"channel": 1, "order": 0, "tick": i * second, "seconds": 1.0 - 0.5 * (i / 2) as f64,
+            "recording": "r1", "fade_in": 0.1, "fade_out": 0.2})
+    };
+    let first = add(&mut d, place(0));
+    let last = add(
+        &mut d,
+        json!({"channel": 1, "order": 1, "tick": 0, "recording": "r2", "fade_in": 0.1, "fade_out": 0.2}),
+    );
+    let was = (clip(&d, first), clip(&d, last));
+    ok(
+        &mut d,
+        json!({"op": "edit_audio", "add": [place(1)], "cut": true}),
+    );
+    assert_eq!((clip(&d, first), clip(&d, last)), was);
+    // A long one with one in its middle becomes two, and the first of them is the one it was.
+    let mut long = place(0);
+    long["seconds"] = json!(2);
+    ok(
+        &mut d,
+        json!({"op": "edit_audio", "add": [long], "cut": true}),
+    );
+    let id = all(&d)[0].0;
+    ok(
+        &mut d,
+        json!({"op": "edit_audio", "cut": true, "add": [
+        {"channel": 1, "order": 0, "tick": second, "seconds": 0.25, "recording": "r3"}]}),
+    );
+    let audio = d.audio().unwrap();
+    let pieces: Vec<(f64, f64, f64, f64)> = audio
+        .clips
+        .iter()
+        .map(|c| (c.playing().from, c.seconds, c.fade_in, c.fade_out))
+        .collect();
+    assert_eq!(
+        pieces[..3],
+        [
+            (0.0, 1.0, 0.1, 0.0),
+            (0.0, 0.25, 0.0, 0.0),
+            (1.25, 0.75, 0.0, 0.2)
+        ]
+    );
+    assert_eq!(audio.clips[0].id, id);
 }

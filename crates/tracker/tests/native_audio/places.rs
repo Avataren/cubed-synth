@@ -197,6 +197,7 @@ fn the_times_follow_the_song() {
     );
     assert!(start(&d) > 1.5 * was);
     d.undo();
+    assert!(close(start(&d), was));
     ok(&mut d, json!({"op": "delete_order", "index": 0}));
     assert!(close(d.times().seconds(2, 30), was - 2.0), "{was}");
 }
