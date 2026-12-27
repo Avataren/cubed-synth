@@ -746,7 +746,8 @@ hear it now.
 - A synth (`SynthSource`) listens after `SourceEvent::Monitor(true)`: it holds a voice open, at 440 Hz and velocity 1, and
   the input sounds through it with a fade of 10 ms at either end. Keys played meanwhile give that voice their pitch and
   velocity, and letting go of them does not close it. `SynthBuild::monitor` is the same from the first block on, for a
-  synth that takes over from one that is heard. A patch without the node plays as it always did.
+  synth that takes over from one that is heard (`swap_commands`): the input stays as loud while the two change over. A patch without
+  the node plays as it always did.
 - The engine works in steps of 128 frames. In blocks of 128 that begin where the steps do (the web, and natively any
   buffer that is a multiple of 128) the input is heard in the block it came in; otherwise it is late by up to 127 frames more.
 
@@ -785,7 +786,8 @@ const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancella
 context.createMediaStreamSource(stream).connect(node);
 ```
 
-A synth is told to listen by its command (wire tag 24, kind 3) or by `monitor: true` in its `'synth'` or `'swap'` message. While nobody listens, or nothing
+A synth is told to listen by its command (wire tag 24, kind 3) or by `monitor: true` in its `'synth'` or `'swap'` message, a track of a song by
+`LiveControl::Monitor` (wire tag 36, kind 13). While nobody listens, or nothing
 is connected, the input costs nothing. A song that a worker plays (`ahead`) hears nothing.
 
 **Recorded sound in a song** goes to the worklet beside the song, once: `{type: 'recording', key, rate, channels, gain, samples, frames, at}`,
@@ -2422,13 +2424,14 @@ python3 -I crates/worklet/test/fixtures/make_native_demo.py     # rewrites nativ
 # The computer's input: two sound cards that do not agree, simulated (delay, gaps, clicks); through a synth; without an allocation:
 cargo test --release -p cubed-mixer --features native --test input -- --nocapture
 cargo test -p cubed-mixer --test monitor
-cargo test --release -p cubed-rt-check --test input
+cargo test --release -p cubed-rt-check --test input --test worklet_audio
 
 # The worklet in a real browser (headless Brave or Chromium). `.cargo/config.toml` turns SIMD on for wasm32:
 cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
 node crates/worklet/test/run.mjs
 node crates/worklet/test/input.mjs                   # the node's input through a patch (in node)
 node crates/worklet/test/recordings.mjs              # recorded sounds: parts, refusals, ten minutes of stereo (in node)
+node crates/worklet/test/audio_song.mjs              # a song that plays them, whenever they come, and the input on its track (in node)
 # Songs made ahead by a worker: the same samples as in the audio thread, seeks, stops, a queue that runs dry (in node; with files: those songs both ways);
 # what they cost in a real browser; and that the audio thread's side allocates nothing:
 node crates/worklet/test/ahead.mjs [song.mid ...]

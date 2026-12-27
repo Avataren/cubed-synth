@@ -245,9 +245,8 @@ fn a_synth_that_takes_over_goes_on_with_it() {
     let first = tones.0;
     let heard = tones.play(&mut mixer, 60, 128);
     println!("off by {} while it changes over", off(&heard, first, 0));
-    // (The new voice's rise goes through the smoothing every gain has and is some 9 ms behind the
-    // old one's fall, whatever they play: a fifth less in the middle of 2,000 frames.)
-    assert!(off(&heard, first, 0) < 0.07, "{}", off(&heard, first, 0));
+    // (The last block of the rise ends some frames after the fall.)
+    assert!(off(&heard, first, 0) < 0.01, "{}", off(&heard, first, 0));
     assert!(off(&heard[50 * 128..], first + 50 * 128, 0) < 1e-3);
     assert!(!mixer.is_playing(VOICE) && mixer.is_playing(VoiceId(2)));
     all.extend(heard);
