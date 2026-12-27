@@ -265,7 +265,7 @@ pub const PATCHES: &[AudioPatch] = &[
             let tape = p.add("saturation", "Tape", json!({"active": true, "oversampling": 2, "mix": 0.5}));
             p.knob_effect(FIRST, &tape, "drive", 0.8, 3.2);
             // (After the tape: more of it is then not louder.)
-            squeeze(p, [-24.0, 3.0, 5.0, 180.0, 5.0]);
+            squeeze(p, [-24.0, 3.0, 5.0, 180.0, 8.1]);
             let eq = p.add("equalizer", "EQ", json!({"high_freq": 5_500.0, "high_cut": 16_000.0}));
             p.knob_effect(TONE, &eq, "high_gain", -9.0, 5.0);
             level(p, &eq);
@@ -292,13 +292,13 @@ pub const PATCHES: &[AudioPatch] = &[
             );
             let comp = squeeze(p, [-30.0, 4.0, 2.0, 90.0, 15.0]);
             p.knob_effect(FIRST, &comp, "thresholdDb", -18.0, -42.0);
-            p.knob_effect(FIRST, &comp, "makeupGainDb", 5.5, 24.0);
+            p.knob_effect(FIRST, &comp, "makeupGainDb", 6.4, 24.4);
             let eq = p.add(
                 "equalizer",
                 "EQ",
-                json!({"mid2_freq": 4_200.0, "mid2_gain": 2.5, "mid2_q": 0.8, "high_freq": 10_000.0}),
+                json!({"mid2_freq": 4_200.0, "mid2_gain": 2.0, "mid2_q": 0.8, "high_freq": 10_000.0}),
             );
-            p.knob_effect(TONE, &eq, "high_gain", -3.0, 11.0);
+            p.knob_effect(TONE, &eq, "high_gain", -4.0, 10.0);
             level(p, &eq);
             let space = p.add(
                 "space",
@@ -412,7 +412,7 @@ pub const PATCHES: &[AudioPatch] = &[
                 json!({"character": "Clean", "drive": 0.35, "cabinet": "Open 1x12", "middle": -1.0}),
             );
             p.knob_effect(TONE, &amp, "treble", -8.0, 10.0);
-            level_from(p, &amp, -4.5);
+            level_from(p, &amp, -5.0);
             let chorus = p.add("motion", "Chorus", json!({"mode": "Chorus", "rate": 0.55, "delay": 7.0}));
             p.knob_effect(FIRST, &chorus, "mix", 0.0, 0.8);
             p.knob_effect(FIRST, &chorus, "depth", 0.25, 0.7);
@@ -439,7 +439,7 @@ pub const PATCHES: &[AudioPatch] = &[
             );
             p.knob_effect(FIRST, &amp, "drive", 0.0, 0.5);
             p.knob_effect(TONE, &amp, "treble", -8.0, 8.0);
-            level_from(p, &amp, -7.0);
+            level_from(p, &amp, -7.4);
             let space = p.add(
                 "space",
                 "Room",
@@ -488,7 +488,7 @@ pub const PATCHES: &[AudioPatch] = &[
             );
             p.knob_effect(FIRST, &amp, "drive", 0.0, 1.0);
             p.knob_effect(TONE, &amp, "treble", -8.0, 8.0);
-            level_from(p, &amp, -11.8);
+            level_from(p, &amp, -12.0);
             let echo = p.add(
                 "tape_delay",
                 "Echo",
@@ -550,9 +550,9 @@ pub const PATCHES: &[AudioPatch] = &[
             p.macro_at(SPACE, 0.2);
             p.knob_effect(SPACE, &grit, "mix", 0.0, 1.0);
             // (After the grit: more of it is then not louder.)
-            let comp = squeeze(p, [-18.0, 4.0, 0.3, 160.0, 5.0]);
-            p.knob_effect(FIRST, &comp, "thresholdDb", -10.0, -26.0);
-            p.knob_effect(FIRST, &comp, "makeupGainDb", 2.0, 12.0);
+            let comp = squeeze(p, [-14.0, 4.0, 0.3, 160.0, 5.0]);
+            p.knob_effect(FIRST, &comp, "thresholdDb", -8.0, -20.0);
+            p.knob_effect(FIRST, &comp, "makeupGainDb", 1.0, 7.6);
             let eq = p.add(
                 "equalizer",
                 "EQ",
