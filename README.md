@@ -48,15 +48,18 @@ in a browser AudioWorklet and in a native audio callback.
   `Dxx` `E6x` `EEx`, loops, seeks that prime speed, tempo and instruments, a wrap or an end) that owns no voice and
   renders nothing: it tells a `NativeObserver` what each track's voice is told to do (`NativeCommand`, with times in
   song seconds, equal to the DAW's to the last bit), a little ahead of the audio (`advance_to(frame)`), allocating
-  nothing after `new`. Needs `serde`, `serde_json` (`float_roundtrip`, `raw_value`; never `preserve_order`) and
-  `miniz_oxide` (raw DEFLATE; no `zip` crate).
+  nothing after `new`. Also what was recorded into a song: `Recording`, `AudioClip` and `SongAudio`, read and written with
+  the sound beside the text, and `SongTimes`, which says when each place of a song is played. Needs `serde`, `serde_json`
+  (`float_roundtrip`, `raw_value`; never `preserve_order`), `miniz_oxide` (raw DEFLATE; no `zip` crate) and `cubed-dsp`
+  (`flac`).
 - `native-edit` (`cubed-tracker`, off by default, the engine's): `cubed_tracker::native::edit::NativeDoc`, the native
   song's edit layer on the `NativeSong` model: the cell as seven numbers (`note instrument volume effect param effect2
   param2`, each column kept as the DAW's text so an `M.5` survives), `apply(json)` with the operations of the module
   family's `ModuleDoc` (cells, ranges, rows, clips, patterns, tracks, order list, header) plus the DAW's interpolation
   gesture (`toggle_interpolation`), instruments (130 slots, `PatchDoc` edits through `patch_op`, one undo step per
   `group`ed drag, a patch, and a file's unknown keys (`SharedExtras`), never copied by a snapshot or an undo step), undo and redo as an inverse-change log that puts
-  every entry back where it was (an edit and its undo leave the file byte for byte as it was), and `live_edits()`: the
+  every entry back where it was (an edit and its undo leave the file byte for byte as it was), recordings and their clips
+  (`edit_audio` and its like, under "Recordings in the document" below), and `live_edits()`: the
   cells (`LiveCell`), parameters, macros and slot volumes a playing song takes without being built again. Needs
   `cubed-dsp` (`PatchDoc`, `ParamEdit`).
 
@@ -1185,6 +1188,20 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
     track is muted, another is solo or the song stands still. In blocks of 128 that adds no delay, in others up to 127 frames.
   - One track with a clip costs 2 us a block on a Ryzen 9 5950X at the output's rate, 5 us resampled and 10 us resampled in stereo (of 2667 us);
     a track with nothing to play 0.2 us. Nothing allocates (`rt-check/tests/native_audio.rs`), and a song without recordings plays the same bits as before.
+* **Recordings in the file.** The key `audio` of the song has the tracks that play recordings, the clips and what each recording is; the sound is beside
+  `song.json` as `audio/<id>.flac`. A song without it is written byte for byte as before. `Recording::from_frames` makes 16 bits of what came in, as large as
+  they allow, with a `gain` that says how loud it was. `cubed_dsp::flac` packs them without loss (16 bits, one or two channels): what was tried took 18 to 44 % of
+  its size, within 0.2 % of `flac -8`, and a minute takes some 40 ms in mono, 110 in stereo. `Recording::packed` keeps the result, so a song is packed once,
+  and a host may ask for it on another thread. A recording whose sound is not there or cannot be read `is_missing`: its clips stay and are silent, and the bytes
+  the file had go into the next one. So do those of recordings past the 1 GiB of samples a song may have in memory (512 MiB in a browser), and an `audio` that a
+  later version wrote is kept whole, with its sounds. A recording no clip has is not written. `write_cmod_snapshot` has the `key`s of the
+  recordings in place of their sound, for a player that has them.
+* **Recordings in the document.** `NativeDoc` has `set_audio_track`, `add_recording` (a WAV file in base64, or `add_recording(Recording)`), `rename_recording`,
+  `drop_recordings`, `edit_audio`, `move_audio`, `trim_audio`, `split_audio`, `join_audio` and the read `audio`. A clip starts at a place of the order list and a tick there,
+  and lasts seconds, so it can run on over the ends of patterns and through changes of tempo; moving goes along the whole song. A trim leaves the sound where it is, a split
+  gives each piece all takes, and `cut` trims, splits or removes what lies under the clips that were put there. New starts are on ticks (0.5 ms at 125 bpm) that the song gets to.
+  Edits of the order list, and moving, doubling and removing tracks, take the clips along; a pattern made shorter keeps them, silent, until it is longer again.
+  All of it is one block behind an `Arc` with a `rev` of its own (`audio_rev`), and an undo step shares the recordings: it counts only the sound that nothing else has.
 * **MIDI files in and out.** `songs::import_midi(bytes, name, &ImportOptions)` makes a native song of a MIDI file: a clip a channel, controllers and bends as lanes, tempo
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`
   makes one `batch` for `NativeDoc::apply` that puts it into an open song from a row on, `midi_notes` gives the bare notes, and `midi_song_info` says what is in a file before that.
@@ -2423,6 +2440,10 @@ cargo test -p cubed-mixer --features songs --test native_song        # the nativ
                                                      # levels, preview, live edits (cell, patch parameter), ends, files
 cargo test -p cubed-mixer --features songs --test native_song_alloc --test native_bank_alloc   # its audio path allocates nothing
 cargo test -p cubed-tracker --features native-edit --test native_clips --test native_rows --test native_swap --test native_fuzz --test damaged  # clips, lanes, mix
+cargo test -p cubed-tracker --features native-edit --test native_audio --test native_audio_file --test native_times  # recordings: their operations, by what is
+                                                     # heard before and after; the file, damaged ones too; when each place of a song is played
+cargo test -p cubed-dsp --lib flac                  # the FLAC codec; against the `flac` program where it is installed
+cargo run --release -p cubed-dsp --example flac_size -- take.wav ...   # how small and how fast, next to `flac`
 cargo test -p cubed-tracker --test native_bytes     # songs from before clips are written back byte for byte
 cargo test --release -p cubed-mixer --features songs --test native_deck --test native_deck_live --test native_deck_clicks --test native_strips  # how they sound,
                                                      # and that no edit of a playing song clicks; --test native_deck_budget: what twelve tracks of notes cost
