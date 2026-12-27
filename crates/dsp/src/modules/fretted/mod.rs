@@ -6,6 +6,8 @@
 //! sinks. Under it lie the frets, or the bare wood of a fretless. A swing that is wider than the
 //! gap hits them: that is the clatter of a slapped bass, the bite of a hard pick, the "mwah" of a
 //! string that all but lies along the board. All these are one contact, at four places ([`frets`]).
+//! `clatter` sets the stiffness of that contact. `impact` damps the incoming motion, so a fast
+//! stroke can excite the winding even when the spring is too soft to shift the sustained pitch.
 //!
 //! The right hand ([`hand`]) pulls the string aside with a fingertip or a plectrum or slaps it
 //! with the thumb, and may lay its palm on it by the bridge. A wound string that a slap throws
@@ -88,6 +90,7 @@ const RASP_TIME: usize = 38;
 const PROMPT: usize = 39;
 const DRIVE: usize = 40;
 const TOUCH: usize = 41;
+const IMPACT: usize = 42;
 
 pub struct Fretted {
     pitch: Pitch,
@@ -213,6 +216,7 @@ impl VoiceModule for Fretted {
             ParamSpec::float("prompt", "Falls at first", 0.0, 1.0, 0.0),
             ParamSpec::float("drive", "Drive of its own", 0.0, 1.0, 0.0),
             ParamSpec::float("touch", "Finger on the node", 0.0, 1.0, 1.0),
+            ParamSpec::float("impact", "Fret impact damping", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -260,6 +264,7 @@ impl VoiceModule for Fretted {
             PROMPT => set.prompt = value,
             DRIVE => set.drive = value,
             TOUCH => set.touch = value,
+            IMPACT => set.impact = value,
             LOW => set.low = value,
             RASP => set.rasp = value,
             RASP_TIME => set.rasp_time = value,

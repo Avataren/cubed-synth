@@ -22,6 +22,8 @@ pub struct Frets {
     /// How stiff the contact is (0: there is none), and what it gives back.
     pub(super) hold: f32x4,
     pub(super) back: f32,
+    /// Fraction of the incoming speed lost on contact.
+    pub(super) impact: f32x4,
     /// How close they came to each other lately, and for how many frames that was looked at. A
     /// string that swings well clear of the frets is left alone for some round trips.
     pub(super) close: f32x4,
@@ -39,6 +41,7 @@ impl Frets {
             height: still,
             hold: still,
             back: 1.0,
+            impact: still,
             close: still,
             seen: 0,
             clear: false,
@@ -49,7 +52,16 @@ impl Frets {
 impl Line {
     /// Moves a fret to a new place under the string, which a slope of `gap` from the finger on
     /// would just touch. How high the string is there goes along: it does not jump.
-    pub fn put_fret(&mut self, k: usize, x: f32, gap: f32, hold: f32, back: f32, fresh: bool) {
+    pub fn put_fret(
+        &mut self,
+        k: usize,
+        x: f32,
+        gap: f32,
+        hold: f32,
+        back: f32,
+        impact: f32,
+        fresh: bool,
+    ) {
         let (place, free) = self.room_of(k, self.place(x));
         let hold = if free { hold } else { 0.0 };
         let was = self.frets.place[k];
@@ -78,6 +90,7 @@ impl Line {
         // From how hard it is to what a frame of it does, worked out at the frame's end.
         let half = 0.5 * hold;
         self.frets.hold[k] = half / (1.0 + half);
+        self.frets.impact[k] = if hold > 0.0 { impact } else { 0.0 };
         self.frets.back = back;
     }
 

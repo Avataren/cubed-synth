@@ -11,6 +11,7 @@ use crate::modules::kit::{exp2, one_pole, sin_cycle};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Settings {
     pub strike: f32,
+    pub impact: f32,
     pub angle: f32,
     pub scratch: f32,
     pub vel_hardness: f32,

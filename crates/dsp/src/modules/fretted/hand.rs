@@ -7,7 +7,7 @@
 use std::f32::consts::FRAC_PI_2;
 
 use super::line::{Two, TICK};
-use super::neck::BLOW;
+use super::neck::{Settings, BLOW};
 use crate::modules::kit::{one_pole, sin_cycle, Rng};
 
 /// A stroke, as pushes on the string.
@@ -191,16 +191,29 @@ impl Rasp {
     /// No string presses harder: what comes back from the frets cannot build itself up.
     const MOST: f32 = 0.25;
 
-    /// A stroke begins; its rasp is there for about `seconds`.
-    pub fn start(&mut self, level: f32, seconds: f32, rate: f32) {
+    /// A stroke begins. Its rasp lasts for about `rasp_time` seconds.
+    pub fn start(&mut self, set: &Settings, rate: f32) {
+        if set.rasp == 0.0 {
+            *self = Rasp::default();
+            return;
+        }
         let fades = |seconds: f32| (-1.0 / (seconds * rate)).exp();
+        let low_coef = one_pole(Rasp::ABOVE, rate);
+        // Subtracting the low pass *after* its update leaves a high pass whose gain
+        // at Nyquist depends on the sample rate. Match the 48 kHz calibration for
+        // impacts. Older patches keep the original pressure response at every rate.
+        let mut level = Rasp::LOUD * set.rasp * (rate / 48_000.0).sqrt();
+        if set.impact > 0.0 {
+            let gain = |c: f32| (1.0 - c) / (1.0 - 0.5 * c);
+            let reference = gain(one_pole(Rasp::ABOVE, 48_000.0));
+            level *= reference / gain(low_coef).max(0.01);
+        }
         *self = Rasp {
-            // (As loud at any rate.)
-            level: Rasp::LOUD * level * (rate / 48_000.0).sqrt(),
+            level,
             follow: 1.0 - fades(Rasp::FOLLOW),
             fresh: 1.0,
-            ages: fades(seconds),
-            low_coef: one_pole(Rasp::ABOVE, rate),
+            ages: fades(set.rasp_time),
+            low_coef,
             ..Rasp::default()
         };
     }

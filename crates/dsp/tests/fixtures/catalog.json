@@ -16712,6 +16712,16 @@
           "label": "Finger on the node",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "impact",
+          "kind": "float",
+          "label": "Fret impact damping",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,

@@ -275,6 +275,12 @@ beside `default`).
 | `compressor` | `mode` Smooth | a soft knee, honest attack and release times, no distortion of bass notes |
 | `limiter` | `mode` True peak | nothing passes the ceiling, between the samples neither |
 | `freeverb`, `saturation`, `bitcrusher` | `rate_free`, `oversampling`, `quantizer` | the same decay at every sample rate; harmonics that do not fold back; silence that stays silent |
+
+**Slap bass on `fretted`.** Set `action` low enough for the string to hit the frets. Keep `clatter` small but above zero
+so the contact stays soft and the sustained note stays in tune. Raise `impact` to catch fast strokes and use `rasp` and
+`rasp_time` to shape the crack of the winding. The two General MIDI basses use `impact` of 0.055 for a thumb stroke
+(`strike` 0.75) and 0.016 for a finger pop (`strike` 0). At zero, `impact` leaves the original contact unchanged.
+
 ### Keeping time with the song
 
 What has a speed of its own can take the song's in its place. The parameter is called `tempo_sync` wherever there is one, and `division` is

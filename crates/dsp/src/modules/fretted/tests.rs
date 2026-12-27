@@ -265,12 +265,13 @@ fn a_hard_stroke_falls_deeper_at_first_than_a_soft_one() {
 #[test]
 fn what_touches_the_string_only_takes() {
     for wood in [0.0, 1.0] {
-        for strike in [0.0, 1.0] {
+        for (strike, impact) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
             let set = [
                 (BOARD, wood),
                 (ACTION, 0.0),
                 (CLATTER, 1.0),
                 (STRIKE, strike),
+                (IMPACT, impact),
                 (SCRATCH, 0.0),
                 (TENSION, 0.0),
                 (LOW, 28.0),
@@ -315,6 +316,52 @@ const SLAP: [(usize, f32); 7] = [
     (ACTION, 0.0),
     (CLATTER, 0.2),
 ];
+
+#[test]
+fn impact_excites_the_winding_only_on_contact() {
+    let play = |impact, velocity| {
+        let set = [
+            &SLAP[..],
+            &[(CLATTER, 0.01), (RASP, 0.18), (IMPACT, impact)],
+        ]
+        .concat();
+        Rig::new(RATE, 5, &set).note(36.0, velocity, 0.5, 0.0)
+    };
+    assert_eq!(play(0.0, 0.05), play(1.0, 0.05));
+    let crack = |impact| above(&play(impact, 0.9), 3_500.0, 0.006, 0.035);
+    assert!(crack(0.06) > crack(0.0) + 6.0);
+}
+
+/// Compare the same audible band at each rate, averaging over several strokes.
+#[test]
+fn fret_rasp_keeps_its_level_across_sample_rates() {
+    let set = [
+        &SLAP[..],
+        &[
+            (CLATTER, 0.01),
+            (RASP, 0.25),
+            (IMPACT, 0.05),
+            (TONE, 9000.0),
+        ],
+    ]
+    .concat();
+    let crack = |rate| {
+        let mut power = 0.0;
+        for seed in 1..=4 {
+            let x = Rig::new(rate, seed, &set).note(36.0, 0.9, 0.05, 0.0);
+            for bin in 80..160 {
+                let hz = bin as f32 / 0.02;
+                power += line_at(&x, rate, 0.005, 0.02, hz).0.powi(2);
+            }
+        }
+        10.0 * power.log10()
+    };
+    let reference = crack(RATE);
+    for rate in [44_100.0, 96_000.0, 192_000.0] {
+        let change = crack(rate) - reference;
+        assert!(change.abs() < 2.0, "{rate} Hz: {change} dB");
+    }
+}
 
 /// The thumb is soft and only the winding on the frets is not: first a thump, then the crack, and
 /// then the tone.

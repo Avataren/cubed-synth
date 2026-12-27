@@ -223,7 +223,7 @@ impl Str {
             },
             rate,
         );
-        self.rasp.start(set.rasp, set.rasp_time, rate);
+        self.rasp.start(set, rate);
         // The finger that touches the string leaves it when the other partials are gone.
         // (A finger close to the bridge or the nut has less to hold: it is firmer and stays.)
         let hold = sin_cycle(0.5 / self.harmonic as f32);
@@ -348,7 +348,7 @@ impl Str {
                 [0.944, 0.84, 0.63, last][k]
             };
             let hold = if x > 0.95 && !set.wood { 0.0 } else { hold };
-            self.line.put_fret(k, x, gap, hold, back, fresh);
+            self.line.put_fret(k, x, gap, hold, back, set.impact, fresh);
         }
     }
 

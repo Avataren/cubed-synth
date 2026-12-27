@@ -518,6 +518,11 @@ impl Line {
                 // It gives back less than it takes.
                 let leaving = (speed + force).simd_gt(none);
                 let force = leaving.select(force * f32x4::splat(frets.back), force);
+                // A dashpot in parallel with the spring, only on the way in. Count the
+                // part of the step inside the fret, after the spring's push. Even at full
+                // damping this can only stop the string, never reverse its velocity.
+                let entering = (free.simd_min(-speed) - force).simd_max(none);
+                let force = force + frets.impact * entering;
                 frets.height += speed + force;
                 self.late.frets[i] = force;
                 if force.reduce_sum() > 0.0 {
