@@ -24,7 +24,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x0c7854e5, 0.14, 0.03, After::Rings), // Standard, 66 Low Timbale
     (0x0cd1b5b4, 1.42, 0.07, After::Falls), // 122 Stream
     (0x0f0b5a94, -0.00, -0.00, After::Rings), // Analog, 48 Hi-Mid Tom
-    (0x10eb42e1, 1.73, -0.11, After::Falls), // 37 Slap Bass 2
     (0x11365c86, -0.13, -0.06, After::Rings), // Standard, 60 Hi Bongo
     (0x135daf78, -0.07, -0.03, After::Falls), // 8 Celesta
     (0x13b21610, 1.09, 0.03, After::Rings), // 127 Explosion
@@ -225,7 +224,6 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0x989839b2, -0.39, -0.15, After::Rings), // Brush, 38 Brush Tap
     (0x9983abb8, 0.20, 0.05, After::Rings), // 116 Taiko Drum
     (0x99e144d9, -0.14, -0.05, After::Rings), // Standard, 67 High Agogo
-    (0x9b41646e, 1.56, 0.02, After::Falls), // 36 Slap Bass 1
     (0x9b6702c6, -0.09, -0.03, After::Rings), // Standard, 68 Low Agogo
     (0x9bc5829d, 1.02, 0.21, After::Falls), // 61 Brass Section
     (0x9bf5ccde, -0.06, -0.01, After::Falls), // 0 Acoustic Grand Piano
@@ -263,6 +261,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xb4483e93, -0.02, -0.01, After::Falls), // 53 Voice Oohs
     (0xb48f72d5, -0.05, 0.01, After::Falls), // 45 Pizzicato Strings
     (0xb48f75ed, 1.10, 0.16, After::Falls), // 60 Hunting Horns
+    (0xb507ddc9, 1.65, 0.07, After::Falls), // 36 Slap Bass 1
     (0xb5de4934, 0.02, 0.01, After::Falls), // 46 Concert Harp
     (0xb6167e3b, 0.03, 0.00, After::Falls), // 63 SynthBrass 2
     (0xb69b53b5, -0.18, -0.03, After::Rings), // 12 Stone Marimba
@@ -352,6 +351,7 @@ pub(super) const LAWS: &[(u32, f32, f32, After)] = &[
     (0xeb7ffc01, 0.65, 0.15, After::Rings), // Standard, 84 Belltree
     (0xebb038ab, 0.01, 0.00, After::Falls), // 39 Synth Bass 2
     (0xec1ab15d, -0.02, -0.00, After::Rings), // 114 Tongue Drum
+    (0xecb90218, 1.94, -0.05, After::Falls), // 37 Slap Bass 2
     (0xecdfe919, 0.02, 0.00, After::Falls), // 103 FX 8 (sci-fi)
     (0xed1c0a9d, 2.11, 0.02, After::Falls), // 36 Growling Slap Bass
     (0xed84bb60, 2.03, -0.05, After::Falls), // 26 Electric Guitar (jazz)
