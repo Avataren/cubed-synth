@@ -1432,6 +1432,15 @@ pub fn automation(type_name: &str, spec: &ParamSpec) -> Option<Automation> {
     }
 }
 
+/// Whether a macro can move the parameter `spec` of the effect `type_name`: what a lane moves
+/// smoothly, but for the size of a room, whose lines all fade over to other lengths while it
+/// moves, which is heard and takes half as much time again.
+pub fn macro_moves(type_name: &str, spec: &ParamSpec) -> bool {
+    effect_spec(type_name).is_some()
+        && automation(type_name, spec) == Some(Automation::Smooth)
+        && (type_name, spec.key) != ("space", "size")
+}
+
 /// The farthest a smooth parameter may be moved in one block of 128 frames while it
 /// is automated, as a fraction of its range (along its curve: the
 /// [`position`](ParamSpec::position)): a jump over the whole range takes 27 blocks,
@@ -1524,6 +1533,9 @@ fn param_json(type_name: &str, spec: &ParamSpec) -> Value {
     }
     if let Some(how) = automation(type_name, spec) {
         param["automation"] = json!(how.name());
+    }
+    if macro_moves(type_name, spec) {
+        param["macro"] = json!(true);
     }
     param
 }

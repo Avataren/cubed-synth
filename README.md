@@ -99,6 +99,18 @@ node's first output as before. The native loader also reads `macros` (routes as 
 `connect_macro`: a route replaces the macro's earlier one to that input, an amount of 0
 removes it) and `instrumentGain`.
 
+**Macros that move effects.** `synthState.macros.effects` is a list of `{"macroIndex", "targetId", "param", "from", "to"}`:
+a parameter of an effect is at `from` with the macro at 0 and at `to` (which may be the smaller) with it at 1, along the
+parameter's own curve. `set_macro_effect` and `remove_macro_effect` write it, as operations
+`{"op": "macro_effect", "macro": 2, "target": "10002", "key": "mix", "from": 0, "to": 0.45}` and `remove_macro_effect`, whose
+result has the `edits` for a synth that plays: nothing is built again. The catalogue marks what can be moved (`"macro": true`:
+what a lane moves smoothly, without the size of a room). A parameter belongs to one macro at most. Its own value stays in the
+patch and counts again when the route is gone, and an edit by hand meanwhile changes only that. A lane on the parameter itself goes
+before the macro while it lasts. The macro is read once a block, as it is for the whole instrument: a note or a cell that bends a
+macro for its own voice moves an effect only in a patch of one voice. The parameter begins where its macro has it, and goes no
+faster than a lane's while anything sounds. A patch without the key is read, written and played as before; an older version
+leaves the key alone and plays the parameter's own value.
+
 **Live edits.** `AudioEngine::edit_param(ParamEdit)` takes a change between blocks and never
 allocates. The engine keeps a typed copy of each editable node's state and gives the changed
 state to the node's update path, the one a patch takes at load. A small step of a number glides
@@ -255,7 +267,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `stereo_width` | width by mid and side, the bass in the middle |
 
 `PatchDoc::add_node` takes their names, `catalog_json()` lists their ports and parameters as it does for the others, and live edits
-reach them in the same way (a macro reaches voice nodes, not effects). An input named after a parameter (`ParamMod1` and up; the catalogue has the label) moves it at audio
+reach them in the same way (a macro reaches an effect by `macros.effects`: "Patch documents", above). An input named after a parameter (`ParamMod1` and up; the catalogue has the label) moves it at audio
 rate. `cargo run --release -p cubed-dsp --example module_cost` prints what each takes of a core.
 
 **Old patches sound as they did, to the last bit.** Where one of the older nodes could be better, the better way is a parameter: a
@@ -1333,7 +1345,7 @@ It plays single notes, one voice each. The rest of a MIDI channel is done around
 * The macros' own values in the patch are for the editor; the synth sets all four. For a macro that rests at 0.5 use the modulation
   type `vca` with amount 2 (a factor of 0 to 2, 1 at rest), or `bipolar`/`additive` against a base that allows for it.
 * The wheel's vibrato is made in the frequency already. A patch that does something else with macro 0 sets `"vibrato": {"wheel": 0}`.
-* The macros reach the voices, not the effects. For the wheel on an effect there is `wheel`.
+* The macros reach the voices, and effects by `macros.effects` in the patch. For the wheel on an effect there is also `wheel`.
 * The program's `gain` comes before the patch's effects: with an amplifier in the chain it is how hard that is driven, and the amplifier's `level` how loud it is.
 * `effectChain` must be there, and is `[]` unless the sound needs an effect of its own. A patch without the key would get the
   DAW's fixed chain of eight, several megabytes and milliseconds an engine, so the bank refuses it.

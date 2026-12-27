@@ -501,6 +501,7 @@ impl AudioEngine {
         self.live.gain_applied = self.instrument_gain;
         self.live.macros_applied = self.macro_values.map(MacroSmoother::at);
         let synth = patch.synth_state;
+        let macro_effects = synth.macros.map(|macros| macros.effects);
         let layout_nodes: Vec<(String, String)> = synth
             .layout
             .canonical_voice()
@@ -615,6 +616,7 @@ impl AudioEngine {
                 self.live.shadows.insert(id as u128, shadow);
             }
         }
+        self.build_macro_effects(&macro_effects.unwrap_or_default());
     }
 
     /// Takes a parameter edit. Call it between blocks, on the thread that renders
@@ -622,6 +624,12 @@ impl AudioEngine {
     pub fn edit_param(&mut self, edit: ParamEdit) -> Result<(), EditError> {
         if edit.node == live::PATCH {
             return self.edit_patch_param(edit.param, edit.value);
+        }
+        if edit.is_route() {
+            return self.edit_macro_effect(edit);
+        }
+        if self.has_macro_effects() && self.keep_for_later(&edit) {
+            return Ok(());
         }
         let key = edit.node;
         let effect = usize::try_from(key).is_ok_and(|id| self.effect_index(id).is_some());
@@ -742,6 +750,18 @@ impl AudioEngine {
             self.set_and_apply(node, param, value);
         }
         Ok(())
+    }
+
+    /// An edit by hand of an engine that is at rest: [`edit_param`](Self::edit_param) without
+    /// a glide or a duck, which would be heard under the next note.
+    pub fn edit_param_at_rest(&mut self, edit: ParamEdit) -> Result<(), EditError> {
+        if edit.is_route() {
+            return self.edit_macro_effect(edit);
+        }
+        if self.has_macro_effects() && self.keep_for_later(&edit) {
+            return Ok(());
+        }
+        self.automate_param(edit.node, edit.param, edit.value)
     }
 
     /// The patch's own parameters: the output gain and the macros.

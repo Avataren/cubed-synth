@@ -2472,6 +2472,22 @@ fn synth_live_edits() {
     }
     edits.push(("instrument gain".to_string(), ParamEdit::gain(0.4)));
     edits.push(("macro".to_string(), ParamEdit::macro_value(1, 0.7)));
+    // A macro that is given each parameter of an effect in turn, moved, and taken off it.
+    for node in doc.effects() {
+        let spec = catalog::node_spec(&node.type_name).unwrap();
+        for param in spec.params {
+            let ends = [param.min, param.max].map(f64::from);
+            let route = doc.set_macro_effect(2, &node.id, param.key, ends[0], ends[1]);
+            let Ok(route) = route else { continue };
+            let label = format!("{}.{} on a macro", node.type_name, param.key);
+            edits.extend(route.map(|edit| (label.clone(), edit)));
+            for to in [1.0, 0.0] {
+                edits.push((label.clone(), ParamEdit::macro_value(2, to)));
+            }
+            let off = doc.remove_macro_effect(None, &node.id, param.key).unwrap();
+            edits.push((label, off));
+        }
+    }
 
     trace_allocations(std::env::var_os("CUBED_RT_TRACE").is_some());
     let mut failures = Vec::new();

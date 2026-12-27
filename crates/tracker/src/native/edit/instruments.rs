@@ -84,6 +84,7 @@ pub(crate) struct Summary {
     gain: f64,
     macros: [f64; 4],
     routes: Vec<Value>,
+    effect_routes: Vec<Value>,
     nodes: Vec<Value>,
     effects: Vec<String>,
     has_assets: bool,
@@ -104,19 +105,26 @@ fn summarize(doc: &PatchDoc) -> Summary {
             })
             .unwrap_or_default()
     };
-    let routes = doc
-        .macro_routes()
-        .into_iter()
-        .map(|r| {
-            json!({
-                "macro": r.macro_index,
-                "target": r.target_id,
-                "target_name": name_of(&r.target_id),
-                "port": r.target_port.name(),
-                "amount": r.amount,
-            })
+    let routes = doc.macro_routes().into_iter().map(|r| {
+        json!({
+            "macro": r.macro_index,
+            "target": r.target_id,
+            "target_name": name_of(&r.target_id),
+            "port": r.target_port.name(),
+            "amount": r.amount,
         })
-        .collect();
+    });
+    let effect_routes = doc.macro_effects().into_iter().map(|r| {
+        json!({
+            "macro": r.macro_index,
+            "target": r.target_id,
+            "target_name": name_of(&r.target_id),
+            "param": r.param,
+            "from": short(r.ends[0]),
+            "to": short(r.ends[1]),
+        })
+    });
+    let (routes, effect_routes) = (routes.collect(), effect_routes.collect());
     let effects = doc
         .effects()
         .into_iter()
@@ -139,6 +147,7 @@ fn summarize(doc: &PatchDoc) -> Summary {
         gain: short(doc.instrument_gain()),
         macros: [short(m[0]), short(m[1]), short(m[2]), short(m[3])],
         routes,
+        effect_routes,
         nodes: nodes
             .iter()
             .map(|n| json!({"id": n.id, "type": n.type_name, "name": n.name}))
@@ -539,6 +548,7 @@ impl NativeDoc {
             v["has_assets"] = json!(s.has_assets);
             v["macros"] = json!(s.macros);
             v["routes"] = Value::Array(s.routes.clone());
+            v["effect_routes"] = Value::Array(s.effect_routes.clone());
             v["nodes"] = Value::Array(s.nodes.clone());
             v["effects"] = json!(s.effects);
         }
@@ -551,6 +561,7 @@ impl NativeDoc {
     /// "voices", "uses" (cells that name it and clips that play it), "patch_bytes", "has_assets",
     /// "instrument_type", "instrument_format", "source", "macros" [4 values],
     /// "routes" [{"macro", "target", "target_name", "port", "amount"}],
+    /// "effect_routes" [{"macro", "target", "target_name", "param", "from", "to"}],
     /// "nodes" [{"id", "type", "name"}], "effects" [names of active effects]}]}`.
     /// Never the patch text (it is megabytes: [`patch_json`](Self::patch_json)).
     pub fn instruments(&self) -> Value {
@@ -1335,19 +1346,29 @@ impl NativeDoc {
             (result, (name == "set_name").then(|| w.doc.name()))
         };
         self.summaries.borrow_mut().remove(&index);
-        let live = match name {
-            "set_param" | "set_macro" => result.get("edit").and_then(param_edit),
-            _ => None,
+        let live: Vec<ParamEdit> = match name {
+            "set_param" | "set_macro" => result
+                .get("edit")
+                .and_then(param_edit)
+                .into_iter()
+                .collect(),
+            // (A macro's route to an effect is made of several.)
+            "macro_effect" | "remove_macro_effect" => {
+                let edits = result.get("edits").and_then(Value::as_array);
+                edits.into_iter().flatten().filter_map(param_edit).collect()
+            }
+            _ => Vec::new(),
         };
         // What is heard: a parameter or macro move is a live edit, a patch that
         // changed is built again, and what no one hears (the canvas, a name, a
         // connection that was not there) only says the instrument changed.
         let heard = !matches!(name, "set_editor" | "set_name" | "rename_node")
             && result.get("removed").and_then(Value::as_bool) != Some(false);
-        match live {
-            Some(e) => self.side.param(number, e),
-            None if heard => self.side.patch(number),
-            None => {}
+        if live.is_empty() && heard {
+            self.side.patch(number);
+        }
+        for edit in live {
+            self.side.param(number, edit);
         }
         self.side.instrument(number);
         self.bump = true;
@@ -1363,7 +1384,7 @@ impl NativeDoc {
     }
 }
 
-/// The `edit` of a `set_param` or `set_macro` result.
+/// The `edit` of a `set_param` or `set_macro` result, or one of the `edits` of a `macro_effect`.
 fn param_edit(v: &Value) -> Option<ParamEdit> {
     Some(ParamEdit::new(
         v.get("node")?.as_str()?.parse::<u128>().ok()?,

@@ -39,6 +39,7 @@ use serde_json::{json, Map, Value};
 
 mod assets;
 mod history;
+mod macro_effects;
 mod samples;
 mod tempo;
 mod wavetables;
@@ -51,6 +52,8 @@ use crate::catalog::{
 use crate::graph::NodeId;
 use crate::live::{node_key, ParamEdit};
 use crate::traits::PortId;
+
+pub use macro_effects::MacroEffect;
 
 /// The most voices a patch may ask for.
 pub const MAX_VOICES: usize = 16;
@@ -622,6 +625,7 @@ impl PatchDoc {
         if let Some(routes) = self.routes_mut_if_any() {
             routes.retain(|r| r["targetId"].as_str() != Some(id));
         }
+        self.drop_macro_effects(|r| r["targetId"].as_str() == Some(id));
         // Its embedded assets (`sample_<id>`, `impulse_response_<id>`, `wavetable_<id>`),
         // kept for an undo if the history is on.
         let suffix = format!("_{id}");
@@ -1312,6 +1316,9 @@ impl PatchDoc {
     /// - `{"op": "set_macro", "index": 0, "value": 0.5}`
     /// - `{"op": "macro_route", "macro": 0, "target": .., "port": .., "amount": 1,
     ///   "modulation_type": .., "transform": ..}` / `{"op": "remove_macro_route", ..}`
+    /// - `{"op": "macro_effect", "macro": 0, "target": "10002", "key": "wet", "from": 0, "to": 0.5}`
+    ///   (a parameter of an effect; `from` with the macro at 0) / `{"op": "remove_macro_effect",
+    ///   "target": .., "key": ..}` -> `{"edits": [..]}` for a synth that plays
     /// - `{"op": "set_instrument_gain", "value": 1}`, `{"op": "set_voices", "count": 8}`
     /// - `{"op": "set_oversampling", "value": 2}` -> `{"value": 2}` (1, 2 or 4)
     /// - `{"op": "set_dynamics", "value": 1}` -> `{"value": 1}` (0 to 2: how much of the
@@ -1426,6 +1433,7 @@ impl PatchDoc {
                 self.set_macro_route(index, target, port, amount, modulation, transform)?;
                 Ok(json!({}))
             }
+            "macro_effect" | "remove_macro_effect" => self.apply_macro_effect(name, op),
             "set_instrument_gain" => {
                 let value =
                     number_field(op, "value")?.ok_or("set_instrument_gain needs a 'value'")?;
@@ -1643,14 +1651,18 @@ fn parse_route(r: &Value) -> Option<MacroRoute> {
 
 fn set_param_json(set: &SetParam) -> Value {
     let mut result = json!({ "value": set.value });
-    if let Some(edit) = set.edit {
-        result["edit"] = json!({
-            "node": edit.node.to_string(),
-            "param": edit.param,
-            "value": edit.value,
-        });
+    if let Some(edit) = &set.edit {
+        result["edit"] = edit_json(edit);
     }
     result
+}
+
+fn edit_json(edit: &ParamEdit) -> Value {
+    json!({
+        "node": edit.node.to_string(),
+        "param": edit.param,
+        "value": edit.value,
+    })
 }
 
 fn str_field<'a>(op: &'a Value, key: &str) -> Res<&'a str> {

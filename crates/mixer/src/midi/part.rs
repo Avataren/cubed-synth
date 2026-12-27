@@ -617,6 +617,10 @@ impl Part {
             self.look_at_recordings(library, strip, pace);
         }
         self.follow_wheel(strip.macros[0].at[BLOCK - 1]);
+        if self.engine.has_macro_effects() {
+            let at_end = |m: usize| strip.macros[m].at[BLOCK - 1];
+            self.engine.tell_macros(std::array::from_fn(at_end));
+        }
         // (The effects come after the sum of the voices: they hear the pedal under recorded
         // notes too, and under a tail alone.)
         if strip.pedal != self.pedal {

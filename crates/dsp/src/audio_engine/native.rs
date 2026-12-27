@@ -43,6 +43,7 @@ use super::oversample::{self, Decimator, Oversampler, VoiceBlock};
 mod between;
 mod input;
 mod live;
+mod macro_effects;
 pub use between::BetweenVoices;
 pub use live::EditError;
 
@@ -105,6 +106,8 @@ pub struct AudioEngine {
     told: Option<Beat>,
     /// The sound from outside, in a patch that has a node for it.
     input: Option<input::Input>,
+    /// The parameters of effects that macros move.
+    macro_effects: macro_effects::MacroEffects,
 }
 
 /// Per-voice measurements of the last block, taken in the mix loop: after the
@@ -360,6 +363,7 @@ impl AudioEngine {
             clock: BeatClock::new(sample_rate),
             told: None,
             input: None,
+            macro_effects: macro_effects::MacroEffects::default(),
         };
         engine.init_inner(sample_rate, initial_voice_count, default_effects);
         engine
@@ -1886,6 +1890,10 @@ impl AudioEngine {
         #[cfg(not(target_arch = "wasm32"))]
         let start = std::time::Instant::now();
 
+        if self.has_macro_effects() {
+            self.follow_macros();
+        }
+
         // Edits in flight: step the glides, and apply what waited for the output
         // to duck. An engine with none skips this.
         let dip = if self.live.is_idle() {
@@ -2097,6 +2105,10 @@ impl AudioEngine {
                 &mut self.effect_left,
                 &mut self.effect_right,
             );
+        }
+
+        if self.has_macro_effects() {
+            self.listen_for_silence();
         }
 
         // Apply master gain

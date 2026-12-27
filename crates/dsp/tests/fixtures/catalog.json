@@ -21,6 +21,7 @@
           "key": "baseDelayMs",
           "kind": "float",
           "label": "Delay",
+          "macro": true,
           "max": 65,
           "min": 0.1,
           "unit": "ms"
@@ -32,6 +33,7 @@
           "key": "depthMs",
           "kind": "float",
           "label": "Depth",
+          "macro": true,
           "max": 25,
           "min": 0,
           "unit": "ms"
@@ -43,6 +45,7 @@
           "key": "lfoRateHz",
           "kind": "float",
           "label": "Rate",
+          "macro": true,
           "max": 10,
           "min": 0.01,
           "unit": "Hz"
@@ -54,6 +57,7 @@
           "key": "feedback",
           "kind": "float",
           "label": "Feedback",
+          "macro": true,
           "max": 0.98,
           "min": 0
         },
@@ -64,6 +68,7 @@
           "key": "feedback_filter",
           "kind": "float",
           "label": "Filter",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -74,6 +79,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -84,6 +90,7 @@
           "key": "stereoPhaseOffsetDeg",
           "kind": "float",
           "label": "Stereo phase",
+          "macro": true,
           "max": 360,
           "min": 0,
           "unit": "deg"
@@ -129,6 +136,7 @@
           "key": "delayMs",
           "kind": "float",
           "label": "Delay",
+          "macro": true,
           "max": 2000,
           "min": 0,
           "unit": "ms"
@@ -140,6 +148,7 @@
           "key": "feedback",
           "kind": "float",
           "label": "Feedback",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -150,6 +159,7 @@
           "key": "wetMix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -220,6 +230,7 @@
           "key": "room_size",
           "kind": "float",
           "label": "Room size",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -230,6 +241,7 @@
           "key": "damp",
           "kind": "float",
           "label": "Damping",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -240,6 +252,7 @@
           "key": "wet",
           "kind": "float",
           "label": "Wet",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -250,6 +263,7 @@
           "key": "dry",
           "kind": "float",
           "label": "Dry",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -260,6 +274,7 @@
           "key": "width",
           "kind": "float",
           "label": "Width",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -299,6 +314,7 @@
           "key": "wetMix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         }
@@ -331,6 +347,7 @@
           "key": "ceilingDb",
           "kind": "float",
           "label": "Ceiling",
+          "macro": true,
           "max": 0,
           "min": -24,
           "unit": "dB"
@@ -342,6 +359,7 @@
           "key": "releaseMs",
           "kind": "float",
           "label": "Release",
+          "macro": true,
           "max": 500,
           "min": 5,
           "unit": "ms"
@@ -388,6 +406,7 @@
           "key": "thresholdDb",
           "kind": "float",
           "label": "Threshold",
+          "macro": true,
           "max": 0,
           "min": -60,
           "unit": "dB"
@@ -399,6 +418,7 @@
           "key": "ratio",
           "kind": "float",
           "label": "Ratio",
+          "macro": true,
           "max": 20,
           "min": 1
         },
@@ -409,6 +429,7 @@
           "key": "attackMs",
           "kind": "float",
           "label": "Attack",
+          "macro": true,
           "max": 200,
           "min": 0.1,
           "unit": "ms"
@@ -420,6 +441,7 @@
           "key": "releaseMs",
           "kind": "float",
           "label": "Release",
+          "macro": true,
           "max": 500,
           "min": 5,
           "unit": "ms"
@@ -431,6 +453,7 @@
           "key": "makeupGainDb",
           "kind": "float",
           "label": "Makeup",
+          "macro": true,
           "max": 24,
           "min": 0,
           "unit": "dB"
@@ -442,6 +465,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -486,6 +510,7 @@
           "key": "drive",
           "kind": "float",
           "label": "Drive",
+          "macro": true,
           "max": 8,
           "min": 0.5
         },
@@ -496,6 +521,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -559,6 +585,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -601,6 +628,7 @@
           "key": "width",
           "kind": "float",
           "label": "Width",
+          "macro": true,
           "max": 2,
           "min": 0
         },
@@ -611,6 +639,7 @@
           "key": "bassMono",
           "kind": "float",
           "label": "Mono below",
+          "macro": true,
           "max": 500,
           "min": 0,
           "unit": "Hz"
@@ -642,6 +671,7 @@
           "key": "low_cut",
           "kind": "float",
           "label": "Low cut",
+          "macro": true,
           "max": 1000,
           "min": 10,
           "unit": "Hz"
@@ -653,6 +683,7 @@
           "key": "low_freq",
           "kind": "float",
           "label": "Low",
+          "macro": true,
           "max": 1000,
           "min": 30,
           "unit": "Hz"
@@ -664,6 +695,7 @@
           "key": "low_gain",
           "kind": "float",
           "label": "Low gain",
+          "macro": true,
           "max": 18,
           "min": -18,
           "unit": "dB"
@@ -675,6 +707,7 @@
           "key": "mid1_freq",
           "kind": "float",
           "label": "Low mid",
+          "macro": true,
           "max": 16000,
           "min": 40,
           "unit": "Hz"
@@ -686,6 +719,7 @@
           "key": "mid1_gain",
           "kind": "float",
           "label": "Low mid gain",
+          "macro": true,
           "max": 18,
           "min": -18,
           "unit": "dB"
@@ -697,6 +731,7 @@
           "key": "mid1_q",
           "kind": "float",
           "label": "Low mid Q",
+          "macro": true,
           "max": 12,
           "min": 0.2
         },
@@ -707,6 +742,7 @@
           "key": "mid2_freq",
           "kind": "float",
           "label": "High mid",
+          "macro": true,
           "max": 16000,
           "min": 40,
           "unit": "Hz"
@@ -718,6 +754,7 @@
           "key": "mid2_gain",
           "kind": "float",
           "label": "High mid gain",
+          "macro": true,
           "max": 18,
           "min": -18,
           "unit": "dB"
@@ -729,6 +766,7 @@
           "key": "mid2_q",
           "kind": "float",
           "label": "High mid Q",
+          "macro": true,
           "max": 12,
           "min": 0.2
         },
@@ -739,6 +777,7 @@
           "key": "high_freq",
           "kind": "float",
           "label": "High",
+          "macro": true,
           "max": 18000,
           "min": 1000,
           "unit": "Hz"
@@ -750,6 +789,7 @@
           "key": "high_gain",
           "kind": "float",
           "label": "High gain",
+          "macro": true,
           "max": 18,
           "min": -18,
           "unit": "dB"
@@ -761,6 +801,7 @@
           "key": "high_cut",
           "kind": "float",
           "label": "High cut",
+          "macro": true,
           "max": 22000,
           "min": 1000,
           "unit": "Hz"
@@ -772,6 +813,7 @@
           "key": "level",
           "kind": "float",
           "label": "Level",
+          "macro": true,
           "max": 18,
           "min": -18,
           "unit": "dB"
@@ -815,6 +857,7 @@
           "key": "horn_slow",
           "kind": "float",
           "label": "Slow",
+          "macro": true,
           "max": 2,
           "min": 0.2,
           "unit": "Hz"
@@ -826,6 +869,7 @@
           "key": "horn_fast",
           "kind": "float",
           "label": "Fast",
+          "macro": true,
           "max": 10,
           "min": 3,
           "unit": "Hz"
@@ -837,6 +881,7 @@
           "key": "drum_ratio",
           "kind": "float",
           "label": "Drum speed",
+          "macro": true,
           "max": 1.2,
           "min": 0.5,
           "unit": "x"
@@ -848,6 +893,7 @@
           "key": "inertia",
           "kind": "float",
           "label": "Inertia",
+          "macro": true,
           "max": 4,
           "min": 0.1,
           "unit": "x"
@@ -859,6 +905,7 @@
           "key": "drive",
           "kind": "float",
           "label": "Drive",
+          "macro": true,
           "max": 30,
           "min": 0,
           "unit": "dB"
@@ -870,6 +917,7 @@
           "key": "depth",
           "kind": "float",
           "label": "Depth",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -880,6 +928,7 @@
           "key": "mic_angle",
           "kind": "float",
           "label": "Microphone angle",
+          "macro": true,
           "max": 180,
           "min": 0,
           "unit": "deg"
@@ -891,6 +940,7 @@
           "key": "balance",
           "kind": "float",
           "label": "Drum / horn",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -901,6 +951,7 @@
           "key": "tone",
           "kind": "float",
           "label": "Horn tone",
+          "macro": true,
           "max": 16000,
           "min": 2000,
           "unit": "Hz"
@@ -912,6 +963,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         }
@@ -954,6 +1006,7 @@
           "key": "drive",
           "kind": "float",
           "label": "Drive",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -964,6 +1017,7 @@
           "key": "tight",
           "kind": "float",
           "label": "Bass cut before",
+          "macro": true,
           "max": 400,
           "min": 20,
           "unit": "Hz"
@@ -975,6 +1029,7 @@
           "key": "bass",
           "kind": "float",
           "label": "Bass",
+          "macro": true,
           "max": 12,
           "min": -12,
           "unit": "dB"
@@ -986,6 +1041,7 @@
           "key": "middle",
           "kind": "float",
           "label": "Middle",
+          "macro": true,
           "max": 12,
           "min": -12,
           "unit": "dB"
@@ -997,6 +1053,7 @@
           "key": "treble",
           "kind": "float",
           "label": "Treble",
+          "macro": true,
           "max": 12,
           "min": -12,
           "unit": "dB"
@@ -1026,6 +1083,7 @@
           "key": "level",
           "kind": "float",
           "label": "Level",
+          "macro": true,
           "max": 12,
           "min": -24,
           "unit": "dB"
@@ -1037,6 +1095,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         }
@@ -1091,6 +1150,7 @@
           "key": "decay",
           "kind": "float",
           "label": "Decay",
+          "macro": true,
           "max": 30,
           "min": 0.1,
           "unit": "s"
@@ -1102,6 +1162,7 @@
           "key": "predelay",
           "kind": "float",
           "label": "Predelay",
+          "macro": true,
           "max": 250,
           "min": 0,
           "unit": "ms"
@@ -1113,6 +1174,7 @@
           "key": "low_decay",
           "kind": "float",
           "label": "Low decay",
+          "macro": true,
           "max": 2,
           "min": 0.3,
           "unit": "x"
@@ -1124,6 +1186,7 @@
           "key": "high_decay",
           "kind": "float",
           "label": "High decay",
+          "macro": true,
           "max": 1,
           "min": 0.1,
           "unit": "x"
@@ -1135,6 +1198,7 @@
           "key": "low_cut",
           "kind": "float",
           "label": "Low cut",
+          "macro": true,
           "max": 600,
           "min": 20,
           "unit": "Hz"
@@ -1146,6 +1210,7 @@
           "key": "high_cut",
           "kind": "float",
           "label": "High cut",
+          "macro": true,
           "max": 20000,
           "min": 1000,
           "unit": "Hz"
@@ -1157,6 +1222,7 @@
           "key": "early",
           "kind": "float",
           "label": "Early sound",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1167,6 +1233,7 @@
           "key": "mod_depth",
           "kind": "float",
           "label": "Mod depth",
+          "macro": true,
           "max": 1,
           "min": 0,
           "unit": "ms"
@@ -1178,6 +1245,7 @@
           "key": "mod_rate",
           "kind": "float",
           "label": "Mod rate",
+          "macro": true,
           "max": 3,
           "min": 0.05,
           "unit": "Hz"
@@ -1189,6 +1257,7 @@
           "key": "width",
           "kind": "float",
           "label": "Width",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1199,6 +1268,7 @@
           "key": "shimmer",
           "kind": "float",
           "label": "Shimmer",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1215,6 +1285,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         }
@@ -1258,6 +1329,7 @@
           "key": "rate",
           "kind": "float",
           "label": "Rate",
+          "macro": true,
           "max": 10,
           "min": 0.02,
           "unit": "Hz"
@@ -1269,6 +1341,7 @@
           "key": "depth",
           "kind": "float",
           "label": "Depth",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1279,6 +1352,7 @@
           "key": "delay",
           "kind": "float",
           "label": "Delay",
+          "macro": true,
           "max": 20,
           "min": 0.5,
           "unit": "ms"
@@ -1290,6 +1364,7 @@
           "key": "feedback",
           "kind": "float",
           "label": "Feedback",
+          "macro": true,
           "max": 0.95,
           "min": -0.95
         },
@@ -1312,6 +1387,7 @@
           "key": "centre",
           "kind": "float",
           "label": "Centre",
+          "macro": true,
           "max": 4000,
           "min": 100,
           "unit": "Hz"
@@ -1323,6 +1399,7 @@
           "key": "spread",
           "kind": "float",
           "label": "Spread",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1333,6 +1410,7 @@
           "key": "tone",
           "kind": "float",
           "label": "Tone",
+          "macro": true,
           "max": 20000,
           "min": 1000,
           "unit": "Hz"
@@ -1344,6 +1422,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         }
@@ -1384,6 +1463,7 @@
           "key": "time",
           "kind": "float",
           "label": "Time",
+          "macro": true,
           "max": 2000,
           "min": 1,
           "unit": "ms"
@@ -1395,6 +1475,7 @@
           "key": "right_time",
           "kind": "float",
           "label": "Right time",
+          "macro": true,
           "max": 1,
           "min": 0.5,
           "unit": "x"
@@ -1406,6 +1487,7 @@
           "key": "feedback",
           "kind": "float",
           "label": "Feedback",
+          "macro": true,
           "max": 1.1,
           "min": 0
         },
@@ -1416,6 +1498,7 @@
           "key": "ping_pong",
           "kind": "float",
           "label": "Ping-pong",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1426,6 +1509,7 @@
           "key": "low_cut",
           "kind": "float",
           "label": "Low cut",
+          "macro": true,
           "max": 1000,
           "min": 20,
           "unit": "Hz"
@@ -1437,6 +1521,7 @@
           "key": "high_cut",
           "kind": "float",
           "label": "High cut",
+          "macro": true,
           "max": 20000,
           "min": 1000,
           "unit": "Hz"
@@ -1448,6 +1533,7 @@
           "key": "wow",
           "kind": "float",
           "label": "Wow",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1458,6 +1544,7 @@
           "key": "drive",
           "kind": "float",
           "label": "Drive",
+          "macro": true,
           "max": 24,
           "min": 0,
           "unit": "dB"
@@ -1469,6 +1556,7 @@
           "key": "mix",
           "kind": "float",
           "label": "Mix",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1574,6 +1662,7 @@
           "key": "detune",
           "kind": "float",
           "label": "Out of tune",
+          "macro": true,
           "max": 50,
           "min": 0,
           "unit": "cents"
@@ -1585,6 +1674,7 @@
           "key": "coupling",
           "kind": "float",
           "label": "Coupling",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1595,6 +1685,7 @@
           "key": "decay",
           "kind": "float",
           "label": "Ring",
+          "macro": true,
           "max": 30,
           "min": 0.1,
           "unit": "s"
@@ -1606,6 +1697,7 @@
           "key": "damping",
           "kind": "float",
           "label": "Damping of highs",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1616,6 +1708,7 @@
           "key": "buzz",
           "kind": "float",
           "label": "Buzz",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1626,6 +1719,7 @@
           "key": "hand",
           "kind": "float",
           "label": "Hand on them",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1636,6 +1730,7 @@
           "key": "width",
           "kind": "float",
           "label": "Width",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1646,6 +1741,7 @@
           "key": "level",
           "kind": "float",
           "label": "Level",
+          "macro": true,
           "max": 24,
           "min": -36,
           "unit": "dB"
@@ -1657,6 +1753,7 @@
           "key": "dry",
           "kind": "float",
           "label": "Played",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1667,6 +1764,7 @@
           "key": "damper",
           "kind": "float",
           "label": "Damper pressure",
+          "macro": true,
           "max": 1,
           "min": 0
         },
@@ -1677,6 +1775,7 @@
           "key": "pedal",
           "kind": "float",
           "label": "Sustain pedal",
+          "macro": true,
           "max": 1,
           "min": 0
         }
@@ -1719,6 +1818,7 @@
           "key": "speed",
           "kind": "float",
           "label": "Speed",
+          "macro": true,
           "max": 4,
           "min": 0.25
         },
@@ -1729,6 +1829,7 @@
           "key": "depth",
           "kind": "float",
           "label": "Depth",
+          "macro": true,
           "max": 1.5,
           "min": 0
         },
@@ -1739,6 +1840,7 @@
           "key": "wet",
           "kind": "float",
           "label": "Copies",
+          "macro": true,
           "max": 1.5,
           "min": 0
         },
@@ -1749,6 +1851,7 @@
           "key": "hiss",
           "kind": "float",
           "label": "Hiss",
+          "macro": true,
           "max": 1,
           "min": 0
         }

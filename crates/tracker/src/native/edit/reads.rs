@@ -15,7 +15,7 @@ use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
 use super::convert::lane_number;
-use super::lanes::{as_number, parts, Moved, Part};
+use super::lanes::{base_of, parts, Moved, Part};
 use super::NativeDoc;
 use crate::edit::json::Res;
 use crate::native::clip::Note;
@@ -390,8 +390,8 @@ fn macro_name(doc: &PatchDoc, i: usize) -> String {
 /// What macro `i` moves: the first few parameters by name.
 fn macro_moves(doc: &PatchDoc, parts: &[Part], i: usize) -> Option<String> {
     const SHOWN: usize = 3;
-    let names: Vec<String> = doc
-        .macro_routes()
+    let routes = doc.macro_routes();
+    let names = routes
         .iter()
         .filter(|r| r.macro_index == i)
         .filter_map(|r| {
@@ -405,8 +405,16 @@ fn macro_moves(doc: &PatchDoc, parts: &[Part], i: usize) -> Option<String> {
                 .or_else(|| spec.input(r.target_port).map(|p| p.label))
                 .unwrap_or(r.target_port.name());
             Some(format!("{} · {label}", part.label))
-        })
-        .collect();
+        });
+    let to_effects = doc.macro_effects().into_iter().filter_map(|r| {
+        let part = parts
+            .iter()
+            .find(|p| p.id == r.target_id && r.macro_index == i)?;
+        let spec = node_spec(&part.type_name)?;
+        let param = spec.params.get(spec.param_index(&r.param)?)?;
+        Some(format!("{} · {}", part.label, param.label))
+    });
+    let names: Vec<String> = names.chain(to_effects).collect();
     let more = names.len().saturating_sub(SHOWN);
     let mut text = names[..names.len() - more].join(", ");
     if more > 0 {
@@ -886,11 +894,7 @@ fn node_targets(doc: &PatchDoc, slot: u8) -> Vec<TargetGroup> {
                 .filter_map(|p| {
                     let m = Moved {
                         automation: automation(&part.type_name, p)?,
-                        base: doc
-                            .get_param(&part.id, p.key)
-                            .ok()
-                            .and_then(|v| as_number(&v))
-                            .unwrap_or(p.default as f32),
+                        base: base_of(doc, &part.id, p),
                         part: part.clone(),
                         spec: p,
                     };

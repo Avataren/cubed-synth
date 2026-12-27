@@ -98,6 +98,44 @@ pub struct MacroState {
     pub values: Vec<f32>,
     #[serde(default, deserialize_with = "null_is_empty")]
     pub routes: Vec<MacroRoute>,
+    /// The parameters of effects the macros move ([`macro_effects_of`] reads them).
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub effects: serde_json::Value,
+}
+
+/// A macro moving a parameter of an effect: `param` is at `ends[0]` with the macro at 0 and at
+/// `ends[1]` with it at 1, along the parameter's own curve between them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MacroEffect {
+    pub macro_index: usize,
+    /// The effect's id, `"10002"`.
+    pub target_id: String,
+    pub param: String,
+    pub ends: [f32; 2],
+}
+
+/// The routes of a patch's `macros.effects`: `[{"macroIndex", "targetId", "param", "from", "to"}]`.
+/// What is none is left out, and a parameter belongs to the last macro that names it.
+pub fn macro_effects_of(list: &serde_json::Value) -> Vec<MacroEffect> {
+    let mut routes: Vec<MacroEffect> = Vec::new();
+    for entry in list.as_array().into_iter().flatten() {
+        let end = |key: &str| {
+            let value = entry[key].as_f64()? as f32;
+            value.is_finite().then_some(value)
+        };
+        let read = || {
+            Some(MacroEffect {
+                macro_index: entry["macroIndex"].as_u64().filter(|m| *m < 4)? as usize,
+                target_id: entry["targetId"].as_str()?.to_string(),
+                param: entry["param"].as_str()?.to_string(),
+                ends: [end("from")?, end("to")?],
+            })
+        };
+        let Some(route) = read() else { continue };
+        routes.retain(|r| (&r.target_id, &r.param) != (&route.target_id, &route.param));
+        routes.push(route);
+    }
+    routes
 }
 
 /// A macro driving one input of a node, as the DAW's `connect_macro` does.

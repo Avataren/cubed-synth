@@ -891,6 +891,60 @@ fn the_instrument_shapes_have_what_the_studio_asks_for() {
 }
 
 #[test]
+fn a_macro_that_moves_an_effect_is_a_live_edit_and_is_read_with_the_rest() {
+    let mut d = doc();
+    ok(&mut d, json!({"op": "add_instrument", "name": "x"}));
+    let patch_op = |edit: Value| json!({"op": "patch_op", "instrument": 1, "patch_edit": edit});
+    let r = ok(&mut d, patch_op(json!({"op": "add_node", "type": "space"})));
+    let id = r["id"].as_str().unwrap().to_string();
+    ok(
+        &mut d,
+        patch_op(json!({"op": "set_macro", "index": 2, "value": 0.5})),
+    );
+    let before = d.patch_json(1).unwrap();
+    let r = ok(
+        &mut d,
+        patch_op(
+            json!({"op": "macro_effect", "macro": 2, "target": id, "key": "mix", "from": 0.0, "to": 0.8}),
+        ),
+    );
+    // Three changes for a synth that plays, and it is not built again.
+    let changed = &r["changed"];
+    assert_eq!(
+        (&changed["params"], changed.get("patches")),
+        (&json!(3), None),
+        "{r}"
+    );
+    let one = d.instrument(1).unwrap();
+    let route = &one["effect_routes"][0];
+    assert_eq!(
+        (&route["macro"], &route["target"], &route["param"]),
+        (&json!(2), &json!(id), &json!("mix"))
+    );
+    assert_eq!((&route["from"], &route["to"]), (&json!(0.0), &json!(0.8)));
+    // A lane on it rests where the macro has it.
+    set(&mut d, 0, 0, 0, [60, 1, 0, 0, 0, 0, 0]);
+    let targets = ok(&mut d, json!({"op": "targets", "pattern": 0, "channel": 0}));
+    let targets = targets.to_string();
+    let at = targets.find(&format!("1/{id}/mix")).expect("the mix");
+    let around = &targets[at.saturating_sub(300)..(at + 300).min(targets.len())];
+    assert!(around.contains("\"base\":0.4"), "{around}");
+    assert!(targets.contains("Mix"));
+    // Off again, and back by an undo.
+    let off = patch_op(json!({"op": "remove_macro_effect", "target": id, "key": "mix"}));
+    let r = ok(&mut d, off.clone());
+    assert_eq!(r["changed"]["params"], 1, "{r}");
+    assert_eq!(d.instrument(1).unwrap()["effect_routes"], json!([]));
+    assert_eq!(d.patch_json(1).unwrap(), before);
+    ok(&mut d, json!({"op": "undo"}));
+    assert_eq!(d.instrument(1).unwrap()["effect_routes"][0]["param"], "mix");
+    // (The cell, and then the route.)
+    ok(&mut d, json!({"op": "undo"}));
+    ok(&mut d, json!({"op": "undo"}));
+    assert!(d.patch_json(1).unwrap() == before);
+}
+
+#[test]
 fn patch_query_reads_and_changes_nothing() {
     let mut d = doc();
     ok(&mut d, json!({"op": "add_instrument", "name": "x"}));

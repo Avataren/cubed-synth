@@ -163,6 +163,8 @@ struct Moved {
     to: Option<f32>,
     /// What the engine was told last, which it is not told again.
     told: Option<f32>,
+    /// A macro moves it when no lane does: the engine takes it back there, not to `base`.
+    of_macro: bool,
 }
 
 impl Moved {
@@ -226,6 +228,7 @@ impl MovedParams {
             now: 0.0,
             to: Some(at),
             told: None,
+            of_macro: engine.hold_from_macro(lane.node, lane.param, true),
         };
         moved.now = moved.place(value);
         self.list.push(moved);
@@ -237,6 +240,19 @@ impl MovedParams {
         let mut i = 0;
         while i < self.list.len() {
             let moved = &mut self.list[i];
+            // One that a macro moves goes back to the macro.
+            let asked = moved.to.is_some();
+            let of_macro = engine.hold_from_macro(moved.node, moved.param, asked);
+            if of_macro && !moved.of_macro {
+                // The macro has it only now: the engine takes the lane's place for its own.
+                let base = ParamEdit::new(moved.node, moved.param, moved.base);
+                let _ = engine.edit_param_at_rest(base);
+            }
+            moved.of_macro = of_macro;
+            if moved.of_macro && !asked {
+                self.list.swap_remove(i);
+                continue;
+            }
             let to = moved.to.unwrap_or_else(|| moved.place(moved.base));
             if at_once || moved.speed == 0.0 {
                 moved.now = to;
@@ -267,6 +283,9 @@ impl MovedParams {
     /// An edit by hand: true if a lane has the parameter, and the edit is only what it goes
     /// back to.
     pub(super) fn edit(&mut self, edit: &ParamEdit) -> bool {
+        if edit.is_route() {
+            return false;
+        }
         let known = Some((edit.node, edit.param));
         let at = self
             .recent
@@ -282,7 +301,8 @@ impl MovedParams {
             return false;
         };
         moved.base = moved.spec.sanitize(edit.value);
-        true
+        // (The engine keeps it for when its macro has let go of it, too.)
+        !moved.of_macro
     }
 }
 
@@ -681,9 +701,7 @@ impl TrackEngine {
             let taken = sound.moved.edit(&edit)
                 || match awake {
                     true => engine.edit_param(edit).is_ok(),
-                    false => engine
-                        .automate_param(edit.node, edit.param, edit.value)
-                        .is_ok(),
+                    false => engine.edit_param_at_rest(edit).is_ok(),
                 };
             if taken {
                 sound.print = None;

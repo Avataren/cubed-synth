@@ -792,6 +792,25 @@ impl Instrument {
 
     /// Writes every lane's block into the engine's frame. `strips` are the tracks', written
     /// for the block, if the song has any.
+    /// Where the macros are for the effects, which all voices share, once the frame is filled: a
+    /// patch of one voice has its voice's; one of several the instrument's, for a cell moves only
+    /// the macros of its own note, unless a lane moves them for all of them.
+    fn tell_macros(&mut self, strips: Option<&TrackStrips>) {
+        let steering = strips.zip(self.only_track());
+        let mut macros = self.macro_base;
+        for (m, value) in macros.iter_mut().enumerate() {
+            let last = m * BLOCK + BLOCK - 1;
+            if self.n == 1 {
+                *value = self.frame.macro_buffers()[last];
+            } else if let Some((lane, share)) =
+                steering.and_then(|(strips, track)| strips.cell_macro(track, m))
+            {
+                *value += (lane.at[BLOCK - 1] - *value) * share.at[BLOCK - 1];
+            }
+        }
+        self.engine.tell_macros(macros);
+    }
+
     fn fill_frame(&mut self, head: u64, audible: u32, strips: Option<&TrackStrips>) {
         let gliding = self.vol_cur != self.slot_volume;
         if gliding {
@@ -2147,6 +2166,9 @@ impl VoiceBank {
                 continue;
             }
             inst.fill_frame(head, audible, strips.as_deref());
+            if inst.engine.has_macro_effects() {
+                inst.tell_macros(strips.as_deref());
+            }
             inst.frame.set_beat(self.beat);
             inst.ran = true;
             inst.engine

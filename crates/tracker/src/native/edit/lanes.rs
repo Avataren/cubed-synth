@@ -180,17 +180,21 @@ pub(super) fn parameter(doc: &PatchDoc, slot: u8, id: &str, key: &str) -> Res<Mo
         .ok_or_else(|| format!("{} has no parameter '{key}'", part.label))?;
     let automation = automation(&part.type_name, spec)
         .ok_or_else(|| format!("{} of {} cannot be automated", spec.label, part.label))?;
-    let base = doc
-        .get_param(id, key)
-        .ok()
-        .and_then(|v| as_number(&v))
-        .unwrap_or(spec.default as f32);
+    let base = base_of(doc, id, spec);
     Ok(Moved {
         part,
         spec,
         automation,
         base,
     })
+}
+
+/// Where a parameter is without a lane: where a macro has it, or else its own value.
+pub(super) fn base_of(doc: &PatchDoc, id: &str, spec: &ParamSpec) -> f32 {
+    let own = || as_number(&doc.get_param(id, spec.key).ok()?);
+    doc.macro_effect_value(id, spec.key)
+        .or_else(own)
+        .unwrap_or(spec.default as f32)
 }
 
 /// Where the parameter `(id, key)` of the patch `old` is in `new`: the same node, else one of
