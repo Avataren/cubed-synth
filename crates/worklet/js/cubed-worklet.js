@@ -2,8 +2,16 @@
 // sends its bytes in the 'init' message) and plays the mix it renders.
 //
 // Register it with `audioWorklet.addModule(<this file>)`, then create
-// `new AudioWorkletNode(context, 'cubed-mixer', {numberOfInputs: 0,
+// `new AudioWorkletNode(context, 'cubed-mixer', {numberOfInputs: 1,
 // outputChannelCount: [2]})` and talk to its port.
+//
+// Its input is what the computer hears: connect a microphone's or a guitar's MediaStreamAudioSourceNode to the
+// node (one channel or two), and disconnect it again. Nothing of it is heard until a synth or a song is told to
+// monitor it: a synth by its SourceEvent 'Monitor' (wire tag 24, kind 3, the note byte 1 or 0) or `monitor` in the
+// message it is built by, for a patch that has an `audio_input` node. Without a connection, or while nobody
+// listens, it costs nothing, and a page that never records can say `numberOfInputs: 0`. What comes in is heard in
+// the same quantum, so the delay is the browser's own, in and out. A song that a worker plays ahead of the sound
+// ('song' with `ahead`) hears nothing: what comes in now belongs to sound that was made some time ago.
 //
 // From the page, in order (messages before 'ready' are queued):
 //   {type: 'init', wasm: ArrayBuffer, maxVoices, maxBuses, maxClips, seedLo, seedHi, tapHz?, songHz?, offline?}
@@ -69,17 +77,19 @@
 //   {type: 'tap', bus, enable}  switches the analysis tap of a bus on or off
 //    (the bus must exist); answered by {type: 'tap', bus, enable, ok}
 //   {type: 'synth', source, bytes: ArrayBuffer (the patch JSON, UTF-8), oneShot,
-//    held?: [[note, velocity], ...], warmBlocks?}
+//    held?: [[note, velocity], ...], warmBlocks?, monitor?}
 //    prepares source slot `source` with a synth patch, played by
 //    SourceEvent commands. To swap a rebuilt synth in for a playing one, give
 //    the notes the old one holds as `held` and a few `warmBlocks` (each costs a
 //    block's render time, here on the audio thread: at most 32 are used), then
 //    send one 'commands' batch with PlaySource (gain 0), FadeVoice and Stop for
 //    the old voice. Parameter edits are SourceEvent commands too (wire tag 29).
+//    `monitor` true: it hears the node's input from its first block, as after a
+//    SourceEvent 'Monitor'; say it for a synth that takes over from one that does.
 //   {type: 'swap', source, bytes (patch JSON), play: ArrayBuffer (the wire-encoded
 //    PlaySource command of the voice that takes over: its voice id, `source`, bus,
 //    gain, pan), oldVoice (the voice to replace), fadeFrames, held: [[note, velocity],
-//    ...], warmBlocks, sliceBlocks?}  swaps a rebuilt synth in for a playing one
+//    ...], warmBlocks, sliceBlocks?, monitor?}  swaps a rebuilt synth in for a playing one
 //    without stalling the render: the synth is built now, warmed up `sliceBlocks`
 //    (default 4, at most 32) blocks of 128 frames per render quantum while the old
 //    voice plays on, and takes over with a crossfade when it has caught up with the
@@ -424,6 +434,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         const bytes = new Uint8Array(message.bytes);
         const at = x.cw_file_buffer(bytes.length);
         new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+        x.cw_prepare_monitor?.(message.monitor ? 1 : 0);
         let ok;
         if ((message.held && message.held.length > 0) || message.warmBlocks > 0) {
           const held = message.held ?? [];
@@ -464,6 +475,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           view[i * 2] = note;
           view[i * 2 + 1] = velocity;
         });
+        x.cw_prepare_monitor?.(message.monitor ? 1 : 0);
         const ok = x.cw_swap_begin(
           message.source >>> 0,
           message.oneShot ? 1 : 0,
@@ -518,14 +530,16 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     if (!x || !out || out.length === 0) return true;
     const frames = out[0].length;
     const from = clock();
-    this.render(x, out, frames);
+    this.render(x, out, frames, inputs[0]);
     this.meter.rendered(from, out[0]);
     return true;
   }
 
-  render(x, out, frames) {
+  render(x, out, frames, input) {
     if (this.settling) this.settle();
     if (this.warming) this.warm(x, frames);
+    // (No channels: nothing is connected. A wasm built before the input has no such exports.)
+    if (input?.length > 0 && x.cw_listens?.() === 1) this.hear(x, input);
     x.cw_process(frames);
     const memory = x.memory.buffer;
     out[0].set(new Float32Array(memory, x.cw_left(), frames));
@@ -557,6 +571,15 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     if (this.quiet) return;
     if (this.tapsOn && this.blocks % this.tapEvery === 0) this.postTaps(x);
     if (this.songsOn && this.blocks % this.songEvery === 0) this.postSongs(x);
+  }
+
+  // What came in, one channel or two (of more, the first two), for the quantum that is rendered next.
+  hear(x, input) {
+    const memory = x.memory.buffer;
+    const frames = input[0].length;
+    new Float32Array(memory, x.cw_input_left(), frames).set(input[0]);
+    if (input.length > 1) new Float32Array(memory, x.cw_input_right(), frames).set(input[1]);
+    x.cw_hear(frames, Math.min(2, input.length));
   }
 
   // A pending swap's slice of warm-up, ahead of the quantum; tells the page how

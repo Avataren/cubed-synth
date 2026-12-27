@@ -36,9 +36,14 @@
 //!    `cw_right()`; events (`cw_events`, encoded with `wire::encode_event`),
 //!    meters (`cw_meters`, 5 floats per bus: exists, peak L/R, RMS L/R) and
 //!    counters are read afterwards.
+//! 5. What comes in at the computer's input: when `cw_listens()` says that somebody would hear
+//!    it, a quantum's frames go to `cw_input_left()` and `cw_input_right()` and `cw_hear(frames,
+//!    channels)` hands them to the `cw_process` that follows. A synth hears them while
+//!    `SourceEvent::Monitor` (wire tag 24, kind 3) is on, and from its first block if
+//!    `cw_prepare_monitor(1)` came before it was built.
 //!
-//! Only `cw_process` runs in the render callback, and it never allocates;
-//! the others run in the port's message handler.
+//! Only `cw_process` runs in the render callback, with `cw_warm_step`, `cw_listens` and `cw_hear`
+//! before it, and none of them ever allocates; the others run in the port's message handler.
 //!
 //! A song can also be played by a worker of the page, ahead of the sound, with this same module: the
 //! audio thread then has a queue of its chunks as a source of the mixer (`ahead`).
@@ -72,6 +77,8 @@ struct State {
     mixer: Mixer,
     left: Vec<f32>,
     right: Vec<f32>,
+    /// A quantum of the computer's input on its way to `cw_hear`.
+    input: [Vec<f32>; 2],
     inbox: Vec<u8>,
     clip_left: Vec<f32>,
     clip_right: Vec<f32>,
@@ -95,6 +102,8 @@ struct State {
     /// Held notes on their way to `cw_prepare_synth_held`: a note number and a
     /// velocity each.
     held: Vec<f32>,
+    /// The next synth hears the computer's input from the start (`cw_prepare_monitor`), then false.
+    prepare_monitor: bool,
     effect_params: [f32; MAX_PARAMS],
     /// Why the last `cw_prepare_song` failed, as ASCII.
     error: Vec<u8>,
@@ -189,6 +198,7 @@ pub extern "C" fn cw_init(
         mixer,
         left: vec![0.0; BLOCK],
         right: vec![0.0; BLOCK],
+        input: [vec![0.0; BLOCK], vec![0.0; BLOCK]],
         inbox: Vec::new(),
         clip_left: Vec::new(),
         clip_right: Vec::new(),
@@ -201,6 +211,7 @@ pub extern "C" fn cw_init(
         followed: (0..sources).map(|_| None).collect(),
         sid_chip: (0, 0),
         held: Vec::new(),
+        prepare_monitor: false,
         effect_params: [0.0; MAX_PARAMS],
         error: Vec::new(),
         events: Vec::with_capacity(MAX_EVENTS * wire::EVENT_SIZE),
@@ -280,6 +291,37 @@ pub extern "C" fn cw_left() -> *const f32 {
 #[no_mangle]
 pub extern "C" fn cw_right() -> *const f32 {
     state().right.as_ptr()
+}
+
+/// 1 if somebody would hear what comes in at the computer's input now (a synth or a song that
+/// monitors it): ask before each `cw_process` that there is an input for. It allocates nothing.
+#[no_mangle]
+pub extern "C" fn cw_listens() -> u32 {
+    state().mixer.listens() as u32
+}
+
+/// Where the left (or only) side of the input goes: `BLOCK` floats. See `cw_hear`.
+#[no_mangle]
+pub extern "C" fn cw_input_left() -> *mut f32 {
+    state().input[0].as_mut_ptr()
+}
+
+/// Where the right side of a stereo input goes.
+#[no_mangle]
+pub extern "C" fn cw_input_right() -> *mut f32 {
+    state().input[1].as_mut_ptr()
+}
+
+/// Hands the first `frames` frames (at most 128) at `cw_input_left` and, with 2 `channels`,
+/// `cw_input_right` to whoever listens, for the next `cw_process` and only that one. One channel
+/// is heard on both sides. It allocates nothing.
+#[no_mangle]
+pub extern "C" fn cw_hear(frames: u32, channels: u32) {
+    let State { mixer, input, .. } = state();
+    let n = (frames as usize).min(BLOCK);
+    let left = &input[0][..n];
+    let right = if channels > 1 { &input[1][..n] } else { left };
+    mixer.set_input(left, right);
 }
 
 /// Room for `len` command bytes; write them there, then call `cw_apply`.
@@ -991,6 +1033,14 @@ pub extern "C" fn cw_held_buffer(count: u32) -> *mut f32 {
     held.as_mut_ptr()
 }
 
+/// Whether the next synth (`cw_prepare_synth`, `cw_prepare_synth_held`, `cw_swap_begin`) hears the
+/// computer's input from its first block, as after `SourceEvent::Monitor(true)`: for one that takes
+/// over from a synth that does. Used once.
+#[no_mangle]
+pub extern "C" fn cw_prepare_monitor(on: u32) {
+    state().prepare_monitor = on != 0;
+}
+
 /// `cw_prepare_synth` for a rebuilt synth that takes over from a playing one:
 /// the first `held_count` notes of `cw_held_buffer` are started and `warm_blocks`
 /// blocks of 128 frames are rendered and thrown away, so the new synth sounds
@@ -1028,6 +1078,7 @@ fn prepare_synth(source: u32, one_shot: u32, warm_blocks: u32, held_count: u32) 
         one_shot: one_shot != 0,
         held,
         warm_blocks,
+        monitor: std::mem::take(&mut s.prepare_monitor),
     };
     let result = std::str::from_utf8(&s.file)
         .map_err(|e| format!("the patch is not UTF-8: {e}"))
@@ -1093,6 +1144,7 @@ pub extern "C" fn cw_swap_begin(
             .extend(why.bytes().map(|c| if c.is_ascii() { c } else { b'?' }));
         0
     };
+    let monitor = std::mem::take(&mut s.prepare_monitor);
     let old = VoiceId(old_voice as u64);
     if !s.mixer.is_playing(old) {
         return fail(s, "the voice to replace is not playing");
@@ -1117,6 +1169,7 @@ pub extern "C" fn cw_swap_begin(
         one_shot: one_shot != 0,
         held,
         warm_blocks: 1,
+        monitor,
     };
     let built = std::str::from_utf8(&s.file)
         .map_err(|e| format!("the patch is not UTF-8: {e}"))
