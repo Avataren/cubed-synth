@@ -626,8 +626,17 @@ fn a_file_cannot_ask_for_all_memory() {
     assert!(bytes.len() < 50_000_000);
     let start = std::time::Instant::now();
     let song = read_cmod(&bytes).unwrap();
-    assert!(song.audio.unwrap().samples() <= audio::MAX_SONG_SAMPLES);
     assert!(start.elapsed().as_secs() < 30);
+    let audio = song.audio.as_ref().unwrap();
+    assert!(audio.samples() <= audio::MAX_SONG_SAMPLES);
+    let there = audio.recordings.iter().filter(|r| !r.is_missing()).count();
+    assert_eq!((there, audio.recordings.len()), (1, 40));
+    // And saving the song loses none of those that had no room.
+    let (saved, _) = self::entries(&write_cmod_stored(&song).unwrap());
+    assert_eq!(saved.len(), 40);
+    for (name, data) in &saved[1..] {
+        assert!(name != "audio/r0.flac" && *data == packed, "{name}");
+    }
 }
 
 #[test]

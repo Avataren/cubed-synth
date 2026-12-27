@@ -237,13 +237,22 @@ fn clip_of(c: ClipIn) -> Result<AudioClip, String> {
 }
 
 /// Fills a song that was read from an archive with the sounds beside it.
+///
+/// Every sound of the file stays in the song as it is packed there, so that saving the song
+/// loses none: one that cannot be read, or for which there is no room any more beside the
+/// others ([`MAX_SONG_SAMPLES`]), is missing here and goes back into the next file.
 pub(crate) fn unpack_sounds(song: &mut NativeSong, archive: &Archive) {
-    let mut room = MAX_SONG_SAMPLES;
+    // (A file whose entries are packed again, or share their bytes, can ask for more than it
+    // is long; what any program writes does not.)
+    let mut packed_room = archive.len().saturating_add(2 * MAX_SONG_SAMPLES);
+    let mut take = |name: &str| {
+        let bytes = archive.entry(name, packed_room)?;
+        packed_room -= bytes.len();
+        Some(bytes)
+    };
     if let Some(kept) = &mut song.audio_kept {
-        for (name, size) in archive.names(FOLDER) {
-            // (Sound that is packed takes less room than its samples.)
-            if let Some(bytes) = archive.entry(name, 2 * room) {
-                room -= size.div_ceil(2);
+        for name in archive.names(FOLDER) {
+            if let Some(bytes) = take(name) {
                 kept.sounds.push((name.to_owned(), bytes.into()));
             }
         }
@@ -251,11 +260,9 @@ pub(crate) fn unpack_sounds(song: &mut NativeSong, archive: &Archive) {
     let Some(audio) = &mut song.audio else {
         return;
     };
-    let audio = Arc::make_mut(audio);
-    let mut packed_room = 2 * MAX_SONG_SAMPLES;
-    for r in &mut audio.recordings {
-        if let Some(packed) = archive.entry(&entry_name(&r.id), packed_room) {
-            packed_room -= packed.len();
+    let mut room = MAX_SONG_SAMPLES;
+    for r in &mut Arc::make_mut(audio).recordings {
+        if let Some(packed) = take(&entry_name(&r.id)) {
             let r = Arc::make_mut(r);
             r.unpack(packed, room);
             room -= r.samples.len();

@@ -250,11 +250,15 @@ impl Archive<'_> {
         unpack(self.bytes, entry)
     }
 
-    /// The names of the entries that start with `folder`, and what they unpack to.
-    pub fn names<'a>(&'a self, folder: &'a str) -> impl Iterator<Item = (&'a str, usize)> {
-        let all = self.entries.iter().map(|e| (&e.name[..], e.unpacked));
-        all.filter(move |(name, _)| name.starts_with(folder))
-            .map(|(name, size)| (name, size as usize))
+    /// The bytes of the whole archive.
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// The names of the entries that start with `folder`.
+    pub fn names<'a>(&'a self, folder: &'a str) -> impl Iterator<Item = &'a str> {
+        let all = self.entries.iter().map(|e| &e.name[..]);
+        all.filter(move |name| name.starts_with(folder))
     }
 
     /// Unpacks an entry by its name, if there is one of at most `max` bytes that is not
@@ -511,7 +515,7 @@ mod tests {
         let archive = open(&zip).unwrap();
         assert_eq!(archive.song().unwrap(), b"{}");
         let names: Vec<_> = archive.names("audio/").collect();
-        assert_eq!(names, [("audio/r1.flac", 1000), ("audio/r2.flac", 0)]);
+        assert_eq!(names, ["audio/r1.flac", "audio/r2.flac"]);
         assert_eq!(archive.entry("audio/r1.flac", 1000).unwrap(), sound);
         assert_eq!(archive.entry("audio/r2.flac", 0).unwrap(), b"");
         // Too large, not there, damaged.
