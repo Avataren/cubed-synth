@@ -9,6 +9,20 @@ use serde_json::{json, Value};
 pub const RATE: f32 = 48_000.0;
 pub const BLOCK: usize = 128;
 
+/// Hands an engine whose patch listens the block that begins at `frame` of two sines, another on
+/// each side.
+pub fn give_input(engine: &mut AudioEngine, frame: usize) {
+    let sine = |hz: f64| -> [f32; BLOCK] {
+        std::array::from_fn(|i| {
+            let turns = (frame + i) as f64 * hz / RATE as f64;
+            (0.5 * (std::f64::consts::TAU * turns).sin()) as f32
+        })
+    };
+    if engine.has_audio_input() {
+        engine.set_input(&sine(220.0), &sine(262.0));
+    }
+}
+
 pub const GLOBAL_FREQUENCY: &str = "00000000-0000-4000-8000-000000000001";
 pub const GLIDE: &str = "00000000-0000-4000-8000-000000000002";
 pub const GLOBAL_VELOCITY: &str = "00000000-0000-4000-8000-000000000003";

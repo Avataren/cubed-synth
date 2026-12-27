@@ -2439,6 +2439,7 @@ fn synth_live_edits() {
         }
         block += 1;
         engine.fill_macro_values(frame);
+        engine.set_input(&[0.3; BLOCK], &[-0.2; BLOCK]);
         engine.process_with_frame_instrument(frame, &mut left, &mut right);
     };
     for _ in 0..WARMUP_BLOCKS {

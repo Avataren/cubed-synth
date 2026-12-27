@@ -885,6 +885,7 @@ fn render(scene: &Scene, mut before: impl FnMut(&mut AudioEngine, usize)) -> Ren
         }
         let velocity = if scene.play == Play::High { 0.5 } else { 0.9 };
         frame.set_voice_values(0, gate, note, velocity, 1.0);
+        give_input(&mut engine, block * BLOCK);
         engine.process_with_frame_instrument(&frame, &mut l, &mut r);
         out.left.extend_from_slice(&l);
         out.right.extend_from_slice(&r);
@@ -1370,6 +1371,7 @@ fn cost(
         let mut times = Vec::with_capacity(400);
         for block in 0..400 {
             let value = lane(block);
+            give_input(&mut engine, block * BLOCK);
             let begun = std::time::Instant::now();
             if moving {
                 engine.automate_param(node, index, value).unwrap();
