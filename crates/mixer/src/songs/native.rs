@@ -31,7 +31,18 @@
 //! (`Studio::output`). Levels and scopes are behind the strips. A song that has none of it
 //! plays as it always did, to the sample, until it is given some.
 //!
-//! What those need while the song plays is delivered in finished blocks
+//! # Recordings and the computer's input
+//!
+//! What was sung or played into the song ([`AudioPlay`]) is heard by the patch of its track, whose
+//! `audio_input` nodes are given it, and goes through that patch, the strip and the lanes as a
+//! note does ([`Tape`](super::native_tape::Tape)). So is what comes in just now
+//! ([`hear`](SongPlayer::hear)), on the tracks that monitor it ([`LiveControl::Monitor`]), whether
+//! the song plays or not. With blocks of 128 frames, a browser's, it is not a frame late in here;
+//! with others by up to 127 ([`Ear`]).
+//!
+//! # Blocks
+//!
+//! What all those need while the song plays is delivered in finished blocks
 //! ([`deliver`](NativeSongPlayer::deliver)) and plain controls
 //! ([`live`](NativeSongPlayer::live)). The metronome is behind everything, and heard by nobody
 //! but who listens here: no level, no scope and no recording of the song has it.
@@ -95,13 +106,16 @@
 //! 59 (B-3) and every higher note at 245.22 Hz, a bug of its Amiga period model since fixed
 //! (`NativeBuild::daw_pitch` plays the old numbers, for comparison).
 
+use std::sync::Arc;
+
 use cubed_dsp::{Beat, BeatClock};
 use cubed_tracker::native::{
     read_cmod, unpack, NativeCommand, NativeCtx, NativeObserver, NativePlayer, NativeProgram,
-    NativeSong, Output, PackedCell, RowInfo, VolumeEnd, MAX_TRACKS,
+    NativeSong, Output, PackedCell, RowInfo, SongTimes, VolumeEnd, MAX_TRACKS,
 };
 use cubed_tracker::Loop;
 
+use super::native_audio::AudioPlay;
 use super::native_bank::{set_macro, BankSink, NativeBuild, VoiceBank, BLOCK, SLOTS};
 use super::native_click::{Click, CountIn};
 use super::native_deck::{Block, Deck, KitCell};
@@ -111,6 +125,7 @@ use super::native_rows::{RowSpans, TICKS_PER_ROW};
 use super::native_strips::{SongSends, TrackStrips};
 use super::player::{PlayerSong, SongPlayer};
 use super::SongOptions;
+use crate::ear::Ear;
 use crate::midi::master::Master;
 use crate::song::{SongControl, SongLoop, SongStatus, MAX_COUNT_IN, SONG_MAX_CHANNELS};
 use crate::source::Source;
@@ -385,6 +400,10 @@ pub struct NativeSongPlayer {
     bank: VoiceBank,
     /// The clips, the lanes and the keys.
     deck: Deck,
+    /// The computer's input on its way to the tracks that monitor it, and the frames of it that
+    /// the next `render` has.
+    ear: Ear,
+    came: usize,
     strips: TrackStrips,
     /// The song has, or had, something for the deck or the strips: its sound goes through
     /// them. Until then the bank alone makes it.
@@ -484,6 +503,10 @@ impl NativeSongPlayer {
             kits[need.slot as usize] |= engine.is_kit();
             deck.attach(engine);
         }
+        if song.audio.is_some() {
+            let audio = AudioPlay::new(&song, &SongTimes::new(&song), sample_rate);
+            deck.swap_audio(audio.map(Arc::new), 0);
+        }
         let mut strips = TrackStrips::new(sample_rate, None)?;
         strips.set_returns(&song.returns());
         if needs.sends {
@@ -531,6 +554,8 @@ impl NativeSongPlayer {
             seq,
             bank,
             deck,
+            ear: Ear::new(BLOCK, sample_rate),
+            came: 0,
             strips,
             mixing,
             output,
@@ -894,6 +919,8 @@ impl NativeSongPlayer {
         self.staged = self.clock.tell(Some(told), BLOCK);
         self.bank.set_beat(self.staged);
         self.deck.set_beat(self.staged);
+        self.ear.turn(self.deck.listens());
+        let live = self.ear.take();
         let (left, right) = (&mut self.out_l, &mut self.out_r);
         if self.mixing {
             let (deck, bank, strips) = (&mut self.deck, &mut self.bank, &mut self.strips);
@@ -907,7 +934,7 @@ impl NativeSongPlayer {
             });
             strips.fill_tracks(bank.awake_tracks() | deck.awake_tracks());
             bank.render_engines(self.head, left, right, Some(strips));
-            deck.render(self.head, strips, bank, left, right);
+            deck.render(self.head, live, strips, bank, left, right);
             strips.run_sends(&self.staged, left, right);
             bank.apply_song_volume(self.head, left, right);
             strips.next_block(bank.sounding_tracks() | deck.sounding_tracks());
@@ -1026,7 +1053,7 @@ impl NativeSongPlayer {
                 self.tail_frames = (MAX_TAIL_SECONDS * self.rate as f64).ceil() as u64;
             }
             SongData::Program(program) => self.swap_program(program),
-            SongData::Audio(_) => {}
+            SongData::Audio(audio) => *audio = self.deck.swap_audio(audio.take(), self.head),
         }
         if matches!(data, SongData::Nothing) {
             if let Some(engine) = self.deck.spent() {
@@ -1046,6 +1073,7 @@ impl NativeSongPlayer {
         self.seq.swap_program(&mut data.program);
         let old = std::mem::take(&mut data.play);
         data.play = self.deck.swap_play(old, data.keep);
+        self.deck.wait_for_audio();
         // What was logged is of the old program.
         let (old, new) = (&data.program, self.seq.program());
         let mut last = None::<((u16, u16), (u16, u16))>;
@@ -1122,7 +1150,11 @@ impl NativeSongPlayer {
                 self.deck.set_note_limit(limit as usize);
                 return;
             }
-            LiveControl::Monitor { .. } => {}
+            LiveControl::Monitor { track, mode } => {
+                self.deck.set_monitor(track as usize, mode);
+                // (From the next `hear` on, not from the next block.)
+                self.ear.turn(self.deck.listens());
+            }
         }
         self.mixing = true;
     }
@@ -1206,6 +1238,16 @@ impl SongPlayer for NativeSongPlayer {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
+        // (What nobody brought was silence.)
+        let came = self.came.min(n);
+        self.came -= came;
+        let mut missing = n - came;
+        while missing > 0 && self.ear.listens() {
+            let silence = [0.0; BLOCK];
+            let more = missing.min(BLOCK);
+            self.ear.hear(&silence[..more], &silence[..more]);
+            missing -= more;
+        }
         let mut at = 0;
         while at < n {
             if self.read >= BLOCK {
@@ -1228,6 +1270,15 @@ impl SongPlayer for NativeSongPlayer {
 
     fn beat(&self) -> Option<Beat> {
         Some(self.heard)
+    }
+
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        self.came = left.len().min(right.len());
+        self.ear.hear(left, right);
+    }
+
+    fn listens(&self) -> bool {
+        self.ear.listens()
     }
 
     fn ended(&self) -> bool {

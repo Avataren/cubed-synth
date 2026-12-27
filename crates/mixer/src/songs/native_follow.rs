@@ -13,8 +13,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use cubed_tracker::native::{read_cmod, NativeProgram, NativeSong, MAX_TRACKS};
+use cubed_tracker::native::{read_cmod, NativeProgram, NativeSong, SongTimes, MAX_TRACKS};
 
+use super::native_audio::AudioPlay;
 use super::native_bank::{BankSlot, CellEngine, NativeBuild};
 use super::native_engine::EngineNeed;
 use super::native_live::{LiveControl, SongData, SongProgram};
@@ -157,6 +158,10 @@ impl SongFollow {
             program,
             keep: false,
         }))));
+        // (Nothing recorded starts between the two.)
+        let audio = song.audio.is_some().then(|| SongTimes::new(&song));
+        let audio = audio.and_then(|times| AudioPlay::new(&song, &times, self.rate));
+        steps.push_back(SongStep::Give(SongData::Audio(audio.map(Arc::new))));
         steps.extend((0..MAX_TRACKS).map(|track| {
             SongStep::Set(LiveControl::Strip {
                 track: track as u8,

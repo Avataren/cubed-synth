@@ -15,6 +15,7 @@ use cubed_tracker::native::{
     pattern_key, Lanes, Meter, NativeProgram, NativeSong, Note, NoteClip, Target, MAX_TRACKS,
 };
 
+use super::native_audio::audio_slots;
 use super::native_bank::{slots_to_build, BankSlot, NativeBuild, SLOTS};
 use super::native_engine::{kit_of, EngineNeed, ParamLane};
 use super::native_rows::TICKS_PER_ROW;
@@ -494,6 +495,11 @@ impl SongNeeds {
                 played.insert((track, slot), u128::MAX);
             }
         }
+        // What plays the recordings of a track.
+        let audio: Vec<_> = audio_slots(song).collect();
+        for &at in &audio {
+            played.entry(at).or_default();
+        }
         let volumes = slot_volumes(song);
         // A kit's cells play its keys, as clips do.
         let kits: Vec<u8> = slots
@@ -514,8 +520,10 @@ impl SongNeeds {
             patch.is_some_and(|s| CellPaths::follows_level(&s.patch))
         });
         let mut wanted: Vec<_> = played.into_iter().collect();
-        // (What somebody is about to play comes first.)
-        wanted.sort_unstable_by_key(|(at, _)| (!build.armed.contains(at), *at));
+        // (What somebody is about to play comes first, then what was sung and played already:
+        // one engine is a whole track of it.)
+        wanted
+            .sort_unstable_by_key(|(at, _)| (!build.armed.contains(at), !audio.contains(at), *at));
         let has_own = |s: &BankSlot| paths.own().iter().filter(|(_, own)| *own == s.slot).count();
         let mut room = build
             .engine_limit
