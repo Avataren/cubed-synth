@@ -124,7 +124,7 @@ pub fn voice(up: f32) -> Vec<f32> {
                 let (mut a, mut b) = (Pole::default(), Pole::default());
                 shaped(&mut out, from, long, 0.02, |_| {
                     let x = noise.next();
-                    loud * 1.3 * (a.next(x, 6_400.0, 1_800.0) + 0.8 * b.next(x, 9_200.0, 3_000.0))
+                    loud * 0.8 * (a.next(x, 6_400.0, 1_800.0) + 0.8 * b.next(x, 9_200.0, 3_000.0))
                 });
             }
             P(from, loud) => {

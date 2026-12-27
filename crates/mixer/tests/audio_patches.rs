@@ -88,15 +88,24 @@ fn each_is_as_loud_as_clean_and_quiet_when_nobody_plays() {
     all_patches(|patch| {
         let json = patch.json();
         let sound = sound_for(patch.group);
-        let as_it_is = db(Rig::new(&clean).play(&sound, None).peak());
+        let as_it_is = Rig::new(&clean).play(&sound, None);
         let out = Rig::new(&json).play(&sound, None);
         let mut wrong = Vec::new();
         if !out.is_finite() {
             return vec!["not a number".into()];
         }
-        let apart = db(out.peak()) - as_it_is;
-        if apart.abs() > 1.5 {
-            wrong.push(format!("its peak is {apart:+.1} dB from Clean's"));
+        let louder = out.loudness() - as_it_is.loudness();
+        if louder.abs() > 1.5 {
+            wrong.push(format!("it is {louder:+.1} dB louder than Clean"));
+        }
+        // A loud amplifier flattens the peaks: as loud as Clean, its own are lower.
+        let lowest = match patch.id {
+            "audio_guitar_crunch" | "audio_guitar_lead" => -7.0,
+            _ => -1.5,
+        };
+        let higher = db(out.peak()) - db(as_it_is.peak());
+        if !(lowest..=1.5).contains(&higher) {
+            wrong.push(format!("its peak is {higher:+.1} dB from Clean's"));
         }
         let side = |x: &[f32]| db(measure::rms(x));
         let tilt = side(&out.left) - side(&out.right);

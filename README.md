@@ -767,6 +767,14 @@ hear it now.
 - The engine works in steps of 128 frames. In blocks of 128 that begin where the steps do (the web, and natively any
   buffer that is a multiple of 128) the input is heard in the block it came in; otherwise it is late by up to 127 frames more.
 
+Fourteen patches for it are written by a program (`crates/mixer/examples/audio_patches/`), which the Studio lists as "Audio": clean, voices, guitars and
+basses, each with four macros that move their effects, and as loud as "Clean" where they are set. It can play them too, a sung phrase, a guitar and a bass
+made by program, and says how loud, how noisy, how late and how dear each is; `tests/audio_patches.rs` holds them to it.
+
+```
+cargo run --release -p cubed-mixer --features songs --example audio_patches -- audio.bank.json --measure --sweep --wav DIR
+```
+
 **Natively** the input and the output are two devices with a clock each, and callbacks that come when they like:
 
 ```rust

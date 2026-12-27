@@ -58,7 +58,12 @@ fn main() {
             write_wav(&dir.join(format!("in-{name}.wav")), &sound, &sound);
         }
         for patch in chosen() {
-            for (kind, sound) in signals_for(patch.group) {
+            let mut sounds = signals_for(patch.group);
+            // What a gate does between the notes and under a chord that dies away.
+            if patch.group == For::Guitar {
+                sounds.push(("noisy", with_hiss(&sounds[0].1, -60.0)));
+            }
+            for (kind, sound) in sounds {
                 let out = Rig::new(&patch.json()).play(&with_silence(&sound, 3.0), None);
                 let name = format!("{}-{kind}.wav", patch.id);
                 write_wav(&dir.join(name), &out.left, &out.right);
@@ -83,6 +88,12 @@ fn signals_for(group: For) -> Vec<(&'static str, Vec<f32>)> {
     }
 }
 
+/// The sound with a pickup's noise under it (RMS, dB).
+fn with_hiss(sound: &[f32], level: f32) -> Vec<f32> {
+    let hiss = signals::hiss(sound.len() / signals::RATE + 1, level);
+    sound.iter().zip(hiss).map(|(x, h)| x + h).collect()
+}
+
 fn with_silence(sound: &[f32], seconds: f32) -> Vec<f32> {
     let mut sound = sound.to_vec();
     sound.resize(sound.len() + (seconds * signals::RATE as f32) as usize, 0.0);
@@ -91,8 +102,21 @@ fn with_silence(sound: &[f32], seconds: f32) -> Vec<f32> {
 
 fn measure_all<'a>(patches: impl Iterator<Item = &'a AudioPatch>) {
     println!(
-        "{:<24}{:<8}{:>7}{:>7}{:>7}{:>7}{:>7}{:>8}{:>7}{:>7}{:>7}{:>7}{:>7}",
-        "", "", "peak", "clean", "LUFS", "clean", "DC", "L-R", "hiss", "full", "late", "tail", "us"
+        "{:<24}{:<8}{:>7}{:>7}{:>7}{:>7}{:>7}{:>8}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}",
+        "",
+        "",
+        "peak",
+        "clean",
+        "LUFS",
+        "clean",
+        "DC",
+        "L-R",
+        "-70",
+        "-60",
+        "full",
+        "late",
+        "tail",
+        "us"
     );
     let clean = PATCHES[0].json();
     for patch in patches {
@@ -108,7 +132,7 @@ fn measure_all<'a>(patches: impl Iterator<Item = &'a AudioPatch>) {
             assert!(out.is_finite(), "{}", patch.name);
             let sung = out.part(0.0, seconds);
             println!(
-                "{:<24}{:<8}{:>7.1}{:>7.1}{:>7.1}{:>7.1}{:>7.0}{:>8.2}{:>7.1}{:>7.1}{:>7}{:>7.2}{:>7.1}",
+                "{:<24}{:<8}{:>7.1}{:>7.1}{:>7.1}{:>7.1}{:>7.0}{:>8.2}{:>7.1}{:>7.1}{:>7.1}{:>7}{:>7.2}{:>7.1}",
                 patch.name,
                 kind,
                 db(sung.peak()),
@@ -117,7 +141,8 @@ fn measure_all<'a>(patches: impl Iterator<Item = &'a AudioPatch>) {
                 straight.loudness(),
                 sung.offset(),
                 db(rms(&sung.left)) - db(rms(&sung.right)),
-                hiss(&json),
+                hiss(&json, -70.0),
+                hiss(&json, -60.0),
                 full(&json, &sound),
                 late(&json),
                 tail(&out, seconds) - tail(&as_it_is(&long), seconds),
@@ -127,11 +152,11 @@ fn measure_all<'a>(patches: impl Iterator<Item = &'a AudioPatch>) {
     }
 }
 
-/// What hiss of -70 dB comes out at, alone (RMS, dB).
-fn hiss(patch: &Value) -> f32 {
+/// What hiss of this level comes out at, alone (RMS, dB): -70 is a good input, -60 a pickup near a screen.
+fn hiss(patch: &Value, level: f32) -> f32 {
     let mut rig = Rig::new(patch);
     db(rig
-        .play(&signals::hiss(4, -70.0), None)
+        .play(&signals::hiss(4, level), None)
         .part(1.0, 4.0)
         .rms())
 }
