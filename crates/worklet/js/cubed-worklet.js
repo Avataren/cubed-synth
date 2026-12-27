@@ -63,6 +63,22 @@
 //   {type: 'songStep', source, all?}  which is to be sent, one at a time, until the answer says none is left.
 //    `all` builds everything at once: for a page that is about to seek to a place the update brings.
 //    (Notes, lanes, strips and keys are 'commands': wire tags 35 and 36.)
+//   {type: 'recording', key, rate, channels, gain, samples: Int16Array (transferred), frames?, at?}  a recorded sound
+//    of native songs, as the song's document has it: 1 or 2 channels, interleaved. `key` is its name
+//    (`Recording::key`), a BigInt or a string of hex digits, as in the `song.json` of a snapshot. `rate` and `gain`
+//    are for whoever reads the message: what the song says of them counts. A long one comes in parts, in their
+//    order: `frames` in all, `at` the first frame of this one. Send parts of about a second: each is copied here, on
+//    the audio thread. A part or a sound that is there already is ignored; a gap is an 'error', and the parts go on
+//    from where it was.
+//    The order for a page: the sounds first, each in its parts, then the 'song' or 'songUpdate' (a snapshot,
+//    `write_cmod_snapshot`) or the 'commands' with its recorded clips (wire tag 35, kind 3) that name them. It works
+//    the other way round as well, and nothing waits: a clip whose sound is not whole yet is silent, and comes in
+//    where the song is by then when the last part arrives. A complete .cmod has its sounds in it and needs none of
+//    this, but they are unpacked here, which takes long: play it with `ahead`. (A worker is not given the sounds of
+//    these messages, so a snapshot with recordings is played without `ahead`.)
+//   {type: 'forget-recordings', keep: [key, ...]}  lets go of all others, those that are still arriving too. What a
+//    song plays it keeps until it is told of an edit without it. There is room for a gigabyte in all, an hour and a
+//    half of stereo; what is over that is refused.
 //   {type: 'effect', bus, slot, kind (EffectKind index; -1 empties the slot),
 //    params: Float32Array}  the effect's parameters in the order of
 //    `EffectKind::params()`, as many as cw_effect_param_count() (52 since the equaliser,
@@ -137,7 +153,7 @@
 //    have their scopes on (SongControl 'Scopes'): per song its channel count, then in `data`
 //    each channel's latest 512 mono frames, oldest first (`written` is how many frames each
 //    channel's ring had seen, for each channel of each song in order)
-//   {type: 'error', message}
+//   {type: 'error', message}  a message that could not be followed; a 'recording' that was refused is named by its key
 
 // Telemetry goes out every this many render quanta (about 21 ms at 48 kHz),
 // and at once when there are events.
@@ -167,6 +183,12 @@ const LOAD_BLOCKS = 94;
 const DROPOUT_MS = 25;
 const PAUSE_MS = 2000;
 const USUAL_OF = 8;
+
+/** A recording's key, a BigInt or hex digits, as its low and its high 32 bits. */
+function halves(key) {
+  const n = BigInt.asUintN(64, typeof key === 'bigint' ? key : BigInt(`0x${key}`));
+  return [Number(n & 0xffffffffn), Number(n >> 32n)];
+}
 
 const clock = typeof performance === 'object' && performance?.now ? () => performance.now() : () => Date.now();
 
@@ -493,6 +515,12 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           reply.error = String.fromCharCode(...why);
         }
         this.port.postMessage(reply);
+      } else if (message.type === 'recording') {
+        this.takeRecording(x, message);
+      } else if (message.type === 'forget-recordings') {
+        const keep = (message.keep ?? []).map(halves);
+        for (const [low, high] of keep) x.cw_keep_recording(low, high);
+        x.cw_forget_recordings();
       } else if (message.type === 'tap') {
         const ok = x.cw_set_tap(message.bus >>> 0, message.enable ? 1 : 0) === 1;
         this.tapsOn = x.cw_tap_count() > 0;
@@ -511,6 +539,19 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
       }
     } catch (error) {
       this.port.postMessage({ type: 'error', message: String(error) });
+    }
+  }
+
+  takeRecording(x, { key, channels, samples, frames, at = 0 }) {
+    const [low, high] = halves(key);
+    const count = Math.floor(samples.length / channels);
+    const room = x.cw_recording_room(low, high, channels, frames ?? count, at, count) >>> 0;
+    if (room !== 0) {
+      new Int16Array(x.memory.buffer, room, count * channels).set(samples.subarray(0, count * channels));
+      x.cw_recording_take();
+    } else if (x.cw_error_len() > 0) {
+      const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
+      throw new Error(`recording ${key.toString(16)}: ${String.fromCharCode(...why)}`);
     }
   }
 

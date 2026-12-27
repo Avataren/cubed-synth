@@ -1,0 +1,152 @@
+{
+ "audioAssets": {},
+ "metadata": {
+  "id": "patch_6be2c50a4ba9486aac5f72738cb59933",
+  "name": "Clean",
+  "version": 1
+ },
+ "synthState": {
+  "bitcrushers": {},
+  "choruses": {},
+  "compressors": {},
+  "convolvers": {},
+  "delays": {},
+  "effectChain": [],
+  "envelopes": {},
+  "glides": {
+   "58a0678e-e0bb-46c0-ac21-7a2b04529a34": {
+    "active": false,
+    "id": "58a0678e-e0bb-46c0-ac21-7a2b04529a34",
+    "legato": false,
+    "mode": 1,
+    "time": 0.08
+   }
+  },
+  "layout": {
+   "canonicalVoice": {
+    "connections": [
+     {
+      "amount": 1,
+      "fromId": "c5d9485b-93ec-4d68-8ab7-96a54746eafb",
+      "fromPort": 9,
+      "modulationTransformation": 0,
+      "modulationType": 2,
+      "target": 0,
+      "toId": "58a0678e-e0bb-46c0-ac21-7a2b04529a34"
+     },
+     {
+      "amount": 1,
+      "fromId": "ed8c2f1b-661e-4ce0-b773-4f36d1996507",
+      "fromPort": 26,
+      "modulationTransformation": 0,
+      "modulationType": 2,
+      "target": 26,
+      "toId": "58a0678e-e0bb-46c0-ac21-7a2b04529a34"
+     },
+     {
+      "amount": 1,
+      "fromId": "8f179624-a9be-46f9-9231-2662c750a2a3",
+      "fromPort": 4,
+      "modulationTransformation": 0,
+      "modulationType": 2,
+      "target": 0,
+      "toId": "a7539e23-090b-4562-a7b8-0587f933b6b1"
+     },
+     {
+      "amount": 1,
+      "fromId": "8f179624-a9be-46f9-9231-2662c750a2a3",
+      "fromPort": 5,
+      "modulationTransformation": 0,
+      "modulationType": 2,
+      "target": 1,
+      "toId": "a7539e23-090b-4562-a7b8-0587f933b6b1"
+     }
+    ],
+    "id": 0,
+    "nodes": {
+     "audio_input": [
+      {
+       "id": "8f179624-a9be-46f9-9231-2662c750a2a3",
+       "name": "Audio input",
+       "type": "audio_input"
+      }
+     ],
+     "bitcrusher": [],
+     "chorus": [],
+     "compressor": [],
+     "convolver": [],
+     "delay": [],
+     "envelope": [],
+     "freeverb": [],
+     "gatemixer": [
+      {
+       "id": "ed8c2f1b-661e-4ce0-b773-4f36d1996507",
+       "name": "Gate mixer",
+       "type": "gatemixer"
+      }
+     ],
+     "glide": [
+      {
+       "id": "58a0678e-e0bb-46c0-ac21-7a2b04529a34",
+       "name": "Glide",
+       "type": "glide"
+      }
+     ],
+     "global_frequency": [
+      {
+       "id": "c5d9485b-93ec-4d68-8ab7-96a54746eafb",
+       "name": "Global frequency",
+       "type": "global_frequency"
+      }
+     ],
+     "global_velocity": [
+      {
+       "id": "6a59c2e4-420e-4036-83a0-ac66b8369b1a",
+       "name": "Velocity",
+       "type": "global_velocity"
+      }
+     ],
+     "limiter": [],
+     "mixer": [
+      {
+       "id": "a7539e23-090b-4562-a7b8-0587f933b6b1",
+       "name": "Mixer",
+       "type": "mixer"
+      }
+     ],
+     "oscillator": [],
+     "saturation": []
+    }
+   },
+   "globalNodes": {},
+   "voiceCount": 8
+  },
+  "limiters": {},
+  "macros": {
+   "routes": [],
+   "values": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "modules": {
+   "8f179624-a9be-46f9-9231-2662c750a2a3": {
+    "active": true,
+    "channel": 0,
+    "gain": 1,
+    "id": "8f179624-a9be-46f9-9231-2662c750a2a3"
+   }
+  },
+  "oscillators": {},
+  "reverbs": {},
+  "saturations": {},
+  "velocity": {
+   "active": true,
+   "randomize": 0,
+   "response": 1,
+   "sensitivity": 1
+  }
+ }
+}
