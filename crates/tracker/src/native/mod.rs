@@ -27,6 +27,7 @@
 //! document to edit (operations as JSON, undo and redo, the edits a playing
 //! song takes live).
 
+pub mod audio;
 mod cell;
 pub mod clip;
 mod cmod;
@@ -40,6 +41,7 @@ mod playing;
 mod program;
 mod zip;
 
+pub use audio::{AudioClip, AudioTrack, Recording, SongAudio, Take};
 pub use cell::{
     format_effect, format_instrument, format_note, format_volume, js_number, parse_effect,
     parse_instrument, parse_note, parse_volume, NativeCell, NativeNote, ParsedEffect,
