@@ -771,7 +771,7 @@ host.disconnect_input()?;
 dry lately: with one clock (one sound card) a block and what lies between the two callbacks; with two, whose callbacks drift
 past each other, a block, a lump of the input and about 1.8 ms. If a thread is late all the same there is one gap, with a fade at both sides, and more
 delay from then on; that is tried without again after half a minute, and if it was needed after longer and longer, up to a quarter of an hour. Another input takes over with a fade too. `input_latency()` is the time from a frame
-at the input to the callback that plays it, so that and `output_latency()` are the way from in to out, but for the input's own converters.
+at the input to the callback that plays it, and the 127 frames that a synth or a song can add if the callback is no multiple of 128, so that and `output_latency()` are the way from in to out, but for the input's own converters.
 Simulated, with callbacks that come up to 0.3 ms late (`tests/input.rs`), in ms:
 
 | frames in a block, in and out | one clock | 48,000.7 against 47,999.1 Hz |

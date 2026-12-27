@@ -25,6 +25,8 @@ use crate::{
 
 /// The callback renders at most this many frames between ring checks.
 const CHUNK: usize = 1024;
+/// Frames in a step of a synth's engine.
+const STEP: u32 = 128;
 /// Inputs that can be connected and taken away between two callbacks.
 const INPUTS: usize = 16;
 
@@ -747,14 +749,17 @@ impl NativeHost {
             .map_err(|_| "the output does not run".to_string())
     }
 
-    /// The input's delay in seconds: from the moment a frame is at the input until the callback
-    /// begins that plays it. [`output_latency`](NativeHost::output_latency) goes on from there, so
-    /// the two together are the way from in to out, but for what the converters of the input take
-    /// (its device tells that, if anybody does). A synth or a song adds up to 127 frames where the
-    /// output's blocks are no multiple of 128. `None` while nothing of an input is played: none
-    /// is connected, it was only just, or it stands still.
+    /// The input's delay in seconds, at most: from the moment a frame is at the input until the
+    /// callback begins that plays it, and the 127 frames that a synth or a song can be late where
+    /// the callback's frames are no multiple of 128.
+    /// [`output_latency`](NativeHost::output_latency) goes on from there, so the two together are
+    /// the way from in to out, but for what the converters of the input take (its device tells
+    /// that, if anybody does). `None` while nothing of an input is played: none is connected, it
+    /// was only just, or it stands still.
     pub fn input_latency(&self) -> Option<f64> {
-        self.input.as_ref()?.delay()
+        let delay = self.input.as_ref()?.delay()?;
+        let frames = self.shared.callback_frames.load(Ordering::Relaxed);
+        Some(delay + f64::from(late_frames(frames)) / f64::from(self.sample_rate.max(1)))
     }
 
     /// How often the connected input was too late, so that a gap was heard.
@@ -1094,9 +1099,26 @@ mod config_tests {
     }
 }
 
+/// How much later than its callback a synth or a song can play what it hears, in frames, with
+/// callbacks of so many frames: their engines make steps of 128, and a step that begins within a
+/// callback waits for the rest of its input.
+fn late_frames(callback: u32) -> u32 {
+    if callback.is_multiple_of(STEP) {
+        0
+    } else {
+        STEP - 1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_callback_of_whole_steps_makes_no_synth_late() {
+        assert_eq!([128, 256, 1024].map(late_frames), [0; 3]);
+        assert_eq!([64, 441, 480, 1000].map(late_frames), [127; 4]);
+    }
 
     #[test]
     fn the_load_is_the_time_spent_between_two_readings() {
