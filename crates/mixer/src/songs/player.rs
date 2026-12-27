@@ -52,6 +52,16 @@ pub trait SongPlayer: Send + 'static {
         let _ = beat;
     }
 
+    /// As [`Source::hear`]: what comes in at the computer's input, for the next `render`.
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        let _ = (left, right);
+    }
+
+    /// As [`Source::listens`].
+    fn listens(&self) -> bool {
+        false
+    }
+
     /// Whether the song has come to its end, or round once: with `Looped(false)` the song
     /// then stops at the top. Reset by a seek.
     fn ended(&self) -> bool;
@@ -253,6 +263,14 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
 
     fn follow(&mut self, beat: &Beat) {
         self.player.follow(beat);
+    }
+
+    fn hear(&mut self, left: &[f32], right: &[f32]) {
+        self.player.hear(left, right);
+    }
+
+    fn listens(&self) -> bool {
+        self.player.listens()
     }
 }
 

@@ -24027,6 +24027,72 @@
       "state_shape": "map",
       "title": "Arpeggiator",
       "type": "arpeggiator"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 4,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "automation": "step",
+          "default": 0,
+          "key": "channel",
+          "kind": "enum",
+          "label": "Channel",
+          "options": [
+            "Both",
+            "Left",
+            "Right",
+            "Sum"
+          ]
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "Audio input",
+      "type": "audio_input"
     }
   ],
   "patch": {

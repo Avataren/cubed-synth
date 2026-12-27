@@ -29,6 +29,7 @@ mod audition;
 mod midi_export;
 mod midi_import;
 mod native;
+mod native_audio;
 mod native_bank;
 mod native_click;
 mod native_deck;
@@ -56,6 +57,7 @@ pub use native::{
     native_warnings, open_native, open_native_bytes, open_native_with, NativeSongPlayer,
     LIVE_CELL_MAX_ORDER_ROWS,
 };
+pub use native_audio::{AudioPlay, AudioPlayClip, AudioPlayTrack};
 pub use native_bank::{
     gate_lead_frames, lead_frames, ramp_anchor_frames, slots_to_build, used_slots, Allocation,
     BankSink, BankSlot, CellEngine, LaneKind, NativeBuild, NoteRecord, Pool, VoiceBank,
@@ -66,7 +68,7 @@ pub use native_follow::{
     PatchShelf, SongFollow, SongStep, SongUpdate, StepDone, FETCH_AFTER_SECONDS,
 };
 pub use native_lane::{Ev, Lane, Seg};
-pub use native_live::{LiveControl, SongData, SongProgram};
+pub use native_live::{LiveControl, MonitorMode, SongData, SongProgram};
 pub use native_play::{
     ClipPlay, LaneNodes, LanePlay, LaneTarget, LanesPlay, Needed, SongNeeds, SongPlay, Spot,
     TrackPlay,

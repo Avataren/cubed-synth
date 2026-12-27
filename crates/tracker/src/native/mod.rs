@@ -39,9 +39,10 @@ mod patch;
 mod player;
 mod playing;
 mod program;
+mod times;
 mod zip;
 
-pub use audio::{AudioClip, AudioTrack, Recording, SongAudio, Take};
+pub use audio::{fade_level, AudioClip, AudioTrack, Recording, SongAudio, Take};
 pub use cell::{
     format_effect, format_instrument, format_note, format_volume, js_number, parse_effect,
     parse_instrument, parse_note, parse_volume, NativeCell, NativeNote, ParsedEffect,
@@ -71,5 +72,6 @@ pub use program::{
     pattern_key, MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, PatternTicks,
     RampKind, MAX_CELLS, MAX_TRACKS, TICKS_PER_BEAT,
 };
+pub use times::{SongTimes, TimeSpan};
 
 pub use crate::profile::{Effect, EffectType, ExtSub};

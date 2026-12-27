@@ -1026,6 +1026,7 @@ impl NativeSongPlayer {
                 self.tail_frames = (MAX_TAIL_SECONDS * self.rate as f64).ceil() as u64;
             }
             SongData::Program(program) => self.swap_program(program),
+            SongData::Audio(_) => {}
         }
         if matches!(data, SongData::Nothing) {
             if let Some(engine) = self.deck.spent() {
@@ -1121,6 +1122,7 @@ impl NativeSongPlayer {
                 self.deck.set_note_limit(limit as usize);
                 return;
             }
+            LiveControl::Monitor { .. } => {}
         }
         self.mixing = true;
     }

@@ -689,6 +689,18 @@ impl NativePlayer {
         }
     }
 
+    /// Starts the song's next row, telling `observer`, and leaves out the ticks between: for who
+    /// wants to know when the rows are. The time of the song's end once it is over.
+    pub(super) fn next_row(&mut self, observer: &mut dyn NativeObserver) -> Option<f64> {
+        self.advance(observer);
+        self.end_time.or(self.finish_time)
+    }
+
+    /// Whether the rows that come are a further round of a pattern loop (`E6x`).
+    pub(super) fn in_pattern_loop(&self) -> bool {
+        self.loop_count > 0
+    }
+
     /// The output frame a song time falls on: the first frame at or after it,
     /// with the DAW's tolerance for a time that is a rounding error above a
     /// frame.
