@@ -421,6 +421,12 @@ pub struct TrackEngine {
     pub(super) last_key: Option<u8>,
     /// It has just been put in: notes that are under way are to be started on it.
     pub(super) fresh: bool,
+    /// Its patch plays recordings and the computer's input.
+    pub(super) listens: bool,
+    /// How much of the track's recordings and of the input it is given, 0 to 1, at both ends of
+    /// the block: less than all while it takes over from another engine or hands on to one. (Only
+    /// of a patch that listens.)
+    pub(super) given: [f32; 2],
 }
 
 /// What becomes of a note on an instrument.
@@ -438,6 +444,7 @@ impl TrackEngine {
             .wrapping_add(need.slot as u64)
             .wrapping_add((need.track as u64 + 1) << 16);
         let mut parts: Vec<Sound> = Vec::new();
+        let mut listens = false;
         let sounds = match &info.kit {
             Some(kit) => {
                 let mut hits: Box<[Option<Hit>; 128]> = Box::new([None; 128]);
@@ -492,11 +499,13 @@ impl TrackEngine {
                     seed,
                 };
                 parts.push(Sound::build(&build, &pace).map_err(|e| format!("{at}: {e}"))?);
+                listens = parts[0].part.listens();
                 Sounds::Keys(Keys {
                     playing: manner.playing,
                     transpose: manner.transpose,
-                    mono: manner.mono,
-                    legato: manner.legato,
+                    // (Its one voice is held open for what it hears, and keys only move it.)
+                    mono: manner.mono || listens,
+                    legato: manner.legato || listens,
                     glide: manner.glide,
                     glides: manner.glides,
                 })
@@ -523,6 +532,8 @@ impl TrackEngine {
             macros: macro_base.map(|v| Lane::new(v, 0.0, 1.0, 1e-4)),
             last_key: None,
             fresh: true,
+            listens,
+            given: [1.0; 2],
         })
     }
 
@@ -710,6 +721,7 @@ impl TrackEngine {
         }
         if any {
             self.last_key = old.last_key;
+            self.given = old.given;
             self.strip.go_on_from(&old.strip);
             std::mem::swap(&mut self.macros, &mut old.macros);
         }

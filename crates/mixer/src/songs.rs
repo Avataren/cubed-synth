@@ -41,6 +41,7 @@ mod native_play;
 mod native_reach;
 mod native_rows;
 mod native_strips;
+mod native_tape;
 mod player;
 mod psid;
 mod sid;
