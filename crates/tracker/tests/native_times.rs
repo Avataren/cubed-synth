@@ -109,7 +109,41 @@ fn agrees(song: &NativeSong, what: &str) -> SongTimes {
             assert!((0.0..=times.end() + 1e-9).contains(&at), "{what}");
         }
     }
+    first_ticks(&times, what);
     times
+}
+
+/// The first tick from a time on is the one that comes next of all that are played.
+fn first_ticks(times: &SongTimes, what: &str) {
+    let mut all = Vec::new();
+    for order in 0..times.orders() as u16 {
+        let played = (0..times.ticks_at(order)).filter(|t| times.is_played(order, *t));
+        all.extend(played.map(|t| times.seconds(order, t)));
+    }
+    all.sort_by(f64::total_cmp);
+    for i in 0..60 {
+        let mut at = times.end() * i as f64 / 58.7;
+        if i % 3 == 0 {
+            // A tick's own time gives the tick, whatever the last digit is.
+            at = all[(i * 7919) % all.len()] + [0.0, 1e-13, -1e-13][i % 9 / 3];
+        }
+        let found = times.first_from(at);
+        let next = all.get(all.partition_point(|t| *t < at - 1e-12));
+        match (found, next) {
+            (Some((order, tick)), Some(next)) => {
+                assert!(times.is_played(order, tick), "{what}: {at}");
+                let is = times.seconds(order, tick);
+                assert!(
+                    (is - next).abs() < 1e-7,
+                    "{what}: {at} gives {is}, not {next}"
+                );
+            }
+            (None, None) => {}
+            // (At the end itself.)
+            (None, Some(_)) => assert!(at >= times.end() - 1e-9, "{what}: {at}"),
+            (found, next) => panic!("{what}: {at} gives {found:?}, not {next:?}"),
+        }
+    }
 }
 
 #[test]

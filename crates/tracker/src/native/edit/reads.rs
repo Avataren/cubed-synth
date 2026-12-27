@@ -417,7 +417,8 @@ fn macro_moves(doc: &PatchDoc, parts: &[Part], i: usize) -> Option<String> {
 
 impl NativeDoc {
     /// The `rev`s of a pattern: the clip's and the lanes' of track 0, of track 1, ..; 0 is
-    /// none. A view that keeps these reads again only what differs.
+    /// none. A view that keeps these reads again only what differs. (The recorded sound has one
+    /// `rev` for the whole song: [`audio_rev`](Self::audio_rev).)
     pub fn revs(&self, pattern: usize) -> Res<Vec<u64>> {
         let p = self.pattern_ref(pattern)?;
         let mut out = Vec::with_capacity(2 * p.tracks.len());
@@ -518,10 +519,12 @@ impl NativeDoc {
         })
     }
 
-    /// The instrument a track plays in a pattern: its clip's, else the one of its cells.
+    /// The instrument a track plays in a pattern: its clip's, else the one its recordings go
+    /// through, else the one of its cells.
     fn track_instrument(&self, pattern: usize, channel: usize) -> Option<u8> {
         self.clip_ref(pattern, channel)
             .map(|c| c.instrument)
+            .or_else(|| self.audio_slot(channel))
             .or_else(|| self.first_instrument(channel))
     }
 
@@ -662,7 +665,7 @@ impl NativeDoc {
                 self.slot_at(n)?;
                 Some(n as u8)
             }
-            None => self.first_instrument(channel),
+            None => (self.audio_slot(channel)).or_else(|| self.first_instrument(channel)),
         };
         let track = [
             Target::Volume,
@@ -791,8 +794,8 @@ impl NativeDoc {
             .map(|kit| KitView { kit }))
     }
 
-    /// How many engines of their own the song's clips and automated tracks need: one for
-    /// each instrument of a track, or for a kit one for each different sound of it that is
+    /// How many engines of their own the song's clips, recordings and automated tracks need: one
+    /// for each instrument of a track, or for a kit one for each different sound of it that is
     /// used; and one for an instrument whose cells play on a track with a lane or a moved
     /// strip while another track plays it too. (What the player builds is its own business:
     /// this is for a view that warns before there are too many.)
@@ -842,6 +845,9 @@ impl NativeDoc {
                     }
                 }
             }
+        }
+        for t in self.audio().iter().flat_map(|a| &a.tracks) {
+            parts.insert((t.track as usize, t.slot, 0));
         }
         if !moved.is_empty() {
             // Which tracks play an instrument from cells.

@@ -266,7 +266,7 @@ impl NativeDoc {
     }
 
     /// The instruments the cells of a track name, in any pattern, and those its clips play in
-    /// other patterns than `pattern`.
+    /// other patterns than `pattern` and its recordings in all.
     fn slots_of_track(&self, pattern: usize, channel: usize) -> (BTreeSet<u8>, BTreeSet<u8>) {
         let (mut cells, mut clips) = (BTreeSet::new(), BTreeSet::new());
         for (p, track) in self
@@ -290,6 +290,7 @@ impl NativeDoc {
                     .map(|c| c.instrument),
             );
         }
+        clips.extend(self.audio_slot(channel));
         (cells, clips)
     }
 
@@ -301,7 +302,7 @@ impl NativeDoc {
             return Some(why);
         }
         let here = self.clip_ref(pattern, channel).map(|c| c.instrument);
-        if here == Some(slot) {
+        if here == Some(slot) || self.audio_slot(channel) == Some(slot) {
             return None;
         }
         let (cells, clips) = self.slots_of_track(pattern, channel);

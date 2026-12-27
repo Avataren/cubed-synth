@@ -8,7 +8,7 @@ use cubed_dsp::live::ParamEdit;
 use serde_json::{json, Value};
 
 use crate::native::{
-    Lanes, LiveCell, Meter, NativeSong, NoteClip, Output, Returns, Strip, MAX_TRACKS,
+    Lanes, LiveCell, Meter, NativeSong, NoteClip, Output, Returns, SongAudio, Strip, MAX_TRACKS,
 };
 
 /// How many changed cells a [`Changes`] lists.
@@ -67,6 +67,9 @@ pub struct Changes {
     pub strips: Vec<usize>,
     /// The output stage or a meter.
     pub mix: bool,
+    /// The recorded sound: a recording, a clip of one, or which tracks play them. All of it is
+    /// one block with a `rev` of its own ([`NativeDoc::audio`](super::NativeDoc::audio)).
+    pub audio: bool,
     /// Tracks were moved, put between others or taken out: for each track there is now, which
     /// one it was before (`None`: it is new). What a host keeps by track (a mute, a selection)
     /// goes with them.
@@ -202,9 +205,13 @@ impl Changes {
         }
     }
 
-    /// Whether clips, lanes, strips, the output or a meter changed.
+    /// Whether clips, lanes, strips, the output, a meter or the recorded sound changed.
     pub fn touches_clips_or_mix(&self) -> bool {
-        self.mix || !self.clips.is_empty() || !self.lanes.is_empty() || !self.strips.is_empty()
+        self.mix
+            || self.audio
+            || !self.clips.is_empty()
+            || !self.lanes.is_empty()
+            || !self.strips.is_empty()
     }
 
     /// Folds `other` into this.
@@ -248,6 +255,7 @@ impl Changes {
             self.strip(t);
         }
         self.mix |= other.mix;
+        self.audio |= other.audio;
         if let Some(tracks) = &other.tracks {
             self.rearrange(|t| tracks.get(t).copied().flatten());
         }
@@ -257,7 +265,7 @@ impl Changes {
     /// "header", "timing", "channels", "names", "instruments": [n],
     /// "instrument_list", "patches": [n], "volumes": [n], "interpolations":
     /// [{"pattern", "channel"}], "params": count, "clips": [{"pattern", "channel",
-    /// "rev"}], "lanes": [..] likewise, "strips": [channel], "mix", "tracks": [for each track
+    /// "rev"}], "lanes": [..] likewise, "strips": [channel], "mix", "audio", "tracks": [for each track
     /// now, the one it was before; -1 for a new one]}`; only what changed is present. The cells are not here (the host lists them with its own
     /// numbering).
     pub fn to_json(&self) -> Value {
@@ -279,6 +287,7 @@ impl Changes {
             ("names", self.names),
             ("instrument_list", self.instrument_list),
             ("mix", self.mix),
+            ("audio", self.audio),
         ] {
             if on {
                 v[key] = json!(true);
@@ -368,4 +377,7 @@ pub enum SongEdit {
     Output(Option<Output>),
     /// The song's meter.
     Meter(Meter),
+    /// Everything recorded in the song, or none any more. The recordings are shared with the
+    /// song's own: a player knows one it has by its [`key`](crate::native::Recording::key).
+    Audio(Option<Arc<SongAudio>>),
 }

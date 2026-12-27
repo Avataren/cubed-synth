@@ -61,6 +61,7 @@ fn is_no_edit(name: &str, op: &Value) -> bool {
             | "kit"
             | "ui"
             | "overview"
+            | "audio"
             | "begin_group"
             | "end_group"
             | "cancel_group"
@@ -75,6 +76,7 @@ fn is_no_edit(name: &str, op: &Value) -> bool {
 /// `None`: the operations inside it say.
 fn default_label(name: &str, op: &Value) -> Option<&'static str> {
     let is = |key: &str, value: &str| op.get(key).and_then(Value::as_str) == Some(value);
+    let has = |key: &str| (op.get(key).and_then(Value::as_array)).is_some_and(|l| !l.is_empty());
     Some(match name {
         "batch" => return None,
         "set_cell" => "Edit cell",
@@ -133,6 +135,18 @@ fn default_label(name: &str, op: &Value) -> Option<&'static str> {
         "set_returns" => "Change shared effects",
         "set_output" => "Change output",
         "set_meter" => "Change meter",
+        "set_audio_track" => "Change audio track",
+        "add_recording" => "Add recording",
+        "rename_recording" => "Rename recording",
+        "drop_recordings" => "Remove unused recordings",
+        "edit_audio" if has("add") => "Add recorded clip",
+        "edit_audio" if has("remove") && !has("set") => "Remove recorded clip",
+        "edit_audio" => "Change recorded clip",
+        "move_audio" if op.get("copy") == Some(&Value::Bool(true)) => "Copy recorded clip",
+        "move_audio" => "Move recorded clip",
+        "trim_audio" => "Trim recorded clip",
+        "split_audio" => "Split recorded clip",
+        "join_audio" => "Join recorded clips",
         _ => "Edit",
     })
 }
@@ -322,7 +336,7 @@ impl NativeDoc {
     ///   `tick0`, `tick1`, `count`), `targets` (`channel`, `instrument`?),
     ///   `mix`, `play_settings` (`instrument`), `kit` (`instrument`), `ui`
     ///   (`key`), `overview` (`pattern`, `columns`): the methods of the same
-    ///   names, as their `to_json`
+    ///   names, as their `to_json`; `audio`: [`audio_view`](Self::audio_view)
     ///
     /// Cells:
     /// - `set_cell` (`pattern`, `row`, `channel`, and `cell: [note, instrument,
@@ -348,6 +362,22 @@ impl NativeDoc {
     /// `set_returns`, `set_output`, `set_meter`. How an instrument is played: `set_playing`.
     /// `set_ui` (`key`, `value`) stores a view's state in the song: no undo
     /// step, no revision.
+    ///
+    /// Recorded sound (these check their fields too; places are `order` and `tick`, clips are
+    /// named by their ids, and a clip is `{channel, order, tick, seconds, recording, from |
+    /// takes: [{recording, from}, ..], take, gain, fade_in, fade_out, mute, name}`):
+    /// - `set_audio_track` (`channel`, `instrument`: what its recordings go through, or null)
+    /// - `add_recording` (`name`, `data`: a WAV file in base64, `rate`: what it was in truth) ->
+    ///   `{"recording", "seconds"}`, `rename_recording` (`recording`, `name`),
+    ///   `drop_recordings`: those no clip has -> `{"dropped"}`
+    /// - `edit_audio` (`add`: clips, `set`: `{id, ..}` with what changes, `remove`: ids, `cut`)
+    ///   -> `{"ids"}` of those added. `cut` trims, splits or removes what else lies on the track
+    ///   under those added and set
+    /// - `move_audio` (`ids`, `ticks`, `channels`, `copy`, `cut`) -> `{"ids", "ticks"}`, as far as
+    ///   the song allows; `trim_audio` (`id`, `edge`: `"start"` or `"end"`, `order`, `tick`) ->
+    ///   `{"order", "tick", "seconds"}`, as far as the recording does
+    /// - `split_audio` (`ids`, `order`, `tick`) -> `{"left", "right"}`: ids; `join_audio` (`ids`)
+    ///   -> `{"id"}`
     ///
     /// Patterns and tracks: `set_pattern_rows` (`pattern`, `rows`, `force`;
     /// with `dry` -> `{"would_cut": {"cells", "notes", "points", "tracks"}}`),
@@ -625,6 +655,17 @@ impl NativeDoc {
             "set_meter" => self.op_set_meter(op),
             "set_playing" => self.op_set_playing(op),
             "set_ui" => self.op_set_ui(op),
+            // ---- recorded sound
+            "audio" => Ok(self.audio_view()),
+            "set_audio_track" => self.op_set_audio_track(op),
+            "add_recording" => self.op_add_recording(op),
+            "rename_recording" => self.op_rename_recording(op),
+            "drop_recordings" => self.op_drop_recordings(op),
+            "edit_audio" => self.op_edit_audio(op),
+            "move_audio" => self.op_move_audio(op),
+            "trim_audio" => self.op_trim_audio(op),
+            "split_audio" => self.op_split_audio(op),
+            "join_audio" => self.op_join_audio(op),
             // ---- patterns and tracks
             "set_pattern_rows" if opt_bool(op, "dry")? == Some(true) => {
                 let cut = self.would_cut(req_usize(op, "pattern")?, req_usize(op, "rows")?)?;

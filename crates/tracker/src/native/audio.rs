@@ -294,8 +294,9 @@ pub struct Take {
     pub from: f64,
 }
 
-/// A stretch of a recording on the song's timeline.
-#[derive(Clone, Debug, PartialEq)]
+/// A stretch of a recording on the song's timeline. Equal without its id, as a
+/// [`Note`](super::Note).
+#[derive(Clone, Debug)]
 pub struct AudioClip {
     /// Unique in the song, given on load, never in the file.
     pub id: u32,
@@ -313,6 +314,16 @@ pub struct AudioClip {
     pub fade_out: f64,
     pub mute: bool,
     pub name: Option<String>,
+}
+
+impl PartialEq for AudioClip {
+    fn eq(&self, o: &AudioClip) -> bool {
+        (self.track, self.order, self.tick, self.seconds) == (o.track, o.order, o.tick, o.seconds)
+            && (self.take, self.gain, self.mute) == (o.take, o.gain, o.mute)
+            && (self.fade_in, self.fade_out) == (o.fade_in, o.fade_out)
+            && self.takes == o.takes
+            && self.name == o.name
+    }
 }
 
 /// How loud a fade is, 0 to 1, where this part of it is over (0 to 1): a quarter of a sine, so
@@ -337,8 +348,8 @@ pub struct AudioTrack {
 }
 
 /// Everything recorded in a song. Replaced whole by an edit, behind an `Arc`; the recordings are
-/// shared, so that costs no sound.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// shared, so that costs no sound. Equal without its `rev`.
+#[derive(Clone, Debug, Default)]
 pub struct SongAudio {
     /// By track, each once.
     pub tracks: Vec<AudioTrack>,
@@ -347,6 +358,12 @@ pub struct SongAudio {
     pub clips: Vec<AudioClip>,
     /// Belongs to the content: equal `rev`, equal content.
     pub rev: u64,
+}
+
+impl PartialEq for SongAudio {
+    fn eq(&self, o: &SongAudio) -> bool {
+        self.tracks == o.tracks && self.clips == o.clips && self.recordings == o.recordings
+    }
 }
 
 impl SongAudio {
