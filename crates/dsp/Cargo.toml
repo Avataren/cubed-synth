@@ -49,8 +49,8 @@ getrandom.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 # `examples/native_cost.rs` reads the DAW's `.cmod` songs to measure the patches
-# in them. The tracker's `native-edit` feature depends on this crate, but a
-# dev-dependency with that feature off is no cycle.
+# in them. The tracker's `native` feature depends on this crate in turn: a
+# dev-dependency may do that, as the library itself does not need it.
 [dev-dependencies]
 cubed-tracker = { path = "../tracker", default-features = false, features = ["native"] }
 
