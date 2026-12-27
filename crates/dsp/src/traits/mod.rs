@@ -216,6 +216,10 @@ pub trait AudioNode: Any {
     /// The note of the block that is about to be processed.
     fn note(&mut self, _note: &Note<'_>) {}
 
+    /// The sound that came in from outside, for a node that plays it: what the next call of
+    /// [`process`](Self::process) plays, or the next few, where the voice is oversampled.
+    fn hear(&mut self, _left: &[f32], _right: &[f32]) {}
+
     /// Whether the node has more to say after the gate has closed even if the
     /// voice is silent just now (an envelope in its release, an echo on its way):
     /// it keeps the voice running. A sound that is still heard does so anyway.

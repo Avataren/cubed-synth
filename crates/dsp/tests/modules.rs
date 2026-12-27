@@ -159,7 +159,10 @@ impl Rig {
             outputs.insert(p.port, buffers.next().unwrap());
         }
         let node = &mut self.node;
-        guard(self.spec, || node.process(&inputs, &mut outputs, frames));
+        guard(self.spec, || {
+            node.hear(&audio, &audio2);
+            node.process(&inputs, &mut outputs, frames);
+        });
         drop(outputs);
         left.copy_from_slice(&rest[0]);
         right.copy_from_slice(rest.get(1).unwrap_or(&rest[0]));

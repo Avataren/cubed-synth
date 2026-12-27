@@ -19,6 +19,7 @@ pub mod modules;
 pub mod nodes;
 pub mod patch_edit;
 pub mod processing;
+pub mod resample;
 pub mod seed;
 pub mod traits;
 pub mod utils;

@@ -41,6 +41,7 @@ use uuid::Uuid;
 use super::oversample::{self, Decimator, Oversampler, VoiceBlock};
 
 mod between;
+mod input;
 mod live;
 pub use between::BetweenVoices;
 pub use live::EditError;
@@ -102,6 +103,8 @@ pub struct AudioEngine {
     /// Where the song's beat is, and what the host said of it for the next block.
     clock: BeatClock,
     told: Option<Beat>,
+    /// The sound from outside, in a patch that has a node for it.
+    input: Option<input::Input>,
 }
 
 /// Per-voice measurements of the last block, taken in the mix loop: after the
@@ -356,6 +359,7 @@ impl AudioEngine {
             taps: None,
             clock: BeatClock::new(sample_rate),
             told: None,
+            input: None,
         };
         engine.init_inner(sample_rate, initial_voice_count, default_effects);
         engine
@@ -382,6 +386,7 @@ impl AudioEngine {
             .map(|id| Voice::new(id, self.block_size))
             .collect();
         self.resize_voice_taps();
+        self.find_input();
 
         self.effect_stack = EffectStack::new(self.block_size);
         self.ir_generator = ImpulseResponseGenerator::new(sample_rate);
@@ -483,7 +488,12 @@ impl AudioEngine {
         }
 
         let layout = &patch.synth_state.layout;
-        let voice_count = voices.unwrap_or_else(|| layout.resolved_voice_count());
+        // One voice plays what comes in from outside: several would each add all of it.
+        let listens = (layout.canonical_voice())
+            .and_then(|voice| voice.nodes.get(crate::modules::HEARS))
+            .is_some_and(|nodes| !nodes.is_empty());
+        let own = if listens { 1 } else { usize::MAX };
+        let voice_count = voices.unwrap_or_else(|| layout.resolved_voice_count().min(own));
         if voice_count == 0 {
             return Err("Patch contains no voices".to_string());
         }
@@ -516,6 +526,7 @@ impl AudioEngine {
         }
         built?;
         self.build_live(patch);
+        self.find_input();
 
         Ok(voice_count)
     }
@@ -1280,6 +1291,7 @@ impl AudioEngine {
         self.ensure_global_nodes()?;
         let id = NodeId::new();
         self.add_node_to_voices(node_type, id)?;
+        self.find_input();
         Ok(id)
     }
 
@@ -1307,6 +1319,7 @@ impl AudioEngine {
             .borrow_mut()
             .collections
             .remove(&format!("wt_{node_id}"));
+        self.find_input();
         Ok(())
     }
 
@@ -1918,6 +1931,8 @@ impl AudioEngine {
 
         let beat = self.clock.tell(self.told.take(), block_len);
         let voice_beat = beat.at_factor(self.oversampling());
+        let heard = self.input.as_mut().is_some_and(input::Input::begin);
+        let heard = self.input.as_ref().filter(|_| heard);
         let mut taps = self.taps.as_mut();
         let mut oversampler = self.oversampler.as_mut();
         if let Some(oversampler) = oversampler.as_deref_mut() {
@@ -1964,6 +1979,10 @@ impl AudioEngine {
                     taps.rest(i, block_len);
                 }
                 continue;
+            }
+
+            if let Some(input) = heard {
+                input.tell(voice);
             }
 
             if macro_buffer_len > 0 && oversampler.is_none() {
