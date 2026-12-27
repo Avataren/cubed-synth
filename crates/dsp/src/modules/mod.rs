@@ -300,6 +300,9 @@ pub trait EffectModule: Send + 'static {
     /// Where the song's beat is in the next block, for an effect that follows it.
     fn beat(&mut self, _beat: &Beat) {}
 
+    /// How far down the player's sustain pedal is, 0 to 1, for an effect with dampers.
+    fn pedal(&mut self, _down: f32) {}
+
     /// Time that passed while it was not run, for an LFO to stay in step.
     fn skip(&mut self, _samples: usize) {}
 }
@@ -568,6 +571,10 @@ impl<T: EffectModule> StereoEffect for EffectNode<T> {
 
     fn beat(&mut self, beat: &Beat) {
         self.module.beat(beat);
+    }
+
+    fn pedal(&mut self, down: f32) {
+        self.module.pedal(down);
     }
 
     fn skip(&mut self, samples: usize) {

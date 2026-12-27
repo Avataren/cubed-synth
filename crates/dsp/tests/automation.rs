@@ -425,7 +425,11 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             // (What is wound around a string is heard in the low ones.)
             set("low", &[("detune_oct", -1.0)]),
         ],
-        "sympathetic" => vec![set("buzzing", &[("buzz", 0.8), ("coupling", 0.8)])],
+        "sympathetic" => vec![
+            set("buzzing", &[("buzz", 0.8), ("coupling", 0.8)]),
+            // (The pedal lifts the dampers: without any it does nothing.)
+            set("dampers", &[("damper", 0.7), ("coupling", 0.8)]),
+        ],
         "rotor" => vec![set(
             "geared",
             &[("gear", 0.7), ("start", 0.3), ("stop", 0.3)],

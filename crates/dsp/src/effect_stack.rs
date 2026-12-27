@@ -183,6 +183,15 @@ impl EffectStack {
         }
     }
 
+    /// Tells the effects how far down the player's sustain pedal is, from 0 to 1.
+    pub fn set_pedal(&mut self, down: f32) {
+        for effect in &mut self.effects {
+            if let Some(stereo) = effect.node.as_stereo_effect() {
+                stereo.pedal(down);
+            }
+        }
+    }
+
     /// Runs the input through every active effect in order. Stereo effects
     /// process the output buffers in place; any other node goes through its
     /// port-map `process`, which allocates.

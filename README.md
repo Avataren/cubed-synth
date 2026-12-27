@@ -1454,8 +1454,10 @@ mix (`BALANCE` in `main.rs`). Nobody's ears have been over them all. The furthes
 The acoustic pianos (0, 1, 3) use `bloom` to let low partials build under the hammer. A shared `sympathetic` effect
 lets other strings answer through the bridge. Set its `damper` above zero to make MIDI CC64 lift those dampers.
 Intermediate pedal values change the resonance continuously. The usual threshold of 64 still decides which released keys stay held.
+The effect's own `pedal` holds the dampers up without a foot: the one that is further down counts, and `damper` may change while it plays
+(`AudioEngine::set_pedal` tells the effects where the foot is).
 The acoustic guitars (24, 25) and harp (46) leave their sympathetic strings open.
-The string ensembles (48, 49) use `bow_pressure` to soften the high partials as the bow settles and to let friction die before the string on release.
+The string ensembles (48, 49) and the tremolo strings (44) use `bow_pressure` to soften the high partials as the bow settles and to let friction die before the string on release.
 
 The guitar harmonics (31) sound two octaves above what is written, as those of the old modules do.
 The wheel of the organs (16 to 18) is the lever of their rotary speaker. An organ's percussion sounds on every note, not only on the first of a phrase.

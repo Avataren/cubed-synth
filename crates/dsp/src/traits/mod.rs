@@ -278,6 +278,9 @@ pub trait StereoEffect {
     /// not.
     fn beat(&mut self, _beat: &Beat) {}
 
+    /// How far down the player's sustain pedal is, 0 to 1, whether the effect is run or not.
+    fn pedal(&mut self, _down: f32) {}
+
     /// Time that passed while the host was not running the effect.
     fn skip(&mut self, _samples: usize) {}
 }

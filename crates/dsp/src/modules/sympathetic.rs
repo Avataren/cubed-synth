@@ -177,6 +177,10 @@ pub struct Sympathetic {
     damping: f32,
     now: Moving,
     goal: Moving,
+    /// How far the pedal is down by the patch's own setting, and by the player's foot. The
+    /// one that is further down lifts the dampers.
+    held: f32,
+    foot: f32,
     fours: Vec<Four>,
     mask: usize,
     at: usize,
@@ -397,6 +401,8 @@ impl EffectModule for Sympathetic {
             damping: 0.3,
             now,
             goal: now,
+            held: 0.0,
+            foot: 0.0,
             fours: vec![four; GROUPS],
             mask: size - 1,
             at: 0,
@@ -417,7 +423,10 @@ impl EffectModule for Sympathetic {
             BUZZ => self.goal.buzz = value,
             HAND => self.goal.hand = value,
             DAMPER => self.goal.damper = value,
-            PEDAL => self.goal.pedal = value,
+            PEDAL => {
+                self.held = value;
+                self.goal.pedal = self.held.max(self.foot);
+            }
             WIDTH => self.goal.width = value,
             LEVEL => self.goal.level = kit::db_gain(value),
             DRY => self.goal.dry = value,
@@ -481,6 +490,14 @@ impl EffectModule for Sympathetic {
         self.quiet = 0;
         self.left = 0;
         self.fresh = true;
+    }
+
+    fn pedal(&mut self, down: f32) {
+        self.foot = down.clamp(0.0, 1.0);
+        self.goal.pedal = self.held.max(self.foot);
+        if self.fresh {
+            self.now.pedal = self.goal.pedal;
+        }
     }
 
     fn memory_samples(&self) -> Option<usize> {
@@ -644,6 +661,32 @@ mod tests {
         let high = |x: &[f32]| (3..20).map(|n| at(x, 146.83 * n as f32)).sum::<f32>();
         assert!(high(&ring(&[(BUZZ, 1.0)])) > 4.0 * high(&clean));
         assert!(rms(&ring(&[(HAND, 1.0)])) < 0.02 * rms(&clean));
+    }
+
+    /// The dampers go by the patch's pedal or by the foot, whichever is further down.
+    #[test]
+    fn the_foot_and_the_patch_lift_the_dampers_and_neither_undoes_the_other() {
+        let ring = |set: f32, feet: &[f32]| {
+            let settings = [(DRY, 0.0), (ROOT, 50.0), (DAMPER, 0.6), (PEDAL, set)];
+            let mut node = node(RATE, &settings);
+            for foot in feet {
+                node.pedal(*foot);
+                run(&mut node, &[0.0; 4800]);
+            }
+            let mut x = sine(146.83, 0.4, 0.5);
+            x.resize(RATE as usize, 0.0);
+            rms(&run(&mut node, &x)[0][26_000..])
+        };
+        let (up, half, down) = (ring(0.0, &[]), ring(0.5, &[]), ring(1.0, &[]));
+        assert!(2.0 * up < half && 1.2 * half < down, "{up} {half} {down}");
+        let same = |x: f32, y: f32| assert!((x / y - 1.0).abs() < 0.01, "{x} {y}");
+        same(ring(0.0, &[0.5]), half);
+        same(ring(0.0, &[1.0]), down);
+        same(ring(0.5, &[1.0]), down);
+        // The foot comes up again: what the patch says is still there.
+        same(ring(0.5, &[1.0, 0.0]), half);
+        same(ring(0.0, &[1.0, 0.0]), up);
+        same(ring(1.0, &[0.5]), down);
     }
 
     #[test]

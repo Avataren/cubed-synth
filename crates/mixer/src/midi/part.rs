@@ -85,8 +85,8 @@ pub(crate) struct Part {
     vibrato: Vibrato,
     /// The effects' settings on the wheel, and where each one is.
     wheel: Vec<(WheelSetting, f32)>,
-    /// Shared string banks with a damper, controlled by CC64.
-    pedals: Vec<ParamEdit>,
+    /// How far down the effects were told that the sustain pedal is.
+    pedal: f32,
     /// The gains of the sides, and how far the pan narrows a stereo sound; `None`
     /// at the centre.
     pan: Option<(f32, f32, f32)>,
@@ -126,23 +126,6 @@ impl Part {
         .map_err(|e| format!("patch '{}': {e}", build.name))?;
         let has_effects = !engine.effect_ids().is_empty();
         let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
-        // Resolve the controls once. The effect sits after the sum of voices,
-        // so it also responds while playing recorded notes or just the tail.
-        let pedals = doc
-            .effects()
-            .into_iter()
-            .filter(|n| n.type_name == "sympathetic")
-            .filter_map(|n| {
-                let pressure = doc.get_param(&n.id, "damper").ok()?.as_f64()?;
-                if pressure <= 0.0 {
-                    return None;
-                }
-                let spec = cubed_dsp::catalog::node_spec(&n.type_name)?;
-                let param = spec.params.iter().position(|p| p.key == "pedal")?;
-                let node = cubed_dsp::live::node_key(&n.id)?;
-                Some(ParamEdit::new(node, param as u16, f32::NAN))
-            })
-            .collect();
         let mut recorded = Patch::of(build.name, build.patch, &doc);
         if engine.oversampling() > 1 {
             recorded.takes = 0;
@@ -162,7 +145,7 @@ impl Part {
             voices: vec![Voice::new(); count],
             polyphony,
             vibrato: build.vibrato,
-            pedals,
+            pedal: 0.0,
             wheel: build.wheel.iter().map(|w| (*w, f32::NAN)).collect(),
             pan,
             reverb: build.playing.reverb,
@@ -634,11 +617,11 @@ impl Part {
             self.look_at_recordings(library, strip, pace);
         }
         self.follow_wheel(strip.macros[0].at[BLOCK - 1]);
-        for edit in &mut self.pedals {
-            if strip.pedal != edit.value {
-                edit.value = strip.pedal;
-                let _ = self.engine.edit_param(*edit);
-            }
+        // (The effects come after the sum of the voices: they hear the pedal under recorded
+        // notes too, and under a tail alone.)
+        if strip.pedal != self.pedal {
+            self.pedal = strip.pedal;
+            self.engine.set_pedal(strip.pedal);
         }
         self.lanes.set_beat(pace.beat);
         let (left, right) = (&mut self.left, &mut self.right);
@@ -922,6 +905,47 @@ mod tests {
 
     fn power(left: &[f32; BLOCK], right: &[f32; BLOCK]) -> f32 {
         left.iter().chain(right).map(|x| x * x).sum()
+    }
+
+    /// The dampers of a patch may come on while it plays, or its own pedal move: the player's
+    /// foot is there all the same.
+    #[test]
+    fn the_pedal_reaches_dampers_that_were_put_on_by_hand() {
+        let bank = MidiBank::general_midi();
+        let grand = bank.programs().iter().find(|p| p.program == 0).unwrap();
+        let mut doc = PatchDoc::from_json(&bank.song_patch(grand)).unwrap();
+        let strings = doc.effects();
+        let strings = strings.iter().find(|n| n.type_name == "sympathetic");
+        let id = strings.unwrap().id.clone();
+        doc.set_param(&id, "damper", &json!(0.0)).unwrap();
+        let patch = doc.to_json();
+        let spec = cubed_dsp::catalog::node_spec("sympathetic").unwrap();
+        let edit = |key: &str, value: f32| {
+            let param = spec.params.iter().position(|p| p.key == key).unwrap();
+            ParamEdit::new(cubed_dsp::live::node_key(&id).unwrap(), param as u16, value)
+        };
+        let pace = Pace::new(48_000.0);
+        // How loud the strings are after a short note, with the foot here.
+        let ring = |foot: f32, edits: &[ParamEdit]| {
+            let mut strip = strip();
+            strip.pedal = foot;
+            let (mut part, manner) = part(&patch, 1, &pace);
+            part.start(0, note(&manner, 60, 100, 1), 1, &strip, &pace);
+            run(&mut part, &mut strip, &pace, 4);
+            for edit in edits {
+                part.engine().edit_param(*edit).unwrap();
+            }
+            run(&mut part, &mut strip, &pace, 60);
+            part.release(60, 0, &strip, &pace);
+            run(&mut part, &mut strip, &pace, 150);
+            run(&mut part, &mut strip, &pace, 100)
+        };
+        let damped = [edit("damper", 0.8)];
+        let (up, down) = (ring(0.0, &damped), ring(1.0, &damped));
+        assert!(down > 10.0 * up, "{up} {down}");
+        // What the patch's own pedal was set to is not undone by a foot that is up.
+        let held = ring(0.0, &[edit("damper", 0.8), edit("pedal", 1.0)]);
+        assert!((held / down - 1.0).abs() < 0.05, "{held} {down}");
     }
 
     /// Under the pedal most sounds may ring twice on a key. A string or a tine is one: equal

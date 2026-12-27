@@ -1179,6 +1179,13 @@ impl AudioEngine {
         &self.effect_ids
     }
 
+    /// Tells the effects how far down the player's sustain pedal is, from 0 to 1. It
+    /// changes no parameter: an effect with dampers goes by its own `pedal` or by this,
+    /// whichever is further down. Call it between blocks. It never allocates.
+    pub fn set_pedal(&mut self, down: f32) {
+        self.effect_stack.set_pedal(down);
+    }
+
     /// Skips the effect chain (`true`) or runs it again. For rendering that is
     /// thrown away, such as warming a synth up: the effects' state does not
     /// follow while they are skipped, so run them for the last seconds.
