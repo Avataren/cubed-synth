@@ -108,10 +108,10 @@ impl Resampler {
     /// count as equal.
     pub fn new(from: f64, to: f64) -> Resampler {
         let step = from / to;
-        let step = if step.is_finite() && step > 0.0 {
-            step
-        } else {
-            1.0
+        // (Within these no place in a recording is past what an `i64` counts.)
+        let step = match (1e-6..=1e6).contains(&step) {
+            true => step,
+            false => 1.0,
         };
         if (step - 1.0).abs() < SAME {
             return Resampler {
@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn odd_rates_do_no_harm() {
         let sound = sine(700.0, 44_100.0, 9000);
-        for from in [f64::NAN, 0.0, -1.0, f64::INFINITY] {
+        for from in [f64::NAN, 0.0, -1.0, f64::INFINITY, 1e300, 1e-300] {
             assert!(Resampler::new(from, 48_000.0).is_plain());
         }
         for from in [100.0, 1e6, 1e9] {
