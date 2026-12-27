@@ -2,14 +2,21 @@
 //! of it is written at `cw_file_buffer`, and the player is brought there a step at a time
 //! ([`SongFollow`]), one engine built in each message, so that the render callback waits for one
 //! at most.
+//!
+//! Its recorded sounds are not in what is written there, but were sent before it, or come after
+//! ([`Recordings`]): the clips of one that is not there yet are silent, and get it when it comes.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use cubed_mixer::songs::{
-    open_native_with, NativeBuild, PatchShelf, SongData, SongFollow, SongOptions, SongStep,
-    SongUpdate, StepDone, FETCH_AFTER_SECONDS,
+    open_native_with, AudioPlay, NativeBuild, PatchShelf, SongData, SongFollow, SongOptions,
+    SongStep, SongUpdate, StepDone, FETCH_AFTER_SECONDS,
 };
 use cubed_mixer::{Command, Mixer, Source, VoiceId};
+use cubed_tracker::native::SongTimes;
+
+use crate::recordings::Recordings;
 
 /// What the next native song or update is given besides its bytes; used once, but for the
 /// limits.
@@ -43,9 +50,20 @@ pub struct Followed {
     follow: SongFollow,
     shelf: PatchShelf,
     steps: VecDeque<SongStep>,
-    voice: VoiceId,
+    /// The voice that plays it, once one does.
+    voice: Option<VoiceId>,
     /// The frame from which a replaced engine can be fetched.
     fetch_at: u64,
+    /// The recorded clips the player has, while a sound of theirs is missing.
+    waits: Option<Arc<AudioPlay>>,
+    /// They have got a sound that the player has not: it had no voice then.
+    late: bool,
+}
+
+/// Whether a clip has no sound yet.
+fn lacks(play: &AudioPlay) -> bool {
+    let mut tracks = play.tracks();
+    tracks.any(|t| t.clips.iter().any(|c| c.recording.is_missing()))
 }
 
 impl Followed {
@@ -56,15 +74,22 @@ impl Followed {
         options: SongOptions,
         stopped: bool,
         build: &NativeBuild,
+        recordings: &Recordings,
     ) -> Result<(Box<dyn Source>, Followed), String> {
         let mut shelf = PatchShelf::default();
-        let song = shelf.read(bytes)?;
+        let mut song = shelf.read(bytes)?;
+        recordings.fill_song(&mut song);
+        let audio = song.audio.as_ref();
+        let waits = audio.is_some_and(|a| a.recordings.iter().any(|r| r.is_missing()));
+        let waits = waits.then(|| AudioPlay::new(&song, &SongTimes::new(&song), rate));
         let followed = Followed {
             follow: SongFollow::new(song.clone(), build.clone(), rate),
             shelf,
             steps: VecDeque::new(),
-            voice: VoiceId(0),
+            voice: None,
             fetch_at: 0,
+            waits: waits.flatten().map(Arc::new).filter(|play| lacks(play)),
+            late: false,
         };
         let player = open_native_with(song, rate, options, stopped, build)?;
         Ok((player, followed))
@@ -78,13 +103,15 @@ impl Followed {
         voice: VoiceId,
         asked: &mut Asked,
         extra_slots: Vec<u8>,
+        recordings: &Recordings,
     ) -> Result<(), String> {
         // (Taken first: what was said of an update that fails is not said of the next.)
         let armed = std::mem::take(&mut asked.armed);
         let heard = std::mem::take(&mut asked.heard);
         let turned = std::mem::take(&mut asked.turned);
-        let song = self.shelf.read(bytes)?;
-        self.voice = voice;
+        let mut song = self.shelf.read(bytes)?;
+        recordings.fill_song(&mut song);
+        self.voice = Some(voice);
         self.steps = self.follow.update(SongUpdate {
             song,
             armed,
@@ -105,7 +132,14 @@ impl Followed {
 
     /// Goes on with the update until something was built. How many steps are left, and why an
     /// engine could not be built, if one could not.
-    pub fn step(&mut self, mixer: &mut Mixer) -> (usize, Result<(), String>) {
+    pub fn step(
+        &mut self,
+        mixer: &mut Mixer,
+        recordings: &Recordings,
+    ) -> (usize, Result<(), String>) {
+        let Some(voice) = self.voice else {
+            return (0, Ok(()));
+        };
         while let Some(step) = self.steps.front() {
             if matches!(step, SongStep::Fetch) && mixer.frame() < self.fetch_at {
                 break;
@@ -113,12 +147,12 @@ impl Followed {
             let built = step.builds();
             let fetches = matches!(step, SongStep::Fetch);
             let step = self.steps.pop_front().expect("it was there");
-            let voice = self.voice;
             match self.follow.take(step) {
                 Ok(StepDone::Control(control)) => {
                     mixer.apply(Command::SongLive { voice, control });
                 }
-                Ok(StepDone::Data(data)) => {
+                Ok(StepDone::Data(mut data)) => {
+                    self.take_note(&mut data, recordings);
                     let data: Box<SongData> = Box::new(data);
                     mixer.apply(Command::SongData { voice, data });
                 }
@@ -133,5 +167,59 @@ impl Followed {
             }
         }
         (self.steps.len(), Ok(()))
+    }
+
+    /// Whether `voice` plays it.
+    pub fn is_played_by(&self, voice: VoiceId) -> bool {
+        self.voice == Some(voice)
+    }
+
+    /// `voice` has begun to play it: the player gets what came since it was built.
+    pub fn play(&mut self, voice: VoiceId, mixer: &mut Mixer) {
+        self.voice = Some(voice);
+        if std::mem::take(&mut self.late) {
+            if let Some(play) = self.waits.clone() {
+                self.give(play, mixer);
+            }
+        }
+    }
+
+    /// Gives a block that is on its way to the player the sounds that are there, and remembers it
+    /// if one is missing.
+    pub fn take_note(&mut self, data: &mut SongData, recordings: &Recordings) {
+        let SongData::Audio(audio) = data else {
+            return;
+        };
+        if let Some(play) = audio {
+            recordings.fill(play);
+        }
+        self.waits = audio.clone().filter(|play| lacks(play));
+        self.late = false;
+    }
+
+    /// A sound has come: if it is one of those the clips lack, the player gets them with it.
+    pub fn recording_came(&mut self, recordings: &Recordings, mixer: &mut Mixer) {
+        let Some(mut play) = self.waits.take() else {
+            return;
+        };
+        let found = recordings.fill(&mut play);
+        // (Kept as long as something is missing, or the player has not got it.)
+        self.late |= found && self.voice.is_none();
+        if self.late || lacks(&play) {
+            self.waits = Some(play.clone());
+        }
+        if found && !self.late {
+            self.give(play, mixer);
+        }
+    }
+
+    fn give(&mut self, play: Arc<AudioPlay>, mixer: &mut Mixer) {
+        if !lacks(&play) {
+            self.waits = None;
+        }
+        if let Some(voice) = self.voice {
+            let data = Box::new(SongData::Audio(Some(play)));
+            mixer.apply(Command::SongData { voice, data });
+        }
     }
 }

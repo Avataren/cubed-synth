@@ -1,9 +1,10 @@
-//! The commands of a native song that is edited while it plays: the notes of a clip and the
-//! lanes of a track as whole blocks ([`SongData`]), and [`LiveControl`].
+//! The commands of a native song that is edited while it plays: the notes of a clip, the lanes
+//! of a track and the song's recorded sound as whole blocks ([`SongData`]), and [`LiveControl`].
 //!
-//! `SONG_DATA`: the voice (`u64`), a kind (0 a clip, 1 lanes, 2 nothing), the pattern (`u16`), the
-//! track (`u8`), a byte (a clip's instrument; for lanes 1; 0: there is none any more) and a count
-//! (`u32`), then as many notes of 12 bytes or lanes. Before a clip's notes comes how much of
+//! `SONG_DATA`: the voice (`u64`), a kind (0 a clip, 1 lanes, 2 nothing, 3 recorded sound), the
+//! pattern (`u16`), the track (`u8`), a byte (a clip's instrument; for the others 1; 0: there is
+//! none any more) and a count (`u32`), then as many notes of 12 bytes or lanes, or what
+//! `wire/audio.rs` says. Before a clip's notes comes how much of
 //! their velocities its patch is told (`f32`, 0-1).
 //!
 //! * a note: tick, length (`u16`), pitch, velocity, mute, 0 (`u8`), id (`u32`), by their ticks;
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use cubed_tracker::native::clip::{MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS};
 use cubed_tracker::native::{Meter, Note, Output, Returns, Strip};
 
-use super::{tag, Reader, WireError, Writer};
+use super::{audio, tag, Reader, WireError, Writer};
 use crate::command::{Command, VoiceId};
 use crate::songs::{
     ClipPlay, LanePlay, LaneTarget, LanesPlay, LiveControl, MonitorMode, ParamLane, SongData, Spot,
@@ -38,6 +39,7 @@ pub(super) fn encode_data(w: &mut Writer, voice: VoiceId, data: &SongData) -> bo
         SongData::Clip { pattern, track, .. } => (0, *pattern, *track),
         SongData::Lanes { pattern, track, .. } => (1, *pattern, *track),
         SongData::Nothing => (2, 0, 0),
+        SongData::Audio(_) => (3, 0, 0),
         _ => return false,
     };
     w.u8(tag::SONG_DATA);
@@ -79,6 +81,11 @@ pub(super) fn encode_data(w: &mut Writer, voice: VoiceId, data: &SongData) -> bo
                 }
             }
         }
+        SongData::Audio(Some(play)) => {
+            w.u8(1);
+            w.u32(play.tracks().count() as u32);
+            audio::encode(w, play);
+        }
         _ => {
             w.u8(0);
             w.u32(0);
@@ -105,7 +112,7 @@ fn encode_target(w: &mut Writer, target: &LaneTarget) {
     }
 }
 
-const MALFORMED: WireError = WireError::Malformed(tag::SONG_DATA);
+pub(super) const MALFORMED: WireError = WireError::Malformed(tag::SONG_DATA);
 
 /// Reads what [`encode_data`] wrote, behind its tag.
 pub(super) fn decode_data(r: &mut Reader) -> Result<Command, WireError> {
@@ -133,6 +140,8 @@ pub(super) fn decode_data(r: &mut Reader) -> Result<Command, WireError> {
             },
         },
         2 => SongData::Nothing,
+        3 if what == 0 => SongData::Audio(None),
+        3 => audio::decode(r, count)?,
         _ => return Err(MALFORMED),
     };
     Ok(Command::SongData {
@@ -142,7 +151,7 @@ pub(super) fn decode_data(r: &mut Reader) -> Result<Command, WireError> {
 }
 
 /// Whether `count` items are within the limit, and all there.
-fn check(r: &Reader, count: usize, most: usize, size: usize) -> Result<(), WireError> {
+pub(super) fn check(r: &Reader, count: usize, most: usize, size: usize) -> Result<(), WireError> {
     if count > most {
         return Err(MALFORMED);
     }

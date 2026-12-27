@@ -32,6 +32,8 @@
 //!    frames; `cw_taps_prepare(frames)` cuts them (about 40 times a second) into
 //!    `cw_tap_buses`, `cw_tap_written` and `cw_tap_data` for the page, which
 //!    reads them with `cubed_mixer::WebAnalysis`.
+//!    What was recorded into a native song is named in it by keys; each sound is sent once, before
+//!    the song and in parts, by `cw_recording_room` and `cw_recording_take` (`recordings`).
 //! 4. Each render quantum, `cw_process(frames)` renders into `cw_left()` and
 //!    `cw_right()`; events (`cw_events`, encoded with `wire::encode_event`),
 //!    meters (`cw_meters`, 5 floats per bus: exists, peak L/R, RMS L/R) and
@@ -54,6 +56,8 @@ use std::sync::Arc;
 pub mod ahead;
 #[cfg(feature = "songs")]
 mod follow;
+#[cfg(feature = "songs")]
+pub mod recordings;
 mod swap;
 
 use cubed_dsp::beat::BEAT_WORDS;
@@ -96,6 +100,9 @@ struct State {
     /// to an edited version.
     #[cfg(feature = "songs")]
     followed: Vec<Option<follow::Followed>>,
+    /// The recorded sounds the page gave, for the songs that name them.
+    #[cfg(feature = "songs")]
+    recordings: recordings::Recordings,
     /// The chip SID songs and PSID tunes are built on (`cw_prepare_chip`): `SongControl::SidChip`'s
     /// model and revision codes. Kept for every song after.
     sid_chip: (u8, u8),
@@ -209,6 +216,8 @@ pub extern "C" fn cw_init(
         asked: follow::Asked::default(),
         #[cfg(feature = "songs")]
         followed: (0..sources).map(|_| None).collect(),
+        #[cfg(feature = "songs")]
+        recordings: recordings::Recordings::default(),
         sid_chip: (0, 0),
         held: Vec::new(),
         prepare_monitor: false,
@@ -343,6 +352,10 @@ pub extern "C" fn cw_apply(len: u32) -> u32 {
         released,
         bad_batches,
         swaps,
+        #[cfg(feature = "songs")]
+        followed,
+        #[cfg(feature = "songs")]
+        recordings,
         ..
     } = state();
     released.clear();
@@ -355,7 +368,26 @@ pub extern "C" fn cw_apply(len: u32) -> u32 {
                 // Commands for a voice that was swapped reach its replacement,
                 // and a swap that is warming up hears its old voice's events.
                 swaps.route(&mut command);
+                #[cfg(feature = "songs")]
+                if let Command::SongData { voice, data } = &mut command {
+                    // (Recorded clips name their sounds: here they get them.)
+                    let song = followed.iter_mut().flatten();
+                    if let Some(song) = { song }.find(|song| song.is_played_by(*voice)) {
+                        song.take_note(data, recordings);
+                    }
+                }
+                #[cfg(feature = "songs")]
+                let begins = match &command {
+                    Command::PlaySource(play) => Some((play.source, play.voice)),
+                    _ => None,
+                };
                 mixer.apply(command);
+                #[cfg(feature = "songs")]
+                if let Some((source, voice)) = begins {
+                    if let Some(Some(song)) = followed.get_mut(source.0 as usize) {
+                        song.play(voice, mixer);
+                    }
+                }
                 applied += 1;
             }
             Err(_) => *bad_batches += 1,
@@ -573,7 +605,8 @@ fn update_song(s: &mut State, source: u32, voice: f64) -> Result<(), String> {
     let extra = std::mem::take(&mut s.prepare_extra_slots);
     let followed = s.followed.get_mut(source as usize).and_then(Option::as_mut);
     let followed = followed.ok_or_else(|| format!("no native song in source slot {source}"))?;
-    followed.update(&s.file, VoiceId(voice as u64), &mut s.asked, extra)
+    let voice = VoiceId(voice as u64);
+    followed.update(&s.file, voice, &mut s.asked, extra, &s.recordings)
 }
 
 #[cfg(not(feature = "songs"))]
@@ -593,7 +626,7 @@ pub extern "C" fn cw_song_step(source: u32) -> u32 {
     s.error.clear();
     #[cfg(feature = "songs")]
     if let Some(followed) = s.followed.get_mut(source as usize).and_then(Option::as_mut) {
-        let (left, done) = followed.step(&mut s.mixer);
+        let (left, done) = followed.step(&mut s.mixer, &s.recordings);
         if let Err(why) = done {
             say_error(s, &why);
         }
@@ -618,7 +651,7 @@ pub extern "C" fn cw_song_updated(source: u32) -> u32 {
 }
 
 /// Puts a reason where the page reads it, as ASCII.
-fn say_error(s: &mut State, why: &str) {
+pub(crate) fn say_error(s: &mut State, why: &str) {
     s.error.extend(
         why.chars()
             .map(|c| if c.is_ascii() { c as u8 } else { b'?' }),
@@ -720,7 +753,8 @@ fn prepare_module(
         // The engines of the instruments its cells use, and of those the page asked for (a preview of an
         // instrument no cell names).
         let build = s.asked.build(extra_slots);
-        let (song, followed) = Followed::open(&s.file, rate, options, stopped, &build)?;
+        let sounds = &s.recordings;
+        let (song, followed) = Followed::open(&s.file, rate, options, stopped, &build, sounds)?;
         s.followed[source as usize] = Some(followed);
         song
     } else {
@@ -972,7 +1006,7 @@ fn prepare_song(
     options: SongOptions,
     extra_slots: Vec<u8>,
 ) -> Result<(), String> {
-    use cubed_mixer::songs::{open_native_bytes, open_song, NativeBuild, SongFormat};
+    use cubed_mixer::songs::{open_native_with, open_song, NativeBuild, PatchShelf, SongFormat};
     let live = format == MIDI_SYNTH;
     let format = match format {
         0 => SongFormat::Ahx,
@@ -1001,7 +1035,9 @@ fn prepare_song(
             extra_slots,
             ..NativeBuild::default()
         };
-        open_native_bytes(&s.file, rate, options, false, &build)?
+        let mut song = PatchShelf::default().read(&s.file)?;
+        s.recordings.fill_song(&mut song);
+        open_native_with(song, rate, options, false, &build)?
     } else {
         open_song(format, &s.file, rate, options)?
     };
