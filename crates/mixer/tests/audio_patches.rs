@@ -165,6 +165,61 @@ fn a_macro_moves_the_loudness_without_jumps() {
     });
 }
 
+/// What makes a voice bright and close also lifts its s and its breaths. In the brightest patch they
+/// stay about where they were against the word beside them, and it is the brightest of those that sing.
+#[test]
+fn the_bright_voice_does_not_hiss() {
+    // In the voice's signal: from, to, and of the word beside it. How much louder it may get (dB).
+    let s_and_breaths = [
+        ("an s", 1.81, 1.93, 1.97, 2.40, 1.0),
+        ("a soft s", 3.85, 3.93, 3.97, 4.30, 2.0),
+        ("the s before a loud word", 5.51, 5.61, 5.70, 6.20, 1.0),
+        ("the last s", 7.77, 7.93, 8.05, 8.60, 1.0),
+        ("a breath", 0.20, 0.45, 0.70, 1.20, 8.0),
+        ("a breath before a soft word", 3.20, 3.42, 3.52, 3.80, 8.0),
+        ("a breath before a loud word", 5.15, 5.37, 5.70, 6.20, 8.0),
+    ];
+    let words = [(0.72, 1.25), (2.05, 2.95), (5.75, 7.1), (8.1, 9.8)];
+    let part = |x: &[f32], from: f32, to: f32| {
+        let at = |t: f32| (t * signals::RATE as f32) as usize;
+        db(measure::rms(&x[at(from)..at(to)]))
+    };
+    // How fast a sound moves against how large it is, twice over: what lies on top counts most.
+    let shine = |x: &[f32]| {
+        let moves: Vec<f32> = x.windows(3).map(|x| x[0] - 2.0 * x[1] + x[2]).collect();
+        let words = words.iter();
+        words
+            .map(|&(a, b)| part(&moves, a, b) - part(x, a, b))
+            .sum::<f32>()
+            / 4.0
+    };
+    for up in [0.0, 11.0] {
+        let sound = signals::voice(up);
+        let played = |id: &str| {
+            let patch = PATCHES.iter().find(|patch| patch.id == id);
+            let patch = patch.expect("a patch of that id").json();
+            Rig::new(&patch).play(&sound, None).left
+        };
+        let bright = played("audio_vocal_pop");
+        let (before, after) = (measure::k_weighted(&sound), measure::k_weighted(&bright));
+        for (what, from, to, word, ends, most) in s_and_breaths {
+            let against = |x: &[f32]| part(x, from, to) - part(x, word, ends);
+            let louder = against(&after) - against(&before);
+            println!("{up:>4} {what:<28}{louder:+.1} dB");
+            assert!(louder <= most, "{up} up, {what}: {louder:+.1} dB");
+        }
+        for other in ["natural", "warm", "hall", "slap"] {
+            let more = shine(&bright) - shine(&played(&format!("audio_vocal_{other}")));
+            println!("{up:>4} brighter than {other:<14}{more:+.1} dB");
+            assert!(
+                more > 0.0,
+                "{up} up, {other} is brighter by {:.1} dB",
+                -more
+            );
+        }
+    }
+}
+
 /// The chord of the guitar's signal rings from second 9 to 14 and dies away: a gate that shuts on it
 /// would be heard as a step down.
 #[test]

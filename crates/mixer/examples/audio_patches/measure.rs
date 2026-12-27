@@ -139,7 +139,8 @@ impl Stereo {
     }
 }
 
-fn k_weighted(x: &[f32]) -> Vec<f32> {
+/// As loud as each part of a sound is heard: BS.1770's two filters.
+pub fn k_weighted(x: &[f32]) -> Vec<f32> {
     let shelf = [
         1.53512485958697,
         -2.69169618940638,

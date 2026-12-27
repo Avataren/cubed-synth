@@ -131,16 +131,40 @@ fn gated(p: &mut Patch, threshold: f32) -> Node {
     sound
 }
 
-/// The input with its s and t held back: as they come it goes over into itself without its top, by
-/// `most` of the way (0.5 takes 6 dB, 0.65 takes 9), and back. What is mixed is the sound and the sound through a
-/// low-pass, as the two add up without a dip or a hump where they meet.
+/// How the s and t of a voice are held back.
+struct Esses {
+    /// How far the sound goes over into itself without its top: 0.5 takes 6 dB, 0.65 takes 9.
+    most: f32,
+    /// What it listens to lies above this (Hz).
+    above: f64,
+    /// How little of that is let through: -0.5 begins at about -30 dB, nearer to 0 is sooner.
+    begins: f64,
+    /// Where the sound without its top ends (Hz).
+    dull: f64,
+}
+
+/// The input with its s and t held back, by `most` of the way.
 fn de_essed(p: &mut Patch, most: f32) {
+    hold_esses(
+        p,
+        Esses {
+            most,
+            above: 5_500.0,
+            begins: -0.5,
+            dull: 4_500.0,
+        },
+    );
+}
+
+/// As an s comes the input goes over into itself without its top, and back. What is mixed is the
+/// sound and the sound through a low-pass, as the two add up without a dip or a hump where they meet.
+fn hold_esses(p: &mut Patch, esses: Esses) {
     let input = input(p);
     p.out(&input, 1.0);
     let sides = p.add(
         "zdf_filter",
         "S band",
-        json!({"model": "Clean 12 dB", "mode": "High", "cutoff": 5_500.0}),
+        json!({"model": "Clean 12 dB", "mode": "High", "cutoff": esses.above}),
     );
     p.pair(&input, &sides, 1.0);
     let level = p.add(
@@ -152,13 +176,13 @@ fn de_essed(p: &mut Patch, most: f32) {
     let hold = p.add(
         "combine",
         "De-esser",
-        json!({"a_amount": 4.0, "offset": -0.5, "low": 0.0, "high": most, "rise": 0.001, "fall": 0.02}),
+        json!({"a_amount": 4.0, "offset": esses.begins, "low": 0.0, "high": esses.most, "rise": 0.001, "fall": 0.02}),
     );
     p.mono(&level, &hold, 1.0);
     let dull = p.add(
         "zdf_filter",
         "Without the S",
-        json!({"model": "Clean 12 dB", "mode": "Low", "cutoff": 4_500.0}),
+        json!({"model": "Clean 12 dB", "mode": "Low", "cutoff": esses.dull}),
     );
     p.pair(&input, &dull, 1.0);
     p.wire(&hold, &dull, PortId::GainMod, By::Times, 1.0);
@@ -285,22 +309,35 @@ pub const PATCHES: &[AudioPatch] = &[
         id: "audio_vocal_pop",
         name: "Vocal, bright pop",
         group: For::Voice,
-        about: "In front of everything: held firmly, every word close, a shine on top.",
+        about: "In front of everything: close and clear, with a shine on top. Even holds it more firmly.",
         macros: ["Even", "Air", "Space", "Level"],
         build: |p| {
-            de_essed(p, 0.65);
+            // (What makes it bright lifts every s too: soft ones are held back here as well, and only what
+            // lies above the brightest vowel counts as one.)
+            hold_esses(
+                p,
+                Esses {
+                    most: 0.6,
+                    above: 7_000.0,
+                    begins: -0.3,
+                    dull: 3_500.0,
+                },
+            );
             p.add(
                 "equalizer",
                 "Clean-up",
-                json!({"low_cut": 110.0, "mid1_freq": 300.0, "mid1_gain": -3.0, "mid1_q": 0.9}),
+                json!({"low_cut": 110.0, "mid1_freq": 300.0, "mid1_gain": -1.0, "mid1_q": 0.9}),
             );
-            let comp = squeeze(p, [-22.0, 4.0, 2.0, 90.0, 10.2]);
-            p.knob_effect(FIRST, &comp, "thresholdDb", -12.0, -32.0);
-            p.knob_effect(FIRST, &comp, "makeupGainDb", 3.4, 17.0);
+            // Lightly where it is set: every dB taken off a loud word brings the breath before it up by
+            // one. Even turns the ratio too, up to a voice that never moves.
+            let comp = squeeze(p, [-17.0, 1.8, 5.0, 150.0, 4.0]);
+            p.knob_effect(FIRST, &comp, "thresholdDb", -9.0, -25.0);
+            p.knob_effect(FIRST, &comp, "ratio", 1.0, 2.6);
+            p.knob_effect(FIRST, &comp, "makeupGainDb", 0.0, 8.0);
             let eq = p.add(
                 "equalizer",
                 "EQ",
-                json!({"mid2_freq": 4_200.0, "mid2_gain": 2.0, "mid2_q": 0.8, "high_freq": 10_000.0}),
+                json!({"mid2_freq": 3_600.0, "mid2_gain": 4.0, "mid2_q": 1.2, "high_freq": 7_500.0}),
             );
             p.knob_effect(TONE, &eq, "high_gain", -4.0, 10.0);
             level(p, &eq);
