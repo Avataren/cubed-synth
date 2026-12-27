@@ -1212,7 +1212,8 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   `song.json` as `audio/<id>.flac`. A song without it is written byte for byte as before. `Recording::from_frames` makes 16 bits of what came in, as large as
   they allow, with a `gain` that says how loud it was. `cubed_dsp::flac` packs them without loss (16 bits, one or two channels): what was tried took 18 to 44 % of
   its size, within 0.2 % of `flac -8`, and a minute takes some 40 ms in mono, 110 in stereo. `Recording::packed` keeps the result, so a song is packed once,
-  and a host may ask for it on another thread. A recording whose sound is not there or cannot be read `is_missing`: its clips stay and are silent, and the bytes
+  and a host may ask for it on another thread, or without one do it in parts: `pack_some(frames)` (a block of 4096 frames at a time; in
+  wasm32 with SIMD a second of mono takes 1.1 ms, one of stereo 3). `flac::Encoder` is what takes sound in parts. A recording whose sound is not there or cannot be read `is_missing`: its clips stay and are silent, and the bytes
   the file had go into the next one. So do those of recordings past the 1 GiB of samples a song may have in memory (512 MiB in a browser), and an `audio` that a
   later version wrote is kept whole, with its sounds. A recording no clip has is not written. `write_cmod_snapshot` has the `key`s of the
   recordings in place of their sound, for a player that has them.
@@ -2461,7 +2462,7 @@ cargo test -p cubed-mixer --features songs --test native_song        # the nativ
                                                      # levels, preview, live edits (cell, patch parameter), ends, files
 cargo test -p cubed-mixer --features songs --test native_song_alloc --test native_bank_alloc   # its audio path allocates nothing
 cargo test -p cubed-tracker --features native-edit --test native_clips --test native_rows --test native_swap --test native_fuzz --test damaged  # clips, lanes, mix
-cargo test -p cubed-tracker --features native-edit --test native_audio --test native_audio_file --test native_times  # recordings: their operations, by what is
+cargo test -p cubed-tracker --features native-edit --test native_audio --test native_audio_file --test native_pack --test native_times  # recordings: their operations, by what is
                                                      # heard before and after; the file, damaged ones too; when each place of a song is played
 cargo test -p cubed-dsp --lib flac                  # the FLAC codec; against the `flac` program where it is installed
 cargo run --release -p cubed-dsp --example flac_size -- take.wav ...   # how small and how fast, next to `flac`
