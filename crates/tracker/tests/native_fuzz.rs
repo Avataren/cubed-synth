@@ -11,11 +11,12 @@
 #![cfg(feature = "native-edit")]
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use cubed_dsp::patch_edit::PatchDoc;
 use cubed_tracker::native::edit::{NativeDoc, NewSong, SongEdit};
 use cubed_tracker::native::{
-    read_cmod, to_json, Meter, NativeSong, Output, Returns, Strip, WriteMode,
+    read_cmod, to_json, Meter, NativeSong, Output, Recording, Returns, SongAudio, Strip, WriteMode,
 };
 use serde_json::{json, Value};
 
@@ -43,8 +44,8 @@ fn text(song: &NativeSong) -> String {
     to_json(song, WriteMode::Lossless).unwrap()
 }
 
-/// A song without what stood in an old key and was no value for it: that is written only as
-/// long as the key has no value.
+/// A song without what is not written: recordings that no clip has, and what stood in an old
+/// key and was no value for it, which is written only as long as the key has no value.
 fn plain(song: &NativeSong) -> NativeSong {
     let mut song = song.clone();
     for e in song
@@ -57,6 +58,14 @@ fn plain(song: &NativeSong) -> NativeSong {
     }
     for slot in &mut song.slots {
         slot.extras = Default::default();
+    }
+    if let Some(audio) = &song.audio {
+        let recordings = audio.used().cloned().collect();
+        let audio = SongAudio {
+            recordings,
+            ..(**audio).clone()
+        };
+        song.audio = (!audio.is_empty()).then(|| Arc::new(audio));
     }
     song
 }
@@ -92,27 +101,43 @@ fn numbers(song: &NativeSong) -> Vec<u64> {
             out.extend(l.list.iter().flat_map(|l| &l.points).map(|p| p.id as u64));
         }
     }
+    for a in song.audio.iter() {
+        out.push(a.rev);
+        out.extend(a.clips.iter().map(|c| c.id as u64));
+    }
     out
 }
 
+/// What the numbers of a content are for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Part {
+    Clip,
+    Lanes,
+    Audio,
+}
+
 /// A `rev` belongs to a content: whatever has one that was seen before holds what that had.
-fn same_rev_same_content(song: &NativeSong, seen: &mut HashMap<(bool, u64), String>, what: &str) {
-    let mut check = |clip: bool, rev: u64, content: String| {
-        let held = seen.entry((clip, rev)).or_insert_with(|| content.clone());
+fn same_rev_same_content(song: &NativeSong, seen: &mut HashMap<(Part, u64), String>, what: &str) {
+    let mut check = |part: Part, rev: u64, content: String| {
+        let held = seen.entry((part, rev)).or_insert_with(|| content.clone());
         assert_eq!(*held, content, "{what}: rev {rev} was another content");
     };
     for t in song.patterns.iter().flat_map(|p| &p.tracks) {
         if let Some(c) = &t.clip {
             let notes = c.notes.iter().map(|n| (n, n.id));
             check(
-                true,
+                Part::Clip,
                 c.rev,
                 format!("{} {:?}", c.instrument, notes.collect::<Vec<_>>()),
             );
         }
         if let Some(l) = &t.lanes {
-            check(false, l.rev, format!("{:?}", l.list));
+            check(Part::Lanes, l.rev, format!("{:?}", l.list));
         }
+    }
+    if let Some(a) = &song.audio {
+        let ids: Vec<u32> = a.clips.iter().map(|c| c.id).collect();
+        check(Part::Audio, a.rev, format!("{a:?} {ids:?}"));
     }
 }
 
@@ -125,6 +150,7 @@ struct Player {
     returns: Returns,
     output: Option<Output>,
     meter: Meter,
+    audio: Option<u64>,
 }
 
 impl Player {
@@ -147,6 +173,7 @@ impl Player {
             returns: song.returns(),
             output: song.output(),
             meter: song.song_meter(),
+            audio: song.audio.as_ref().map(|a| a.rev),
         }
     }
 
@@ -181,6 +208,7 @@ impl Player {
                 SongEdit::Returns(returns) => self.returns = returns,
                 SongEdit::Output(output) => self.output = output,
                 SongEdit::Meter(meter) => self.meter = meter,
+                SongEdit::Audio(audio) => self.audio = audio.map(|a| a.rev),
             }
         }
         let now = Player::open(d.model());
@@ -209,8 +237,9 @@ fn no_overlaps(song: &NativeSong, pattern: usize, track: usize, what: &dyn Fn() 
     }
 }
 
-/// Clips, lanes, points and studios that are played, and those that are only kept.
-fn readable(song: &NativeSong) -> (usize, usize, usize, usize, bool) {
+/// Clips, lanes, points, studios and recorded clips that are played, and those that are only
+/// kept.
+fn readable(song: &NativeSong) -> (usize, usize, usize, usize, bool, Option<usize>) {
     let tracks = || song.patterns.iter().flat_map(|p| &p.tracks);
     let (_, points) = song.note_and_point_count();
     (
@@ -228,17 +257,33 @@ fn readable(song: &NativeSong) -> (usize, usize, usize, usize, bool) {
             })
             .sum(),
         song.kept_studio().is_some(),
+        (song.kept_audio().is_none()).then(|| song.audio.as_ref().map_or(0, |a| a.clips.len())),
     )
 }
 
+/// Three takes without a sound, as in a song that is only its text.
+fn recordings() -> SongAudio {
+    let r = |i: u64| {
+        let mut r = Recording::missing(0, 48_000.0, 1, 1.0, 40_000 * i);
+        r.id = format!("r{i}");
+        Arc::new(r)
+    };
+    SongAudio {
+        recordings: (1..4).map(r).collect(),
+        ..SongAudio::default()
+    }
+}
+
 /// A song of `tracks` tracks with two instruments (one a kit, one with `playing`), clips, lanes,
-/// cells with effects and a studio.
+/// cells with effects, a studio and recorded clips.
 fn base(tracks: usize) -> Value {
-    let mut d = NativeDoc::new(&NewSong {
+    let new = NativeDoc::new(&NewSong {
         tracks,
         ..NewSong::default()
-    })
-    .unwrap();
+    });
+    let mut song = new.unwrap().song();
+    song.audio = Some(Arc::new(recordings()));
+    let mut d = NativeDoc::from_song(song).unwrap();
     let mut p = PatchDoc::new("Lead");
     for kind in ["filter", "lfo", "envelope", "filter"] {
         p.apply(&json!({"op": "add_node", "type": kind})).unwrap();
@@ -282,6 +327,14 @@ fn base(tracks: usize) -> Value {
     }
     ops.push(json!({"op": "duplicate_pattern", "pattern": 0}));
     ops.push(json!({"op": "insert_order", "index": 1, "pattern": 1}));
+    for t in [1, 3] {
+        ops.push(json!({"op": "set_audio_track", "channel": t, "instrument": 1}));
+    }
+    ops.push(json!({"op": "edit_audio", "add": [
+        {"channel": 3, "order": 0, "tick": 100, "recording": "r1"},
+        {"channel": 3, "order": 0, "tick": 2000, "seconds": 1, "take": 1, "fade_out": 0.1,
+            "takes": [{"recording": "r2", "from": 0.25}, {"recording": "r3", "from": 0.5}]},
+        {"channel": 1, "order": 1, "tick": 0, "recording": "r3", "gain": 0.7, "name": "Solo"}]}));
     for op in ops {
         let _ = d.apply(&op).map_err(|e| panic!("{op}: {e}"));
     }
@@ -366,7 +419,7 @@ fn break_it(v: &mut Value, rng: &mut Rng) {
     let mut all = Vec::new();
     places(&v["data"], "/data", &mut all);
     let young = |at: &&String| {
-        ["/clip", "/lanes", "/studio", "/meter"]
+        ["/clip", "/lanes", "/studio", "/meter", "/audio"]
             .iter()
             .any(|k| at.contains(k))
     };
@@ -461,6 +514,131 @@ fn ids_of(d: &NativeDoc, p: usize, t: usize, rng: &mut Rng) -> Vec<u32> {
     ids
 }
 
+/// Seconds, of which some are at or past an edge.
+fn seconds(rng: &mut Rng) -> Value {
+    match rng.below(12) {
+        0 => odd_value(rng),
+        1 => json!(rng.of(&[0.0, 0.004, 0.005, 1800.0, 1800.1])),
+        _ => json!(rng.below(2500) as f64 / 1000.0),
+    }
+}
+
+fn an_audio_op(d: &NativeDoc, rng: &mut Rng) -> Value {
+    let audio = d.audio().cloned().unwrap_or_default();
+    let some = |rng: &mut Rng, most: usize| -> Vec<u32> {
+        (0..rng.below(most))
+            .filter_map(|_| audio.clips.get(rng.below(audio.clips.len().max(1))))
+            .map(|c| c.id)
+            .collect()
+    };
+    let song = d.model();
+    let order = rng.below(song.sequence.len());
+    let tick = num(rng, 24 * 240);
+    let recording = |rng: &mut Rng| format!("r{}", rng.of(&[1, 1, 2, 2, 3, 3, 4]));
+    let cut = rng.one(2);
+    let fields = |rng: &mut Rng, clip: &mut Value| {
+        for key in [
+            "seconds", "fade_in", "fade_out", "from", "take", "gain", "mute",
+        ] {
+            if rng.one(4) {
+                clip[key] = match key {
+                    "take" => num(rng, 2),
+                    "gain" => rng.of(&[json!(0), json!(0.5), json!(8), json!(8.1)]),
+                    "mute" => json!(rng.one(2)),
+                    _ => seconds(rng),
+                };
+            }
+        }
+    };
+    match rng.below(12) {
+        0..=2 => {
+            let add = (0..rng.below(3)).map(|_| {
+                let channel = rng.of(&[1, 1, 3, 3, 0]);
+                let mut clip =
+                    json!({"channel": channel, "order": order, "tick": num(rng, 24 * 240)});
+                if rng.one(3) {
+                    let (a, b) = (recording(rng), recording(rng));
+                    clip["takes"] = json!([[a, seconds(rng)], {"recording": b}]);
+                } else {
+                    clip["recording"] = json!(recording(rng));
+                }
+                fields(rng, &mut clip);
+                clip
+            });
+            let add: Vec<Value> = add.collect();
+            json!({"op": "edit_audio", "add": add, "cut": cut})
+        }
+        3 | 4 => {
+            let ids = some(rng, 4);
+            let set = ids.into_iter().map(|id| {
+                let mut clip = json!({"id": id});
+                fields(rng, &mut clip);
+                if rng.one(3) {
+                    (clip["order"], clip["tick"]) = (json!(order), num(rng, 24 * 240));
+                }
+                clip
+            });
+            let set: Vec<Value> = set.collect();
+            let remove = if rng.one(3) { some(rng, 2) } else { vec![] };
+            json!({"op": "edit_audio", "set": set, "remove": remove, "cut": cut})
+        }
+        5 | 6 => {
+            let by = rng.below(9000) as i64 - 4500;
+            json!({"op": "move_audio", "ids": some(rng, 4), "ticks": by,
+                "channels": rng.of(&[0, 0, 2, -2, 1]), "copy": rng.one(3), "cut": cut})
+        }
+        7 => {
+            let id = some(rng, 9).first().copied();
+            json!({"op": "trim_audio", "id": id, "edge": rng.of(&["start", "end"]), "order": order, "tick": tick})
+        }
+        8 | 9 => {
+            json!({"op": "split_audio", "ids": some(rng, 5), "order": order, "tick": tick})
+        }
+        10 => json!({"op": "join_audio", "ids": some(rng, 4)}),
+        _ => rng.of(&[
+            json!({"op": "set_audio_track", "channel": 1, "instrument": 2}),
+            json!({"op": "set_audio_track", "channel": 3, "instrument": 1}),
+            json!({"op": "set_audio_track", "channel": 0, "instrument": null}),
+            json!({"op": "drop_recordings"}),
+            json!({"op": "rename_recording", "recording": "r1", "name": "Another"}),
+            json!({"op": "move_order", "from": order, "to": 0}),
+            json!({"op": "delete_order", "index": order}),
+            json!({"op": "insert_order", "index": order, "pattern": 0}),
+            json!({"op": "set_order", "index": order, "pattern": 0}),
+            json!({"op": "move_track", "channel": 1, "to": 3}),
+            json!({"op": "duplicate_track", "channel": 1}),
+            json!({"op": "remove_track", "channel": 1, "force": true}),
+        ]),
+    }
+}
+
+/// Each recorded clip that an operation made is on a track that plays them, at a place of the
+/// order list, and has its recordings. (A damaged file has others, which are silent.)
+fn audio_holds(song: &NativeSong, was: &NativeSong, what: &str) {
+    let Some(audio) = &song.audio else { return };
+    let was = was.audio.as_ref().map_or(&[][..], |a| &a.clips);
+    let mut ids = std::collections::HashSet::new();
+    for c in &audio.clips {
+        assert!(ids.insert(c.id) && c.id != 0, "{what}: the ids of {c:?}");
+        if was.contains(c) {
+            continue;
+        }
+        assert!(audio.slot_of(c.track as usize).is_some(), "{what}: {c:?}");
+        let there = (c.order as usize) < song.sequence.len();
+        assert!(
+            there || was.iter().any(|w| w.order == c.order),
+            "{what}: {c:?}"
+        );
+        assert!((0.005..=1800.0).contains(&c.seconds), "{what}: {c:?}");
+        assert!(c.fade_in >= 0.0 && c.fade_out >= 0.0, "{what}: {c:?}");
+        assert!(c.fade_in + c.fade_out <= c.seconds + 1e-9, "{what}: {c:?}");
+        for t in &c.takes {
+            let known = audio.recording(&t.recording).is_some();
+            assert!(known && t.from >= 0.0, "{what}: {c:?}");
+        }
+    }
+}
+
 fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
     let p = rng.below(d.pattern_count());
     let t = if rng.one(6) {
@@ -471,7 +649,7 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
     let rows = d.pattern_rows(p).unwrap_or(1);
     let ticks = rows * 240;
     let target = rng.of(&known.targets);
-    let mut o = match rng.below(34) {
+    let mut o = match rng.below(42) {
         0..=3 => {
             json!({"op": "edit_notes", "instrument": 1 + rng.below(3), "add": (0..rng.below(7)).map(|_| a_note(rng, ticks)).collect::<Vec<_>>()})
         }
@@ -593,6 +771,7 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
             json!({"op": "set_strip", "volume": rng.of(&EDGES).abs() % 2.1, "pan": rng.of(&[-1.0, 0.0, 0.1, 1.0]), "reverb": rng.of(&[0.0, 0.3, 1.0])})
         }
         32 => json!({"op": "set_output", "level": rng.of(&EDGES), "limiter": rng.one(2)}),
+        34.. => return an_audio_op(d, rng),
         _ => {
             json!({"op": "set_meter", "rows_per_beat": num(rng, 32), "rows_per_bar": num(rng, 256)})
         }
@@ -691,6 +870,9 @@ fn one(base: &Value, seed: u64) -> (bool, usize) {
                     player.follow(&d, &what());
                 }
                 same_rev_same_content(&now, &mut seen, &format!("seed {seed}, op {i}"));
+                if o["op"].as_str().is_some_and(|op| op.ends_with("_audio")) {
+                    audio_holds(&now, &was, &what());
+                }
                 if matches!(o["op"].as_str(), Some("edit_notes" | "transform_notes")) {
                     let at = |k: &str| o[k].as_u64().unwrap_or(0) as usize;
                     no_overlaps(&now, at("pattern"), at("channel"), &what);
@@ -741,6 +923,7 @@ fn one(base: &Value, seed: u64) -> (bool, usize) {
     }
     // What a view asks.
     d.info();
+    d.audio_view();
     d.instruments();
     d.patterns();
     d.mix();

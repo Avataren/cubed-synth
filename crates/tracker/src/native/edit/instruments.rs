@@ -431,6 +431,13 @@ impl NativeDoc {
         self.work.borrow().len() + usize::from(self.queried.borrow().is_some())
     }
 
+    /// Whether the patch in a slot has a node that plays recordings and the live input.
+    pub(super) fn hears_input(&self, index: usize) -> bool {
+        let is_input = |n: &Value| n["type"] == cubed_dsp::modules::HEARS;
+        self.summary(index)
+            .is_some_and(|s| s.nodes.iter().any(is_input))
+    }
+
     /// The summary of a slot's patch, cached while its text is the same `Arc`.
     fn summary(&self, index: usize) -> Option<Arc<Summary>> {
         if let Some(w) = self.work.borrow().get(&index) {
@@ -486,9 +493,13 @@ impl NativeDoc {
 
     // ----- reads ------------------------------------------------------------------------------
 
-    /// How many cells name each slot and how many clips play it (`[0]` unused).
+    /// How many cells name each slot, and how many clips and tracks of recordings play it (`[0]`
+    /// unused).
     fn uses(&self) -> [usize; SLOT_COUNT + 1] {
         let mut uses = [0usize; SLOT_COUNT + 1];
+        for t in self.audio().iter().flat_map(|a| &a.tracks) {
+            uses[(t.slot as usize).min(SLOT_COUNT)] += 1;
+        }
         for p in &self.song.patterns {
             for t in &p.tracks {
                 if let Some(clip) = &t.clip {
@@ -548,7 +559,7 @@ impl NativeDoc {
     /// The instruments in use: `{"instruments": [{"n", "instrument", "name",
     /// "patch_name", "patch_id", "bank_name", "volume" (the slot's, 0-2),
     /// "gain" (the patch's instrumentGain, shown only: songs ignore it),
-    /// "voices", "uses" (cells that name it and clips that play it), "patch_bytes", "has_assets",
+    /// "voices", "uses" (cells that name it, clips and tracks of recordings that play it), "patch_bytes", "has_assets",
     /// "instrument_type", "instrument_format", "source", "macros" [4 values],
     /// "routes" [{"macro", "target", "target_name", "port", "amount"}],
     /// "nodes" [{"id", "type", "name"}], "effects" [names of active effects]}]}`.
@@ -643,6 +654,10 @@ impl NativeDoc {
                 &mut kept,
                 format!("the song's studio (faders, output) cannot be read ({why}) and is kept but not used"),
             );
+        }
+        let mut audio = 0;
+        for problem in self.audio_problems() {
+            add(&mut audio, problem);
         }
         for (pi, p) in song.patterns.iter().enumerate() {
             if let Some(why) = p.meter_kept.as_ref().and_then(|k| k.why()) {
@@ -1123,9 +1138,11 @@ impl NativeDoc {
             .filter_map(|t| t.clip.as_ref())
             .filter(|c| c.instrument as usize == n)
             .count();
+        let tracks = self.audio().into_iter().flat_map(|a| &a.tracks);
+        let tracks = tracks.filter(|t| t.slot as usize == n).count();
         if used > 0 && !force {
-            let cells = used.saturating_sub(clips);
-            let users = [(cells, "cell"), (clips, "clip")]
+            let cells = used.saturating_sub(clips + tracks);
+            let users = [(cells, "cell"), (clips, "clip"), (tracks, "audio track")]
                 .into_iter()
                 .filter(|(n, _)| *n > 0)
                 .map(|(n, what)| counted(n, what))

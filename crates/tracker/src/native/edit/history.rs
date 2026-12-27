@@ -27,10 +27,12 @@ use std::sync::Arc;
 
 use super::changes::Changes;
 use super::NativeDoc;
+use crate::native::audio_file::KeptAudio;
 use crate::native::clip::KeptKeys;
 use crate::native::{
-    parse_instrument, Interpolation, Kept, Lanes, Meter, NativeEntry, NativePattern, NativeSlot,
-    NativeSong, NativeTrack, Note, NoteClip, Number, Output, Point, Returns, Strip, Studio,
+    parse_instrument, AudioClip, Interpolation, Kept, Lanes, Meter, NativeEntry, NativePattern,
+    NativeSlot, NativeSong, NativeTrack, Note, NoteClip, Number, Output, Point, Recording, Returns,
+    SongAudio, Strip, Studio, Take,
 };
 
 /// The song-wide fields.
@@ -215,6 +217,14 @@ pub(crate) enum Change {
     Sequence(SequenceState),
     Header(Box<HeaderState>),
     Mix(Box<MixState>),
+    /// Everything recorded in the song, and the file's text and sounds in its place when that
+    /// cannot be read. `alone` is the sound, in bytes, of the recordings that
+    /// are here and not in the song (set by `apply`): this keeps them.
+    Audio {
+        audio: Option<Arc<SongAudio>>,
+        kept: Option<KeptAudio>,
+        alone: usize,
+    },
     /// Slot `index` (its position in the slot list) and the text of its
     /// patch: `text` is `(position in songPatches, text)` for the slot's
     /// `patchId`, to put there when it is not there already or differs.
@@ -248,6 +258,23 @@ fn lanes_bytes(lanes: &Option<Arc<Lanes>>, kept: Option<&Kept>) -> usize {
     }) + kept.map_or(0, |k| k.text().len())
 }
 
+fn audio_bytes(a: &SongAudio) -> usize {
+    let takes: usize = a.clips.iter().map(|c| c.takes.len()).sum();
+    a.clips.len() * size_of::<AudioClip>()
+        + takes * (size_of::<Take>() + 8)
+        + a.recordings.len() * 8
+}
+
+/// The bytes of the recordings of `a` that are not in `b`.
+fn sound_only_in(a: Option<&SongAudio>, b: Option<&SongAudio>) -> usize {
+    let there = |r: &Recording| {
+        let same = b.and_then(|b| b.recording(&r.id));
+        same.is_some_and(|s| Arc::ptr_eq(&s.samples, &r.samples))
+    };
+    let alone = a.iter().flat_map(|a| &a.recordings).filter(|r| !there(r));
+    alone.map(|r| 2 * r.samples.len()).sum()
+}
+
 fn track_bytes(t: &NativeTrack) -> usize {
     t.entries.len() * (size_of::<NativeEntry>() + 16)
         + t.interpolations.as_ref().map_or(0, Vec::len) * size_of::<Interpolation>()
@@ -271,6 +298,7 @@ enum Place {
     Sequence,
     Header,
     Mix,
+    Audio,
 }
 
 impl Change {
@@ -284,6 +312,7 @@ impl Change {
             Change::Sequence(_) => Place::Sequence,
             Change::Header(_) => Place::Header,
             Change::Mix(_) => Place::Mix,
+            Change::Audio { .. } => Place::Audio,
             _ => return None,
         })
     }
@@ -307,9 +336,11 @@ fn covered(held: &[Change], c: &Change) -> bool {
     let Some(place) = c.place() else {
         return false;
     };
+    // (The recorded sound is the song's: it is the same block whatever tracks are numbered.)
+    let anywhere = place == Place::Audio;
     held.iter()
         .rev()
-        .take_while(|k| !k.renumbers())
+        .take_while(|k| anywhere || !k.renumbers())
         .any(|k| k.place().as_ref() == Some(&place))
 }
 
@@ -468,6 +499,16 @@ impl Change {
                 Change::PatternMeter { index, meter, kept }
             }
             Change::Mix(state) => Change::Mix(Box::new(state.swap(&mut doc.song))),
+            Change::Audio {
+                mut audio,
+                mut kept,
+                ..
+            } => {
+                std::mem::swap(&mut doc.song.audio, &mut audio);
+                std::mem::swap(&mut doc.song.audio_kept, &mut kept);
+                let alone = sound_only_in(audio.as_deref(), doc.song.audio.as_deref());
+                Change::Audio { audio, kept, alone }
+            }
             Change::PatternRows { index, mut rows } => {
                 std::mem::swap(&mut doc.pattern_mut(index).rows, &mut rows);
                 Change::PatternRows { index, rows }
@@ -626,6 +667,9 @@ impl Change {
                 BASE + m.tracks.len() * size_of::<Option<Strip>>()
                     + m.kept.as_ref().map_or(0, |k| k.text().len())
             }
+            Change::Audio { audio, alone, .. } => {
+                BASE + alone + audio.as_ref().map_or(0, |a| audio_bytes(a))
+            }
             Change::PatternName { name, .. } => BASE + name.len(),
             Change::TrackMeta { items } => BASE + items.len() * 64,
             Change::Pattern { pattern, .. } | Change::PatternInsert { pattern, .. } => {
@@ -733,6 +777,19 @@ impl Change {
                 out.mix |= was.meter != now.meter
                     || was.output != now.output
                     || was.returns != now.returns;
+            }
+            Change::Audio { audio: was, .. } => {
+                let now = song.audio.as_ref();
+                let rev = |a: Option<&Arc<SongAudio>>| a.map(|a| a.rev);
+                out.audio |= rev(was.as_ref()) != rev(now);
+                let tracks = |a: Option<&Arc<SongAudio>>| a.map_or(vec![], |a| a.tracks.clone());
+                let (was, now) = (tracks(was.as_ref()), tracks(now));
+                for t in was.iter().filter(|t| !now.contains(t)) {
+                    out.uses(Some(t.slot as u16));
+                }
+                for t in now.iter().filter(|t| !was.contains(t)) {
+                    out.uses(Some(t.slot as u16));
+                }
             }
             Change::PatternRows { index, .. } => {
                 out.layout = true;

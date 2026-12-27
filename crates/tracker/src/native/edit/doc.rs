@@ -1168,7 +1168,8 @@ impl NativeDoc {
         Ok((index, changes))
     }
 
-    /// Removes a pattern. Its order entries go; a song keeps at least one
+    /// Removes a pattern. Its order entries go, with the recorded clips that start there; a song
+    /// keeps at least one
     /// pattern and one order entry.
     pub fn delete_pattern(&mut self, pattern: usize) -> Res<Changes> {
         let id = self.pattern_ref(pattern)?.id.clone();
@@ -1191,9 +1192,22 @@ impl NativeDoc {
             Some(c) if *c != id => Some(c.clone()),
             _ => Some(sequence[0].clone()),
         };
+        // Where each place of the order list goes when those of this pattern are taken out.
+        let mut left = 0;
+        let places: Vec<Option<usize>> = (self.song.sequence.iter())
+            .map(|s| {
+                let place = (*s != id).then_some(left);
+                left += usize::from(*s != id);
+                place
+            })
+            .collect();
         let ((), changes) = self.edit(|d| {
             d.change(Change::Sequence(SequenceState { sequence, current }));
             d.change(Change::PatternRemove { index: pattern });
+            d.move_audio_orders(|o| match places.get(o) {
+                Some(place) => *place,
+                None => Some(o - (places.len() - left)),
+            });
             Ok(())
         })?;
         Ok(changes)
@@ -1215,12 +1229,13 @@ impl NativeDoc {
 
     /// Gives every pattern exactly `count` tracks: tracks are added at the end
     /// (`T09` / `Track 9` in the DAW's palette), or the last ones removed with their strips,
-    /// which is refused when they hold cells, notes or lanes unless `force`.
+    /// which is refused when they hold cells, notes, lanes or recorded clips unless `force`.
     pub fn set_channels(&mut self, count: usize, force: bool) -> Res<Changes> {
         if !(1..=MAX_TRACKS).contains(&count) {
             return Err(format!("a song has 1-{MAX_TRACKS} tracks, not {count}"));
         }
         if !force {
+            self.check_no_audio(count..MAX_TRACKS)?;
             for (i, p) in self.song.patterns.iter().enumerate() {
                 for (t, track) in p.tracks.iter().enumerate().skip(count) {
                     let more = track.clip.as_ref().is_some_and(|c| !c.notes.is_empty())
@@ -1255,6 +1270,7 @@ impl NativeDoc {
                 });
             }
             d.drop_strips(count);
+            d.move_audio_tracks(|t| (t < count).then_some(t));
             Ok(())
         })?;
         Ok(changes)
@@ -1300,13 +1316,20 @@ impl NativeDoc {
 
     // ----- the order list --------------------------------------------------------------
 
-    fn set_sequence(&mut self, sequence: Vec<String>) -> Res<Changes> {
+    /// Replaces the order list. `goes` says where the clips of recorded sound at each of its
+    /// places go: to another, or away with it.
+    fn set_sequence(
+        &mut self,
+        sequence: Vec<String>,
+        goes: impl Fn(usize) -> Option<usize>,
+    ) -> Res<Changes> {
         if sequence.len() > MAX_ORDERS {
             return Err(format!("an order list holds {MAX_ORDERS} entries"));
         }
         let current = self.song.current_pattern_id.clone();
         let ((), changes) = self.edit(|d| {
             d.change(Change::Sequence(SequenceState { sequence, current }));
+            d.move_audio_orders(goes);
             Ok(())
         })?;
         Ok(changes)
@@ -1327,7 +1350,7 @@ impl NativeDoc {
         *seq.get_mut(index).ok_or_else(|| {
             format!("order {index} does not exist (the song has {len}; orders count from 0)")
         })? = id;
-        self.set_sequence(seq)
+        self.set_sequence(seq, Some)
     }
 
     pub fn insert_order(&mut self, index: usize, pattern: usize) -> Res<Changes> {
@@ -1340,7 +1363,7 @@ impl NativeDoc {
             ));
         }
         seq.insert(index, id);
-        self.set_sequence(seq)
+        self.set_sequence(seq, |o| Some(o + usize::from(o >= index)))
     }
 
     pub fn delete_order(&mut self, index: usize) -> Res<Changes> {
@@ -1355,7 +1378,10 @@ impl NativeDoc {
             return Err("a song needs at least one order entry".into());
         }
         seq.remove(index);
-        self.set_sequence(seq)
+        self.set_sequence(seq, |o| match o {
+            o if o == index => None,
+            o => Some(o - usize::from(o > index)),
+        })
     }
 
     pub fn move_order(&mut self, from: usize, to: usize) -> Res<Changes> {
@@ -1369,7 +1395,7 @@ impl NativeDoc {
         }
         let id = seq.remove(from);
         seq.insert(to, id);
-        self.set_sequence(seq)
+        self.set_sequence(seq, |o| Some(moved(o, from, to)))
     }
 
     // ----- the header --------------------------------------------------------------------
@@ -1688,5 +1714,15 @@ impl NativeDoc {
             }),
             changes,
         ))
+    }
+}
+
+/// Where item `i` of a list is after the one at `from` was moved to `to`.
+pub(super) fn moved(i: usize, from: usize, to: usize) -> usize {
+    match i {
+        i if i == from => to,
+        i if (from + 1..=to).contains(&i) => i - 1,
+        i if (to..from).contains(&i) => i + 1,
+        i => i,
     }
 }
