@@ -17,11 +17,12 @@ crate-type = ["cdylib", "rlib"]
 default = ["songs"]
 # Chip songs, modules and native synth songs (`cw_prepare_song`, `cw_prepare_module`): about 2 MB of wasm
 # (4.3 MB with them, 2.3 MB without).
-songs = ["cubed-mixer/songs"]
+songs = ["cubed-mixer/songs", "dep:cubed-tracker"]
 
 [dependencies]
 cubed-mixer = { path = "../mixer" }
 cubed-dsp = { path = "../dsp" }
+cubed-tracker = { path = "../tracker", optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

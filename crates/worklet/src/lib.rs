@@ -32,13 +32,20 @@
 //!    frames; `cw_taps_prepare(frames)` cuts them (about 40 times a second) into
 //!    `cw_tap_buses`, `cw_tap_written` and `cw_tap_data` for the page, which
 //!    reads them with `cubed_mixer::WebAnalysis`.
+//!    What was recorded into a native song is named in it by keys; each sound is sent once, before
+//!    the song and in parts, by `cw_recording_room` and `cw_recording_take` (`recordings`).
 //! 4. Each render quantum, `cw_process(frames)` renders into `cw_left()` and
 //!    `cw_right()`; events (`cw_events`, encoded with `wire::encode_event`),
 //!    meters (`cw_meters`, 5 floats per bus: exists, peak L/R, RMS L/R) and
 //!    counters are read afterwards.
+//! 5. What comes in at the computer's input: when `cw_listens()` says that somebody would hear
+//!    it, a quantum's frames go to `cw_input_left()` and `cw_input_right()` and `cw_hear(frames,
+//!    channels)` hands them to the `cw_process` that follows. A synth hears them while
+//!    `SourceEvent::Monitor` (wire tag 24, kind 3) is on, and from its first block if
+//!    `cw_prepare_monitor(1)` came before it was built.
 //!
-//! Only `cw_process` runs in the render callback, and it never allocates;
-//! the others run in the port's message handler.
+//! Only `cw_process` runs in the render callback, with `cw_warm_step`, `cw_listens` and `cw_hear`
+//! before it, and none of them ever allocates; the others run in the port's message handler.
 //!
 //! A song can also be played by a worker of the page, ahead of the sound, with this same module: the
 //! audio thread then has a queue of its chunks as a source of the mixer (`ahead`).
@@ -49,6 +56,8 @@ use std::sync::Arc;
 pub mod ahead;
 #[cfg(feature = "songs")]
 mod follow;
+#[cfg(feature = "songs")]
+pub mod recordings;
 mod swap;
 
 use cubed_dsp::beat::BEAT_WORDS;
@@ -72,6 +81,8 @@ struct State {
     mixer: Mixer,
     left: Vec<f32>,
     right: Vec<f32>,
+    /// A quantum of the computer's input on its way to `cw_hear`.
+    input: [Vec<f32>; 2],
     inbox: Vec<u8>,
     clip_left: Vec<f32>,
     clip_right: Vec<f32>,
@@ -89,12 +100,17 @@ struct State {
     /// to an edited version.
     #[cfg(feature = "songs")]
     followed: Vec<Option<follow::Followed>>,
+    /// The recorded sounds the page gave, for the songs that name them.
+    #[cfg(feature = "songs")]
+    recordings: recordings::Recordings,
     /// The chip SID songs and PSID tunes are built on (`cw_prepare_chip`): `SongControl::SidChip`'s
     /// model and revision codes. Kept for every song after.
     sid_chip: (u8, u8),
     /// Held notes on their way to `cw_prepare_synth_held`: a note number and a
     /// velocity each.
     held: Vec<f32>,
+    /// The next synth hears the computer's input from the start (`cw_prepare_monitor`), then false.
+    prepare_monitor: bool,
     effect_params: [f32; MAX_PARAMS],
     /// Why the last `cw_prepare_song` failed, as ASCII.
     error: Vec<u8>,
@@ -189,6 +205,7 @@ pub extern "C" fn cw_init(
         mixer,
         left: vec![0.0; BLOCK],
         right: vec![0.0; BLOCK],
+        input: [vec![0.0; BLOCK], vec![0.0; BLOCK]],
         inbox: Vec::new(),
         clip_left: Vec::new(),
         clip_right: Vec::new(),
@@ -199,8 +216,11 @@ pub extern "C" fn cw_init(
         asked: follow::Asked::default(),
         #[cfg(feature = "songs")]
         followed: (0..sources).map(|_| None).collect(),
+        #[cfg(feature = "songs")]
+        recordings: recordings::Recordings::default(),
         sid_chip: (0, 0),
         held: Vec::new(),
+        prepare_monitor: false,
         effect_params: [0.0; MAX_PARAMS],
         error: Vec::new(),
         events: Vec::with_capacity(MAX_EVENTS * wire::EVENT_SIZE),
@@ -282,6 +302,37 @@ pub extern "C" fn cw_right() -> *const f32 {
     state().right.as_ptr()
 }
 
+/// 1 if somebody would hear what comes in at the computer's input now (a synth or a song that
+/// monitors it): ask before each `cw_process` that there is an input for. It allocates nothing.
+#[no_mangle]
+pub extern "C" fn cw_listens() -> u32 {
+    state().mixer.listens() as u32
+}
+
+/// Where the left (or only) side of the input goes: `BLOCK` floats. See `cw_hear`.
+#[no_mangle]
+pub extern "C" fn cw_input_left() -> *mut f32 {
+    state().input[0].as_mut_ptr()
+}
+
+/// Where the right side of a stereo input goes.
+#[no_mangle]
+pub extern "C" fn cw_input_right() -> *mut f32 {
+    state().input[1].as_mut_ptr()
+}
+
+/// Hands the first `frames` frames (at most 128) at `cw_input_left` and, with 2 `channels`,
+/// `cw_input_right` to whoever listens, for the next `cw_process` and only that one. One channel
+/// is heard on both sides. It allocates nothing.
+#[no_mangle]
+pub extern "C" fn cw_hear(frames: u32, channels: u32) {
+    let State { mixer, input, .. } = state();
+    let n = (frames as usize).min(BLOCK);
+    let left = &input[0][..n];
+    let right = if channels > 1 { &input[1][..n] } else { left };
+    mixer.set_input(left, right);
+}
+
 /// Room for `len` command bytes; write them there, then call `cw_apply`.
 #[no_mangle]
 pub extern "C" fn cw_inbox(len: u32) -> *mut u8 {
@@ -301,6 +352,10 @@ pub extern "C" fn cw_apply(len: u32) -> u32 {
         released,
         bad_batches,
         swaps,
+        #[cfg(feature = "songs")]
+        followed,
+        #[cfg(feature = "songs")]
+        recordings,
         ..
     } = state();
     released.clear();
@@ -313,7 +368,26 @@ pub extern "C" fn cw_apply(len: u32) -> u32 {
                 // Commands for a voice that was swapped reach its replacement,
                 // and a swap that is warming up hears its old voice's events.
                 swaps.route(&mut command);
+                #[cfg(feature = "songs")]
+                if let Command::SongData { voice, data } = &mut command {
+                    // (Recorded clips name their sounds: here they get them.)
+                    let song = followed.iter_mut().flatten();
+                    if let Some(song) = { song }.find(|song| song.is_played_by(*voice)) {
+                        song.take_note(data, recordings);
+                    }
+                }
+                #[cfg(feature = "songs")]
+                let begins = match &command {
+                    Command::PlaySource(play) => Some((play.source, play.voice)),
+                    _ => None,
+                };
                 mixer.apply(command);
+                #[cfg(feature = "songs")]
+                if let Some((source, voice)) = begins {
+                    if let Some(Some(song)) = followed.get_mut(source.0 as usize) {
+                        song.play(voice, mixer);
+                    }
+                }
                 applied += 1;
             }
             Err(_) => *bad_batches += 1,
@@ -531,7 +605,8 @@ fn update_song(s: &mut State, source: u32, voice: f64) -> Result<(), String> {
     let extra = std::mem::take(&mut s.prepare_extra_slots);
     let followed = s.followed.get_mut(source as usize).and_then(Option::as_mut);
     let followed = followed.ok_or_else(|| format!("no native song in source slot {source}"))?;
-    followed.update(&s.file, VoiceId(voice as u64), &mut s.asked, extra)
+    let voice = VoiceId(voice as u64);
+    followed.update(&s.file, voice, &mut s.asked, extra, &s.recordings)
 }
 
 #[cfg(not(feature = "songs"))]
@@ -551,7 +626,7 @@ pub extern "C" fn cw_song_step(source: u32) -> u32 {
     s.error.clear();
     #[cfg(feature = "songs")]
     if let Some(followed) = s.followed.get_mut(source as usize).and_then(Option::as_mut) {
-        let (left, done) = followed.step(&mut s.mixer);
+        let (left, done) = followed.step(&mut s.mixer, &s.recordings);
         if let Err(why) = done {
             say_error(s, &why);
         }
@@ -576,7 +651,7 @@ pub extern "C" fn cw_song_updated(source: u32) -> u32 {
 }
 
 /// Puts a reason where the page reads it, as ASCII.
-fn say_error(s: &mut State, why: &str) {
+pub(crate) fn say_error(s: &mut State, why: &str) {
     s.error.extend(
         why.chars()
             .map(|c| if c.is_ascii() { c as u8 } else { b'?' }),
@@ -678,7 +753,8 @@ fn prepare_module(
         // The engines of the instruments its cells use, and of those the page asked for (a preview of an
         // instrument no cell names).
         let build = s.asked.build(extra_slots);
-        let (song, followed) = Followed::open(&s.file, rate, options, stopped, &build)?;
+        let sounds = &s.recordings;
+        let (song, followed) = Followed::open(&s.file, rate, options, stopped, &build, sounds)?;
         s.followed[source as usize] = Some(followed);
         song
     } else {
@@ -930,7 +1006,7 @@ fn prepare_song(
     options: SongOptions,
     extra_slots: Vec<u8>,
 ) -> Result<(), String> {
-    use cubed_mixer::songs::{open_native_bytes, open_song, NativeBuild, SongFormat};
+    use cubed_mixer::songs::{open_native_with, open_song, NativeBuild, PatchShelf, SongFormat};
     let live = format == MIDI_SYNTH;
     let format = match format {
         0 => SongFormat::Ahx,
@@ -959,7 +1035,9 @@ fn prepare_song(
             extra_slots,
             ..NativeBuild::default()
         };
-        open_native_bytes(&s.file, rate, options, false, &build)?
+        let mut song = PatchShelf::default().read(&s.file)?;
+        s.recordings.fill_song(&mut song);
+        open_native_with(song, rate, options, false, &build)?
     } else {
         open_song(format, &s.file, rate, options)?
     };
@@ -989,6 +1067,14 @@ pub extern "C" fn cw_held_buffer(count: u32) -> *mut f32 {
     let held = &mut state().held;
     held.resize(count as usize * 2, 0.0);
     held.as_mut_ptr()
+}
+
+/// Whether the next synth (`cw_prepare_synth`, `cw_prepare_synth_held`, `cw_swap_begin`) hears the
+/// computer's input from its first block, as after `SourceEvent::Monitor(true)`: for one that takes
+/// over from a synth that does. Used once.
+#[no_mangle]
+pub extern "C" fn cw_prepare_monitor(on: u32) {
+    state().prepare_monitor = on != 0;
 }
 
 /// `cw_prepare_synth` for a rebuilt synth that takes over from a playing one:
@@ -1028,6 +1114,7 @@ fn prepare_synth(source: u32, one_shot: u32, warm_blocks: u32, held_count: u32) 
         one_shot: one_shot != 0,
         held,
         warm_blocks,
+        monitor: std::mem::take(&mut s.prepare_monitor),
     };
     let result = std::str::from_utf8(&s.file)
         .map_err(|e| format!("the patch is not UTF-8: {e}"))
@@ -1093,6 +1180,7 @@ pub extern "C" fn cw_swap_begin(
             .extend(why.bytes().map(|c| if c.is_ascii() { c } else { b'?' }));
         0
     };
+    let monitor = std::mem::take(&mut s.prepare_monitor);
     let old = VoiceId(old_voice as u64);
     if !s.mixer.is_playing(old) {
         return fail(s, "the voice to replace is not playing");
@@ -1117,6 +1205,7 @@ pub extern "C" fn cw_swap_begin(
         one_shot: one_shot != 0,
         held,
         warm_blocks: 1,
+        monitor,
     };
     let built = std::str::from_utf8(&s.file)
         .map_err(|e| format!("the patch is not UTF-8: {e}"))

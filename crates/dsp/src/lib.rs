@@ -10,6 +10,7 @@ pub mod beat;
 pub mod biquad;
 pub mod catalog;
 pub mod effect_stack;
+pub mod flac;
 pub mod game_sounds;
 pub mod graph;
 pub mod impulse_generator;

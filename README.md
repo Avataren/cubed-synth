@@ -48,15 +48,18 @@ in a browser AudioWorklet and in a native audio callback.
   `Dxx` `E6x` `EEx`, loops, seeks that prime speed, tempo and instruments, a wrap or an end) that owns no voice and
   renders nothing: it tells a `NativeObserver` what each track's voice is told to do (`NativeCommand`, with times in
   song seconds, equal to the DAW's to the last bit), a little ahead of the audio (`advance_to(frame)`), allocating
-  nothing after `new`. Needs `serde`, `serde_json` (`float_roundtrip`, `raw_value`; never `preserve_order`) and
-  `miniz_oxide` (raw DEFLATE; no `zip` crate).
+  nothing after `new`. Also what was recorded into a song: `Recording`, `AudioClip` and `SongAudio`, read and written with
+  the sound beside the text, and `SongTimes`, which says when each place of a song is played. Needs `serde`, `serde_json`
+  (`float_roundtrip`, `raw_value`; never `preserve_order`), `miniz_oxide` (raw DEFLATE; no `zip` crate) and `cubed-dsp`
+  (`flac`).
 - `native-edit` (`cubed-tracker`, off by default, the engine's): `cubed_tracker::native::edit::NativeDoc`, the native
   song's edit layer on the `NativeSong` model: the cell as seven numbers (`note instrument volume effect param effect2
   param2`, each column kept as the DAW's text so an `M.5` survives), `apply(json)` with the operations of the module
   family's `ModuleDoc` (cells, ranges, rows, clips, patterns, tracks, order list, header) plus the DAW's interpolation
   gesture (`toggle_interpolation`), instruments (130 slots, `PatchDoc` edits through `patch_op`, one undo step per
   `group`ed drag, a patch, and a file's unknown keys (`SharedExtras`), never copied by a snapshot or an undo step), undo and redo as an inverse-change log that puts
-  every entry back where it was (an edit and its undo leave the file byte for byte as it was), and `live_edits()`: the
+  every entry back where it was (an edit and its undo leave the file byte for byte as it was), recordings and their clips
+  (`edit_audio` and its like, under "Recordings in the document" below), and `live_edits()`: the
   cells (`LiveCell`), parameters, macros and slot volumes a playing song takes without being built again. Needs
   `cubed-dsp` (`PatchDoc`, `ParamEdit`).
 
@@ -252,6 +255,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `acid` | the one voice of a TB-303: a saw or its hollow square, a ladder of diodes solved as a whole, an envelope that only falls, accents that pile up in a capacitor, slides, and a pattern of sixteen steps while a key is held, at the song's tempo or its own |
 | `arpeggiator` | plays the notes of a chord one after the other from the one key a voice has: seventeen chords or up to eight steps of one's own with rests, over up to four octaves, up, down, both, at random or as written; note length, swing and accents, at the song's tempo unless it is told not to. Adding it wires it: its pitch moves the voice's, its gate strikes the envelopes. (`arpeggiator_generator` is an older node with one fixed pattern and no settings) |
 | `performance` | what a player adds: a vibrato that waits and is never quite even, a value of the note's own, the key, slow drift |
+| `audio_input` | what the host hands the engine to be heard: the computer's input or a song's recordings, in stereo, or one side of it, or both as one. A patch with it has one voice, which is held open while there is something to hear; without anything it is silent (see "The computer's input", and "Recordings" under the native synth tracker) |
 | `combine` | arithmetic for signals: two made one, curves, thresholds, steps on a scale, sample and hold, slew |
 
 | effect | what it is |
@@ -747,6 +751,67 @@ dBFS, `floor_db` at 0, a full-scale sine at 1; silence is 0; a bar narrower than
 between its two nearest bins). It does not allocate. `smooth_bins(bins, &mut state, rise, fall)` is
 the usual fast-rise slow-fall smoothing for a display.
 
+## The computer's input: a voice or a guitar through a patch
+
+A patch with an `audio_input` node plays what comes in at the computer's input, through the rest of the patch: an
+amplifier, a compressor, a reverb, a vocoder with a keyboard. The host hands the mixer the input of the block that is
+rendered next, `Mixer::set_input(&left, &right)` (at most `max_block` frames, so it calls that and `process` in turn), and the mixer
+hands it to every source (`Source::hear`). Without it, or in silence, nothing is called. `Mixer::listens()` says whether anybody would
+hear it now.
+
+- A synth (`SynthSource`) listens after `SourceEvent::Monitor(true)`: it holds a voice open, at 440 Hz and velocity 1, and
+  the input sounds through it with a fade of 10 ms at either end. Keys played meanwhile give that voice their pitch and
+  velocity, and letting go of them does not close it. `SynthBuild::monitor` is the same from the first block on, for a
+  synth that takes over from one that is heard (`swap_commands`): the input stays as loud while the two change over. A patch without
+  the node plays as it always did.
+- The engine works in steps of 128 frames. In blocks of 128 that begin where the steps do (the web, and natively any
+  buffer that is a multiple of 128) the input is heard in the block it came in; otherwise it is late by up to 127 frames more.
+
+**Natively** the input and the output are two devices with a clock each, and callbacks that come when they like:
+
+```rust
+let mut input = host.connect_input(48_000.0, 1)?;     // frames a second by the input's clock, 1 or 2 channels
+// on the thread (or in the callback) that captures; allocates nothing, takes no lock:
+input.push(&frames);                                   // or push_iter(..) of any format
+// and for whoever wants to know:
+host.input_latency();                                  // Some(seconds) once it plays
+host.disconnect_input()?;
+```
+
+`cubed_mixer::input` finds out how the two clocks run against each other and reads the input that much faster or slower
+(a windowed sinc between the frames, bent by at most a thousandth, under two cents). It keeps the delay at the least that never ran
+dry lately: with one clock (one sound card) a block and what lies between the two callbacks; with two, whose callbacks drift
+past each other, a block, a lump of the input and about 1.8 ms. If a thread is late all the same there is one gap, with a fade at both sides, and more
+delay from then on; that is tried without again after half a minute, and if it was needed after longer and longer, up to a quarter of an hour. Another input takes over with a fade too. `input_latency()` is the time from a frame
+at the input to the callback that plays it, and the 127 frames that a synth or a song can add if the callback is no multiple of 128, so that and `output_latency()` are the way from in to out, but for the input's own converters.
+Simulated, with callbacks that come up to 0.3 ms late (`tests/input.rs`), in ms:
+
+| frames in a block, in and out | one clock | 48,000.7 against 47,999.1 Hz |
+|---:|---:|---:|
+| 64 | 3.2 to 3.8 | 4.5 |
+| 128 | 5.9 to 6.9 | 7.2 |
+| 256 | 7.8 to 11.2 | 12.5 |
+| 512 | 15.0 to 21.7 | 23.2 |
+| 1,024 | 29.4 to 42.9 | 44.5 |
+
+**On the web** the browser does all that: create the node with `numberOfInputs: 1` and connect the microphone to it.
+
+```js
+const node = new AudioWorkletNode(context, 'cubed-mixer', { numberOfInputs: 1, outputChannelCount: [2] });
+const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+context.createMediaStreamSource(stream).connect(node);
+```
+
+A synth is told to listen by its command (wire tag 24, kind 3) or by `monitor: true` in its `'synth'` or `'swap'` message, a track of a song by
+`LiveControl::Monitor` (wire tag 36, kind 13). While nobody listens, or nothing
+is connected, the input costs nothing. A song that a worker plays (`ahead`) hears nothing.
+
+**Recorded sound in a song** goes to the worklet beside the song, once: `{type: 'recording', key, rate, channels, gain, samples, frames, at}`,
+in parts of about a second, before the `'song'`, `'songUpdate'` or commands that name it by its key, and `{type:
+'forget-recordings', keep}` frees the others. A clip whose sound has not arrived is silent and comes in at the right place when it has. Ten minutes of stereo
+took 0.07 ms a part in node, 1.2 ms the longest (`node crates/worklet/test/recordings.mjs`). `js/cubed-worklet.js` has the messages in
+full, `wire/audio.rs` the clips' bytes.
+
 ## Live control of a playing module (a tracker editor's transport)
 
 A pattern editor plays a MOD, S3M or XM while the user works on it: it starts and stops the song
@@ -902,7 +967,7 @@ node.port.postMessage({ type: 'song', source, format: 7, bytes, stopped: true, a
 - *What is late by `ahead`*: whatever changes the song itself (mute, solo, a channel's level, tempo, a loop). A loop set shortly before its end may come after the
   song passed it; seek if it must hold now. A song whose voice ends with it (opened without `stopped`) cannot be moved any more in its last `ahead` seconds: a seek ends it.
 - *What needs a song without `ahead`*: one that is edited while it plays (`'songUpdate'`, `SetCell`, `SetPatchParam`), previews of its
-  instruments, and keys played by hand, since they would sound late. Edits are ignored, and what is struck while the song is stopped is dropped.
+  instruments, keys played by hand and the computer's input, since they would sound late, and one whose recorded sounds came by `'recording'` (a complete `.cmod` has them inside). Edits are ignored, and what is struck while the song is stopped is dropped.
 - *When the worker is late* and nothing is left, the song fades out in 2 ms, one miss is counted, and it goes on, from where it was, as after a start: a gap.
   A busy computer holds a worker up like any other program. The telemetry's `ahead` has a line for each such song, `{source, queued, least, misses, load}`: seconds made and not yet
   heard, the least of that since the last message, the misses so far, and the worker's share of its time.
@@ -1122,6 +1187,34 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   36 carry the blocks and the settings (`wire/song.rs` has the layout: a clip is 22 bytes and 12 a note). `cargo run --release -p cubed-mixer --features songs
   --example clip_song -- song.cmod edited.cmod` writes a song of twelve tracks of notes on an engine each, and the same with a track and an instrument more;
   `EDITED=edited.cmod node crates/worklet/test/native_cost.mjs song.cmod` measures them (next but one).
+* **Recordings.** A song may hold recorded sound and clips of it on its tracks (`NativeSong::audio`). They are heard through the track's instrument for
+  audio, a patch with an `audio_input` node, so the patch, the strip and the lanes act on them as on notes. `songs::AudioPlay::new(&song, &times, rate)`
+  lays them out off the audio thread (`SongTimes` says when each tick is), and `SongData::Audio` exchanges the whole of it while the song plays: a clip that
+  is the same as before goes on without a break, one that is not is faded over. `SongFollow` does that by itself, and `with_recordings` puts sound in that
+  arrives later: until then a clip is silent, and it comes in at the right place.
+  - A clip begins at the frame at which a note on its tick would, and from there runs by the clock, not by the tempo. A recording at the output's
+    rate is copied frame by frame; any other goes through a windowed sinc (`cubed_dsp::resample`, 64 points, within -83 dB of the tone up to 9.5 kHz).
+    Each edge has a seam of 2 ms, which also is how a stop, a seek and the return of a loop let go. A start in the middle sounds as the same stretch
+    of a play from the beginning does. Up to 16 clips sound at once on a track; with more the oldest lets go.
+  - `LiveControl::Monitor { track, mode }` lets a track hear the computer's input (`Source::hear`) with its clips or in their place, also if the
+    track is muted, another is solo or the song stands still. In blocks of 128 that adds no delay, in others up to 127 frames.
+  - One track with a clip costs 2 us a block on a Ryzen 9 5950X at the output's rate, 5 us resampled and 10 us resampled in stereo (of 2667 us);
+    a track with nothing to play 0.2 us. Nothing allocates (`rt-check/tests/native_audio.rs`), and a song without recordings plays the same bits as before.
+* **Recordings in the file.** The key `audio` of the song has the tracks that play recordings, the clips and what each recording is; the sound is beside
+  `song.json` as `audio/<id>.flac`. A song without it is written byte for byte as before. `Recording::from_frames` makes 16 bits of what came in, as large as
+  they allow, with a `gain` that says how loud it was. `cubed_dsp::flac` packs them without loss (16 bits, one or two channels): what was tried took 18 to 44 % of
+  its size, within 0.2 % of `flac -8`, and a minute takes some 40 ms in mono, 110 in stereo. `Recording::packed` keeps the result, so a song is packed once,
+  and a host may ask for it on another thread. A recording whose sound is not there or cannot be read `is_missing`: its clips stay and are silent, and the bytes
+  the file had go into the next one. So do those of recordings past the 1 GiB of samples a song may have in memory (512 MiB in a browser), and an `audio` that a
+  later version wrote is kept whole, with its sounds. A recording no clip has is not written. `write_cmod_snapshot` has the `key`s of the
+  recordings in place of their sound, for a player that has them.
+* **Recordings in the document.** `NativeDoc` has `set_audio_track`, `add_recording` (a WAV file in base64, or `add_recording(Recording)`), `rename_recording`,
+  `drop_recordings`, `edit_audio`, `move_audio`, `trim_audio`, `split_audio`, `join_audio` and the read `audio`. A clip starts at a place of the order list and a tick there,
+  and lasts seconds, so it can run on over the ends of patterns and through changes of tempo; moving goes along the whole song. A trim leaves the sound where it is, a split
+  gives each piece all takes, and `cut` trims, splits or removes what lies under the clips that were put there. New starts are on ticks (0.5 ms at 125 bpm) that the song gets to.
+  Edits of the order list, and moving, doubling and removing tracks, take the clips along; a pattern made shorter keeps them, silent, until it is longer again.
+  All of it is one block behind an `Arc` with a `rev` of its own (`audio_rev`), and an undo step shares the recordings: it counts only the sound that nothing else has.
+  `NativeDoc::step(label, group, f)` gives edits by the methods, as a typed `add_recording`, the name and the `group` that operations have.
 * **MIDI files in and out.** `songs::import_midi(bytes, name, &ImportOptions)` makes a native song of a MIDI file: a clip a channel, controllers and bends as lanes, tempo
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`
   makes one `batch` for `NativeDoc::apply` that puts it into an open song from a row on, `midi_notes` gives the bare notes, and `midi_song_info` says what is in a file before that.
@@ -2360,6 +2453,10 @@ cargo test -p cubed-mixer --features songs --test native_song        # the nativ
                                                      # levels, preview, live edits (cell, patch parameter), ends, files
 cargo test -p cubed-mixer --features songs --test native_song_alloc --test native_bank_alloc   # its audio path allocates nothing
 cargo test -p cubed-tracker --features native-edit --test native_clips --test native_rows --test native_swap --test native_fuzz --test damaged  # clips, lanes, mix
+cargo test -p cubed-tracker --features native-edit --test native_audio --test native_audio_file --test native_times  # recordings: their operations, by what is
+                                                     # heard before and after; the file, damaged ones too; when each place of a song is played
+cargo test -p cubed-dsp --lib flac                  # the FLAC codec; against the `flac` program where it is installed
+cargo run --release -p cubed-dsp --example flac_size -- take.wav ...   # how small and how fast, next to `flac`
 cargo test -p cubed-tracker --test native_bytes     # songs from before clips are written back byte for byte
 cargo test --release -p cubed-mixer --features songs --test native_deck --test native_deck_live --test native_deck_clicks --test native_strips  # how they sound,
                                                      # and that no edit of a playing song clicks; --test native_deck_budget: what twelve tracks of notes cost
@@ -2372,9 +2469,17 @@ cargo test -p cubed-rt-check --test no_alloc native             # the voice bank
 cargo test -p cubed-rt-check --test worklet_songs               # every song format through the worklet's exports, native songs included
 python3 -I crates/worklet/test/fixtures/make_native_demo.py     # rewrites native_demo.cmod (16 tracks, 6 instruments) and native_cold.cmod (a 7th no cell names), byte for byte
 
+# The computer's input: two sound cards that do not agree, simulated (delay, gaps, clicks); through a synth; without an allocation:
+cargo test --release -p cubed-mixer --features native --test input -- --nocapture
+cargo test -p cubed-mixer --test monitor
+cargo test --release -p cubed-rt-check --test input --test worklet_audio
+
 # The worklet in a real browser (headless Brave or Chromium). `.cargo/config.toml` turns SIMD on for wasm32:
 cargo build -p cubed-worklet --target wasm32-unknown-unknown --release
 node crates/worklet/test/run.mjs
+node crates/worklet/test/input.mjs                   # the node's input through a patch (in node)
+node crates/worklet/test/recordings.mjs              # recorded sounds: parts, refusals, ten minutes of stereo (in node)
+node crates/worklet/test/audio_song.mjs              # a song that plays them, whenever they come, and the input on its track (in node)
 # Songs made ahead by a worker: the same samples as in the audio thread, seeks, stops, a queue that runs dry (in node; with files: those songs both ways);
 # what they cost in a real browser; and that the audio thread's side allocates nothing:
 node crates/worklet/test/ahead.mjs [song.mid ...]

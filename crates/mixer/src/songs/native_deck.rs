@@ -17,6 +17,8 @@
 //!   none is struck late.
 //! * **Keys** by hand share the engines, and are heard on a muted track.
 //! * **Cells on a drum kit** strike the kit's keys here too: the bank's engines play one patch.
+//! * **Recordings** ([`Tape`]) and the computer's input are heard by the patch of their track,
+//!   whose voice is held open for them (`carrier`).
 //!
 //! Nothing in here allocates once it is built.
 
@@ -32,11 +34,14 @@ use super::native_engine::TrackEngine;
 use super::native_play::{ClipPlay, LaneTarget, LanesPlay, SongPlay};
 use super::native_rows::{RowSpan, RowSpans, TICKS_PER_ROW};
 use super::native_strips::TrackStrips;
+use super::native_tape::{Sides, Tape};
 use crate::midi::part::Claim;
 use crate::midi::sends::peak;
 use crate::midi::strip::MACROS;
 use crate::midi::voice::{NoteStart, Pace, HELD};
 use crate::midi::StripValues;
+
+mod carrier;
 
 const ROW: i64 = TICKS_PER_ROW as i64;
 /// Lanes are read and strips set every so many frames.
@@ -65,13 +70,23 @@ const NUDGE: f64 = 1e-5;
 /// A note that an edit gives another pitch gets there in this time.
 const RETUNE_SECONDS: f32 = 0.002;
 
+/// Who holds a note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    Clip,
+    /// Somebody's hand.
+    Key,
+    /// The recordings of the track, or the computer's input: it is no note of its own, but the
+    /// voice of the patch through which they are heard.
+    Tape,
+}
+
 /// A note that was struck and has not been let go.
 #[derive(Clone, Copy, Debug)]
 struct Sounding {
     /// What the engine knows the note by.
     order: u64,
-    /// Played by hand; `false`: a clip's.
-    key: bool,
+    by: By,
     track: u8,
     slot: u8,
     pitch: u8,
@@ -150,18 +165,18 @@ struct Hands {
 
 /// A row, as far as it is in the block that is made.
 #[derive(Clone, Copy, Debug)]
-struct Part {
-    row: RowSpan,
+pub(super) struct Part {
+    pub(super) row: RowSpan,
     /// Its frames of the block.
-    from: usize,
-    to: usize,
+    pub(super) from: usize,
+    pub(super) to: usize,
     /// It starts in the block.
-    starts: bool,
+    pub(super) starts: bool,
 }
 
 /// The rows of a block: with 128 frames and rows of 9.8 ms at the least, two.
 #[derive(Clone, Copy, Default)]
-struct Rows {
+pub(super) struct Rows {
     list: [Option<Part>; 3],
 }
 
@@ -184,17 +199,17 @@ impl Rows {
         rows
     }
 
-    fn iter(&self) -> impl Iterator<Item = &Part> + '_ {
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Part> + '_ {
         self.list.iter().flatten()
     }
 
-    fn at(&self, frame: usize) -> Option<&Part> {
+    pub(super) fn at(&self, frame: usize) -> Option<&Part> {
         self.iter().find(|p| p.from <= frame && frame < p.to)
     }
 }
 
 /// The first tick of a row that is on or after a frame.
-fn first_tick(row: &RowSpan, frame: u64, rate: f64) -> i64 {
+pub(super) fn first_tick(row: &RowSpan, frame: u64, rate: f64) -> i64 {
     let at = |tick: i64| row.frame_of(tick as f64, rate);
     let mut tick = row.tick_at(frame, rate).floor() as i64;
     while tick > 0 && at(tick - 1) >= frame {
@@ -260,6 +275,8 @@ pub(super) struct Deck {
     let_go: bool,
     seek: bool,
     note_limit: usize,
+    /// What was recorded.
+    tape: Tape,
 }
 
 impl Deck {
@@ -290,6 +307,7 @@ impl Deck {
             let_go: false,
             seek: true,
             note_limit: note_limit.max(1),
+            tape: Tape::new(rate),
         }
     }
 
@@ -297,6 +315,7 @@ impl Deck {
     pub(super) fn is_empty(&self) -> bool {
         let tracks = self.play.patterns.iter().flat_map(|p| p.tracks.iter());
         self.engines.is_empty()
+            && self.tape.is_empty()
             && tracks
                 .clone()
                 .all(|t| t.clip.is_none() && t.lanes.is_none())
@@ -347,10 +366,13 @@ impl Deck {
             .fold(0, |mask, e| mask | 1 << e.track)
     }
 
-    /// The tracks a key is held on by hand.
+    /// The tracks a key is held on by hand, and those the computer's input goes through.
     pub(super) fn live_tracks(&self) -> u32 {
-        let keys = self.sounding.iter().filter(|s| s.key);
-        keys.fold(0, |mask, s| mask | 1 << s.track)
+        let keys = self.sounding.iter().filter(|s| s.by == By::Key);
+        let keys = keys.fold(0, |mask, s| mask | 1 << s.track);
+        (0..MAX_TRACKS)
+            .filter(|t| self.tape.is_monitored(*t))
+            .fold(keys, |mask, t| mask | 1 << t)
     }
 
     fn engine_at(&self, track: usize, slot: u8) -> Option<usize> {
@@ -497,7 +519,9 @@ impl Deck {
     pub(super) fn preview_on(&mut self, slot: u8, pitch: u8, velocity: u8, frames: u64) -> bool {
         self.preview_off();
         let mut all = self.engines.iter();
-        let Some(e) = all.position(|e| e.slot == slot && e.has_key(pitch)) else {
+        // (The one voice that recordings are heard through is no place to try a key.)
+        let taken = |e: &TrackEngine| self.is_carried(e.track as usize, e.slot);
+        let Some(e) = all.position(|e| e.slot == slot && e.has_key(pitch) && !taken(e)) else {
             return false;
         };
         let Some(strike) = self.engines[e].strike(pitch, velocity, 1.0) else {
@@ -540,6 +564,7 @@ impl Deck {
         if track >= MAX_TRACKS || slot as usize > SLOTS {
             return Some(engine);
         }
+        self.give_to(&mut engine);
         let Some(e) = self.engine_at(track, slot) else {
             if self.engines.len() == self.engines.capacity() {
                 return Some(engine);
@@ -571,7 +596,7 @@ impl Deck {
                 *t as usize == track
                     && matches!(event, KeyEvent::Off { pitch } if *pitch == s.pitch || *pitch > 127)
             };
-            if s.key && !s.up && !self.keys.iter().any(off) {
+            if s.by == By::Key && !s.up && !self.keys.iter().any(off) {
                 self.key_on(track, slot, s.pitch, s.velocity, s.touch);
             }
         }
@@ -632,6 +657,7 @@ impl Deck {
         for engine in &mut self.engines {
             engine.strip.set_audible(audible >> engine.track & 1 == 1);
         }
+        self.run_tape(&rows, block);
         for track in 0..MAX_TRACKS {
             self.track(track, &rows, block);
         }
@@ -681,6 +707,7 @@ impl Deck {
             if self.hush & bit != 0 {
                 self.hush_track(t);
             }
+            self.carry(t, block.strips);
             self.keys_of(t, block);
             self.fresh_engines(t, rows, block);
             self.cells_of(t, &mut at, rows, block);
@@ -754,7 +781,7 @@ impl Deck {
 
     /// Lets go of every note of the track's clips, and of its cells on kits.
     fn release_clips(&mut self, t: usize, frame: usize) {
-        let ours = |s: &Sounding| s.track as usize == t && !s.key;
+        let ours = |s: &Sounding| s.track as usize == t && s.by == By::Clip;
         // (Those that wait first: nothing is gone back to that ends as well.)
         self.sounding.retain(|s| !ours(s) || s.on);
         while let Some(i) = self.sounding.iter().position(ours) {
@@ -782,7 +809,7 @@ impl Deck {
         };
         engine.strip.fill(frame);
         engine.glide_from(s.pitch, &mut strike.start, &self.pace);
-        strike.start.live = to.key;
+        strike.start.live = to.by == By::Key;
         engine.last_key = Some(to.pitch);
         let part = &mut engine.parts[strike.part].part;
         // (The level stays that of the note it is.)
@@ -816,8 +843,9 @@ impl Deck {
     /// A note is over: its voice is let go, or goes back to the note a mono patch had before.
     fn end(&mut self, i: usize, frame: usize) {
         let s = self.sounding[i];
-        let waits = |o: &Sounding| !o.on && (o.track, o.slot) == (s.track, s.slot);
-        if s.on && !self.hand_over(i, frame, waits) {
+        let waits =
+            |o: &Sounding| !o.on && (o.track, o.slot) == (s.track, s.slot) && o.by != By::Tape;
+        if s.on && !self.hand_over(i, frame, waits) && !self.hand_back(i) {
             self.release_voice(s.track as usize, s.slot, s.order, frame);
         }
         self.sounding.remove(i);
@@ -879,7 +907,9 @@ impl Deck {
 
     /// The note of the track's clips that ends first before a time of the clock.
     fn next_end(&self, t: usize, before: i64) -> Option<usize> {
-        let ours = |(_, s): &(usize, &Sounding)| s.track as usize == t && !s.key && s.end < before;
+        let ours = |(_, s): &(usize, &Sounding)| {
+            s.track as usize == t && s.by == By::Clip && s.end < before
+        };
         let notes = self.sounding.iter().enumerate().filter(ours);
         notes.min_by_key(|(_, s)| s.end).map(|(i, _)| i)
     }
@@ -911,7 +941,7 @@ impl Deck {
         if let Some(order) = self.strike(&hit, strips) {
             self.remember(Sounding {
                 order,
-                key: false,
+                by: By::Clip,
                 track: t as u8,
                 slot,
                 pitch: note.pitch,
@@ -931,7 +961,8 @@ impl Deck {
     fn remember(&mut self, note: Sounding) {
         if self.sounding.len() == SOUNDING {
             // Far more than there are voices: the oldest has none any more.
-            self.end(0, 0);
+            let oldest = self.sounding.iter().position(|s| s.by != By::Tape);
+            self.end(oldest.unwrap_or(0), 0);
         }
         self.sounding.push(note);
     }
@@ -942,10 +973,15 @@ impl Deck {
         let mut strike = self.engines[e].strike(hit.pitch, hit.velocity, hit.touch)?;
         strike.start.live = hit.live;
         // A key sounds once.
-        let same =
-            |s: &Sounding| (s.track as usize, s.slot, s.pitch) == (hit.track, hit.slot, hit.pitch);
+        let same = |s: &Sounding| {
+            (s.track as usize, s.slot, s.pitch) == (hit.track, hit.slot, hit.pitch)
+                && s.by != By::Tape
+        };
+        let carried = self.is_carried(hit.track, hit.slot);
         while let Some(i) = self.sounding.iter().position(same) {
-            if self.sounding[i].on {
+            if carried && self.sounding[i].on && self.hand_back(i) {
+                // (The voice stays open.)
+            } else if self.sounding[i].on {
                 self.release_voice(hit.track, hit.slot, self.sounding[i].order, hit.frame);
             }
             self.sounding.remove(i);
@@ -963,7 +999,8 @@ impl Deck {
         if engine.is_mono() {
             if let Some(held) = held {
                 let order = self.sounding[held].order;
-                let level = Some(strike.start.level);
+                // (What is heard through the voice does not get louder by a key.)
+                let level = (!carried).then_some(strike.start.level);
                 self.sounding[held].on = false;
                 let legato = engine.is_legato();
                 let part = &mut engine.parts[strike.part].part;
@@ -1181,7 +1218,7 @@ impl Deck {
                 // Another is on top of it: it only waits.
                 self.remember(Sounding {
                     order: 0,
-                    key: false,
+                    by: By::Clip,
                     track: t as u8,
                     slot,
                     pitch: note.pitch,
@@ -1237,7 +1274,7 @@ impl Deck {
             let Some(s) = self.sounding.get(i).copied() else {
                 continue;
             };
-            if s.track as usize != t || s.key {
+            if s.track as usize != t || s.by != By::Clip {
                 continue;
             }
             let pattern = self.play.pattern_of(s.pattern);
@@ -1331,7 +1368,7 @@ impl Deck {
                     };
                     self.remember(Sounding {
                         order,
-                        key: true,
+                        by: By::Key,
                         track,
                         slot,
                         pitch,
@@ -1349,7 +1386,10 @@ impl Deck {
                 KeyEvent::Off { pitch } => {
                     let pedal = self.hands[t].pedal;
                     let ours = |s: &Sounding| {
-                        s.key && !s.up && s.track == track && (pitch > 127 || s.pitch == pitch)
+                        s.by == By::Key
+                            && !s.up
+                            && s.track == track
+                            && (pitch > 127 || s.pitch == pitch)
                     };
                     for i in (0..self.sounding.len()).rev() {
                         if !self.sounding.get(i).is_some_and(ours) {
@@ -1371,7 +1411,7 @@ impl Deck {
                 KeyEvent::Pedal(down) => {
                     self.hands[t].pedal = down;
                     for i in (0..self.sounding.len()).rev() {
-                        let up = |s: &Sounding| s.key && s.up && s.track == track;
+                        let up = |s: &Sounding| s.by == By::Key && s.up && s.track == track;
                         if !down && self.sounding.get(i).is_some_and(up) {
                             self.end(i, 0);
                         }
@@ -1486,10 +1526,11 @@ impl Deck {
     }
 
     /// Renders the block, each engine through its track's strip, over what is there. The
-    /// strips are written.
+    /// strips are written. `live`: the computer's input.
     pub(super) fn render(
         &mut self,
         head: u64,
+        live: Option<Sides>,
         strips: &mut TrackStrips,
         bank: &mut VoiceBank,
         left: &mut [f32; BLOCK],
@@ -1505,6 +1546,9 @@ impl Deck {
             if engine.is_awake() {
                 engine.strip.pedal = self.hands[track].pedal as u8 as f32;
                 engine.strip.fill(BLOCK);
+                if engine.listens {
+                    carrier::hear(&self.tape, &self.sounding, engine, fading.is_some(), live);
+                }
             }
             let start = fading.as_deref().copied().unwrap_or(1.0);
             for sound in &mut engine.parts {
@@ -1533,5 +1577,6 @@ impl Deck {
             }
             engine.next_block(head);
         }
+        self.tape.next_block();
     }
 }

@@ -244,6 +244,7 @@ version = "0.1.0"
 dependencies = [
  "cubed-dsp",
  "cubed-mixer",
+ "cubed-tracker",
  "serde_json",
 ]
 

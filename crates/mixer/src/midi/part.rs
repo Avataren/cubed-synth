@@ -40,6 +40,9 @@ const ONE_TO_A_KEY: [&str; 2] = ["piano", "tines"];
 /// note at a time, the next finds the voice as the last has left it and not another, and a note
 /// that takes over a held one has a velocity of its own.
 const ONE_VOICE: [&str; 1] = ["acid"];
+/// The node that plays what comes in from outside. A patch with it has a single voice, and none in
+/// reserve: a second would add the whole input again.
+const LISTENS: [&str; 1] = [cubed_dsp::modules::HEARS];
 /// A block louder than this is a patch that blew up, not music.
 const LOUDEST: f32 = 1e6;
 /// How long an instrument's own effects may be silent and still have an echo to
@@ -96,8 +99,10 @@ pub(crate) struct Part {
     patch_gain: bool,
     /// The patch has a node of [`ONE_TO_A_KEY`].
     one_to_a_key: bool,
-    /// It plays one note at a time and has a node of [`ONE_VOICE`].
+    /// It plays one note at a time and has a node of [`ONE_VOICE`], or it listens.
     one_voice: bool,
+    /// The patch has a node of [`LISTENS`].
+    listens: bool,
     /// What the patch is to a recording. No takes at all once somebody has had the engine in
     /// hand: from then on it plays live.
     recorded: Patch,
@@ -112,8 +117,13 @@ impl Part {
     /// Builds the engine and runs it a few blocks, so that whatever grows on
     /// first use has grown. Allocates: off the audio thread.
     pub(crate) fn build(build: &PartBuild, pace: &Pace) -> Result<Part, String> {
-        let polyphony = build.polyphony.max(1);
-        let count = polyphony + SPARE_VOICES;
+        let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
+        let listens = has_one_of(&doc, &LISTENS);
+        let (polyphony, spare) = match listens {
+            true => (1, 0),
+            false => (build.polyphony.max(1), SPARE_VOICES),
+        };
+        let count = polyphony + spare;
         let (engine, lanes) = with_deterministic(build.seed, || -> Result<_, String> {
             let mut engine = AudioEngine::new_empty(pace.rate, 1, BLOCK);
             engine.init_with_patch_voices(build.patch, count)?;
@@ -125,7 +135,6 @@ impl Part {
         })
         .map_err(|e| format!("patch '{}': {e}", build.name))?;
         let has_effects = !engine.effect_ids().is_empty();
-        let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
         let mut recorded = Patch::of(build.name, build.patch, &doc);
         if engine.oversampling() > 1 {
             recorded.takes = 0;
@@ -153,7 +162,8 @@ impl Part {
             has_effects,
             patch_gain: build.patch_gain,
             one_to_a_key: has_one_of(&doc, &ONE_TO_A_KEY),
-            one_voice: polyphony == 1 && has_one_of(&doc, &ONE_VOICE),
+            one_voice: listens || (polyphony == 1 && has_one_of(&doc, &ONE_VOICE)),
+            listens,
             recorded,
             awake: false,
             quiet: 0,
@@ -168,6 +178,23 @@ impl Part {
 
     pub(crate) fn is_awake(&self) -> bool {
         self.awake
+    }
+
+    /// Whether the patch plays what [`hear`](Self::hear) is given.
+    pub(crate) fn listens(&self) -> bool {
+        self.listens
+    }
+
+    /// What comes in from outside, for the block that is rendered next.
+    pub(crate) fn hear(&mut self, left: &[f32; BLOCK], right: &[f32; BLOCK]) {
+        self.engine.set_input(left, right);
+    }
+
+    /// Whether the note is heard on a muted track, as one by hand is.
+    pub(crate) fn set_live(&mut self, live: bool) {
+        for voice in &mut self.voices {
+            voice.start.live = live;
+        }
     }
 
     /// Whether anything was heard of it in the last block, or a note is on it: not while it only
@@ -284,6 +311,10 @@ impl Part {
 
     /// The voice of this part that would be missed least.
     pub(crate) fn least_missed(&self, strip: &Strip, pace: &Pace) -> Option<(usize, Claim)> {
+        if self.listens {
+            // It carries a recording, or somebody who sings, and there is no other.
+            return None;
+        }
         // The lowest note carries the harmony.
         let lowest = self
             .voices
@@ -735,6 +766,11 @@ impl Part {
                 continue;
             }
             if voice.is_played() {
+                voice.next_block(pace);
+                continue;
+            }
+            if self.listens && voice.is_open() {
+                // (Whoever sings into it may pause as long as they like.)
                 voice.next_block(pace);
                 continue;
             }

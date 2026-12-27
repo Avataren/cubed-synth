@@ -38,6 +38,8 @@ use serde_json::Map;
 
 pub use serde_json::{Number, Value};
 
+use super::audio::SongAudio;
+use super::audio_file::KeptAudio;
 use super::clip::{self, Kept, KeptKeys, Lanes, Meter, NoteClip, Raw, Studio};
 use crate::effects::js_round;
 
@@ -159,6 +161,10 @@ pub struct NativeSong {
     /// The file's studio when it cannot be read: it is written back in its place, and what
     /// `studio` holds beside it is not.
     pub(crate) studio_kept: Option<Kept>,
+    /// `data.audio`: what was recorded into the song. See [`audio`](super::audio).
+    pub audio: Option<Arc<SongAudio>>,
+    /// The file's audio when it cannot be read, as with the studio.
+    pub(crate) audio_kept: Option<KeptAudio>,
     /// Unknown keys of the file object (beside `version` and `data`).
     pub file_extras: SharedExtras,
     /// Unknown keys of `data` (the DAW drops these on re-save).
@@ -1234,6 +1240,8 @@ impl NativeSong {
             patches: Vec::new(),
             studio: None,
             studio_kept: None,
+            audio: None,
+            audio_kept: None,
             file_extras: SharedExtras::new(),
             data_extras: SharedExtras::new(),
             song_extras: SharedExtras::new(),
@@ -1372,6 +1380,11 @@ impl NativeSong {
     /// The JSON the file has for `data.studio` when it cannot be read.
     pub fn kept_studio(&self) -> Option<&Kept> {
         self.studio_kept.as_ref()
+    }
+
+    /// The JSON the file has for `data.audio` when it cannot be read.
+    pub fn kept_audio(&self) -> Option<&Kept> {
+        self.audio_kept.as_ref().map(|k| &k.json)
     }
 
     /// The DAW's `inferSlotTags` for one slot (native song).

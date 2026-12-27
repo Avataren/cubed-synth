@@ -320,6 +320,41 @@ impl SongTimes {
         }
     }
 
+    /// The first tick that is played at a time or after it: where something is put that must not
+    /// begin earlier. None at the end of the song and after it.
+    pub fn first_from(&self, seconds: f64) -> Option<(u16, u32)> {
+        // (A hundred thousandth of a tick, so that a tick's own time gives the tick.)
+        const NEARLY: f64 = 1e-5;
+        if seconds >= self.end {
+            return None;
+        }
+        // In a further round of a loop a row's own time is that of the first: it is over.
+        let comes = |span: &Span, row: u32, tick: u32| {
+            let place = (span.order, (span.row as u32 + row) * TICKS_PER_ROW + tick);
+            let late = NEARLY * span.sec_per_row / TICKS_PER_ROW as f64;
+            (self.seconds(place.0, place.1) >= seconds - 2.0 * late).then_some(place)
+        };
+        let now = self.spans.partition_point(|s| s.time <= seconds).max(1) - 1;
+        for (i, span) in self.spans.iter().enumerate().skip(now) {
+            let mut first = 0;
+            if i == now {
+                let rows = ((seconds - span.time) / span.sec_per_row).max(0.0);
+                let ticks = (rows * TICKS_PER_ROW as f64 - NEARLY).ceil().max(0.0) as u32;
+                let row = ticks / TICKS_PER_ROW;
+                if row < span.rows as u32 {
+                    if let Some(place) = comes(span, row, ticks % TICKS_PER_ROW) {
+                        return Some(place);
+                    }
+                }
+                first = row + 1;
+            }
+            if let Some(place) = (first..span.rows as u32).find_map(|row| comes(span, row, 0)) {
+                return Some(place);
+            }
+        }
+        None
+    }
+
     /// When the song ends, in seconds.
     pub fn end(&self) -> f64 {
         self.end

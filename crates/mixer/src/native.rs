@@ -4,6 +4,10 @@
 //! through two lock-free rings: commands one way, events and released objects
 //! the other. Meters, the frame clock and timing are published through
 //! atomics, so reading them never waits on the audio thread.
+//!
+//! What another device gives (a microphone, a guitar) comes in by [`NativeHost::connect_input`]:
+//! the thread that captures it fills the [`InputWriter`] it returns, and the callback hands the
+//! mixer ([`Mixer::set_input`]) as much as each block needs (`input` has the rest of it).
 
 use std::sync::atomic::{fence, AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -13,6 +17,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use cubed_dsp::beat::{Beat, BEAT_WORDS};
 
+use crate::input::{input_line, InputReader, InputWriter};
 use crate::{
     Analysis, BusId, BusMeter, Capture, Command, Event, Mixer, MixerConfig, Returned, TapSet,
     TAP_FRAMES,
@@ -20,6 +25,10 @@ use crate::{
 
 /// The callback renders at most this many frames between ring checks.
 const CHUNK: usize = 1024;
+/// Frames in a step of a synth's engine.
+const STEP: u32 = 128;
+/// Inputs that can be connected and taken away between two callbacks.
+const INPUTS: usize = 16;
 
 /// How long the device's delay is averaged over, in seconds: on a device that asks in uneven steps it
 /// moves from callback to callback.
@@ -133,6 +142,7 @@ impl HostWork {
 enum Back {
     Event(Event),
     Returned(Returned),
+    Input(Box<InputReader>),
 }
 
 struct Shared {
@@ -222,9 +232,40 @@ impl Shared {
     }
 }
 
+/// The input the callback reads, and the one that takes its place once it has faded out.
+struct Inputs {
+    changes: rtrb::Consumer<Option<Box<InputReader>>>,
+    now: Option<Box<InputReader>>,
+    next: Option<Box<InputReader>>,
+}
+
+impl Inputs {
+    /// Takes what the host connected or took away, and tells the input how many frames this
+    /// callback has. What is done with goes to `free`.
+    fn begin(&mut self, frames: usize, mut free: impl FnMut(Box<InputReader>)) {
+        while let Ok(change) = self.changes.pop() {
+            if let Some(now) = &mut self.now {
+                now.close();
+            }
+            if let Some(never) = std::mem::replace(&mut self.next, change) {
+                free(never);
+            }
+        }
+        if self.now.as_ref().is_none_or(|now| now.is_over()) {
+            if let Some(old) = std::mem::replace(&mut self.now, self.next.take()) {
+                free(old);
+            }
+        }
+        if let Some(now) = &mut self.now {
+            now.begin(frames);
+        }
+    }
+}
+
 /// What the device callback owns.
 struct Callback {
     mixer: Mixer,
+    inputs: Inputs,
     commands: rtrb::Consumer<Command>,
     back: rtrb::Producer<Back>,
     shared: Arc<Shared>,
@@ -256,9 +297,27 @@ impl Callback {
         if self.mixer.frame() > 0 {
             self.latency = averaged_latency(self.latency, told_latency(info), seconds);
         }
+        let mut freed = 0;
+        let back = &mut self.back;
+        self.inputs.begin(frames, |input| {
+            if back.push(Back::Input(input)).is_err() {
+                freed += 1;
+            }
+        });
+        // (The mixer is given an input for one of its own blocks at a time.)
+        let most = match self.inputs.now {
+            Some(_) => self.mixer.config().max_block.min(CHUNK),
+            None => CHUNK,
+        };
         let mut done = 0;
         while done < frames {
-            let n = (frames - done).min(CHUNK);
+            let n = (frames - done).min(most);
+            if let Some(input) = &mut self.inputs.now {
+                let (left, right) = (&mut self.left[..n], &mut self.right[..n]);
+                if input.read(left, right) {
+                    self.mixer.set_input(left, right);
+                }
+            }
             self.mixer
                 .process(&mut self.left[..n], &mut self.right[..n]);
             let out = &mut data[done * channels..(done + n) * channels];
@@ -284,7 +343,6 @@ impl Callback {
                 lost += 1;
             }
         });
-        let mut freed = 0;
         self.mixer.take_returned(|item| {
             // A full ring hands the item back; it is then freed here, which is
             // what the ring is sized to avoid.
@@ -346,6 +404,9 @@ impl Callback {
 pub struct NativeHost {
     _stream: cpal::Stream,
     commands: rtrb::Producer<Command>,
+    inputs: rtrb::Producer<Option<Box<InputReader>>>,
+    /// What the connected input tells of itself.
+    input: Option<Arc<crate::input::Shared>>,
     back: rtrb::Consumer<Back>,
     shared: Arc<Shared>,
     sample_rate: u32,
@@ -524,8 +585,14 @@ impl NativeHost {
         let (commands, commands_rx) = rtrb::RingBuffer::new(config.command_capacity.max(1));
         let (back_tx, back) = rtrb::RingBuffer::new(config.return_capacity.max(1));
         let shared = Arc::new(Shared::new(max_buses));
+        let (inputs, changes) = rtrb::RingBuffer::new(INPUTS);
         let mut callback = Callback {
             mixer,
+            inputs: Inputs {
+                changes,
+                now: None,
+                next: None,
+            },
             commands: commands_rx,
             back: back_tx,
             shared: shared.clone(),
@@ -586,6 +653,8 @@ impl NativeHost {
         Ok(NativeHost {
             _stream: stream,
             commands,
+            inputs,
+            input: None,
             back,
             shared,
             sample_rate,
@@ -631,6 +700,7 @@ impl NativeHost {
                 Back::Event(event) => on_event(event),
                 Back::Returned(Returned::Capture(capture)) => on_capture(capture),
                 Back::Returned(other) => drop(other),
+                Back::Input(input) => drop(input),
             }
         }
     }
@@ -651,6 +721,50 @@ impl NativeHost {
     pub fn block_seconds(&self) -> f64 {
         let frames = self.shared.callback_frames.load(Ordering::Relaxed);
         f64::from(frames) / f64::from(self.sample_rate.max(1))
+    }
+
+    /// Connects an input: what the thread that captures it pushes into the writer, frames of
+    /// `channels` (1 or 2) at `rate` a second by that device's clock, is what every source of the
+    /// mixer hears ([`crate::Source::hear`]). One that is connected already fades out and makes
+    /// room. It is heard some 0.2 s after the first frames. When the writer says that it
+    /// [`is_abandoned`](InputWriter::is_abandoned), nobody listens to it any more.
+    pub fn connect_input(&mut self, rate: f64, channels: usize) -> Result<InputWriter, String> {
+        if !(1_000.0..=768_000.0).contains(&rate) || !(1..=2).contains(&channels) {
+            return Err(format!("no input has {channels} channels at {rate} Hz"));
+        }
+        let (writer, reader) = input_line(rate, channels, f64::from(self.sample_rate));
+        let shared = reader.shared();
+        self.inputs
+            .push(Some(Box::new(reader)))
+            .map_err(|_| "the output does not run".to_string())?;
+        self.input = Some(shared);
+        Ok(writer)
+    }
+
+    /// Takes the input away, with a fade. Fails if the output does not run.
+    pub fn disconnect_input(&mut self) -> Result<(), String> {
+        self.input = None;
+        self.inputs
+            .push(None)
+            .map_err(|_| "the output does not run".to_string())
+    }
+
+    /// The input's delay in seconds, at most: from the moment a frame is at the input until the
+    /// callback begins that plays it, and the 127 frames that a synth or a song can be late where
+    /// the callback's frames are no multiple of 128.
+    /// [`output_latency`](NativeHost::output_latency) goes on from there, so the two together are
+    /// the way from in to out, but for what the converters of the input take (its device tells
+    /// that, if anybody does). `None` while nothing of an input is played: none is connected, it
+    /// was only just, or it stands still.
+    pub fn input_latency(&self) -> Option<f64> {
+        let delay = self.input.as_ref()?.delay()?;
+        let frames = self.shared.callback_frames.load(Ordering::Relaxed);
+        Some(delay + f64::from(late_frames(frames)) / f64::from(self.sample_rate.max(1)))
+    }
+
+    /// How often the connected input was too late, so that a gap was heard.
+    pub fn input_gaps(&self) -> u32 {
+        self.input.as_ref().map_or(0, |input| input.gaps())
     }
 
     /// Frames rendered so far.
@@ -827,6 +941,110 @@ mod latency_tests {
 }
 
 #[cfg(test)]
+mod input_tests {
+    use super::*;
+    use crate::{PlaySource, Source, SourceId, VoiceId};
+    use cpal::{OutputCallbackInfo, OutputStreamTimestamp, StreamInstant};
+
+    /// Plays what it hears.
+    #[derive(Default)]
+    struct Through(Vec<f32>);
+
+    impl Source for Through {
+        fn hear(&mut self, left: &[f32], _: &[f32]) {
+            assert!(self.0.is_empty());
+            self.0.extend_from_slice(left);
+        }
+        fn render(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
+            if self.0.is_empty() {
+                self.0.resize(left.len(), 0.0);
+            }
+            left.copy_from_slice(&self.0);
+            right.copy_from_slice(&self.0);
+            self.0.clear();
+            true
+        }
+    }
+
+    /// The callback without a device, by the computer's own clock.
+    #[test]
+    fn the_callback_hands_the_mixer_what_a_thread_captures() {
+        let (_commands, commands_rx) = rtrb::RingBuffer::new(4);
+        let (back_tx, mut back) = rtrb::RingBuffer::new(64);
+        let (mut inputs, changes) = rtrb::RingBuffer::new(INPUTS);
+        let mut mixer = Mixer::new(MixerConfig::default());
+        let through = Box::new(Through::default());
+        mixer.apply(Command::PrepareSource(SourceId(0), through));
+        mixer.apply(Command::PlaySource(PlaySource::new(
+            VoiceId(1),
+            SourceId(0),
+            BusId::MASTER,
+        )));
+        let mut callback = Callback {
+            mixer,
+            inputs: Inputs {
+                changes,
+                now: None,
+                next: None,
+            },
+            commands: commands_rx,
+            back: back_tx,
+            shared: Arc::new(Shared::new(1)),
+            left: vec![0.0; CHUNK],
+            right: vec![0.0; CHUNK],
+            channels: 2,
+            sample_rate: 48_000.0,
+            latency: 0.0,
+            lost: 0,
+        };
+        let info = OutputCallbackInfo::new(OutputStreamTimestamp {
+            callback: StreamInstant::from_millis(0),
+            playback: StreamInstant::from_millis(10),
+        });
+        let mut data = [0.0f32; 2 * 441];
+        callback.fill(&mut data, &info);
+        assert!(data.iter().all(|x| *x == 0.0));
+
+        // A card that gives ones, 480 frames every 10 ms.
+        let (mut writer, reader) = input_line(48_000.0, 1, 48_000.0);
+        let told = reader.shared();
+        assert!(inputs.push(Some(Box::new(reader))).is_ok());
+        let begun = Instant::now();
+        let mut turns = 0;
+        let mut turn = |callback: &mut Callback, writer: &mut InputWriter| {
+            turns += 1;
+            std::thread::sleep(
+                (begun + Duration::from_millis(10 * turns))
+                    .saturating_duration_since(Instant::now()),
+            );
+            writer.push(&[1.0; 480]);
+            callback.fill(&mut data, &info);
+            callback.fill(&mut data[..2 * 39], &info);
+            data[2 * 441 - 1]
+        };
+        assert_eq!(turn(&mut callback, &mut writer), 0.0);
+        assert_eq!(told.delay(), None, "it listens to the clocks first");
+        // (A busy computer may wake this thread late: it goes on until it is whole.)
+        let whole = |heard: f32| (heard - 1.0).abs() < 1e-3;
+        let heard = (0..500).any(|_| whole(turn(&mut callback, &mut writer)));
+        assert!(heard, "{:?}", told.delay());
+        let delay = told.delay().expect("it plays");
+        assert!((0.005..0.2).contains(&delay), "{delay}");
+
+        // Another takes its place, and then none.
+        let (next, reader) = input_line(44_100.0, 2, 48_000.0);
+        assert!(inputs.push(Some(Box::new(reader))).is_ok());
+        (0..4).for_each(|_| _ = turn(&mut callback, &mut writer));
+        assert!(back.pop().is_ok_and(|item| matches!(item, Back::Input(_))));
+        assert!(writer.is_abandoned() && !next.is_abandoned());
+        assert!(inputs.push(None).is_ok());
+        (0..2).for_each(|_| _ = turn(&mut callback, &mut writer));
+        assert!(back.pop().is_ok_and(|item| matches!(item, Back::Input(_))));
+        assert!(next.is_abandoned() && callback.inputs.now.is_none());
+    }
+}
+
+#[cfg(test)]
 mod config_tests {
     use super::*;
 
@@ -881,9 +1099,26 @@ mod config_tests {
     }
 }
 
+/// How much later than its callback a synth or a song can play what it hears, in frames, with
+/// callbacks of so many frames: their engines make steps of 128, and a step that begins within a
+/// callback waits for the rest of its input.
+fn late_frames(callback: u32) -> u32 {
+    if callback.is_multiple_of(STEP) {
+        0
+    } else {
+        STEP - 1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_callback_of_whole_steps_makes_no_synth_late() {
+        assert_eq!([128, 256, 1024].map(late_frames), [0; 3]);
+        assert_eq!([64, 441, 480, 1000].map(late_frames), [127; 4]);
+    }
 
     #[test]
     fn the_load_is_the_time_spent_between_two_readings() {

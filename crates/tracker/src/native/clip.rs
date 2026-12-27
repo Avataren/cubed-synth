@@ -546,7 +546,7 @@ pub(crate) fn number(v: f32) -> Number {
 }
 
 /// A JSON number, of either spelling.
-struct Num(f64);
+pub(super) struct Num(pub f64);
 
 impl<'de> Deserialize<'de> for Num {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Num, D::Error> {
@@ -572,7 +572,7 @@ impl<'de> Deserialize<'de> for Num {
 
 impl Num {
     /// A whole number `min` to `max`.
-    fn whole(&self, what: &str, min: u32, max: u32) -> Result<u32, String> {
+    pub fn whole(&self, what: &str, min: u32, max: u32) -> Result<u32, String> {
         if self.0.fract() == 0.0 && (min as f64..=max as f64).contains(&self.0) {
             Ok(self.0 as u32)
         } else {
@@ -622,12 +622,12 @@ fn plain(e: impl fmt::Display) -> String {
     }
 }
 
-fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, String> {
+pub(super) fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, String> {
     serde_json::from_str(text).map_err(plain)
 }
 
 /// What a [`Bounded`] list holds.
-trait Item<'de>: Deserialize<'de> {
+pub(super) trait Item<'de>: Deserialize<'de> {
     const MAX: usize;
     /// One of them, for a message.
     const WHAT: &'static str;
@@ -635,7 +635,7 @@ trait Item<'de>: Deserialize<'de> {
 
 /// A list that is read element by element and refused at its limit, whatever the file goes on
 /// to say.
-struct Bounded<T>(Vec<T>);
+pub(super) struct Bounded<T>(pub Vec<T>);
 
 impl<'de, T: Item<'de>> Deserialize<'de> for Bounded<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Bounded<T>, D::Error> {
@@ -1415,7 +1415,7 @@ impl Serialize for Raw {
 
 // -------------------------------------------------------------------- the song's
 
-/// The next free note or point id and the next free `rev` of a song.
+/// The next free id (of a note, a point, a clip of sound) and the next free `rev` of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Counters {
     pub id: u32,
@@ -1544,7 +1544,8 @@ impl NativeSong {
         }
     }
 
-    /// Gives every note, point, clip and set of lanes that has none an id and a `rev`. What
+    /// Gives every note, point and clip of sound that has none an id, and every clip of notes,
+    /// every set of lanes and the recorded sound a `rev`. What
     /// has one keeps it, unless two share one or it leaves no room for more: then all are
     /// given anew. Returns the next free ones.
     pub(crate) fn number_notes(&mut self) -> Counters {
@@ -1559,6 +1560,10 @@ impl NativeSong {
                 revs.push(lanes.rev);
                 ids.extend(lanes.list.iter().flat_map(|l| &l.points).map(|p| p.id));
             }
+        }
+        if let Some(audio) = &self.audio {
+            revs.push(audio.rev);
+            ids.extend(audio.clips.iter().map(|c| c.id));
         }
         /// Whether some are missing, and the first one after those there are; `None` for that
         /// if they cannot stay.
@@ -1608,6 +1613,15 @@ impl NativeSong {
                         lanes.rev = next.rev();
                     }
                 }
+            }
+        }
+        if let Some(audio) = &mut self.audio {
+            let audio = Arc::make_mut(audio);
+            for c in audio.clips.iter_mut().filter(|c| all_ids || c.id == 0) {
+                c.id = next.id();
+            }
+            if all_revs || audio.rev == 0 {
+                audio.rev = next.rev();
             }
         }
         next

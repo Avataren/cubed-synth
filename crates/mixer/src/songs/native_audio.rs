@@ -7,11 +7,12 @@
 //! song's places, to find out what is under way where the song is started in its middle. The
 //! sound itself is shared with the document and never copied.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use cubed_dsp::resample::Resampler;
 use cubed_tracker::native::audio::{MAX_CLIP_GAIN, MIN_CLIP_SECONDS};
-use cubed_tracker::native::{NativeSong, Recording, SongAudio, SongTimes, MAX_TRACKS};
+use cubed_tracker::native::{AudioTrack, NativeSong, Recording, SongAudio, SongTimes, MAX_TRACKS};
 
 use super::native_bank::SLOTS;
 
@@ -48,8 +49,8 @@ impl AudioPlayClip {
         (self.order, self.tick)
     }
 
-    /// Whether it is heard, and at the same place of the song and of the recording, as another:
-    /// one can go on as the other.
+    /// Whether it is another by its id and has the same sound at the same place of the song: it
+    /// goes on where that one is.
     pub(super) fn goes_on_as(&self, other: &AudioPlayClip) -> bool {
         self.id == other.id
             && self.place() == other.place()
@@ -57,11 +58,10 @@ impl AudioPlayClip {
             && self.has_the_sound_of(other)
     }
 
-    pub(super) fn has_the_sound_of(&self, other: &AudioPlayClip) -> bool {
+    fn has_the_sound_of(&self, other: &AudioPlayClip) -> bool {
         let (a, b) = (&self.recording, &other.recording);
         let same = Arc::ptr_eq(&a.samples, &b.samples) && a.rate == b.rate;
-        // (All that have none are alike.)
-        same && a.gain == b.gain && a.channels == b.channels && a.samples.len() == b.samples.len()
+        same && a.channels == b.channels
     }
 }
 
@@ -74,6 +74,15 @@ pub(super) struct Ready {
     pub(super) resampler: Resampler,
     /// The recording's gain times the clip's.
     pub(super) level: f32,
+}
+
+impl Ready {
+    /// Whether it makes no difference to be this instead of another at the same place of the
+    /// same sound.
+    pub(super) fn is_heard_as(&self, old: &Ready) -> bool {
+        let shape = |r: &Ready| (r.clip.seconds, r.clip.fade_in, r.clip.fade_out, r.level);
+        shape(self) == shape(old)
+    }
 }
 
 /// The clips of a song. See the module docs.
@@ -97,7 +106,8 @@ impl AudioPlay {
     /// The recordings of `song`, for an output of `rate` frames a second; `None` for a song
     /// without any. `times` are those of the song as it is. **Off the audio thread.**
     pub fn new(song: &NativeSong, times: &SongTimes, rate: f32) -> Option<AudioPlay> {
-        audio_of(song).map(|audio| AudioPlay::of_audio(audio, times, rate))
+        let audio = song.audio.as_ref()?;
+        Some(AudioPlay::of_audio(audio, times, rate))
     }
 
     /// The clips that are heard: with the take that was chosen, and without those that are muted.
@@ -201,10 +211,10 @@ impl AudioPlay {
         Some((at.1, &at.2))
     }
 
-    /// The clips of a track that start in a row.
-    pub(super) fn in_row(clips: &[Ready], order: u16, ticks: std::ops::Range<u32>) -> &[Ready] {
+    /// The clips of a track that start in some ticks of a place of the order list.
+    pub(super) fn starting(clips: &[Ready], order: u16, ticks: Range<u32>) -> Range<usize> {
         let place = |tick: u32| clips.partition_point(|r| r.clip.place() < (order, tick));
-        &clips[place(ticks.start)..place(ticks.end)]
+        place(ticks.start)..place(ticks.end)
     }
 }
 
@@ -227,7 +237,9 @@ fn ready(mut clip: AudioPlayClip, times: &SongTimes, rate: f32) -> Ready {
     }
 }
 
-/// (Where the song keeps them comes with the document.)
-fn audio_of(_song: &NativeSong) -> Option<&Arc<SongAudio>> {
-    None
+/// The tracks that play recordings, and the instruments that hear them.
+pub(super) fn audio_slots(song: &NativeSong) -> impl Iterator<Item = (u8, u8)> + '_ {
+    let tracks = song.audio.iter().flat_map(|audio| &audio.tracks);
+    let known = |t: &&AudioTrack| (t.track as usize) < MAX_TRACKS;
+    tracks.filter(known).map(|t| (t.track, t.slot))
 }

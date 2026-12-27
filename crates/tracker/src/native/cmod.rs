@@ -22,8 +22,10 @@
 //! and the mixer plays the first 32.
 //!
 //! **Write** ([`write_cmod`], [`to_json`]): version 5, 130 slots, the keys in
-//! the order the DAW writes them, 2-space JSON, one ZIP entry `song.json`
-//! (DEFLATE level 6, constant timestamp: the same song gives the same bytes).
+//! the order the DAW writes them, 2-space JSON, the ZIP entry `song.json`
+//! (DEFLATE level 6, constant timestamp: the same song gives the same bytes),
+//! and behind it the sounds of the song's recordings, if it has any. JSON alone
+//! ([`to_json`]) has no sound: its recordings are missing when it is read.
 //! [`WriteMode::Lossless`] keeps everything the song holds, unknown keys and
 //! orphan patches included; [`WriteMode::DawCanonical`] writes what the DAW
 //! would write back after loading the song (for tests against the DAW, and for
@@ -41,12 +43,14 @@ use serde_json::ser::PrettyFormatter;
 use serde_json::value::RawValue;
 use serde_json::{Number, Value};
 
+use super::audio::SongAudio;
+use super::audio_file::{self, AudioOut, KeptAudio};
 use super::clip::{self, Kept, Studio};
 use super::model::{
     clamp_pattern_rows, read_or_keep, Extras, LenientList, NativePattern, NativeSlot, NativeSong,
     SlotElement, DEFAULT_PATTERN_ROWS, DEFAULT_SPEED, FILE_VERSION, MAX_INITIAL_SPEED, SLOT_COUNT,
 };
-use super::zip;
+use super::zip::{self, Archive};
 use crate::effects::js_round;
 
 /// What a write keeps of the song (see the module docs).
@@ -56,7 +60,7 @@ pub enum WriteMode {
     #[default]
     Lossless,
     /// What the DAW writes back: no unknown keys at the file, `data`,
-    /// `currentSong` or slot level, nor a studio (it keeps what it does not know in patterns,
+    /// `currentSong` or slot level, nor a studio or recorded sound (it keeps what it does not know in patterns,
     /// tracks, entries and patches: clips, lanes, playing settings and kits), no patch that
     /// no slot names.
     DawCanonical,
@@ -89,8 +93,12 @@ fn foreign_format(format: &str) -> String {
 
 /// Reads a `.cmod` from its bytes: a ZIP archive or plain JSON. See the module docs.
 pub fn read_cmod(bytes: &[u8]) -> Result<NativeSong, String> {
-    let (text, from_zip) = container_text(bytes)?;
-    parse_text(&text, from_zip)
+    let (text, archive) = container_text(bytes)?;
+    let mut song = parse_text(&text, archive.is_some())?;
+    if let Some(archive) = &archive {
+        audio_file::unpack_sounds(&mut song, archive);
+    }
+    Ok(song)
 }
 
 /// Reads a song from JSON text (a v1 file saved as plain JSON, the DAW's
@@ -134,8 +142,8 @@ pub fn peek_cmod(bytes: &[u8]) -> Result<CmodInfo, String> {
         author: Option<String>,
     }
 
-    let (text, from_zip) = container_text(bytes)?;
-    let body = song_json(&text, from_zip)?;
+    let (text, archive) = container_text(bytes)?;
+    let body = song_json(&text, archive.is_some())?;
     let file: File =
         serde_json::from_str(body).map_err(|e| format!("Cannot read this .cmod: {e}"))?;
     let version = check_version(file.version.as_ref())?;
@@ -158,20 +166,20 @@ pub fn peek_cmod(bytes: &[u8]) -> Result<CmodInfo, String> {
     })
 }
 
-/// The JSON text of a `.cmod` file and whether it came out of a ZIP archive.
-fn container_text(bytes: &[u8]) -> Result<(Cow<'_, str>, bool), String> {
+/// The JSON text of a `.cmod` file, and the ZIP archive it came out of if there is one.
+fn container_text(bytes: &[u8]) -> Result<(Cow<'_, str>, Option<Archive<'_>>), String> {
     if bytes.is_empty() {
         return Err("Cannot read this .cmod: the file is empty.".into());
     }
     if bytes.starts_with(b"PK") {
-        let entry = zip::read_song_entry(bytes)?;
-        let text = String::from_utf8(entry).map_err(|_| {
+        let archive = zip::open(bytes)?;
+        let text = String::from_utf8(archive.song()?).map_err(|_| {
             "Cannot read this .cmod: the song in the ZIP archive is not UTF-8 text.".to_owned()
         })?;
-        Ok((Cow::Owned(text), true))
+        Ok((Cow::Owned(text), Some(archive)))
     } else {
         let text = std::str::from_utf8(bytes).map_err(|_| NEITHER.to_owned())?;
-        Ok((Cow::Borrowed(text), false))
+        Ok((Cow::Borrowed(text), None))
     }
 }
 
@@ -266,6 +274,8 @@ struct RawData {
     patches: Vec<(String, Arc<str>)>,
     studio: Option<Studio>,
     studio_kept: Option<Kept>,
+    audio: Option<SongAudio>,
+    audio_kept: Option<Kept>,
     extras: Extras,
 }
 
@@ -354,6 +364,11 @@ impl<'de> Deserialize<'de> for MaybeData {
                         "studio" => {
                             (data.studio, data.studio_kept) =
                                 read_or_keep(&map.next_value::<Box<RawValue>>()?, clip::read_studio)
+                        }
+                        "audio" => {
+                            let raw = map.next_value::<Box<RawValue>>()?;
+                            (data.audio, data.audio_kept) =
+                                read_or_keep(&raw, audio_file::read_audio)
                         }
                         _ => {
                             data.extras.insert(key, map.next_value::<Value>()?);
@@ -527,6 +542,11 @@ fn finish(file: RawFile) -> Result<NativeSong, String> {
     song.patches = data.patches;
     song.studio = data.studio.map(Arc::new);
     song.studio_kept = data.studio_kept;
+    song.audio = data.audio.filter(|a| !a.is_empty()).map(Arc::new);
+    song.audio_kept = data.audio_kept.map(|json| KeptAudio {
+        json,
+        sounds: Vec::new(),
+    });
     song.data_extras = data.extras.into();
 
     song.normalize();
@@ -536,8 +556,8 @@ fn finish(file: RawFile) -> Result<NativeSong, String> {
 
 // ------------------------------------------------------------------- writing
 
-/// The song as a `.cmod` file: a ZIP archive with one entry, `song.json`
-/// (DEFLATE level 6). [`WriteMode::Lossless`].
+/// The song as a `.cmod` file: a ZIP archive with the entry `song.json`
+/// (DEFLATE level 6) and the sounds of its recordings. [`WriteMode::Lossless`].
 pub fn write_cmod(song: &NativeSong) -> Result<Vec<u8>, String> {
     write_cmod_with(song, WriteMode::Lossless)
 }
@@ -545,7 +565,11 @@ pub fn write_cmod(song: &NativeSong) -> Result<Vec<u8>, String> {
 /// The song as a `.cmod` file in a [`WriteMode`].
 pub fn write_cmod_with(song: &NativeSong, mode: WriteMode) -> Result<Vec<u8>, String> {
     let json = to_json(song, mode)?;
-    zip::write_single("song.json", json.as_bytes(), zip::Method::Deflate(6))
+    let sounds = match mode {
+        WriteMode::Lossless => audio_file::sounds(song),
+        WriteMode::DawCanonical => Vec::new(),
+    };
+    zip::write(json.as_bytes(), zip::Method::Deflate(6), &sounds)
 }
 
 /// The song as a `.cmod` file whose entry is STORED, not compressed: the same
@@ -555,16 +579,21 @@ pub fn write_cmod_with(song: &NativeSong, mode: WriteMode) -> Result<Vec<u8>, St
 /// reads it. [`WriteMode::Lossless`].
 pub fn write_cmod_stored(song: &NativeSong) -> Result<Vec<u8>, String> {
     let json = to_json(song, WriteMode::Lossless)?;
-    zip::write_single("song.json", json.as_bytes(), zip::Method::Stored)
+    zip::write(
+        json.as_bytes(),
+        zip::Method::Stored,
+        &audio_file::sounds(song),
+    )
 }
 
 /// The song for a player that is to take this document's edits live: as
 /// [`write_cmod_stored`], with the ids of the notes beside them (`"ids"` in a clip), so that
-/// the player that reads it knows a note by the id the document has for it. Not a file for a
-/// user: ids mean nothing in one.
+/// the player that reads it knows a note by the id the document has for it. Recordings are
+/// without their sound: each has its [`key`](super::Recording::key) (16 hex digits), by which
+/// the player finds what it was given once. Not a file for a user: ids mean nothing in one.
 pub fn write_cmod_snapshot(song: &NativeSong) -> Result<Vec<u8>, String> {
     let json = json_of(song, WriteMode::Lossless, true)?;
-    zip::write_single("song.json", json.as_bytes(), zip::Method::Stored)
+    zip::write(json.as_bytes(), zip::Method::Stored, &[])
 }
 
 /// The song's JSON, as the DAW writes it: 2-space indent, no trailing newline.
@@ -682,8 +711,16 @@ impl Serialize for DataOut<'_, '_> {
             } else if let Some(studio) = &song.studio {
                 map.serialize_entry("studio", &**studio)?;
             }
+            if let Some(kept) = &song.audio_kept {
+                map.serialize_entry("audio", &kept.json)?;
+            } else if let Some(audio) = &song.audio {
+                let out = AudioOut { audio, ids: *ids };
+                if !out.is_empty() {
+                    map.serialize_entry("audio", &out)?;
+                }
+            }
         }
-        const OWNED: [&str; 14] = [
+        const OWNED: [&str; 15] = [
             "currentSong",
             "moduleFormat",
             "initialSpeed",
@@ -698,6 +735,7 @@ impl Serialize for DataOut<'_, '_> {
             "currentInstrumentPage",
             "songPatches",
             "studio",
+            "audio",
         ];
         match mode {
             WriteMode::Lossless => {

@@ -6,8 +6,8 @@
 //! carry objects (clips, inserts, sources, recordings) have no encoding; a
 //! host sends their data its own way (the worklet takes clip PCM and song
 //! files through its own exports). Decoding allocates nothing, but for the one command that is
-//! as long as what it carries: the notes or lanes of a song that is edited (`SONG_DATA`, see
-//! `wire/song.rs`). Decode where that is allowed: in a message handler, not in a render callback.
+//! as long as what it carries: the notes, lanes or recorded clips of a song that is edited
+//! (`SONG_DATA`, see `wire/song.rs`; the clips name their sounds, which go their own way). Decode where that is allowed: in a message handler, not in a render callback.
 
 use cubed_dsp::live::ParamEdit;
 
@@ -21,6 +21,8 @@ use crate::song::{SongCell, SongControl, SongInstrument, SongLoop};
 use crate::source::SourceEvent;
 use crate::spatial::{Listener, Rolloff, Spatial, SpatialMode};
 
+#[cfg(feature = "songs")]
+mod audio;
 #[cfg(feature = "songs")]
 mod song;
 
@@ -349,6 +351,13 @@ pub fn encode(command: &Command, out: &mut Vec<u8>) -> bool {
                     w.f32(0.0);
                     w.u32(0);
                 }
+                // (Whether it is on is where a note is.)
+                SourceEvent::Monitor(on) => {
+                    w.u8(3);
+                    w.u8(on as u8);
+                    w.f32(0.0);
+                    w.u32(0);
+                }
                 // Encoded above, with a tag of their own.
                 SourceEvent::Param(_) | SourceEvent::Song(_) | SourceEvent::Midi(_) => {
                     unreachable!()
@@ -638,6 +647,10 @@ impl Writer<'_> {
     fn f32(&mut self, v: f32) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
+    #[cfg(feature = "songs")]
+    fn f64(&mut self, v: f64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
     fn bus_f32(&mut self, tag: u8, bus: BusId, v: f32) {
         self.u8(tag);
         self.u16(bus.0);
@@ -728,6 +741,10 @@ impl Reader<'_> {
     }
     fn f32(&mut self) -> Result<f32, WireError> {
         Ok(f32::from_le_bytes(self.take()?))
+    }
+    #[cfg(feature = "songs")]
+    fn f64(&mut self) -> Result<f64, WireError> {
+        Ok(f64::from_le_bytes(self.take()?))
     }
     fn bus(&mut self) -> Result<BusId, WireError> {
         Ok(BusId(self.u16()?))
@@ -986,6 +1003,7 @@ impl Reader<'_> {
                             duration,
                         },
                         1 => SourceEvent::NoteOff { note },
+                        3 => SourceEvent::Monitor(note != 0),
                         _ => SourceEvent::AllNotesOff,
                     },
                 }
@@ -1168,6 +1186,14 @@ mod tests {
             Command::SourceEvent {
                 voice,
                 event: SourceEvent::AllNotesOff,
+            },
+            Command::SourceEvent {
+                voice,
+                event: SourceEvent::Monitor(true),
+            },
+            Command::SourceEvent {
+                voice,
+                event: SourceEvent::Monitor(false),
             },
             Command::SourceEvent {
                 voice,

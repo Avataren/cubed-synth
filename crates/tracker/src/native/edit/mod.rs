@@ -47,6 +47,13 @@
 //! `Arc`s: [`NativeDoc::song_edits_of`] hands a player the very block that is in the
 //! song. A view reads [`NativeDoc::revs`] and only what differs there.
 //!
+//! # Recorded sound
+//!
+//! What was recorded into the song and the clips that play it lie on the song's timeline, not
+//! in patterns (see [`crate::native::audio`]): edits of the order list and of whole tracks take
+//! the clips along. It is one block behind an `Arc`, with the recordings shared, so an edit
+//! copies no sound. [`NativeDoc::times`] says when each place of the song is played.
+//!
 //! # Undo
 //!
 //! Every edit is undoable: [`NativeDoc::undo`] and [`NativeDoc::redo`] step
@@ -58,6 +65,10 @@
 //! log records only what each edit overwrites (see `history.rs`), so it is
 //! small, it is bounded in steps and bytes, and a patch is never copied.
 
+mod audio;
+mod audio_clips;
+mod audio_ops;
+mod audio_reads;
 mod block;
 mod changes;
 mod clips;
@@ -82,6 +93,10 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::edit::json::Res;
+use crate::native::audio::{
+    MAX_AUDIO_CLIPS, MAX_CLIP_GAIN, MAX_RECORDINGS, MAX_RECORDING_SECONDS, MAX_SONG_SAMPLES,
+    MAX_TAKES, MIN_CLIP_SECONDS,
+};
 use crate::native::clip::{
     Counters, MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS, MAX_SONG_NOTES, MAX_SONG_POINTS,
 };
@@ -91,6 +106,7 @@ use crate::native::{
     MAX_CELLS as PROGRAM_MAX_CELLS, MAX_PATTERN_ROWS, MAX_TRACKS, SLOT_COUNT, TICKS_PER_ROW,
 };
 
+pub use audio::{AudioEdit, AudioSet};
 pub use block::{Block, BlockLane, BlockNotes};
 pub use changes::{Changes, LiveEdit, SongEdit, MAX_CELLS};
 pub use clips::{NotesEdit, NotesEdited};
@@ -177,7 +193,9 @@ pub struct NativeDoc {
     pub(crate) edit_mark: usize,
     /// The last `group`ed edit that changed something, to join the next one to it.
     pub(crate) group: Option<EditGroup>,
-    /// The next ids of notes and points and the next `rev`. They only go up: what an undo
+    /// When the song's places are played, for as long as what it was made from is the same.
+    pub(crate) times: RefCell<Option<audio_reads::Times>>,
+    /// The next ids of notes, points and clips of sound and the next `rev`. They only go up: what an undo
     /// took away keeps its numbers for a redo.
     pub(crate) counters: Counters,
     /// A number per pattern that moves with every change of it (see
@@ -262,6 +280,7 @@ impl NativeDoc {
             hands: RefCell::default(),
             sounds: RefCell::default(),
             engines: Cell::new(None),
+            times: RefCell::default(),
             saved: Some(0),
             work: RefCell::default(),
             summaries: RefCell::default(),
@@ -368,7 +387,8 @@ impl NativeDoc {
     /// cell began to name; the host checks those against what it built and
     /// opens the edited song when one is missing.
     ///
-    /// A change of a clip, a lane, a strip, the output or a meter is no [`LiveEdit`]: `None`.
+    /// A change of a clip, a lane, a strip, the output, a meter or the recorded sound is no
+    /// [`LiveEdit`]: `None`.
     /// A player that takes those asks [`song_edits_of`](Self::song_edits_of).
     pub fn live_edits_of(&self, c: &Changes) -> Option<Vec<LiveEdit>> {
         if c.touches_clips_or_mix() {
@@ -378,7 +398,7 @@ impl NativeDoc {
     }
 
     /// [`live_edits_of`](Self::live_edits_of) for a player that also takes clips, lanes,
-    /// strips, the output and the song's meter live: those come after the cells, each
+    /// strips, the output, the song's meter and its recorded sound live: those come after the cells, each
     /// place once and as it is now. `None`: build the song again.
     pub fn song_edits_of(&self, c: &Changes) -> Option<Vec<SongEdit>> {
         let mut out: Vec<SongEdit> = self
@@ -416,6 +436,9 @@ impl NativeDoc {
             out.push(SongEdit::Returns(self.song.returns()));
             out.push(SongEdit::Output(self.song.output()));
             out.push(SongEdit::Meter(self.song.song_meter()));
+        }
+        if c.audio {
+            out.push(SongEdit::Audio(self.song.audio.clone()));
         }
         Some(out)
     }
@@ -513,7 +536,9 @@ impl NativeDoc {
     /// "rows_per_bar" (the song's; a pattern's own are in `patterns()`), "clips",
     /// "notes" (in clips), "lanes", "engines" (what clips, keys and lanes need of
     /// their own: see [`engine_count`](Self::engine_count)), "modified" (since
-    /// [`saved`](Self::saved)), "undo_label", "redo_label" (null when there is
+    /// [`saved`](Self::saved)), "audio" (counts of the recorded sound: "tracks", "clips",
+    /// "recordings", those that are "unused" and "missing", and the "bytes" of their samples),
+    /// "undo_label", "redo_label" (null when there is
     /// nothing)}`. A row lasts `2.5 * speed / tempo` seconds.
     pub fn info(&self) -> Value {
         let song = &self.song;
@@ -535,6 +560,14 @@ impl NativeDoc {
             "notes": {"clip": MAX_CLIP_NOTES, "song": MAX_SONG_NOTES},
             "points": {"lane": MAX_LANE_POINTS, "song": MAX_SONG_POINTS},
             "lanes": MAX_LANES,
+            "audio": {
+                "clips": MAX_AUDIO_CLIPS,
+                "recordings": MAX_RECORDINGS,
+                "takes": MAX_TAKES,
+                "seconds": [MIN_CLIP_SECONDS, MAX_RECORDING_SECONDS],
+                "gain": [0, MAX_CLIP_GAIN],
+                "bytes": 2 * MAX_SONG_SAMPLES,
+            },
         });
         json!({
             "format": "cmod",
@@ -558,6 +591,7 @@ impl NativeDoc {
             "notes": song.note_and_point_count().0,
             "lanes": tracks().filter_map(|t| t.lanes.as_ref()).map(|l| l.list.len()).sum::<usize>(),
             "engines": self.engine_count(),
+            "audio": self.audio_info(),
             "modified": self.is_modified(),
             "undo_label": self.undo_label(),
             "redo_label": self.redo_label(),

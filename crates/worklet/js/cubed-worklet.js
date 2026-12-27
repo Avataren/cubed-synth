@@ -2,8 +2,16 @@
 // sends its bytes in the 'init' message) and plays the mix it renders.
 //
 // Register it with `audioWorklet.addModule(<this file>)`, then create
-// `new AudioWorkletNode(context, 'cubed-mixer', {numberOfInputs: 0,
+// `new AudioWorkletNode(context, 'cubed-mixer', {numberOfInputs: 1,
 // outputChannelCount: [2]})` and talk to its port.
+//
+// Its input is what the computer hears: connect a microphone's or a guitar's MediaStreamAudioSourceNode to the
+// node (one channel or two), and disconnect it again. Nothing of it is heard until a synth or a song is told to
+// monitor it: a synth by its SourceEvent 'Monitor' (wire tag 24, kind 3, the note byte 1 or 0) or `monitor` in the
+// message it is built by, for a patch that has an `audio_input` node. Without a connection, or while nobody
+// listens, it costs nothing, and a page that never records can say `numberOfInputs: 0`. What comes in is heard in
+// the same quantum, so the delay is the browser's own, in and out. A song that a worker plays ahead of the sound
+// ('song' with `ahead`) hears nothing: what comes in now belongs to sound that was made some time ago.
 //
 // From the page, in order (messages before 'ready' are queued):
 //   {type: 'init', wasm: ArrayBuffer, maxVoices, maxBuses, maxClips, seedLo, seedHi, tapHz?, songHz?, offline?}
@@ -55,6 +63,22 @@
 //   {type: 'songStep', source, all?}  which is to be sent, one at a time, until the answer says none is left.
 //    `all` builds everything at once: for a page that is about to seek to a place the update brings.
 //    (Notes, lanes, strips and keys are 'commands': wire tags 35 and 36.)
+//   {type: 'recording', key, rate, channels, gain, samples: Int16Array (transferred), frames?, at?}  a recorded sound
+//    of native songs, as the song's document has it: 1 or 2 channels, interleaved. `key` is its name
+//    (`Recording::key`), a BigInt or a string of hex digits, as in the `song.json` of a snapshot. `rate` and `gain`
+//    are for whoever reads the message: what the song says of them counts. A long one comes in parts, in their
+//    order: `frames` in all, `at` the first frame of this one. Send parts of about a second: each is copied here, on
+//    the audio thread. A part or a sound that is there already is ignored; a gap is an 'error', and the parts go on
+//    from where it was.
+//    The order for a page: the sounds first, each in its parts, then the 'song' or 'songUpdate' (a snapshot,
+//    `write_cmod_snapshot`) or the 'commands' with its recorded clips (wire tag 35, kind 3) that name them. It works
+//    the other way round as well, and nothing waits: a clip whose sound is not whole yet is silent, and comes in
+//    where the song is by then when the last part arrives. A complete .cmod has its sounds in it and needs none of
+//    this, but they are unpacked here, which takes long: play it with `ahead`. (A worker is not given the sounds of
+//    these messages, so a snapshot with recordings is played without `ahead`.)
+//   {type: 'forget-recordings', keep: [key, ...]}  lets go of all others, those that are still arriving too. What a
+//    song plays it keeps until it is told of an edit without it. There is room for a gigabyte in all, an hour and a
+//    half of stereo; what is over that is refused.
 //   {type: 'effect', bus, slot, kind (EffectKind index; -1 empties the slot),
 //    params: Float32Array}  the effect's parameters in the order of
 //    `EffectKind::params()`, as many as cw_effect_param_count() (52 since the equaliser,
@@ -69,17 +93,19 @@
 //   {type: 'tap', bus, enable}  switches the analysis tap of a bus on or off
 //    (the bus must exist); answered by {type: 'tap', bus, enable, ok}
 //   {type: 'synth', source, bytes: ArrayBuffer (the patch JSON, UTF-8), oneShot,
-//    held?: [[note, velocity], ...], warmBlocks?}
+//    held?: [[note, velocity], ...], warmBlocks?, monitor?}
 //    prepares source slot `source` with a synth patch, played by
 //    SourceEvent commands. To swap a rebuilt synth in for a playing one, give
 //    the notes the old one holds as `held` and a few `warmBlocks` (each costs a
 //    block's render time, here on the audio thread: at most 32 are used), then
 //    send one 'commands' batch with PlaySource (gain 0), FadeVoice and Stop for
 //    the old voice. Parameter edits are SourceEvent commands too (wire tag 29).
+//    `monitor` true: it hears the node's input from its first block, as after a
+//    SourceEvent 'Monitor'; say it for a synth that takes over from one that does.
 //   {type: 'swap', source, bytes (patch JSON), play: ArrayBuffer (the wire-encoded
 //    PlaySource command of the voice that takes over: its voice id, `source`, bus,
 //    gain, pan), oldVoice (the voice to replace), fadeFrames, held: [[note, velocity],
-//    ...], warmBlocks, sliceBlocks?}  swaps a rebuilt synth in for a playing one
+//    ...], warmBlocks, sliceBlocks?, monitor?}  swaps a rebuilt synth in for a playing one
 //    without stalling the render: the synth is built now, warmed up `sliceBlocks`
 //    (default 4, at most 32) blocks of 128 frames per render quantum while the old
 //    voice plays on, and takes over with a crossfade when it has caught up with the
@@ -127,7 +153,7 @@
 //    have their scopes on (SongControl 'Scopes'): per song its channel count, then in `data`
 //    each channel's latest 512 mono frames, oldest first (`written` is how many frames each
 //    channel's ring had seen, for each channel of each song in order)
-//   {type: 'error', message}
+//   {type: 'error', message}  a message that could not be followed; a 'recording' that was refused is named by its key
 
 // Telemetry goes out every this many render quanta (about 21 ms at 48 kHz),
 // and at once when there are events.
@@ -157,6 +183,12 @@ const LOAD_BLOCKS = 94;
 const DROPOUT_MS = 25;
 const PAUSE_MS = 2000;
 const USUAL_OF = 8;
+
+/** A recording's key, a BigInt or hex digits, as its low and its high 32 bits. */
+function halves(key) {
+  const n = BigInt.asUintN(64, typeof key === 'bigint' ? key : BigInt(`0x${key}`));
+  return [Number(n & 0xffffffffn), Number(n >> 32n)];
+}
 
 const clock = typeof performance === 'object' && performance?.now ? () => performance.now() : () => Date.now();
 
@@ -424,6 +456,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         const bytes = new Uint8Array(message.bytes);
         const at = x.cw_file_buffer(bytes.length);
         new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+        x.cw_prepare_monitor?.(message.monitor ? 1 : 0);
         let ok;
         if ((message.held && message.held.length > 0) || message.warmBlocks > 0) {
           const held = message.held ?? [];
@@ -464,6 +497,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           view[i * 2] = note;
           view[i * 2 + 1] = velocity;
         });
+        x.cw_prepare_monitor?.(message.monitor ? 1 : 0);
         const ok = x.cw_swap_begin(
           message.source >>> 0,
           message.oneShot ? 1 : 0,
@@ -481,6 +515,12 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           reply.error = String.fromCharCode(...why);
         }
         this.port.postMessage(reply);
+      } else if (message.type === 'recording') {
+        this.takeRecording(x, message);
+      } else if (message.type === 'forget-recordings') {
+        const keep = (message.keep ?? []).map(halves);
+        for (const [low, high] of keep) x.cw_keep_recording(low, high);
+        x.cw_forget_recordings();
       } else if (message.type === 'tap') {
         const ok = x.cw_set_tap(message.bus >>> 0, message.enable ? 1 : 0) === 1;
         this.tapsOn = x.cw_tap_count() > 0;
@@ -502,6 +542,19 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     }
   }
 
+  takeRecording(x, { key, channels, samples, frames, at = 0 }) {
+    const [low, high] = halves(key);
+    const count = Math.floor(samples.length / channels);
+    const room = x.cw_recording_room(low, high, channels, frames ?? count, at, count) >>> 0;
+    if (room !== 0) {
+      new Int16Array(x.memory.buffer, room, count * channels).set(samples.subarray(0, count * channels));
+      x.cw_recording_take();
+    } else if (x.cw_error_len() > 0) {
+      const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
+      throw new Error(`recording ${key.toString(16)}: ${String.fromCharCode(...why)}`);
+    }
+  }
+
   useWorker(port) {
     if (!port) {
       this.ahead?.dropWorkers();
@@ -518,14 +571,16 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     if (!x || !out || out.length === 0) return true;
     const frames = out[0].length;
     const from = clock();
-    this.render(x, out, frames);
+    this.render(x, out, frames, inputs[0]);
     this.meter.rendered(from, out[0]);
     return true;
   }
 
-  render(x, out, frames) {
+  render(x, out, frames, input) {
     if (this.settling) this.settle();
     if (this.warming) this.warm(x, frames);
+    // (No channels: nothing is connected. A wasm built before the input has no such exports.)
+    if (input?.length > 0 && x.cw_listens?.() === 1) this.hear(x, input);
     x.cw_process(frames);
     const memory = x.memory.buffer;
     out[0].set(new Float32Array(memory, x.cw_left(), frames));
@@ -557,6 +612,15 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     if (this.quiet) return;
     if (this.tapsOn && this.blocks % this.tapEvery === 0) this.postTaps(x);
     if (this.songsOn && this.blocks % this.songEvery === 0) this.postSongs(x);
+  }
+
+  // What came in, one channel or two (of more, the first two), for the quantum that is rendered next.
+  hear(x, input) {
+    const memory = x.memory.buffer;
+    const frames = input[0].length;
+    new Float32Array(memory, x.cw_input_left(), frames).set(input[0]);
+    if (input.length > 1) new Float32Array(memory, x.cw_input_right(), frames).set(input[1]);
+    x.cw_hear(frames, Math.min(2, input.length));
   }
 
   // A pending swap's slice of warm-up, ahead of the quantum; tells the page how
