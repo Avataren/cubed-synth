@@ -24,9 +24,14 @@
 //!
 //! `take` (0), `gain` (1), the fades (0), `mute` (false) and `name` (none) are written only where
 //! they differ from what is in brackets. All or nothing, as in [`clip`](super::clip): an `audio`
-//! that is not well formed is kept as text, not played, and written back.
+//! that is not well formed is kept as text, not played, and written back, and the sounds in the
+//! file with it. A sound that is not in the file or damaged there is a recording that
+//! [is missing](Recording::is_missing); everything else of the song is as it was.
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, OnceLock};
+
+use cubed_dsp::flac;
 
 /// The most seconds of a recording.
 pub const MAX_RECORDING_SECONDS: f64 = 1800.0;
@@ -34,6 +39,12 @@ pub const MAX_RECORDING_SECONDS: f64 = 1800.0;
 pub const MAX_RECORDINGS: usize = 1024;
 pub const MAX_AUDIO_CLIPS: usize = 4096;
 pub const MAX_TAKES: usize = 64;
+/// The most sound of a song, in samples of 16 bits: a gigabyte, half of it where memory has
+/// addresses of 32 bits. What a file has beyond that is not unpacked.
+pub const MAX_SONG_SAMPLES: usize = 1 << if usize::BITS > 32 { 29 } else { 28 };
+/// The frames a second of a recording.
+pub const MIN_RECORDING_RATE: f64 = 1000.0;
+pub const MAX_RECORDING_RATE: f64 = 400_000.0;
 /// The least a clip lasts, seconds.
 pub const MIN_CLIP_SECONDS: f64 = 0.005;
 /// The most `gain` of a clip (+18 dB).
@@ -44,6 +55,9 @@ pub const MAX_CLIP_GAIN: f32 = 8.0;
 pub const SEAM_SECONDS: f64 = 0.002;
 
 /// What came in at an input, once.
+///
+/// It never changes: another sound is another recording ([`Recording::new`],
+/// [`Recording::from_frames`]), since what was made of the samples once is kept with them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
     /// `r1`, `r2`, ...: unique in the song, and the name of its entry in the file.
@@ -60,9 +74,101 @@ pub struct Recording {
     /// Interleaved. Empty with `frames` over 0: the file has lost it.
     pub samples: Arc<[i16]>,
     pub frames: u64,
+    made: Made,
+}
+
+/// What is made of a recording when it is first asked for. It says nothing the samples do not.
+#[derive(Clone, Default)]
+struct Made {
+    key: OnceLock<u64>,
+    packed: OnceLock<Packed>,
+}
+
+/// A recording as a FLAC file.
+#[derive(Clone)]
+pub(crate) struct Packed {
+    pub bytes: Arc<[u8]>,
+    pub crc: u32,
+}
+
+impl PartialEq for Made {
+    fn eq(&self, _: &Made) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Made {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let packed = self.packed.get().map(|p| p.bytes.len());
+        write!(f, "key {:x?}, packed {packed:?}", self.key.get())
+    }
 }
 
 impl Recording {
+    /// A recording of samples as they are, interleaved, without an id: the song that takes it
+    /// ([`NativeDoc::add_recording`](super::edit::NativeDoc::add_recording)) gives it one.
+    pub fn new(
+        name: &str,
+        samples: Arc<[i16]>,
+        channels: u8,
+        rate: f64,
+        gain: f32,
+    ) -> Result<Recording, String> {
+        if !(1..=2).contains(&channels) {
+            return Err(format!("a recording has 1 or 2 channels, not {channels}"));
+        }
+        if !(MIN_RECORDING_RATE..=MAX_RECORDING_RATE).contains(&rate) {
+            return Err(format!(
+                "a recording has {MIN_RECORDING_RATE} to {MAX_RECORDING_RATE} frames a second, not {rate}"
+            ));
+        }
+        if !(0.0..=MAX_RECORDING_GAIN).contains(&gain) {
+            return Err(format!("the gain of a recording cannot be {gain}"));
+        }
+        let frames = samples.len() / channels as usize;
+        if frames == 0 || frames * channels as usize != samples.len() {
+            return Err("a recording has at least one frame, and only whole ones".to_owned());
+        }
+        if frames as f64 > MAX_RECORDING_SECONDS * rate {
+            return Err(format!(
+                "a recording lasts at most {} minutes",
+                MAX_RECORDING_SECONDS / 60.0
+            ));
+        }
+        Ok(Recording {
+            id: String::new(),
+            name: name.to_owned(),
+            rate,
+            channels,
+            gain,
+            samples,
+            frames: frames as u64,
+            made: Made::default(),
+        })
+    }
+
+    /// A recording of what came in, interleaved, made as large as 16 bits allow. What was of 16
+    /// bits before keeps its very samples.
+    pub fn from_frames(
+        name: &str,
+        frames: &[f32],
+        channels: u8,
+        rate: f64,
+    ) -> Result<Recording, String> {
+        let whole = |x: f32| x.fract() == 0.0 && (-32_768.0..=32_767.0).contains(&x);
+        let peak = frames.iter().fold(0.0f32, |peak, x| peak.max(x.abs()));
+        let (gain, samples) = if peak == 0.0 || frames.iter().all(|x| whole(x * 32_768.0)) {
+            // (What is no number counts as silence.)
+            (1.0, frames.iter().map(|x| (x * 32_768.0) as i16).collect())
+        } else {
+            let peak = peak.min(MAX_RECORDING_GAIN / 2.0);
+            let scale = 32_767.0 / peak as f64;
+            let samples = frames.iter().map(|&x| (x as f64 * scale).round() as i16);
+            ((32_768.0 / scale) as f32, samples.collect())
+        };
+        Recording::new(name, samples, channels, rate, gain)
+    }
+
     pub fn seconds(&self) -> f64 {
         self.frames as f64 / self.rate
     }
@@ -70,6 +176,101 @@ impl Recording {
     /// The song names it and nobody has it.
     pub fn is_missing(&self) -> bool {
         self.frames > 0 && self.samples.is_empty()
+    }
+
+    /// A number for the sound itself, whatever its id and name: a player that has the sound
+    /// under it need not be given it again. The one of a recording that is missing is what the
+    /// file says, or 0 when nobody knows it.
+    pub fn key(&self) -> u64 {
+        *self.made.key.get_or_init(|| {
+            if self.is_missing() {
+                return 0;
+            }
+            let mut sum = Sum(0x9E37_79B9_7F4A_7C15);
+            sum.add(self.rate.to_bits());
+            sum.add((self.gain.to_bits() as u64) << 32 | self.channels as u64);
+            sum.add(self.frames);
+            let (fours, rest) = self.samples.as_chunks::<4>();
+            for s in fours {
+                sum.add(s.iter().fold(0, |w, &s| w << 16 | s as u16 as u64));
+            }
+            rest.iter().for_each(|&s| sum.add(s as u16 as u64));
+            sum.0.max(1)
+        })
+    }
+
+    /// The sound as a FLAC file: made when it is first asked for (a minute of it in about 50
+    /// milliseconds) and kept, so that a song is saved often without packing it anew. None if
+    /// it is missing, unless the file has something there that could not be read.
+    pub fn packed(&self) -> Option<&[u8]> {
+        self.packing().map(|p| &p.bytes[..])
+    }
+
+    pub(crate) fn packing(&self) -> Option<&Packed> {
+        if self.is_missing() {
+            return self.made.packed.get();
+        }
+        Some(self.made.packed.get_or_init(|| {
+            let bytes = flac::encode(&self.samples, self.channels, self.rate.round() as u32);
+            Packed {
+                crc: super::zip::crc32(&bytes),
+                bytes: bytes.into(),
+            }
+        }))
+    }
+
+    /// One the file names, before its sound is looked for.
+    pub(super) fn named(mut self, id: String, key: Option<u64>) -> Recording {
+        self.id = id;
+        if let Some(key) = key {
+            self.made.key = key.into();
+        }
+        self
+    }
+
+    /// One whose sound is not there (yet).
+    pub(super) fn lost(name: String, rate: f64, channels: u8, frames: u64, gain: f32) -> Recording {
+        Recording {
+            id: String::new(),
+            name,
+            rate,
+            channels,
+            gain,
+            samples: Arc::new([]),
+            frames,
+            made: Made::default(),
+        }
+    }
+
+    /// Gives a missing recording the sound of its entry in the file, if that can be read and is
+    /// of at most `max` samples. What cannot be read is kept for the next file.
+    pub(super) fn unpack(&mut self, packed: Vec<u8>, max: usize) {
+        let longest = (MAX_RECORDING_SECONDS * self.rate) as usize;
+        let sound = flac::decode(&packed, longest.min(max / self.channels as usize)).ok();
+        if let Some(sound) = sound.filter(|s| s.channels == self.channels && s.frames() > 0) {
+            // (The entry is the sound, whatever the song says of its length.)
+            self.frames = sound.frames() as u64;
+            self.samples = sound.samples.into();
+            self.made.key = OnceLock::new();
+        }
+        let packed = Packed {
+            crc: super::zip::crc32(&packed),
+            bytes: packed.into(),
+        };
+        self.made.packed = packed.into();
+    }
+}
+
+/// The most `gain` of a recording: an input can be over full scale, not this much.
+const MAX_RECORDING_GAIN: f32 = 1000.0;
+
+/// A sum over 64 bits at a time in which every bit and its place counts.
+struct Sum(u64);
+
+impl Sum {
+    fn add(&mut self, word: u64) {
+        let mixed = (self.0 ^ word).wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+        self.0 = mixed ^ (mixed >> 32);
     }
 }
 
@@ -147,5 +348,24 @@ impl SongAudio {
     pub fn slot_of(&self, track: usize) -> Option<u8> {
         let found = self.tracks.iter().find(|t| t.track as usize == track);
         found.map(|t| t.slot)
+    }
+
+    /// The recordings that a clip has as one of its takes: those a file holds.
+    pub fn used(&self) -> impl Iterator<Item = &Arc<Recording>> {
+        let takes = self.clips.iter().flat_map(|c| &c.takes);
+        let used: HashSet<&str> = takes.map(|t| &t.recording[..]).collect();
+        let all = self.recordings.iter();
+        all.filter(move |r| used.contains(&r.id[..]))
+    }
+
+    /// The samples of all recordings that are there.
+    pub fn samples(&self) -> usize {
+        self.recordings.iter().map(|r| r.samples.len()).sum()
+    }
+
+    /// Puts tracks and clips in their order; clips at the same place stay as they are.
+    pub(crate) fn sort(&mut self) {
+        self.tracks.sort_by_key(|t| t.track);
+        self.clips.sort_by_key(|c| (c.track, c.order, c.tick));
     }
 }
