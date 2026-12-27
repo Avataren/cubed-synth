@@ -64,6 +64,10 @@ name = "gm_bank"
 required-features = ["songs"]
 
 [[example]]
+name = "audio_patches"
+required-features = ["songs"]
+
+[[example]]
 name = "classics"
 required-features = ["songs"]
 

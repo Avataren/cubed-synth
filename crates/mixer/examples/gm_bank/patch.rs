@@ -240,6 +240,28 @@ impl Patch {
         route.unwrap_or_else(|e| panic!("{}: macro {index} to {port:?}: {e}", self.name));
     }
 
+    /// Where a macro is set in the patch itself.
+    pub fn macro_at(&mut self, index: usize, value: f32) {
+        let set = self.doc.set_macro_value(index, value as f64);
+        set.expect("one of four macros");
+    }
+
+    /// A macro moves a parameter of an effect: from `from` with the macro at 0 to `to` with it at 1.
+    /// The parameter's own value becomes the one it has with the macro where it is now
+    /// ([`macro_at`](Self::macro_at) goes before), for a reader that does not know of such routes.
+    pub fn knob_effect(&mut self, index: usize, to: &Node, key: &str, from: f64, end: f64) {
+        let what = || format!("{}: macro {index} to {key}", self.name);
+        let made = self.doc.set_macro_effect(index, &to.0, key, from, end);
+        made.unwrap_or_else(|e| panic!("{}: {e}", what()));
+        let kind = self.doc.node_type(&to.0).expect("a node of this patch");
+        let spec = catalog::node_spec(&kind).and_then(|spec| spec.param(key));
+        let spec = spec.expect("a setting it has");
+        let at = self.doc.macro_values()[index];
+        let [from, end] = [from, end].map(|x| spec.position(x as f32));
+        let value = spec.value_at(from + (end - from) * at);
+        self.set(to, json!({ key: value }));
+    }
+
     /// The document as a bank keeps it: only the effects that were added, no
     /// setting that says what its absence says too, and the same ids every time.
     pub fn json(self) -> Value {
