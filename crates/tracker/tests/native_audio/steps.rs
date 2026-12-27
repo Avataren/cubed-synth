@@ -85,6 +85,89 @@ fn a_take_is_one_step_with_its_clip() {
 }
 
 #[test]
+fn edits_by_the_methods_are_steps_with_a_name_and_a_group() {
+    let mut d = doc();
+    let first = d.to_bytes().unwrap();
+    let steps = |d: &NativeDoc| d.info()["undo_steps"].as_u64().unwrap();
+    let was = steps(&d);
+    let sound = || Recording::from_frames("Take", &[0.25; 4000], 1, 8000.0).unwrap();
+    let place =
+        |tick: u32, id: &str| json!({"channel": 1, "order": 0, "tick": tick, "recording": id});
+    // A take, then its clip as an operation, then one more take by the methods: one step.
+    let id = d.step(Some("Record"), Some("take"), |d| {
+        Ok(d.add_recording(sound())?.0)
+    });
+    assert_eq!(id.as_deref(), Ok("r1"));
+    assert!(d.last_changes().audio);
+    ok(
+        &mut d,
+        json!({"op": "edit_audio", "add": [place(0, "r1")], "group": "take"}),
+    );
+    let done = d.step(Some("Record"), Some("take"), |d| {
+        let id = d.add_recording(sound())?.0;
+        d.apply(
+            &json!({"op": "edit_audio", "add": [place(2000, &id)], "label": "Other", "group": "x"}),
+        )
+    });
+    assert_eq!(done.unwrap()["ids"].as_array().unwrap().len(), 1);
+    assert_eq!((steps(&d), d.undo_label()), (was + 1, Some("Record")));
+    let there = d.to_bytes().unwrap();
+    // One that fails halfway leaves the song, its history and the group as they were.
+    let (rev, revision) = (d.audio_rev(), d.revision());
+    let failed = d.step(Some("Broken"), Some("take"), |d| {
+        d.add_recording(sound())?;
+        d.set_audio_track(1, Some(2))?;
+        d.set_audio_track(99, Some(2))
+    });
+    assert!(failed.unwrap_err().contains("99"));
+    assert_eq!(
+        (d.audio_rev(), d.revision(), steps(&d)),
+        (rev, revision, was + 1)
+    );
+    assert_eq!(
+        (d.to_bytes().unwrap(), d.undo_label()),
+        (there.clone(), Some("Record"))
+    );
+    assert!(d.step(Some(" "), None, |_| Ok(())).is_err());
+    // Nothing done is no step, and its name goes to no other.
+    d.step(Some("Nothing"), None, |_| Ok(())).unwrap();
+    assert_eq!(steps(&d), was + 1);
+    ok(
+        &mut d,
+        json!({"op": "edit_audio", "add": [place(3000, "r1")], "group": "take"}),
+    );
+    assert_eq!((steps(&d), d.undo_label()), (was + 1, Some("Record")));
+    // A name that is given to what joins is the step's from then on, as for operations.
+    d.step(Some("Takes"), Some("take"), |d| {
+        d.rename_recording("r1", "x")
+    })
+    .unwrap();
+    assert_eq!((steps(&d), d.undo_label()), (was + 1, Some("Takes")));
+    d.undo();
+    assert_eq!(d.to_bytes().unwrap(), first);
+    assert!(d.audio().unwrap().recordings.is_empty());
+    d.redo();
+    assert_eq!(d.audio().unwrap().clips.len(), 3);
+    // Without a group each is a step of its own, all that is in it together.
+    d.step(Some("Two"), None, |d| {
+        d.rename_recording("r1", "a")?;
+        d.rename_recording("r2", "b")
+    })
+    .unwrap();
+    assert_eq!((steps(&d), d.undo_label()), (was + 2, Some("Two")));
+    // In an open group it is a part of that.
+    d.begin_group();
+    d.step(None, Some("take"), |d| d.rename_recording("r1", "c"))
+        .unwrap();
+    d.step(None, None, |d| d.rename_recording("r1", "d"))
+        .unwrap();
+    d.end_group();
+    assert_eq!(steps(&d), was + 3);
+    d.undo();
+    assert_eq!(d.audio().unwrap().recordings[0].name, "a");
+}
+
+#[test]
 fn a_playing_song_is_told() {
     let mut d = recorded();
     ok(

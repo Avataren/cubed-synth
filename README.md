@@ -1202,6 +1202,7 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   gives each piece all takes, and `cut` trims, splits or removes what lies under the clips that were put there. New starts are on ticks (0.5 ms at 125 bpm) that the song gets to.
   Edits of the order list, and moving, doubling and removing tracks, take the clips along; a pattern made shorter keeps them, silent, until it is longer again.
   All of it is one block behind an `Arc` with a `rev` of its own (`audio_rev`), and an undo step shares the recordings: it counts only the sound that nothing else has.
+  `NativeDoc::step(label, group, f)` gives edits by the methods, as a typed `add_recording`, the name and the `group` that operations have.
 * **MIDI files in and out.** `songs::import_midi(bytes, name, &ImportOptions)` makes a native song of a MIDI file: a clip a channel, controllers and bends as lanes, tempo
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`
   makes one `batch` for `NativeDoc::apply` that puts it into an open song from a row on, `midi_notes` gives the bare notes, and `midi_song_info` says what is in a file before that.

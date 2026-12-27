@@ -425,20 +425,63 @@ impl NativeDoc {
         }
         let label = opt_str(op, "label")?.map(fields::label_text).transpose()?;
         let group = opt_str(op, "group")?;
-        // The step takes the first name it is given; a made-up one only until then.
-        let held = self.history.held_label();
-        match (label, default_label(name, op)) {
-            (Some(label), _) => self.history.name_step(label, true),
-            (None, Some(label)) => self.history.name_step(label.to_owned(), false),
-            (None, None) => {}
-        }
+        let label = match label {
+            Some(label) => Some((label, true)),
+            None => default_label(name, op).map(|label| (label.to_owned(), false)),
+        };
         // (These two join by themselves: only edits of the same slot.)
         let joins_itself = matches!(name, "set_instrument" | "patch_op");
+        let group = group.filter(|_| !joins_itself);
+        self.named_step(label, group, |d| d.run(name, op))
+    }
+
+    /// Runs edits by the methods as [`apply`](Self::apply) runs an operation with a `label` and
+    /// a `group`: whatever `f` does is one undo step of that name, which joins the step before
+    /// it when that is the same group's and nothing came between (operations with that `group`
+    /// too). When `f` fails, the song is as it was.
+    ///
+    /// ```
+    /// # use cubed_tracker::native::{edit::{NativeDoc, NewSong}, Recording};
+    /// # use serde_json::json;
+    /// # let mut doc = NativeDoc::new(&NewSong::default())?;
+    /// # doc.set_audio_track(0, Some(1))?;
+    /// let take = Recording::from_frames("Take 1", &[0.25; 48_000], 1, 48_000.0)?;
+    /// let id = doc.step(Some("Record"), Some("take 1"), |d| {
+    ///     Ok(d.add_recording(take)?.0)
+    /// })?;
+    /// let clip = json!({"channel": 0, "order": 0, "tick": 0, "recording": id});
+    /// doc.apply(&json!({"op": "edit_audio", "add": [clip], "group": "take 1"}))?;
+    /// assert_eq!(doc.undo_label(), Some("Record"));
+    /// doc.undo(); // Both.
+    /// # assert!(doc.audio().unwrap().recordings.is_empty());
+    /// # Ok::<(), String>(())
+    /// ```
+    pub fn step<T>(
+        &mut self,
+        label: Option<&str>,
+        group: Option<&str>,
+        f: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let label = label.map(fields::label_text).transpose()?;
+        let label = label.map(|label| (label, true));
+        self.named_step(label, group, |d| Ok(d.edit(f)?.0))
+    }
+
+    /// Runs `f` with a name for the step it makes (and whether somebody gave it: the step takes
+    /// the first that is given, a made-up one only until then).
+    fn named_step<T>(
+        &mut self,
+        label: Option<(String, bool)>,
+        group: Option<&str>,
+        f: impl FnOnce(&mut Self) -> Res<T>,
+    ) -> Res<T> {
+        let held = self.history.held_label();
+        if let Some((label, given)) = label {
+            self.history.name_step(label, given);
+        }
         let result = match group {
-            Some(key) if !joins_itself && self.is_outermost() => {
-                self.grouped(key, |d| d.run(name, op))
-            }
-            _ => self.run(name, op),
+            Some(key) if self.is_outermost() => self.grouped(key, f),
+            _ => f(self),
         };
         if result.is_err() {
             self.history.put_label(held);
