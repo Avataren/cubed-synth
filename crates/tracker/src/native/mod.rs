@@ -28,6 +28,7 @@
 //! song takes live).
 
 pub mod audio;
+mod audio_file;
 mod cell;
 pub mod clip;
 mod cmod;

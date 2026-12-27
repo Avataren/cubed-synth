@@ -508,7 +508,8 @@ pub fn encode(samples: &[i16], channels: u8, rate: u32) -> Vec<u8> {
             planned[0].plan(block.iter().map(|&x| x as i32), 16, &mut work);
             (0, [0, 0])
         } else {
-            let both = || block.chunks_exact(2).map(|f| (f[0] as i32, f[1] as i32));
+            let (pairs, _) = block.as_chunks::<2>();
+            let both = || pairs.iter().map(|f| (f[0] as i32, f[1] as i32));
             planned[0].plan(both().map(|(l, _)| l), 16, &mut work);
             planned[1].plan(both().map(|(_, r)| r), 16, &mut work);
             planned[2].plan(both().map(|(l, r)| (l + r) >> 1), 16, &mut work);

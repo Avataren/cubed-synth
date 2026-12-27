@@ -23,8 +23,8 @@ const SINES: [u32; 64] = [
 
 fn block(state: &mut [u32; 4], bytes: &[u8; 64]) {
     let mut words = [0u32; 16];
-    for (word, b) in words.iter_mut().zip(bytes.chunks_exact(4)) {
-        *word = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    for (word, b) in words.iter_mut().zip(bytes.as_chunks().0) {
+        *word = u32::from_le_bytes(*b);
     }
     let [mut a, mut b, mut c, mut d] = *state;
     for i in 0..64 {
@@ -52,13 +52,12 @@ pub fn of_samples(samples: &[i16]) -> [u8; 16] {
     let mut bytes = [0u8; 64];
     let mut fill = |chunk: &[i16]| {
         bytes = [0; 64];
-        for (b, s) in bytes.chunks_exact_mut(2).zip(chunk) {
-            b.copy_from_slice(&s.to_le_bytes());
+        for (b, s) in bytes.as_chunks_mut().0.iter_mut().zip(chunk) {
+            *b = s.to_le_bytes();
         }
         bytes
     };
-    let whole = samples.chunks_exact(32);
-    let rest = whole.remainder();
+    let (whole, rest) = samples.as_chunks::<32>();
     for chunk in whole {
         block(&mut state, &fill(chunk));
     }
@@ -71,8 +70,8 @@ pub fn of_samples(samples: &[i16]) -> [u8; 16] {
     last[56..].copy_from_slice(&(samples.len() as u64 * 16).to_le_bytes());
     block(&mut state, &last);
     let mut out = [0; 16];
-    for (o, s) in out.chunks_exact_mut(4).zip(state) {
-        o.copy_from_slice(&s.to_le_bytes());
+    for (o, s) in out.as_chunks_mut().0.iter_mut().zip(state) {
+        *o = s.to_le_bytes();
     }
     out
 }
