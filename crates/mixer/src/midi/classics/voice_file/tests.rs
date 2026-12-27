@@ -1,5 +1,6 @@
 //! All files here are made up: numbers by a small generator, no instrument's sounds.
 
+use cubed_dsp::patch_edit::PatchDoc;
 use cubed_midi::Message;
 
 use super::super::super::MidiBank;
@@ -188,6 +189,15 @@ fn heard(patch: &str, seconds: f32) -> (f32, f32) {
         }
     }
     (peak, power / (2 * blocks * BLOCK) as f32)
+}
+
+#[test]
+fn a_pattern_goes_at_the_songs_tempo() {
+    let mut dice = Dice(5);
+    let [_, (_, bytes), ..] = one_of_each(&mut dice, 16);
+    let file = VoiceFile::read(&bytes).unwrap();
+    let doc = PatchDoc::from_json(&file.patch(&FileSound::default()).unwrap()).unwrap();
+    assert!(doc.notes_follow_tempo());
 }
 
 #[test]

@@ -145,6 +145,14 @@ impl VoiceFile {
                 let voice = &voices[index].voice;
                 let voice = match (classic.source, sound.unison) {
                     (PresetSource::Juno106, true) => json!({ "patch": voice, "unison": true }),
+                    // The file of a pattern names no tempo: it goes at the song's.
+                    (PresetSource::Tb303, _) => {
+                        let mut voice = voice.clone();
+                        if let Some(voice) = voice.as_object_mut() {
+                            voice.insert("follows".into(), json!("key"));
+                        }
+                        voice
+                    }
                     _ => voice.clone(),
                 };
                 let sound: Value = json!({ "name": name, "voice": voice, "db": db });
