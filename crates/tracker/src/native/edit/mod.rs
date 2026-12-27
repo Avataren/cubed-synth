@@ -101,9 +101,10 @@ use crate::native::clip::{
     Counters, MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS, MAX_SONG_NOTES, MAX_SONG_POINTS,
 };
 use crate::native::{
-    read_cmod, to_json, write_cmod, write_cmod_snapshot, write_cmod_stored, write_cmod_with,
-    LiveCell, NativeEntry, NativePattern, NativeSong, Number, WriteMode, FILE_VERSION,
-    MAX_CELLS as PROGRAM_MAX_CELLS, MAX_PATTERN_ROWS, MAX_TRACKS, SLOT_COUNT, TICKS_PER_ROW,
+    read_cmod, to_json, write_cmod, write_cmod_apart, write_cmod_snapshot, write_cmod_stored,
+    write_cmod_with, LiveCell, NativeEntry, NativePattern, NativeSong, Number, WriteMode,
+    FILE_VERSION, MAX_CELLS as PROGRAM_MAX_CELLS, MAX_PATTERN_ROWS, MAX_TRACKS, SLOT_COUNT,
+    TICKS_PER_ROW,
 };
 
 pub use audio::{AudioEdit, AudioSet};
@@ -300,8 +301,19 @@ impl NativeDoc {
     /// here: another format, a sampler or chip instrument, more than 32
     /// tracks, more than 4096 patterns.
     pub fn from_bytes(bytes: &[u8]) -> Res<NativeDoc> {
-        let song = read_cmod(bytes)?;
+        NativeDoc::from_bytes_apart(bytes, |_| None)
+    }
+
+    /// The same for a song whose sounds are elsewhere ([`to_bytes_apart`](Self::to_bytes_apart)):
+    /// `sound` gives the FLAC file for a recording's key, if there is one. What it does not give,
+    /// or what is not that sound, [is missing](crate::native::Recording::is_missing).
+    pub fn from_bytes_apart(
+        bytes: &[u8],
+        sound: impl FnMut(u64) -> Option<Vec<u8>>,
+    ) -> Res<NativeDoc> {
+        let mut song = read_cmod(bytes)?;
         song.check_synth_only()?;
+        song.give_sounds(sound);
         NativeDoc::from_song(song)
     }
 
@@ -315,6 +327,12 @@ impl NativeDoc {
     /// it does not compress megabytes (the reader takes both).
     pub fn to_bytes_stored(&self) -> Res<Vec<u8>> {
         write_cmod_stored(&self.song())
+    }
+
+    /// The song without the sounds of its recordings, which are named by their keys: see
+    /// [`write_cmod_apart`].
+    pub fn to_bytes_apart(&self) -> Res<Vec<u8>> {
+        write_cmod_apart(&self.song())
     }
 
     /// The song for a player on the other side of a message (the web's audio thread): a

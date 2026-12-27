@@ -53,8 +53,8 @@ pub use clip::{
     TICKS_PER_ROW,
 };
 pub use cmod::{
-    peek_cmod, read_cmod, read_cmod_json, to_json, write_cmod, write_cmod_snapshot,
-    write_cmod_stored, write_cmod_with, CmodInfo, WriteMode,
+    peek_cmod, read_cmod, read_cmod_json, to_json, write_cmod, write_cmod_apart,
+    write_cmod_snapshot, write_cmod_stored, write_cmod_with, CmodInfo, WriteMode,
 };
 pub use live::{pack, unpack, LiveCell, PackedCell};
 pub use model::{

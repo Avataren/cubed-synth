@@ -282,10 +282,12 @@ fn float(v: f64) -> Number {
 
 /// `data.audio` as it is written: only the recordings that clips have, each of them and each
 /// clip on a line. For a player ([`write_cmod_snapshot`](super::write_cmod_snapshot)) with
-/// what it knows them by: the keys of the recordings and the ids of the clips.
+/// what it knows them by: the keys of the recordings and the ids of the clips. A song whose
+/// sounds are elsewhere ([`write_cmod_apart`](super::write_cmod_apart)) has the keys alone.
 pub(crate) struct AudioOut<'a> {
     pub audio: &'a SongAudio,
     pub ids: bool,
+    pub keys: bool,
 }
 
 impl AudioOut<'_> {
@@ -304,7 +306,8 @@ impl AudioOut<'_> {
             r.frames,
             number(r.gain)
         );
-        if self.ids {
+        // (Whoever has the sound finds it by the key, so a recording that is missing keeps it.)
+        if self.keys || r.is_missing() && r.key() != 0 {
             line += &format!(r#","key":"{:016x}""#, r.key());
         }
         Raw(line + "}")
@@ -373,8 +376,31 @@ impl Serialize for AudioOut<'_> {
     }
 }
 
-/// The entries of a song's file behind `song.json`.
-pub(crate) fn sounds<'a>(song: &'a NativeSong) -> Vec<Stored<'a>> {
+/// Gives the song's missing recordings the sounds that `sound` has for their keys, each a FLAC
+/// file. What cannot be read, or is another sound than the key says, or has no room beside the
+/// others, is not taken: the recording stays missing and is asked for by its key another time.
+pub(crate) fn give_sounds(audio: &mut SongAudio, mut sound: impl FnMut(u64) -> Option<Vec<u8>>) {
+    let had: usize = audio.recordings.iter().map(|r| r.samples.len()).sum();
+    let mut room = MAX_SONG_SAMPLES.saturating_sub(had);
+    for r in &mut audio.recordings {
+        if !r.is_missing() || r.key() == 0 {
+            continue;
+        }
+        let Some(packed) = sound(r.key()) else {
+            continue;
+        };
+        let mut given = Recording::clone(r);
+        given.unpack(packed, room);
+        if !given.is_missing() && given.key() == r.key() {
+            room -= given.samples.len();
+            *r = Arc::new(given);
+        }
+    }
+}
+
+/// The entries of a song's file behind `song.json`. `apart`: only those of sounds that no key
+/// finds again, because they could not be read.
+pub(crate) fn sounds<'a>(song: &'a NativeSong, apart: bool) -> Vec<Stored<'a>> {
     if let Some(kept) = &song.audio_kept {
         let entry = |(name, data): &'a (String, Arc<[u8]>)| Stored {
             name: name.clone(),
@@ -384,6 +410,7 @@ pub(crate) fn sounds<'a>(song: &'a NativeSong) -> Vec<Stored<'a>> {
         return kept.sounds.iter().map(entry).collect();
     }
     let used = song.audio.iter().flat_map(|a| a.used());
+    let used = used.filter(|r| !apart || r.is_missing());
     used.filter_map(|r| {
         let packed = r.packing()?;
         Some(Stored {

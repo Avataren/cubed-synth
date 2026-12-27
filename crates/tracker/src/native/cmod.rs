@@ -566,7 +566,7 @@ pub fn write_cmod(song: &NativeSong) -> Result<Vec<u8>, String> {
 pub fn write_cmod_with(song: &NativeSong, mode: WriteMode) -> Result<Vec<u8>, String> {
     let json = to_json(song, mode)?;
     let sounds = match mode {
-        WriteMode::Lossless => audio_file::sounds(song),
+        WriteMode::Lossless => audio_file::sounds(song, false),
         WriteMode::DawCanonical => Vec::new(),
     };
     zip::write(json.as_bytes(), zip::Method::Deflate(6), &sounds)
@@ -582,7 +582,7 @@ pub fn write_cmod_stored(song: &NativeSong) -> Result<Vec<u8>, String> {
     zip::write(
         json.as_bytes(),
         zip::Method::Stored,
-        &audio_file::sounds(song),
+        &audio_file::sounds(song, false),
     )
 }
 
@@ -592,23 +592,47 @@ pub fn write_cmod_stored(song: &NativeSong) -> Result<Vec<u8>, String> {
 /// without their sound: each has its [`key`](super::Recording::key) (16 hex digits), by which
 /// the player finds what it was given once. Not a file for a user: ids mean nothing in one.
 pub fn write_cmod_snapshot(song: &NativeSong) -> Result<Vec<u8>, String> {
-    let json = json_of(song, WriteMode::Lossless, true)?;
+    let json = json_of(song, WriteMode::Lossless, true, true)?;
     zip::write(json.as_bytes(), zip::Method::Stored, &[])
+}
+
+/// The song as a `.cmod` file without the sounds of its recordings: each has its
+/// [`key`](super::Recording::key) (16 hex digits), and whoever writes this keeps the sounds
+/// ([`Recording::packed`](super::Recording::packed)) under those keys. So a song with an hour
+/// of sound is written anew after every edit in no time. Any reader opens it, with those
+/// recordings missing; [`NativeSong::give_sounds`] puts them back. Packed lightly, for the
+/// thread that draws the frames may be the one that does it. [`WriteMode::Lossless`].
+pub fn write_cmod_apart(song: &NativeSong) -> Result<Vec<u8>, String> {
+    let json = json_of(song, WriteMode::Lossless, false, true)?;
+    let sounds = audio_file::sounds(song, true);
+    zip::write(json.as_bytes(), zip::Method::Deflate(1), &sounds)
+}
+
+impl NativeSong {
+    /// Gives the recordings that are missing here the sounds that `sound` has for their
+    /// [`key`](super::Recording::key)s, each as a FLAC file. One that cannot be read or is
+    /// another sound is not taken: that recording stays missing, and keeps its key.
+    pub fn give_sounds(&mut self, sound: impl FnMut(u64) -> Option<Vec<u8>>) {
+        if let Some(audio) = &mut self.audio {
+            audio_file::give_sounds(Arc::make_mut(audio), sound);
+        }
+    }
 }
 
 /// The song's JSON, as the DAW writes it: 2-space indent, no trailing newline.
 /// What `write_cmod_with` puts in the ZIP; the plain JSON file of v1 and the
 /// autosave.
 pub fn to_json(song: &NativeSong, mode: WriteMode) -> Result<String, String> {
-    json_of(song, mode, false)
+    json_of(song, mode, false, false)
 }
 
-fn json_of(song: &NativeSong, mode: WriteMode, ids: bool) -> Result<String, String> {
+fn json_of(song: &NativeSong, mode: WriteMode, ids: bool, keys: bool) -> Result<String, String> {
     let patches = patches_to_write(song, mode)?;
     let out = SongOut {
         song,
         mode,
         ids,
+        keys,
         patches: &patches,
     };
     let mut buf = Vec::new();
@@ -655,6 +679,8 @@ struct SongOut<'a> {
     mode: WriteMode,
     /// Notes with their ids.
     ids: bool,
+    /// Recordings with their keys.
+    keys: bool,
     patches: &'a [(&'a str, &'a RawValue)],
 }
 
@@ -687,6 +713,7 @@ impl Serialize for DataOut<'_, '_> {
             song,
             mode,
             ids,
+            keys,
             patches,
         } = self.0;
         let mut map = s.serialize_map(None)?;
@@ -714,7 +741,8 @@ impl Serialize for DataOut<'_, '_> {
             if let Some(kept) = &song.audio_kept {
                 map.serialize_entry("audio", &kept.json)?;
             } else if let Some(audio) = &song.audio {
-                let out = AudioOut { audio, ids: *ids };
+                let (ids, keys) = (*ids, *keys);
+                let out = AudioOut { audio, ids, keys };
                 if !out.is_empty() {
                     map.serialize_entry("audio", &out)?;
                 }

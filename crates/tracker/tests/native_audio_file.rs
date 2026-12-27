@@ -98,6 +98,11 @@ fn audio_json(bytes: &[u8]) -> Value {
     json["data"]["audio"].clone()
 }
 
+/// How many entries an archive has, as it says at its end.
+fn count(zip: &[u8]) -> usize {
+    zip[zip.len() - 12] as usize
+}
+
 /// What an archive that is stored holds: `(name, data)`, and the place of each data.
 fn entries(zip: &[u8]) -> (Vec<(String, Vec<u8>)>, Vec<usize>) {
     let u16_at = |at: usize| u16::from_le_bytes([zip[at], zip[at + 1]]) as usize;
@@ -312,6 +317,71 @@ fn a_snapshot_has_keys_and_ids_and_no_sound() {
         !saved.contains("key") && !saved.contains("\"id\":1,"),
         "{saved}"
     );
+}
+
+#[test]
+fn a_song_apart_from_its_sounds_gets_them_back_by_their_keys() {
+    let song = song();
+    let ours = song.audio.as_ref().unwrap();
+    let whole = write_cmod(&song).unwrap();
+    let apart = write_cmod_apart(&song).unwrap();
+    assert_eq!(count(&apart), 1, "no sound is in it");
+    assert!(apart.len() < whole.len() / 2);
+    let used: Vec<_> = ours.used().collect();
+    assert!(used.len() > 1);
+    let sound = |key| {
+        let r = used.iter().find(|r| r.key() == key)?;
+        r.packed().map(<[u8]>::to_vec)
+    };
+
+    // All of them: the same song, and the same file.
+    let mut back = read_cmod(&apart).unwrap();
+    back.give_sounds(sound);
+    let there = back.audio.as_ref().unwrap();
+    for r in &there.recordings {
+        let ours = ours.recording(&r.id).unwrap();
+        assert_eq!((&r.samples, r.key()), (&ours.samples, ours.key()));
+    }
+    assert_eq!(write_cmod(&back).unwrap(), whole);
+
+    // One is not there, and another is not the sound that its key says, or nothing at all:
+    // they are missing, and go on being named by their keys in whatever is written.
+    let keys: Vec<u64> = used.iter().map(|r| r.key()).collect();
+    for wrong in [sound(keys[0]).unwrap(), b"fLaC?".to_vec(), Vec::new()] {
+        let mut back = read_cmod(&apart).unwrap();
+        back.give_sounds(|key| (key != keys[0]).then(|| wrong.clone()));
+        for bytes in [write_cmod_apart(&back).unwrap(), write_cmod(&back).unwrap()] {
+            assert_eq!(count(&bytes), 1);
+            let mut again = read_cmod(&bytes).unwrap();
+            let missing = again.audio.as_ref().unwrap();
+            assert!(missing.used().all(|r| r.is_missing()));
+            assert!(missing.used().map(|r| r.key()).eq(keys.iter().copied()));
+            again.give_sounds(sound);
+            assert_eq!(write_cmod(&again).unwrap(), whole);
+        }
+    }
+}
+
+#[test]
+fn a_sound_that_no_key_finds_stays_in_the_song() {
+    // A file whose sound is damaged: nobody can say its key, so its bytes stay with the song.
+    let song = song();
+    let id = song
+        .audio
+        .as_ref()
+        .unwrap()
+        .used()
+        .next()
+        .unwrap()
+        .id
+        .clone();
+    let name = format!("audio/{id}.flac");
+    let json = audio_json(&write_cmod_stored(&song).unwrap());
+    let song = read_cmod(&file(json, &[(&name, b"no sound at all")])).unwrap();
+    let apart = write_cmod_apart(&song).unwrap();
+    let kept = read_cmod(&apart).unwrap();
+    let kept = kept.audio.as_ref().unwrap().recording(&id).unwrap();
+    assert_eq!(kept.packed(), Some(&b"no sound at all"[..]));
 }
 
 #[test]

@@ -27,6 +27,11 @@
 //! that is not well formed is kept as text, not played, and written back, and the sounds in the
 //! file with it. A sound that is not in the file or damaged there is a recording that
 //! [is missing](Recording::is_missing); everything else of the song is as it was.
+//!
+//! A program that writes a long song after every edit keeps the sounds beside it, each once:
+//! [`write_cmod_apart`](super::write_cmod_apart) names each recording by the
+//! [`key`](Recording::key) of its sound (`"key":"0f3c…"`, 16 hex digits), and
+//! [`give_sounds`](super::NativeSong::give_sounds) puts them back.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
