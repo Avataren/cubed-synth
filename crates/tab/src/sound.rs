@@ -450,7 +450,7 @@ mod tests {
         let s = score(Feel::Straight, vec![beat(2, &[(1, 0)]); 3]);
         let sound = s.sound(0, 960);
         assert_eq!(sound.notes.len(), 2);
-        assert_eq!(sound.lost.0[0].1, 1);
+        assert_eq!((sound.overfull, sound.lost.0.len()), (vec![(0, 1)], 0));
         // The last one ends with it.
         let s = score(Feel::Straight, vec![beat(4, &[(1, 0)]), beat(1, &[(1, 0)])]);
         assert_eq!(played(&s)[1], (960, 2880, 64));
