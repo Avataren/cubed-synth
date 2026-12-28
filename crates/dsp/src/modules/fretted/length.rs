@@ -28,6 +28,63 @@ impl Line {
         self.aim(self.way, self.way, TICK);
     }
 
+    /// As [`Line::stop_at`], by the soft end of a finger. The string is a ring: what leaves the
+    /// finger is what came to it, `filters` frames before. What was cut off, or is new, is under
+    /// the finger, and there the wave goes smoothly from the one end to the other. What makes the
+    /// losses and the stiffness is put into that ring as if it had always been as long: it would
+    /// still give what was cut off otherwise, and then break off, which is heard as a hiss.
+    pub fn press_at(&mut self, way: f32, filters: f32) {
+        /// Frames in which the filters forget what was before.
+        const AGAIN: usize = 4 * TICK;
+        let was = self.cells;
+        self.stop_at(way);
+        let cells = self.cells;
+        let need = cells + AGAIN + 16;
+        if self.at < need {
+            let more = need - self.at;
+            self.wave.copy_within(0..self.at, more);
+            self.at = need;
+        }
+        let at = self.at;
+        // What is left of the string as it was, and how many rows are between its two ends.
+        let new = cells.saturating_sub(was);
+        let (begin, end) = (at - cells + (new - new / 2), at - new / 2);
+        let gap = filters.max(0.0) + new as f32;
+        let (from, to) = (self.wave[end - 1], self.wave[begin]);
+        let between = |x: f32| {
+            let x = (x / (gap + 1.0)).max(0.0).min(1.0);
+            let x = x * x * (3.0 - 2.0 * x);
+            [
+                from[0] + x * (to[0] - from[0]),
+                from[1] + x * (to[1] - from[1]),
+            ]
+        };
+        for k in end..at {
+            self.wave[k] = between((k - end + 1) as f32);
+        }
+        let whole = gap as usize;
+        for k in 1..=(new - new / 2) + AGAIN + 12 {
+            self.wave[begin - k] = if k <= whole {
+                between(gap + 1.0 - k as f32)
+            } else {
+                self.wave[end - 1 - (k - whole - 1).min(end - begin - 1)]
+            };
+        }
+        // (In pieces, for none may read what it wrote itself: the rows stay as they are.)
+        let feed = std::mem::take(&mut self.feed);
+        self.bend = self.bend_goal;
+        self.at -= AGAIN;
+        while self.at < at {
+            let from = self.at;
+            let n = TICK.min(at - from).min(self.whole.max(5) - 4);
+            let mut rows = [[0.0; 2]; TICK];
+            rows[..n].copy_from_slice(&self.wave[from..from + n]);
+            self.travel::<false, false>(n, None);
+            self.wave[from..from + n].copy_from_slice(&rows[..n]);
+        }
+        self.feed = feed;
+    }
+
     /// Another stiffness: all-passes that come in begin where the last one is.
     pub fn restage(&mut self, stages: usize, stage_delay: f32) {
         let stages = stages.min(STAGES);

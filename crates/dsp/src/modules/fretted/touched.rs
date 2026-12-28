@@ -40,11 +40,11 @@ pub fn settings(set: &Settings, touch: &Touch) -> Settings {
         // (The thumb and the finger of the two basses that are made for it.)
         Blow::Slap => {
             (set.strike, set.angle, set.impact) = (0.75, 0.95, 0.055);
-            (set.rasp, set.rasp_time, set.blow) = (0.6, 0.02, 0.5 * bass);
+            (set.rasp, set.rasp_time) = (0.6, 0.02);
         }
         Blow::Pop => {
             (set.strike, set.angle, set.impact) = (0.0, 0.6, 0.016);
-            (set.rasp, set.rasp_time, set.blow) = (0.3, 0.017, 0.3 * bass);
+            (set.rasp, set.rasp_time, set.blow) = (0.3, 0.017, -0.2 * bass);
         }
     }
     if set.dead {

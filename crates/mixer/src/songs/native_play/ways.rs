@@ -76,7 +76,7 @@ pub(in crate::songs) fn alone(note: &Note) -> Way {
     let rings = note.play.ring;
     Way {
         end: match rings {
-            true => MAX_NOTE_LEN as u32,
+            true => MAX_NOTE_LEN,
             false => note.play.late as u32 + long as u32,
         },
         long,
@@ -166,7 +166,7 @@ mod tests {
             (960, false, false)
         );
         assert_eq!((ways[1].end, ways[1].long), (120, 120));
-        assert!(ways[2].rings && ways[2].last && ways[2].end == MAX_NOTE_LEN as u32);
+        assert!(ways[2].rings && ways[2].last && ways[2].end == MAX_NOTE_LEN);
         assert_eq!(ways[3].end, 240);
     }
 

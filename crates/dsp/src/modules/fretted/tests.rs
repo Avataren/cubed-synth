@@ -1,5 +1,6 @@
 use super::*;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
+use crate::touch::Reached;
 
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
@@ -687,6 +688,70 @@ fn frets_under_the_shortest_strings_do_no_harm() {
             let mut rig = Rig::new(RATE, 3, &set);
             let x = rig.note(key, 1.0, 0.3, 0.1);
             assert!(x.iter().all(|x| x.abs() < 4.0), "key {key}");
+        }
+    }
+}
+
+/// What a tab says of the next note: a finger comes down for it, or leaves the string.
+fn finger(rig: &mut Rig, turn: u32, force: u8) {
+    let touch = Touch {
+        reached: Reached::Hammered,
+        fingered: true,
+        force,
+        turn,
+        ..Touch::NONE
+    };
+    rig.node.note(&Note {
+        frequency: &[],
+        key: None,
+        count: turn,
+        beat: Default::default(),
+        touch,
+    });
+}
+
+/// The wave goes on under the finger without a step: nothing is above the partials that was not
+/// there before, whether the note before was a tab's or not.
+#[test]
+fn a_finger_takes_the_string_over_without_a_hiss() {
+    let set = [(TONE, 8_000.0), (SCRATCH, 0.0)];
+    for (key, to) in [(45.0, 47.0), (64.0, 65.0), (72.0, 69.0), (57.0, 52.0)] {
+        let mut rig = Rig::new(RATE, 3, &set);
+        let struck = rig.play(0.5, |_| (key, true, 0.8));
+        finger(&mut rig, 1, 100);
+        let next = rig.play(0.3, |_| (to, true, 0.8));
+        let loud = level(&next, RATE, 0.0, 0.15) - level(&struck, RATE, 0.0, 0.15);
+        let (was, is) = (
+            above(&struck, 6_000.0, 0.0, 0.15),
+            above(&next, 6_000.0, 0.0, 0.15),
+        );
+        println!("{key} to {to}: {loud:.1} dB, highs {was:.1} and {is:.1} dB");
+        assert!((-9.0..3.0).contains(&loud), "{key} to {to}: {loud}");
+        assert!(is < was - 3.0, "{key} to {to}: {is} after {was}");
+    }
+}
+
+/// Fingers that come down anywhere, as fast as they like, at any rate.
+#[test]
+fn a_hand_in_a_hurry_does_no_harm() {
+    let mut rng = Rng::new(11);
+    for round in 0..40 {
+        let rate = [8_000.0, 22_050.0, 44_100.0, 48_000.0, 192_000.0][round % 5];
+        let mut rig = Rig::new(rate, round as u64, &[]);
+        for (index, param) in Fretted::SPEC.params.iter().enumerate().skip(1) {
+            if index != GAIN && rng.unit() < 0.3 {
+                rig.node.set_param(index, param.value_at(rng.unit()));
+            }
+        }
+        for turn in 0..60 {
+            let key = 127.0 * rng.unit();
+            finger(&mut rig, turn, (127.0 * rng.unit()) as u8);
+            let x = rig.play(0.001 + 0.03 * rng.unit(), |_| (key, turn % 20 != 0, 1.0));
+            let most = peak(&x);
+            assert!(
+                most.is_finite() && most < 8.0,
+                "round {round}, {rate} Hz, key {key}: {most}"
+            );
         }
     }
 }

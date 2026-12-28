@@ -206,6 +206,18 @@ impl Hammer {
         self.speed = 1.0 / (dt * self.rate);
     }
 
+    /// A fingertip instead, that pushes for so many seconds: softer than any hammer, for it begins
+    /// and ends without a corner.
+    pub fn press(&mut self, seconds: f32) {
+        for (i, given) in self.given.iter_mut().enumerate() {
+            let t = i as f32 / STEPS as f32;
+            *given = t - sin_cycle(t) / TAU;
+        }
+        self.finger = true;
+        self.seconds = seconds;
+        self.speed = STEPS as f32 / (seconds * self.rate).max(1.0);
+    }
+
     pub fn start(&mut self, level: f32) {
         (self.clock, self.level) = (0.0, level);
     }

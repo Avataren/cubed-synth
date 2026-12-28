@@ -57,6 +57,14 @@ impl Touch {
     }
 }
 
+/// What a finger adds to a string that was struck, or that a finger came down on, `since` seconds
+/// ago: nearly all of its force after two tenths of a second, a third in a fast trill. So a string
+/// that is trilled does not get louder and louder.
+pub(crate) fn adds(since: f32) -> f32 {
+    const SETTLES: f32 = 0.09;
+    1.0 - (-since / SETTLES).exp()
+}
+
 /// How a note is reached from the one before it on its string.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Reached {

@@ -4,7 +4,7 @@
 //! slowly the finger or the plectrum slips off make the tone. A thumb that slaps gives it a blow
 //! instead. Between the two lies whatever is half of each.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::line::{Two, TICK};
 use super::neck::{Settings, BLOW};
@@ -21,6 +21,7 @@ pub struct Hand {
     /// What it holds, which lets go, and the blow it gives, up and down and sideways.
     hold: Two,
     blow: Two,
+    soft: bool,
     scratch: Scratch,
 }
 
@@ -37,6 +38,8 @@ pub struct Stroke {
     /// go by.
     pub scratch: f32,
     pub turns: f32,
+    /// Whether it is flesh that pushes or lets go: that begins and ends without a corner.
+    pub soft: bool,
 }
 
 impl Hand {
@@ -45,6 +48,7 @@ impl Hand {
         self.slip = (stroke.slip * rate).max(1.0);
         self.wait = 0.0;
         self.hold = stroke.hold;
+        self.soft = stroke.soft;
         // All of the blow over the time it lasts.
         let blow = BLOW * stroke.period / self.slip;
         self.blow = stroke.blow.map(|b| b * blow);
@@ -83,9 +87,13 @@ impl Hand {
                     .max(0.0)
                     .min(1.0);
                 // From one to nothing, softly at both ends; the blow is its slope.
-                let half = sin_cycle(0.25 + 0.25 * t);
-                let held = half * half;
-                let bump = FRAC_PI_2 * sin_cycle(0.5 * t);
+                let (held, bump) = if self.soft {
+                    let round = sin_cycle(0.5 * t);
+                    (1.0 - t + sin_cycle(t) / TAU, 2.0 * round * round)
+                } else {
+                    let half = sin_cycle(0.25 + 0.25 * t);
+                    (half * half, FRAC_PI_2 * sin_cycle(0.5 * t))
+                };
                 for lane in 0..2 {
                     push[lane] = self.hold[lane] * held + self.blow[lane] * bump;
                 }
