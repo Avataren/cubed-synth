@@ -115,14 +115,15 @@ pub(super) fn read(text: &str, frame: &Frame) -> Option<Result<Reading, TextErro
 
 fn tab(lines: &[Line], systems: &[System], frame: &Frame) -> Result<Reading, TextError> {
     let mut head = Head::default();
-    if let Some(first) = lines.iter().find(|l| !l.is_blank()) {
-        head.first(first);
-    }
     let mut string = systems.iter().flatten().map(|s| s.line).peekable();
     for (i, line) in lines.iter().enumerate() {
         if string.next_if_eq(&i).is_none() {
             head.line(i, line);
         }
+    }
+    let mut said = lines.iter().filter(|l| !l.is_blank());
+    if let Some(first) = said.next() {
+        head.first(first, said.next());
     }
     let strung = strings::strung(systems, &head, &frame.fretboard);
     let capo = head.capo.unwrap_or(0);
