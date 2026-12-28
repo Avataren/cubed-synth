@@ -8,7 +8,7 @@ it means guessing lengths (see the end).
 
 ## In one minute
 
-```
+```tab
 strings 1=E4 2=B3 3=G3 4=D3 5=A2 6=E2
 bar 1 4/4: e 6:0(palm) *4  q 2:8(bend=2)  e 2:5  e r
 bar 2: h 5:3 4:2 3:0 2:1 1:0  q 3:<12>  r
@@ -39,13 +39,13 @@ meter 3/4                                 of the bars that say none
 
 ## Bars
 
-```
-bar 3: ...              the metre of the bar before
-bar 4 6/8: ...          six eighths, from here on
-bar 5: r                an empty bar
-bars 6-9: r             four empty bars
-bar 10: = bar 3         the same as bar 3
-bars 11-12: = bars 1-2  the same as those two
+```tab
+bar 3: q 6:0 *4          # a bar without a metre has that of the bar before
+bar 4 6/8: q. 6:0 *2     # six eighths, from here on
+bar 5: r                 # an empty bar
+bars 6-9: r              # four empty bars
+bar 10: = bar 4          # the same as bar 4, which is in this text
+bars 11-12: = bars 4-5   # the same as those two
 ```
 
 A bar goes on over the following lines until the next `bar`. The numbers go up; a bar that is left out is empty (with a warning).
@@ -66,8 +66,8 @@ A bar goes on over the following lines until the next `bar`. The numbers go up; 
 
 A note lasts as long as its beat. If it rings on under the next ones, `len=` says for how long:
 
-```
-bar 1: e 5:3(len=h) 2:1  e 3:0  e 2:1  e 3:0   ...       the bass note lasts a half note under the melody
+```tab
+bar 1: e 5:3(len=h) 2:1  e 3:0  e 2:1  e 3:0  h r        # the bass note lasts a half note under the melody
 ```
 
 A note may last over the bar line: `q 1:5(len=h.)` in the last beat. Or it goes on in the next beat with `(tie)`: `q 1:5  e 1:5(tie)`.
@@ -82,23 +82,24 @@ A note may last over the bar line: `q 1:5(len=h.)` in the last beat. Or it goes 
 |---|---|
 | `6:3` | string 6, fret 3 (from the capo) |
 | `6:x` | a dead note: a click |
-| `3:<12>` | a natural harmonic, touched over fret 12 (also `<7>` `<5>` `<4>` `<3>`) |
+| `3:<12>` | a natural harmonic of the open string, touched over fret 12 (also `<7>` `<5>` `<4>` `<3>`, and `<19>` `<24>` `<9>` `<16>`, which stay as they are written) |
 | `2:@E4` | the key that sounds, on string 2, whatever its fret |
 | `?:@E4` | a key without a string |
 
 ## Marks
 
 In brackets, with spaces between them, in any order. Behind the length they are for all notes of the beat: `e(palm) 6:0 5:2 4:2`.
-What a mark says of the way to a note stands at the note that is **reached**.
+What a mark says of the way to a note stands at the note that is **reached**: `hammer`, `slide` and `shift` need a note before it on
+the **same string** (there is a warning if none is), and a slide from nowhere is `in=below`.
 
 | Mark | |
 |---|---|
 | `hammer` | a hammer-on or pull-off: reached from the note before on its string without a new stroke |
 | `slide` | reached by a slide from the note before on its string, without a new stroke |
-| `shift` | reached by a slide and struck |
+| `shift` | reached by a slide from the note before on its string, and struck |
 | `in=below` `in=above` | a slide into the note from nowhere |
 | `out=down` `out=up` | a slide out of it to nowhere |
-| `bend=2` | bent up 2 semitones (a "full" bend; 1 is "1/2") in the first quarter of its length, and held |
+| `bend=2` | bent up 2 semitones in the first quarter of its length, and held. `bend=full` is the same, `bend=half` or `bend=1/2` is 1 semitone, `bend=1 1/2` is 3: what has a stroke is in whole tones, as over the arrows of a tab book |
 | `release=2` | bent up and let down again |
 | `prebend=2` | bent before it is struck |
 | `prebend-release=2` | and let down |
@@ -106,6 +107,7 @@ What a mark says of the way to a note stands at the note that is **reached**.
 | `vibrato` `vibrato=wide` | |
 | `palm` `dead` | a palm mute; a dead note |
 | `harmonic=pinch` | or `natural` `artificial` `tapped`; the fret is where the string is stopped. `harmonic=pinch:3` is the third overtone, 2 the octave |
+| `over=19` | the fret a natural harmonic is touched over, where `3:<19>` can not say it (`3:2(harmonic=natural:3 over=19)`) |
 | `tap` `slap` `pop` | how it is struck |
 | `down` `up` | the way of the plectrum |
 | `strum=down` `strum=up:30` | (behind the length) the strings one after another, so many ticks apart |
@@ -122,29 +124,30 @@ What a mark says of the way to a note stands at the note that is **reached**.
 | `silent` | is there and not played |
 | `grace` | drawn small (its length counts; `g` is the usual way) |
 
-Text tabs' own signs are read as well: `h p s ~ x pm t`. An unknown mark is a mistake, never ignored.
+Text tabs' own signs and the usual words are read as well: `h p s ~ x pm t`, `pull-off`, `hammer-on`, `palm-mute`, `let-ring`. An unknown mark is
+a mistake, never ignored, and the message names the nearest that there is.
 
 ## Three examples
 
 A rock riff in E, palm muted, with a bend at its end:
 
-```
+```tab
 bar 1 4/4: e(palm) 6:0 *2  e(accent) 6:3 5:5 4:5  e(palm) 6:0 *2  e(accent) 6:5 5:7 4:7  q 6:3(vibrato=wide)
 bar 2: e(palm) 6:0 *2  e(accent) 6:3 5:5 4:5  e(palm) 6:0  e 2:5  e 2:8(hammer)  q 2:8(bend=2 vibrato)
 ```
 
 A picked C and A minor, the basses ringing on:
 
-```
+```tab
 bar 1 4/4: e 5:3(len=h)  e 3:0  e 2:1  e 3:0  e 4:2(len=h)  e 3:0  e 2:1  e 3:0
 bar 2: e 5:0(len=h)  e 3:2  e 2:1  e 3:2  e 4:2(len=h)  e 3:2  e 2:1  e 3:2
 ```
 
 A blues lick with triplets, a slide and a grace note, on a guitar tuned half a step down:
 
-```
+```tab
 tuning half step down
-bar 1 4/4: e3 2:8(bend=2)  e3 1:5  e3 2:8  e3 2:5  e3 3:7(release=2)  e3 3:5(hammer)  q 4:7(shift vibrato)  g 3:4  q 3:5(hammer)
+bar 1 4/4: e3 2:8(bend=2)  e3 1:5  e3 2:8  e3 2:5  e3 3:7(release=2)  e3 3:5(hammer)  q 4:7(in=below vibrato)  g 3:4  q 3:5(hammer)
 ```
 
 ## What a mistake looks like

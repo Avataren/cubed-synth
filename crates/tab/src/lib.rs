@@ -8,10 +8,16 @@
 //! strings are a [`Fretboard`](cubed_tracker::native::tab::Fretboard). No audio is made here.
 
 pub mod frac;
+pub mod gp;
+mod harmonic;
+pub mod score;
+pub mod sound;
 pub mod stretch;
 pub mod text;
 
 pub use cubed_tracker::native::tab;
 pub use frac::Frac;
+pub use score::Score;
+pub use sound::Sound;
 pub use stretch::{Bar, Frame, TabNote, QUARTER, VELOCITY};
 pub use text::{exact_text, read_exact, Mistake, Reading, TextError};

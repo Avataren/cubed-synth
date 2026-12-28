@@ -20,7 +20,10 @@ fn comes_back(notes: &[TabNote], frame: &Frame) -> String {
         panic!("note {i}\n{:?}\n{:?}\n{text}", a.get(i), b.get(i));
     }
     assert_eq!(&read.frame, frame, "{text}");
-    assert_eq!(read.warnings, Vec::<String>::new(), "{text}");
+    // (Notes by chance are hammered from anywhere.)
+    let mut warnings = read.warnings.iter();
+    let other = warnings.find(|w| !w.contains("from nothing"));
+    assert_eq!(other, None, "{text}");
     text
 }
 
@@ -49,6 +52,9 @@ fn any_play(rng: &mut Rng) -> Play {
     some!(mark, Mark);
     if play.harmonic != Harmonic::None {
         play.partial = 2 + rng.below(15) as u8;
+    }
+    if play.harmonic == Harmonic::Natural && rng.one_in(2) {
+        assert!(play.touch([19, 24, 9, 16, 12, 7, 5, 4, 28, 31][rng.below(10)]));
     }
     if rng.one_in(5) {
         let mut at: Vec<u8> = (0..1 + rng.below(8))
@@ -242,6 +248,7 @@ fn bars_are_named_once_and_come_again() {
     assert_eq!(ticks, [0, 2880, 5760, 8640, 5 * 2880]);
     assert_eq!(read.frame.bars.len(), 6);
     assert_eq!(read.warnings, ["bar 7 is not in the text: it is empty"]);
+    assert_eq!(read.named, [(3, 6), (8, 8)]);
     assert_eq!(read.frame.bars[5], Bar::new(8, 2, 4));
     let short = read_exact("bar 1: q 1:0  e 1:0", &Frame::default()).unwrap();
     assert_eq!(
@@ -263,6 +270,8 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
         ("bar 1: 6:3", "has no length"),
         ("bar 1: q r 6:3", "has no length"),
         ("bar 1: q 6:3(wobble)", "'wobble' is no mark; there are hammer slide"),
+        ("bar 1: q 6:3(vibratto)", "is no mark (is it vibrato?)"),
+        ("bar 1: q 6:3(hamer)", "is it hammer?"),
         ("bar 1: q 6:3(mute)", "is it palm"),
         ("bar 1: q 6:3(bend=13)", "bend= is semitones to 12"),
         ("bar 1: q 6:3(hammer=2)", "hammer has no ="),
@@ -272,7 +281,10 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
         ("bar 1: q 6:3(palm", "a ( without its )"),
         ("bar 1: r q 6:3", "nothing comes after it"),
         ("bar 2: r\nbar 1: r", "bar 1 is there already or out of order"),
-        ("bar 2: = bar 1", "bar 1 is not in the text"),
+        (
+            "bar 5: r\nbar 6: = bar 3",
+            "bar 6 (line 2): it is to be the same as bar 3, and that bar is not in this text",
+        ),
         ("bar 1: = bar 1", "one before it"),
         ("bar one: r", "a bar begins as"),
         ("bar 1: q 6:0\nstrings 1=E4", "before the first bar"),
@@ -301,27 +313,89 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
     );
 }
 
-/// Every example of `FORMAT.md` that begins with a bar or a head.
+/// A harmonic stays over the fret somebody wrote it at.
+#[test]
+fn harmonics_stay_where_they_are_touched() {
+    let frame = Frame::default();
+    let bar = "bar 1 4/4: e 1:<19>  e 1:<7>  e 3:<24>  e 3:<5>  s 4:<9>  s 4:<16>  s 4:<4>  s 4:<2.7>  q 6:<12>";
+    let read = read_exact(bar, &frame).unwrap();
+    let over: Vec<(u8, u8, u8)> = read
+        .notes
+        .iter()
+        .map(|n| (n.play.partial, n.play.over, n.pitch))
+        .collect();
+    assert_eq!(
+        over[..4],
+        [(3, 19, 83), (3, 0, 83), (4, 24, 79), (4, 0, 79)]
+    );
+    let text = exact_text(&read.notes, &frame);
+    for place in bar.split_whitespace().filter(|w| w.contains('<')) {
+        assert!(text.contains(place), "{place} in {text}");
+    }
+    let stopped = "bar 1: w 3:2(harmonic=natural:3 over=19)";
+    assert!(comes_back(&read_exact(stopped, &frame).unwrap().notes, &frame).contains("over=19"));
+    assert!(read_exact("bar 1: w 3:2(harmonic=natural:3 over=5)", &frame).is_err());
+}
+
+/// A note is only reached from one before it on its own string.
+#[test]
+fn a_hammer_from_nothing_is_told() {
+    let warnings = |text| read_exact(text, &Frame::default()).unwrap().warnings;
+    let fine = "bar 1: e 3:5 2:5  e 3:7(hammer)  e 3:9(slide)  e 2:8(shift)  h r";
+    let found = warnings(fine);
+    assert_eq!(
+        found,
+        ["bar 1: shift to 2:8 from nothing: the note before it on its string has ended"]
+    );
+    let found = warnings("bar 1: h 3:5  h 4:7(slide)\nbar 2: h 3:<12>(hammer)  h ?:@E4(hammer)");
+    assert_eq!(
+        found,
+        [
+            "bar 1: slide to 4:7 from nothing: no note comes before it on its string in this text",
+            "bar 2: hammer to 3:<12> from nothing: the note before it on its string has ended",
+            "bar 2: hammer to ?:@E4 from nothing: it has no string",
+        ]
+    );
+}
+
+/// Every example of `FORMAT.md` (they are marked as `tab`): each of their bars is full.
 #[test]
 fn the_examples_of_the_format_are_read() {
     let format = include_str!("../FORMAT.md");
-    let blocks = format.split("```").skip(1).step_by(2);
     let mut read = 0;
-    for block in blocks {
-        let block = block.trim();
-        let whole = block.lines().next().is_some_and(|l| {
-            (l.starts_with("bar 1 4/4") || l.starts_with("strings 1") && block.contains("\nbar 1"))
-                || l.starts_with("tuning half step down")
-        });
-        if !whole {
+    for block in format.split("```").skip(1).step_by(2) {
+        let Some(block) = block.strip_prefix("tab\n") else {
+            // The head's lines, the errors and the grammar.
+            assert!(
+                !block.contains("\nbar 1"),
+                "an example without its mark: {block}"
+            );
             continue;
-        }
+        };
         let found = read_exact(block, &Frame::default()).unwrap_or_else(|e| panic!("{e}\n{block}"));
         assert_eq!(found.warnings, Vec::<String>::new(), "{block}");
         comes_back(&found.notes, &found.frame);
         read += 1;
     }
-    assert_eq!(read, 4);
+    assert_eq!(read, 6);
+    // Every mark of the table, with the values it names.
+    let marks = format
+        .split("## Marks")
+        .nth(1)
+        .unwrap()
+        .split("## Three")
+        .next()
+        .unwrap();
+    let mut read = 0;
+    for row in marks.lines().filter(|l| l.starts_with("| `")) {
+        let names = row.split('|').nth(1).unwrap();
+        for mark in names.split('`').skip(1).step_by(2) {
+            let text = format!("q 1:3 q(strum) 1:3({mark}) r");
+            read_exact(&text, &Frame::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+            read += 1;
+        }
+    }
+    assert!(read > 35, "{read}");
 }
 
 /// Letters by chance, and a good text with letters changed: no panic, and no end of time.
