@@ -19,6 +19,19 @@ const BEND: f32 = 2.3 / 12.0;
 const PALM: f32 = 0.035;
 /// The power of a string that is plucked as hard as it can be.
 const FULL: f32 = 0.16;
+/// How fast a string dies that the fretting hand lies on, in seconds to -60 dB, where on it, and
+/// how firmly.
+const DEAD: f32 = 0.24;
+const FLAT: (f32, f32) = (0.31, 0.06);
+/// The same for the palm of a [`Touch`](crate::Touch): by the bridge it hardly meets the lowest
+/// partial, and a bass would hum on under it. It is for the notes below a pitch, in Hz.
+const CHUG: (f32, f32) = (2.2, 75.0);
+/// How loud a note is, against one that is plucked, that a finger comes down for and that one
+/// leaves the string for, where a tab asks for it.
+const HAMMERED: f32 = 0.55;
+const PULLED: f32 = 0.8;
+/// Where a finger comes down on the string: right behind its end.
+const DOWN: f32 = 0.96;
 /// How firmly a finger touches the string for a harmonic, and for how many trips along it.
 const FINGER: (f32, f32) = (0.4, 5.0);
 
@@ -98,11 +111,19 @@ pub struct Str {
     /// How firmly a finger touches the string for a harmonic, for how many trips, and the ticks
     /// that are left of them.
     finger: f32,
+    /// Where it lies, if not on a node.
+    lies: Option<f32>,
     trips: f32,
     ticks: f32,
     /// The mean square of the swing over the pickup.
     swing: f32,
     quiet: usize,
+}
+
+/// The seconds a finger takes to push the string down on a fret: on a short one it is there
+/// before the wave is back.
+fn down_in(hz: f32) -> f32 {
+    (0.3 / hz).min(0.0012)
 }
 
 impl Str {
@@ -129,6 +150,7 @@ impl Str {
             letting: 0.0,
             letting_goal: 0.0,
             finger: 0.0,
+            lies: None,
             trips: FINGER.1,
             ticks: 0.0,
             swing: 0.0,
@@ -185,20 +207,32 @@ impl Str {
         let hz = self.own(now.hz, set).max(LOWEST);
         self.period = rate / hz;
         let (stages, delay) = stiff(hz, self.fret, set.stiffness, rate, None);
-        let losses = Losses::at(set, hz, now.mute, 0.0);
-        (self.letting, self.letting_goal) = (0.0, 0.0);
+        self.lay(set, now.hz);
+        self.letting = self.letting_goal;
+        let losses = Losses::at(set, hz, now.mute, self.letting);
         (self.quiet, self.slide, self.beats) = (0, 0.0, 1.0);
 
         // No finger lands on quite the same place twice.
         let place = self.place(now) * (1.0 + 0.05 * rng.bipolar());
         let (loud, slip) = now.stroke(set, hz, velocity);
+        let (place, slip) = if set.tap {
+            (DOWN, down_in(hz))
+        } else {
+            (place, slip)
+        };
         let loud = loud * exp2(0.06 * rng.bipolar());
+        let loud = if set.tap {
+            // (As a finger that comes down on a string that rings.)
+            HAMMERED * loud * self.as_plucked(now, set, wood, (hz, 1.0 - DOWN, slip, 1.0))
+        } else {
+            loud
+        };
         let (up, side) = (
             sin_cycle(0.25 * set.angle),
             sin_cycle(0.25 * set.angle + 0.25),
         );
         let pulls = loud * (1.0 - set.strike);
-        let slaps = loud * set.strike;
+        let slaps = if set.tap { loud } else { loud * set.strike };
         let hold: Two = [pulls * up, pulls * side];
         // Held aside it is as tight as when it is let go.
         self.tight = tighter(set, place * (1.0 - place) * pulls * pulls);
@@ -231,6 +265,8 @@ impl Str {
         self.trips = FINGER.1 * more.sqrt();
         self.finger = if self.harmonic > 1 {
             (FINGER.0 * more).min(0.8) * set.touch
+        } else if set.dead {
+            FLAT.1
         } else {
             0.0
         };
@@ -238,7 +274,11 @@ impl Str {
         // (Where it really is, on a string of so many rows.)
         let (is, meant) = (self.line.hand, self.line.place(place));
         let off = (is.b - is.a) as f32 / ((meant.b - meant.a) as f32).max(1.0);
+        let off = if set.tap { 1.0 } else { off };
         self.level_goal = self.wanted(now, set, hz, wood, off) * self.missed();
+        if set.blow != 0.0 {
+            self.level_goal *= exp2(set.blow);
+        }
         self.level = self.level_goal;
         self.sounds = true;
     }
@@ -261,12 +301,25 @@ impl Str {
     fn wanted(&self, now: &Now, set: &Settings, hz: f32, wood: Option<&Wood>, off: f32) -> f32 {
         // (At a good stroke: that a harder one is louder and brighter is to be heard.)
         let (_, seconds) = now.stroke(set, hz, 0.75);
+        let place = (self.place(now) * off).min(0.5);
+        self.evens(now, set, hz, wood, (place, seconds, set.strike))
+    }
+
+    /// The same for a stroke at a place, that takes so long, and is so much of a blow.
+    fn evens(
+        &self,
+        now: &Now,
+        set: &Settings,
+        hz: f32,
+        wood: Option<&Wood>,
+        (place, seconds, strike): (f32, f32, f32),
+    ) -> f32 {
         let sound = Sound {
             hz,
             losses: Losses::at(set, hz, 0.0, 0.0),
-            place: (self.place(now) * off).min(0.5),
+            place,
             seconds,
-            strike: set.strike,
+            strike,
             upright: 1.0,
         };
         // A finger on a harmonic leaves the partials that have a node under it, and little else.
@@ -298,7 +351,7 @@ impl Str {
         };
         // The coils hear a little of what goes sideways, too.
         let up = sin_cycle(0.25 * set.angle) + SIDE * sin_cycle(0.25 * set.angle + 0.25);
-        let up = 0.82 * up * (1.0 - set.strike) + set.strike;
+        let up = 0.82 * up * (1.0 - strike) + strike;
         LEVEL / (level * up).max(0.05)
     }
 
@@ -337,7 +390,7 @@ impl Str {
         self.line.touch[0] = (self.line.place(seat), palm / (1.0 + palm));
         // (As far from the bridge as a player has it from the nut: to the partials it is the same,
         // and what the finger's end of a short line takes is out of the way.)
-        let node = 1.0 / self.harmonic as f32;
+        let node = self.lies.unwrap_or(1.0 / self.harmonic as f32);
         self.line.touch[1] = (self.line.place(node), self.finger);
         let last = 0.28 * exp2(self.fret / 12.0);
         for k in 0..FRETS {
@@ -350,6 +403,19 @@ impl Str {
             let hold = if x > 0.95 && !set.wood { 0.0 } else { hold };
             self.line.put_fret(k, x, gap, hold, back, set.impact, fresh);
         }
+    }
+
+    /// A hand lies on the string, or does not.
+    fn lay(&mut self, set: &Settings, hz: f32) {
+        self.letting_goal = if set.dead {
+            set.release / DEAD
+        } else if set.palm {
+            let low = (CHUG.1 / hz).min(1.0);
+            set.release / CHUG.0 * low * low
+        } else {
+            0.0
+        };
+        self.lies = set.dead.then_some(FLAT.0);
     }
 
     /// A finger comes down on the ringing string or leaves it: the next note of a phrase.
@@ -366,7 +432,8 @@ impl Str {
         self.fret = fret(now.hz, set.low);
         self.from = now.hz.log2();
         self.passed = 0.0;
-        self.finger = 0.0;
+        self.finger = if set.dead { FLAT.1 } else { 0.0 };
+        self.lay(set, now.hz);
         let hz = self.own(now.hz, set).max(LOWEST);
         let was = std::mem::replace(&mut self.period, rate / hz);
         let (stages, delay) = stiff(hz, self.fret, set.stiffness, rate, None);
@@ -377,12 +444,21 @@ impl Str {
         self.line.stop_at(self.period - self.filters.0);
         self.slide = 0.0;
         self.listen(now, set, true);
+        let velocity = if set.force > 0.0 { set.force } else { velocity };
         let (loud, _) = now.stroke(set, hz, velocity);
         // The more the string swings already, the less the finger adds.
         let loud = loud / (1.0 + self.line.power / FULL);
         let down = self.period < was;
-        let stroke = if down {
-            (self.line.hand, self.at) = (self.line.place(0.96), 0.96);
+        self.level_goal = self.wanted(now, set, hz, wood, 1.0);
+        let stroke = if set.fingered {
+            let loud = if set.force > 0.0 {
+                loud * set.louder
+            } else {
+                loud
+            };
+            self.meant(now, set, wood, (hz, was, loud))
+        } else if down {
+            (self.line.hand, self.at) = (self.line.place(DOWN), DOWN);
             Stroke {
                 hold: [0.0; 2],
                 blow: [-0.65 * loud, 0.2 * loud],
@@ -407,7 +483,63 @@ impl Str {
         };
         self.hand.start(&stroke, rate);
         self.fit(now, set, hz, true);
-        self.level_goal = self.wanted(now, set, hz, wood, 1.0);
+    }
+
+    /// The same for a note that a tab asks for: it is heard, however long the string is.
+    /// `was`: the round trip before.
+    fn meant(
+        &mut self,
+        now: &Now,
+        set: &Settings,
+        wood: Option<&Wood>,
+        (hz, was, loud): (f32, f32, f32),
+    ) -> Stroke {
+        let mut stroke = Stroke {
+            hold: [0.0; 2],
+            blow: [0.0; 2],
+            period: self.period,
+            slip: down_in(hz),
+            scratch: 0.0,
+            turns: 1_500.0,
+        };
+        if self.period < was {
+            let even = self.as_plucked(now, set, wood, (hz, 1.0 - DOWN, stroke.slip, 1.0));
+            let blow = HAMMERED * loud * even;
+            stroke.blow = [-blow, 0.2 * blow];
+            (self.line.hand, self.at) = (self.line.place(DOWN), DOWN);
+        } else {
+            let at = was / self.period;
+            stroke.slip = 0.0006;
+            let from = at.min(1.0 - at);
+            let even = self.as_plucked(now, set, wood, (hz, from, stroke.slip, 0.0));
+            let pull = PULLED * loud * even;
+            // (Out of the way it swings already, not back against that.)
+            let hand = self.line.hand_at(at);
+            let pull = if self.line.height(hand) < 0.0 {
+                -pull
+            } else {
+                pull
+            };
+            let (up, side) = (0.25 * set.angle, 0.25 * set.angle + 0.25);
+            stroke.hold = [pull * sin_cycle(up), pull * sin_cycle(side)];
+            stroke.scratch = 0.9 * loud * set.scratch * self.wound(set);
+            (self.line.hand, self.at) = (hand, at);
+            self.line.pull(self.line.hand, stroke.hold, self.period);
+        }
+        stroke
+    }
+
+    /// How much harder than a plucked note one is to be started at `place`, over `slip` seconds, and
+    /// with so much of a blow, to be as loud.
+    fn as_plucked(
+        &self,
+        now: &Now,
+        set: &Settings,
+        wood: Option<&Wood>,
+        (hz, place, slip, strike): (f32, f32, f32, f32),
+    ) -> f32 {
+        let goal = self.wanted(now, set, hz, wood, 1.0);
+        (self.evens(now, set, hz, wood, (place, slip, strike)) / goal).min(20.0)
     }
 
     /// Where everything goes in the next [`TICK`] frames. `hz` is the note's, `moved` whether
@@ -503,7 +635,7 @@ impl Str {
             };
         }
 
-        if self.finger > 0.0 {
+        if self.finger > 0.0 && self.lies.is_none() {
             self.ticks -= 1.0;
             if self.ticks < 0.0 {
                 self.finger = if self.finger > 0.01 {

@@ -62,39 +62,44 @@ pub(super) fn of(notes: &[Note]) -> Box<[Way]> {
     if notes.iter().all(|n| n.play.is_plain()) {
         return Box::default();
     }
-    let mut ways: Vec<Way> = notes
-        .iter()
-        .map(|note| {
-            let long = match note.play.staccato {
-                true => (note.len / 2).max(1),
-                false => note.len,
-            };
-            let rings = note.play.ring;
-            Way {
-                end: match rings {
-                    true => MAX_NOTE_LEN as u32,
-                    false => note.play.late as u32 + long as u32,
-                },
-                long,
-                rings,
-                last: true,
-                on: 0,
-            }
-        })
-        .collect();
+    let mut ways: Vec<Way> = notes.iter().map(alone).collect();
+    link(notes.iter().map(|n| (n.tick as u64, n)), &mut ways);
+    ways.into()
+}
+
+/// The way of a note that no other follows.
+pub(in crate::songs) fn alone(note: &Note) -> Way {
+    let long = match note.play.staccato {
+        true => (note.len / 2).max(1),
+        false => note.len,
+    };
+    let rings = note.play.ring;
+    Way {
+        end: match rings {
+            true => MAX_NOTE_LEN as u32,
+            false => note.play.late as u32 + long as u32,
+        },
+        long,
+        rings,
+        last: true,
+        on: 0,
+    }
+}
+
+/// Ends the notes where their strings are played again. `notes`: each with its place, in order.
+pub(in crate::songs) fn link<'a>(notes: impl Iterator<Item = (u64, &'a Note)>, ways: &mut [Way]) {
     // The note before on each string; the place 0 is for those that name none.
-    let mut before = [None::<usize>; MAX_STRINGS + 1];
-    let starts = |note: &Note| note.tick as u32 + note.play.late as u32;
-    for (i, note) in notes.iter().enumerate().filter(|(_, n)| !n.mute) {
+    let mut before = [None::<(usize, u64, &Note)>; MAX_STRINGS + 1];
+    for (i, (tick, note)) in notes.enumerate().filter(|(_, n)| !n.1.mute) {
         let string = note.play.string as usize;
         let Some(place) = before.get_mut(string) else {
             continue;
         };
-        let at = starts(note);
-        if let Some(b) = place.replace(i) {
-            let (old, way) = (&notes[b], &mut ways[b]);
+        let at = tick + note.play.late as u64;
+        if let Some((b, was, old)) = place.replace((i, tick, note)) {
+            let way = &mut ways[b];
             way.last = false;
-            let since = at.saturating_sub(old.tick as u32).max(1);
+            let since = at.saturating_sub(was).clamp(1, u32::MAX as u64) as u32;
             let comes = note.play.reach != Reach::Struck && since <= way.end + GAP;
             if comes {
                 way.end = since;
@@ -109,7 +114,6 @@ pub(super) fn of(notes: &[Note]) -> Box<[Way]> {
             }
         }
     }
-    ways.into()
 }
 
 #[cfg(test)]

@@ -139,7 +139,8 @@ impl Core {
     pub fn note_off(&mut self, set: &Settings) {
         self.held = false;
         for string in &mut self.strings[self.pair..self.pair + 2] {
-            string.letting_goal = 1.0;
+            // (A hand that lies on it already may take more than that.)
+            string.letting_goal = string.letting_goal.max(1.0);
             if string.sounds && set.scratch > 0.0 && set.release < 1.0 {
                 // The finger leaves the winding of a string that still swings.
                 let level = 0.6 * set.scratch * string.wound(set) * string.swings();

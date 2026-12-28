@@ -457,6 +457,7 @@ impl Part {
         strip: &Strip,
         pace: &Pace,
     ) -> bool {
+        let wanted = to.level;
         for v in 0..self.voices.len() {
             if let Some((next, _)) = self.voices[v].next.as_mut().filter(|(_, o)| *o == order) {
                 let level = level.unwrap_or(next.level);
@@ -469,8 +470,16 @@ impl Part {
             }
             if self.voices[v].order == order && self.voices[v].is_held() {
                 self.write(v, frame, strip, pace);
-                let level = level.unwrap_or(self.voices[v].start.level);
-                self.carry_on(v, &NoteStart { level, ..*to });
+                let is = self.voices[v].start.level;
+                let mut to = NoteStart {
+                    level: level.unwrap_or(is),
+                    ..*to
+                };
+                if to.touch.force > 0 && level.is_none() && is > 0.0 {
+                    let louder = (wanted / is).max(1e-3).log2();
+                    to.touch.louder = louder.min(4.0);
+                }
+                self.carry_on(v, &to);
                 return true;
             }
         }

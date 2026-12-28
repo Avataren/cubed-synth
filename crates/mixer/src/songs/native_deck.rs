@@ -45,7 +45,7 @@ use crate::midi::voice::{NoteStart, Pace, HELD};
 use crate::midi::StripValues;
 
 mod carrier;
-mod fingers;
+pub(in crate::songs) mod fingers;
 
 use fingers::{Cue, Due, Manner, Moving, Waiting, MOVING, WAITING};
 

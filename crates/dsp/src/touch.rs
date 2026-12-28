@@ -7,7 +7,7 @@
 //! all: the note is played as the patch has it.
 
 /// See the module docs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
     pub reached: Reached,
     pub damped: Damped,
@@ -19,10 +19,22 @@ pub struct Touch {
     /// The note is fingered on a neck, as a tab has it: where its pitch goes further than a
     /// finger can bend it, it slides over the frets.
     pub fingered: bool,
+    /// How hard the finger comes down on the string or leaves it, 1 to 127, for a note that goes on
+    /// from another: the velocity is that of the stroke before. 0: as hard as that.
+    pub force: u8,
+    /// How much louder the voice itself would have made that than the stroke before, in
+    /// doublings: it has the level of that stroke still.
+    pub louder: f32,
     /// Another number for every note, also for one that goes on from the note before: what was
     /// said last is not said again. [`AutomationFrame::touch`](crate::AutomationFrame::touch)
     /// counts.
     pub turn: u32,
+}
+
+impl Default for Touch {
+    fn default() -> Touch {
+        Touch::NONE
+    }
 }
 
 impl Touch {
@@ -34,6 +46,8 @@ impl Touch {
         partial: 0,
         node: Node::Light,
         fingered: false,
+        force: 0,
+        louder: 0.0,
         turn: 0,
     };
 

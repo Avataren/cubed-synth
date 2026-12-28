@@ -41,6 +41,19 @@ pub struct Settings {
     /// How firmly the finger lies on the node of a harmonic: a light one leaves some of the open
     /// string under it.
     pub touch: f32,
+    /// The fretting hand lies on the string, and nothing rings; a finger of the other comes down
+    /// on it over the neck instead of plucking it.
+    pub dead: bool,
+    /// The palm lies on it.
+    pub palm: bool,
+    pub tap: bool,
+    /// The note is fingered as a tab has it: who hammers there means it to be heard.
+    pub fingered: bool,
+    /// How hard that is, 0 to 1 (0: as the stroke before), and how much louder yet.
+    pub force: f32,
+    pub louder: f32,
+    /// How much louder than the patch's own a stroke comes out, in doublings.
+    pub blow: f32,
 }
 
 /// How many semitones up the neck a note is: the lowest is an open string, those of the lowest

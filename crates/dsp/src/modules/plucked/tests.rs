@@ -28,6 +28,8 @@ struct Rig {
     /// Played into it, and put on one of its inputs.
     input: Option<fn(usize) -> f32>,
     pushed: Option<(PortId, f32)>,
+    /// What the hands do to it.
+    touch: Touch,
     clock: usize,
 }
 
@@ -46,6 +48,7 @@ impl Rig {
             gate: false,
             input: None,
             pushed: None,
+            touch: Touch::NONE,
             clock: 0,
         };
         for (index, value) in settings {
@@ -87,6 +90,14 @@ impl Rig {
             }
             let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
             let mut outputs = Outputs::new();
+            let note = Note {
+                frequency: &hz,
+                key: None,
+                count: 0,
+                beat: Default::default(),
+                touch: self.touch,
+            };
+            AudioNode::note(&mut self.node, &note);
             outputs.insert(PortId::AudioOutput0, &mut left);
             outputs.insert(PortId::AudioOutput1, &mut right);
             self.node.process(&inputs, &mut outputs, BLOCK);
@@ -650,4 +661,34 @@ fn a_sound_makes_the_strings_ring() {
 
 fn sin_cycle_at(i: usize, hz: f32) -> f32 {
     (std::f64::consts::TAU * hz as f64 * i as f64 / RATE as f64).sin() as f32
+}
+
+/// A finger that comes down on the ringing string or leaves it is a note, as loud as it is asked
+/// for; a pitch that jumps without a word of it is a retuned string, as it always was.
+#[test]
+fn a_finger_on_the_neck_strikes_the_string() {
+    let set = [(VEL_LEVEL, 0.0), (BODY_TYPE, 2.0), (DAMPING, 0.156)];
+    let mut rig = Rig::new(RATE, &set);
+    let level = |x: &[Vec<f32>; 2]| db(heard(&mono(x)[..7_200]));
+    let picked = level(&rig.note(62.0, 0.8, 0.3));
+    let mut next = |to: f32, touch: Touch| {
+        rig.touch = Touch::NONE;
+        rig.note(60.0, 0.8, 5.0);
+        (rig.touch, rig.hz) = (touch, hz(to));
+        level(&rig.play(0.3)) - picked
+    };
+    let finger = |force: u8, louder: f32| Touch {
+        reached: Reached::Hammered,
+        fingered: true,
+        force,
+        louder,
+        ..Touch::NONE
+    };
+    let retuned = next(62.0, Touch::NONE);
+    let (up, down) = (next(62.0, finger(100, 0.0)), next(58.0, finger(100, 0.0)));
+    let soft = next(62.0, finger(100, -1.0));
+    assert!((-10.0..-2.0).contains(&up), "{up}");
+    assert!((-7.0..1.0).contains(&down), "{down}");
+    assert!((soft - up + 6.0).abs() < 2.0, "{soft} against {up}");
+    assert!(retuned < up - 8.0, "{retuned} against {up}");
 }

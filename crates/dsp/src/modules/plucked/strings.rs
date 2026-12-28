@@ -110,6 +110,8 @@ pub struct Strings {
     pub touched: usize,
     /// The level the last stroke was given.
     pub level: f32,
+    /// How loud the last stroke comes out against the usual one, at the same force.
+    pub evens: f32,
     pair: bool,
 }
 
@@ -190,6 +192,7 @@ impl Strings {
             amount: 0.0,
             touched: 0,
             level: 1.0,
+            evens: 1.0,
             pair: false,
         }
     }
@@ -447,11 +450,13 @@ impl Strings {
         }
         let usual: f32 = if stroke.hammer { 0.5 } else { 0.27 };
         // (There is an end to how hard a silent note can be leaned on.)
-        let power = (power.sqrt() / usual).max(0.12 / every);
+        let is = power.sqrt() / usual;
+        let power = is.max(0.12 / every);
         // Short strings are over sooner, and are played a little harder for it.
         let short = (make.hz / 220.0).max(0.1).min(10.0).powf(0.15);
         let level = LEVEL * short / usual * power.powf(-EVEN);
         self.level = level;
+        self.evens = is * power.powf(-EVEN);
         let edge = make.edge;
         for n in 0..count {
             // (A swing whose height at the edge is to be known starts in step with it.)

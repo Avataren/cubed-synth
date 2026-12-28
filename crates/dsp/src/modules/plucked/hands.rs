@@ -137,6 +137,10 @@ pub struct Hammer {
     given: [f32; STEPS + 1],
     speed: f32,
     seconds: f32,
+    /// It is a finger: [`response`](Self::response) then knows that there is nothing left above
+    /// what it looks at. (To the others it says too much of a soft, long blow, and they are
+    /// tuned to that.)
+    pub finger: bool,
 }
 
 impl Hammer {
@@ -148,6 +152,7 @@ impl Hammer {
             given: [0.0; STEPS + 1],
             speed: 1.0,
             seconds: 0.0,
+            finger: false,
         }
     }
 
@@ -235,6 +240,9 @@ impl Hammer {
     pub fn response(&self, hz: f32) -> f32 {
         const EACH: usize = 3;
         let turn = hz * self.seconds * EACH as f32 / STEPS as f32;
+        if self.finger && turn > 0.5 {
+            return 0.0;
+        }
         let (cos, sin) = (sin_cycle(turn + 0.25), sin_cycle(turn));
         let (mut at, mut sum) = ((1.0f32, 0.0f32), (0.0f32, 0.0f32));
         for i in 0..STEPS / EACH {

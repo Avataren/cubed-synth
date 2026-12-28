@@ -24,6 +24,8 @@ use cubed_tracker::native::{
 
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
+/// The level of every file.
+const LOUD: f32 = 0.07;
 
 struct Piece {
     title: String,
@@ -109,6 +111,30 @@ fn song(programs: &[u8], bpm: u32, pieces: &[Piece]) -> NativeSong {
     song
 }
 
+/// How loud the parts are where something is played: the lows count less, and what is 20 dB
+/// under the rest does not count.
+fn loudness(sound: &[f32]) -> f32 {
+    let cut = 1.0 - (-std::f32::consts::TAU * 120.0 / RATE).exp();
+    let mut low = [0.0f32; 2];
+    let high: Vec<f32> = sound
+        .chunks(2)
+        .map(|s| {
+            let x = 0.5 * (s[0] + s[1]);
+            low[0] += cut * (x - low[0]);
+            let y = x - low[0];
+            low[1] += cut * (y - low[1]);
+            y - low[1]
+        })
+        .collect();
+    let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32;
+    let blocks: Vec<f32> = high.chunks(RATE as usize * 2 / 5).map(power).collect();
+    let most = blocks.iter().fold(0.0f32, |a, b| a.max(*b));
+    let heard: Vec<f32> = blocks.into_iter().filter(|b| *b > 0.01 * most).collect();
+    (heard.iter().sum::<f32>() / heard.len().max(1) as f32)
+        .sqrt()
+        .max(1e-6)
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let dir = std::path::PathBuf::from(args.next().expect("a folder"));
@@ -143,7 +169,10 @@ fn main() {
             sound.extend(l.iter().zip(&r).flat_map(|(l, r)| [*l, *r]));
         }
         let peak = sound.iter().fold(0.0f32, |a, x| a.max(x.abs()));
-        println!("  (peak {peak:.2})");
+        // (The files are heard one after the other: all as loud, and none at the edge.)
+        let gain = (LOUD / loudness(&sound)).min(0.89 / peak.max(1e-6));
+        println!("  (peak {peak:.2}, written {:+.1} dB)", 20.0 * gain.log10());
+        sound.iter_mut().for_each(|x| *x *= gain);
         let wav = encode_wav_i16(&sound, 2, RATE as u32);
         std::fs::write(dir.join(format!("{name}.wav")), wav).unwrap();
     }

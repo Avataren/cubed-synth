@@ -24,12 +24,15 @@ mod player;
 mod strings;
 #[cfg(test)]
 mod tests;
+mod touched;
 
 use self::player::{Controls, Core, Settings};
 use super::kit::{self, connected, Edge as GateEdge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_in, audio_out, modulated, system, Category, NodeSpec, ParamSpec};
-use crate::traits::{Inputs, Outputs, PortId};
+use crate::touch::Reached;
+use crate::traits::{Inputs, Note, Outputs, PortId};
+use crate::Touch;
 
 const EXCITER: usize = 1;
 const POSITION: usize = 2;
@@ -84,6 +87,11 @@ pub struct Plucked {
     tuning: [f32; 3],
     input: Vec<f32>,
     set: Settings,
+    /// What the hands do to this note, what that makes of the settings, and whether that is to
+    /// be worked out again.
+    touch: Touch,
+    touched: Settings,
+    changed: bool,
     core: Core,
 }
 
@@ -183,12 +191,20 @@ impl VoiceModule for Plucked {
             gain: lane(GAIN),
             tuning: [0.0; 3],
             input: vec![0.0; ctx.block_size],
-            set: Settings::default(),
+            set: Settings {
+                part: 1.0,
+                force: 1.0,
+                ..Settings::default()
+            },
+            touch: Touch::NONE,
+            touched: Settings::default(),
+            changed: false,
             core: Core::new(ctx),
         }
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
+        self.changed = true;
         let set = &mut self.set;
         match index {
             EXCITER => set.exciter = value as usize,
@@ -236,6 +252,14 @@ impl VoiceModule for Plucked {
         }
     }
 
+    fn note(&mut self, note: &Note<'_>) {
+        if self.touch != note.touch {
+            self.touch = note.touch;
+            self.changed = true;
+            self.core.lands = note.touch.reached == Reached::Hammered;
+        }
+    }
+
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
         let driven = connected(inputs, PortId::AudioInput0);
         if driven {
@@ -265,7 +289,14 @@ impl VoiceModule for Plucked {
             return;
         };
         let mut outs = [&mut left[..frames], &mut right[..frames]];
-        let (core, set) = (&mut self.core, &self.set);
+        let mut set = &self.set;
+        if !self.touch.is_none() {
+            if std::mem::take(&mut self.changed) {
+                self.touched = touched::settings(&self.set, &self.touch);
+            }
+            set = &self.touched;
+        }
+        let core = &mut self.core;
         let mut on = self.gate.is_on();
         let mut from = 0;
         loop {
