@@ -154,6 +154,32 @@ pub(super) fn strung(systems: &[System], head: &Head, frame: &Fretboard) -> Stru
     }
 }
 
+/// The systems whose strings have other names than those of the first: which, and how they are
+/// tuned, from the thickest string on as people say it. With them the tuning of the first.
+pub(super) fn retuned(systems: &[System]) -> Option<(String, Vec<(usize, String)>)> {
+    const NAMES: [&str; 12] = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "Bb", "B",
+    ];
+    let steps = |s: &System| -> Option<Vec<u8>> {
+        let names = s.iter().map(|l| l.name.map(|n| n.step));
+        names.collect()
+    };
+    let most = systems.iter().map(Vec::len).max()?;
+    let mut full = systems.iter().filter(|s| s.len() == most);
+    let first = full.find_map(steps)?;
+    let said = |steps: &[u8]| {
+        let names = steps.iter().rev().map(|s| NAMES[*s as usize % 12]);
+        names.collect::<Vec<_>>().join(" ")
+    };
+    let turned: Vec<u8> = first.iter().rev().copied().collect();
+    let other = systems.iter().enumerate().filter_map(|(i, system)| {
+        let own = steps(system).filter(|s| s.len() == most && *s != first && *s != turned)?;
+        Some((i, said(&own)))
+    });
+    let other: Vec<(usize, String)> = other.take(64).collect();
+    (!other.is_empty()).then(|| (said(&first), other))
+}
+
 impl Strung {
     /// The string that each line of a system is, 1 the thinnest.
     pub fn strings(&self, system: &System) -> Vec<u8> {

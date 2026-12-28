@@ -33,6 +33,8 @@ pub(super) struct Hit {
     pub bend: Option<(BendKind, Option<i16>)>,
     /// It stands in brackets.
     pub bracket: bool,
+    /// A sign of its own is right before it: a bracket, or the `t` of a tap.
+    pub sign: bool,
 }
 
 /// A bar as it is drawn.
@@ -100,8 +102,9 @@ fn cut(lines: &[Line], system: &System) -> Vec<Vec<(usize, usize)>> {
         (0..system.len()).filter(has).count() * 2 > system.len()
     };
     let mut out = Vec::new();
-    let mut start = system.iter().map(|s| s.body).min().unwrap_or(0);
-    for column in start..=long {
+    let first = system.iter().map(|s| s.body).min().unwrap_or(0);
+    let mut start = first;
+    for column in first..=long {
         if column == long || is_line(column) {
             if column >= start + 3 && column > from {
                 out.push(vec![(start, column); system.len()]);
@@ -373,6 +376,7 @@ impl Reader {
             play,
             bend: None,
             bracket,
+            sign: false,
         });
         self.last[string] = Some((bar, hits.len() - 1));
     }
@@ -448,6 +452,10 @@ impl Reader {
         if let Some(hit) = self.hit(self.last[string]) {
             // (Where the signs behind it are looked for.)
             hit.to = after;
+            let tapped = from
+                .checked_sub(1)
+                .is_some_and(|i| matches!(letters[i], 't' | 'T'));
+            hit.sign = bracket.is_some() || tapped;
         }
         after
     }

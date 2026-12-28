@@ -29,6 +29,7 @@ struct Last {
     /// Its place in the list.
     note: usize,
     leads: Reach,
+    bar: usize,
 }
 
 /// The last note of each string of a voice; the first is for notes without one.
@@ -64,7 +65,13 @@ impl Score {
                 player.voice(beats, &time, &mut last[voice]);
             }
         }
-        player.out.settle(of.kind);
+        for open in last.iter().flatten().flatten() {
+            player.leads_nowhere(open);
+        }
+        for tick in player.out.settle(of.kind) {
+            let bar = starts.partition_point(|s| *s <= tick).max(1) - 1;
+            player.out.lost.add("notes struck twice at once", bar);
+        }
         player.out
     }
 }
@@ -157,6 +164,13 @@ impl Player {
         }
         if !graces.is_empty() {
             self.lose("grace notes before nothing");
+        }
+    }
+
+    /// (Version 3 has one sign for all slides, those out of a note too.)
+    fn leads_nowhere(&mut self, open: &Last) {
+        if matches!(open.leads, Reach::Slide | Reach::Shift) {
+            self.out.lost.add("a slide with no note after it", open.bar);
         }
     }
 
@@ -260,16 +274,19 @@ impl Player {
         let mut play = note.play;
         if let Some(b) = before.filter(|b| b.leads != Reach::Struck) {
             // (Not over a rest that is longer than a hand waits.)
-            let from = &notes[b.note];
-            if on <= from.end() + self.quarter && from.pitch != note.pitch {
+            let from = notes[b.note];
+            if on > from.end() + self.quarter {
+                self.leads_nowhere(&b);
+            } else if from.pitch != note.pitch {
                 play.reach = b.leads;
             }
         }
         last[string] = Some(Last {
-            note: notes.len(),
+            note: self.out.notes.len(),
             leads: note.leads,
+            bar: self.bar,
         });
-        notes.push(TabNote {
+        self.out.notes.push(TabNote {
             tick: on,
             len: end.max(on + 1) - on,
             pitch: note.pitch,
@@ -309,7 +326,8 @@ fn tie(note: &mut TabNote, more: &Note, on: u32, end: u32) {
 
 impl Sound {
     /// Puts all in order, with one note at a time on a string and a key.
-    fn settle(&mut self, kind: Kind) {
+    /// Sorts all, and gives where notes were left out.
+    fn settle(&mut self, kind: Kind) -> Vec<u32> {
         self.changes.sort_by_key(|c| c.0);
         self.whammy.sort_by_key(|w| w.0);
         if kind == Kind::Drums {
@@ -320,13 +338,16 @@ impl Sound {
         }
         self.notes.sort_by_key(|n| (n.tick, n.pitch, n.play.string));
         // Two voices may strike one string or key together: that is one stroke.
+        let mut twice = Vec::new();
         self.notes.dedup_by(|b, a| {
             let same = (a.tick, a.pitch, a.play.string) == (b.tick, b.pitch, b.play.string);
             if same {
                 a.len = a.len.max(b.len);
+                twice.push(a.tick);
             }
             same
         });
+        twice
     }
 }
 

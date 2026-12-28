@@ -21,6 +21,8 @@ pub(super) struct Columns {
     /// The same if every number took one column: many type as many dashes behind a `10` as behind
     /// a `9`, and all that is behind it moves on.
     pub thin: Option<(Vec<usize>, usize)>,
+    /// The same if a bracket before a number is where it begins.
+    pub early: Option<Vec<usize>>,
 }
 
 /// A metre that a tab can have, and how unlikely that is if nobody says so.
@@ -119,6 +121,9 @@ pub(super) fn fit(bar: &Columns, meter: (u16, u16), usual: Usual) -> Option<Fit>
     try_all(&bar.at, bar.width, 0.0, meter, usual, &mut found);
     if let Some((at, width)) = &bar.thin {
         try_all(at, *width, 0.03, meter, usual, &mut found);
+    }
+    if let Some(at) = &bar.early {
+        try_all(at, bar.width, 0.01, meter, usual, &mut found);
     }
     let best = (0..found.len()).min_by(|a, b| found[*a].cost.total_cmp(&found[*b].cost))?;
     let mut best = found.swap_remove(best);
@@ -291,7 +296,7 @@ pub(super) fn usual_width(fits: &[Option<Fit>]) -> Option<f64> {
         .flatten()
         .filter(|f| f.places.len() > 1 && f.cost < 0.3);
     let mut wide: Vec<f64> = good.map(|f| f.wide).collect();
-    if wide.len() < 3 {
+    if wide.len() < 2 {
         return None;
     }
     wide.sort_by(f64::total_cmp);

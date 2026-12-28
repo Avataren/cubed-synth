@@ -74,10 +74,15 @@ impl Measure {
         });
         let thin: Vec<usize> = thin.collect();
         let is_same = more == 0;
+        // Some put `<12>` where others put its first digit.
+        let sign = |c: &Column| usize::from(c.hits.iter().all(|h| h.sign));
+        let early: Vec<usize> = self.columns.iter().map(|c| c.from - sign(c)).collect();
+        let is_early = early != at && early.windows(2).all(|e| e[0] < e[1]);
         Columns {
             at,
             width: self.width,
             thin: (!is_same).then(|| (thin, self.width.saturating_sub(more))),
+            early: is_early.then_some(early),
         }
     }
 }
@@ -139,6 +144,7 @@ fn tab(lines: &[Line], systems: &[System], frame: &Frame) -> Result<Reading, Tex
 
     let mut measures: Vec<Measure> = Vec::with_capacity(reader.bars.len());
     let mut chords = false;
+    let mut counted = None;
     let mut end = 0;
     for (n, system) in systems.iter().enumerate() {
         let (top, bottom) = (system[0].line, system[system.len() - 1].line);
@@ -158,10 +164,31 @@ fn tab(lines: &[Line], systems: &[System], frame: &Frame) -> Result<Reading, Tex
             mark(&mut own, &lines[*i]);
         }
         for i in over.iter().chain(&under) {
-            lengths(&mut own, &lines[*i]);
+            counted = counted.or(lengths(&mut own, &lines[*i]));
         }
         measures.extend(own);
         end = bottom + 1;
+    }
+    let mut warnings = Vec::new();
+    if let Some((tuning, others)) = strings::retuned(systems) {
+        let number = frame.bars.first().map_or(1, |b| b.number);
+        let mut kinds: Vec<(&str, Vec<u32>)> = Vec::new();
+        for (system, other) in &others {
+            let bars = first[*system]..first[*system + 1];
+            let bars = bars.map(|b| number + b as u32);
+            match kinds.iter_mut().find(|k| k.0 == other) {
+                Some(kind) => kind.1.extend(bars),
+                None => kinds.push((other, bars.collect())),
+            }
+        }
+        for (other, bars) in kinds.iter().filter(|k| !k.1.is_empty()) {
+            let (named, is) = (bars_named(bars), if bars.len() == 1 { "is" } else { "are" });
+            let named = named[..1].to_uppercase() + &named[1..];
+            warnings.push(format!(
+                "{named} {is} written for the tuning {other}, and the first for {tuning}: a track has \
+                 one, so the frets stay and all sounds as in {tuning}"
+            ));
+        }
     }
     head.again |= reader.bars.iter().any(|b| b.repeat);
     measures.truncate(MOST_BARS);
@@ -176,10 +203,11 @@ fn tab(lines: &[Line], systems: &[System], frame: &Frame) -> Result<Reading, Tex
         head,
         found: reader.found,
         chords,
+        counted,
         lined,
         frame,
         guessed: Vec::new(),
-        warnings: Vec::new(),
+        warnings,
     }
     .reading()
 }
@@ -289,8 +317,9 @@ fn mark(bars: &mut [Measure], line: &Line) {
     }
 }
 
-/// Letters of lengths or a count, given to the bars whose columns they stand by.
-fn lengths(bars: &mut [Measure], line: &Line) {
+/// Letters of lengths or a count, given to the bars whose columns they stand by. How many beats a
+/// count goes to that is by none.
+fn lengths(bars: &mut [Measure], line: &Line) -> Option<Frac> {
     if let Some(said) = around::letters(line) {
         // For each bar the places of its columns, if there is a letter by each and no other.
         let of = |bar: &Measure| -> Option<(Vec<Frac>, Frac)> {
@@ -322,11 +351,10 @@ fn lengths(bars: &mut [Measure], line: &Line) {
                 bar.letters = bar.letters.take().or(found);
             }
         }
-        return;
+        return None;
     }
-    let Some(said) = around::count(line) else {
-        return;
-    };
+    let said = around::count(line)?;
+    let beats = said.last().map(|s| s.1.to_f64() as i64 + 1);
     let beside = |said: &Count, at: usize| -> Option<Frac> {
         let i = said.partition_point(|s| s.0 < at);
         let near = [i.checked_sub(1), Some(i)].into_iter().flatten();
@@ -334,6 +362,7 @@ fn lengths(bars: &mut [Measure], line: &Line) {
         let near = near.min_by_key(|s| s.0.abs_diff(at))?;
         (near.0.abs_diff(at) <= 1).then_some(near.1)
     };
+    let mut used = false;
     for bar in bars {
         let inside = |s: &&(usize, Frac)| s.0 + 1 >= bar.at && s.0 < bar.at + bar.width;
         let own: Count = said.iter().filter(inside).copied().collect();
@@ -359,8 +388,13 @@ fn lengths(bars: &mut [Measure], line: &Line) {
         };
         let places: Option<Vec<Frac>> = bar.columns.iter().map(place).collect();
         let places = places.filter(|p| p.windows(2).all(|p| p[0] < p[1]));
+        used |= places.is_some();
         bar.count = bar.count.take().or(places);
     }
+    beats.filter(|_| !used).map(|beats| {
+        // (Nobody counts the eighths of 4/4 to eight and those of 6/8 to three.)
+        Frac::new(beats, if beats > 5 { 2 } else { 1 })
+    })
 }
 
 /// All that was found, on the way to notes.
@@ -369,6 +403,8 @@ struct Tab<'a> {
     strung: strings::Strung,
     capo: u8,
     head: Head,
+    /// The beats of a bar by a count that no bar has.
+    counted: Option<Frac>,
     found: Found,
     chords: bool,
     /// Some system has a bar line within it.
@@ -415,8 +451,8 @@ impl Tab<'_> {
         self.frame.bars.first().map_or(1, |b| b.number)
     }
 
-    /// The metre of a tab that does not say it.
-    fn meter(&self, columns: &[Columns], lead: usize) -> (u16, u16) {
+    /// The metre of a tab that does not say it, and how sure that is at most.
+    fn meter(&self, columns: &[Columns], lead: usize) -> ((u16, u16), f32) {
         // Of what letters or a count add up to, the most frequent.
         let mut sums: Vec<(Frac, usize)> = Vec::new();
         for bar in &self.measures {
@@ -436,20 +472,32 @@ impl Tab<'_> {
                 None => {}
             }
         }
+        // (A count that stands beside its notes still says how many beats a bar has.)
+        let counted = self.counted.filter(|_| sums.is_empty());
+        sums.extend(counted.map(|beats| (beats, 1)));
         if let Some((sum, _)) = sums.iter().max_by_key(|s| (s.1, s.0)) {
             let of = |beats: i64, unit: u16| (Frac::whole(beats), (beats as u16, unit));
             let half = *sum + *sum;
             for (long, meter) in [of(4, 4), of(3, 4), of(2, 4), of(5, 4), of(6, 4)] {
                 if *sum == long {
-                    return meter;
+                    return (meter, 0.95);
                 }
             }
             if half.denominator() == 1 && (5..=15).contains(&half.numerator()) {
-                return (half.numerator() as u16, 8);
+                return ((half.numerator() as u16, 8), 0.95);
             }
         }
         let with = columns.iter().filter(|c| !c.at.is_empty()).take(HEARD);
         let with: Vec<&Columns> = with.collect();
+        // One bar says nothing of the metre, two that there are three beats, and more of them the
+        // rarer ones.
+        let (known, sure) = match with.len() {
+            0 | 1 => return ((4, 4), 0.6),
+            2 => (3, 0.75),
+            3 => (METERS.len(), 0.85),
+            _ => (METERS.len(), 0.95),
+        };
+        let odder = 1.0 + 1.0 / with.len() as f64;
         let usual = Usual { lead, wide: None };
         let cost = |meter: (u16, u16)| -> f64 {
             // (What does not fit at all is as bad as a very odd bar.)
@@ -461,9 +509,10 @@ impl Tab<'_> {
         };
         let all = METERS
             .iter()
-            .map(|(meter, odd)| (cost(*meter) + odd, *meter));
+            .take(known)
+            .map(|(meter, odd)| (cost(*meter) + odd * odder, *meter));
         let best = all.min_by(|a, b| a.0.total_cmp(&b.0));
-        best.map_or((4, 4), |b| b.1)
+        (best.map_or((4, 4), |b| b.1), sure)
     }
 
     /// The metre that the text says for a line.
@@ -476,13 +525,9 @@ impl Tab<'_> {
     fn reading(mut self) -> Result<Reading, TextError> {
         let columns: Vec<Columns> = self.measures.iter().map(Measure::columns).collect();
         let lead = spacing::usual_lead(&columns);
-        let guess = match self.head.meters.first() {
-            Some(told) => told.1,
-            None => {
-                let (beats, unit) = self.meter(&columns, lead);
-                self.guessed.push(format!("It is in {beats}/{unit}"));
-                (beats, unit)
-            }
+        let (guess, most) = match self.head.meters.first() {
+            Some(told) => (told.1, 1.0),
+            None => self.meter(&columns, lead),
         };
         if self.strung.guessed {
             let called = self.strung.called();
@@ -508,7 +553,7 @@ impl Tab<'_> {
         } else {
             alone
         };
-        self.notes(&columns, &meters, fits, usual)
+        self.notes(&columns, &meters, fits, usual, most)
     }
 
     fn notes(
@@ -517,6 +562,7 @@ impl Tab<'_> {
         meters: &[(u16, u16)],
         fits: Vec<Option<Fit>>,
         usual: Usual,
+        most: f32,
     ) -> Result<Reading, TextError> {
         let quarter = self.frame.quarter;
         let mut bars: Vec<Bar> = Vec::new();
@@ -544,7 +590,10 @@ impl Tab<'_> {
                 None => {}
             }
             if !is_said {
-                if let Some(short) = short_bar(i, &columns[i], meter, usual) {
+                bar_sure = bar_sure.min(most);
+                let first = i == 0 && self.is_narrow();
+                let short = short_bar(&columns[i], meter, usual).filter(|_| first);
+                if let Some(short) = short {
                     // A first bar that is only its end.
                     meter = short;
                     let fit = spacing::fit(&columns[i], short, usual);
@@ -566,7 +615,10 @@ impl Tab<'_> {
                     };
                     match fit {
                         Some(fit) => {
-                            bar_sure = spacing::sure(&fit).min(if times > 1 { 0.4 } else { 1.0 });
+                            bar_sure = bar_sure.min(spacing::sure(&fit));
+                            if times > 1 {
+                                bar_sure = bar_sure.min(0.4);
+                            }
                             places = fit.places;
                         }
                         None => {
@@ -606,7 +658,7 @@ impl Tab<'_> {
                 return Err(TextError::one("the bars are too long all together"));
             }
         }
-        self.say_lengths(&told, &drawn);
+        self.say_lengths(&told, &drawn, &bars);
         let (board, notes) = self.strike(&events, &mut drawn, &bars)?;
         self.say_signs();
         let frame = Frame::new(board, quarter, bars);
@@ -633,7 +685,27 @@ impl Tab<'_> {
         })
     }
 
-    fn say_lengths(&mut self, told: &Told, drawn: &[DrawnBar]) {
+    /// The first bar is clearly narrower than the others beside it, or below it.
+    fn is_narrow(&self) -> bool {
+        let with = |m: &&Measure| !m.columns.is_empty();
+        let mut others = self.measures.iter().skip(1).filter(with);
+        let beside = |m: &&Measure| m.line == self.measures[0].line;
+        let next = others.clone().find(beside).or(others.next());
+        next.is_some_and(|n| self.measures[0].width * 10 <= n.width * 7)
+    }
+
+    fn say_lengths(&mut self, told: &Told, drawn: &[DrawnBar], bars: &[Bar]) {
+        // The metre as the bars have it.
+        let with = bars.iter().zip(&self.measures);
+        let with = with.filter(|(_, m)| !m.columns.is_empty());
+        let mut normal = with.clone().filter(|(b, _)| !told.long.contains(&b.number));
+        let bar = normal.clone().nth(1).or(normal.next()).map(|b| b.0);
+        if self.head.meters.is_empty() {
+            if let Some(bar) = bar {
+                let said = format!("It is in {}/{}", bar.beats, bar.unit);
+                self.guessed.insert(0, said);
+            }
+        }
         if !told.wrong.is_empty() {
             self.warnings.push(format!(
                 "The lengths that stand over {} do not fit the metre: the spaces were read instead",
@@ -650,7 +722,12 @@ impl Tab<'_> {
                     "There are more notes in {} than the metre has room for: it is made longer",
                     bars_named(&told.long)
                 ),
-                false => "There are no bar lines: each line of the tab is one long bar".to_owned(),
+                false => {
+                    let mut long = with.map(|(b, _)| (b.beats, b.unit));
+                    let first = long.next().filter(|first| long.all(|l| l == *first));
+                    let of = first.map_or(String::new(), |(b, u)| format!(", of {b}/{u}"));
+                    format!("There are no bar lines: each line of the tab is one long bar{of}")
+                }
             });
         }
         if !told.even.is_empty() {
@@ -801,7 +878,7 @@ impl Tab<'_> {
         notes.sort_by_key(|n| (n.tick, n.pitch, n.play.string));
         let held = notes.iter().filter_map(|n| board.held(n.pitch, &n.play));
         let used = held.max().unwrap_or(0).saturating_add(self.capo);
-        let frets = used.max(24).min(MAX_FRET);
+        let frets = used.clamp(24, MAX_FRET);
         let board = Fretboard::new(board.tuning, self.capo, frets);
         Ok((board.map_err(|e| TextError::one(&e))?, notes))
     }
@@ -872,8 +949,8 @@ fn said_places(measure: &Measure, meter: (u16, u16)) -> Option<Vec<Frac>> {
 }
 
 /// The metre of a first bar that is much shorter than the others: an upbeat.
-fn short_bar(i: usize, bar: &Columns, meter: (u16, u16), usual: Usual) -> Option<(u16, u16)> {
-    let wide = usual.wide.filter(|_| i == 0 && !bar.at.is_empty())?;
+fn short_bar(bar: &Columns, meter: (u16, u16), usual: Usual) -> Option<(u16, u16)> {
+    let wide = usual.wide.filter(|_| !bar.at.is_empty())?;
     let quarters = bar.width.saturating_sub(usual.lead) as f64 / wide;
     let whole = 4.0 * meter.0 as f64 / meter.1.max(1) as f64;
     let parts = if meter.1 == 8 { 2.0 } else { 1.0 };
