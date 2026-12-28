@@ -1246,7 +1246,8 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`
   makes one `batch` for `NativeDoc::apply` that puts it into an open song from a row on, `midi_notes` gives the bare notes, and `midi_song_info` says what is in a file before that.
   `export_midi(&song, &ExportOptions)` writes what is heard, once through: 960 ticks a quarter note at 4 rows, clips and cells as notes, the lanes MIDI has a word for as
-  controllers. All of them come with a report of what was split, shortened, guessed or has no place there.
+  controllers. The notes of a tab are as long as its strings ring, a trill or a tremolo is written stroke by stroke, and a bend or a slide moves the wheel where nothing else sounds on
+  the track (a chord that slides as one does too); the others are counted. With `strings` each string has a track and a channel of its own, and all of them bend. All of them come with a report of what was split, shortened, guessed or has no place there.
 * **DAW compatibility.** The `.cmod` the DAW writes is read, and what this writes loads in the DAW. The sequencer reproduces the DAW's event
   streams to the bit and the bank its voice pool and automation (`tests/native_bank.rs`, 86 songs). Pitch is equal temperament: the DAW played
   MIDI 59 (B-3) and every higher note at 245.22 Hz (its Amiga period model clamped them; fixed in the DAW since), and `NativeBuild::daw_pitch`
@@ -2488,8 +2489,8 @@ cargo test -p cubed-tracker --test native_bytes     # songs from before clips ar
 cargo test -p cubed-tracker --features native-edit --test native_edited   # songs without tabs through 60 edits each: answers and bytes as before there were tabs
 cargo test --release -p cubed-mixer --features songs --test native_deck --test native_deck_live --test native_deck_clicks --test native_strips  # how they sound,
                                                      # and that no edit of a playing song clicks; --test native_deck_budget: what twelve tracks of notes cost
-cargo test --release -p cubed-mixer --features songs --test native_tab --test tab_guitars  # a tab as it is played: its strings, and the General MIDI
-                                                     # guitars and basses beside the same notes picked
+cargo test --release -p cubed-mixer --features songs --test native_tab --test tab_guitars --test tab_midi  # a tab as it is played: its strings, the General MIDI
+                                                     # guitars and basses beside the same notes picked, and what a MIDI file says of it
 cargo test --release -p cubed-mixer --features songs --test native_follow --test native_reach   # an edited song brought to the one that plays
 cargo test --release -p cubed-mixer --features songs --test midi_files                          # MIDI files in and out; MIDI_FOLDER=<dir> takes yours
 cargo test -p cubed-dsp --test automation           # what a lane may move, measured
