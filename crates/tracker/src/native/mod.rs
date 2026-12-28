@@ -74,6 +74,7 @@ pub use program::{
     pattern_key, MacroRamp, MacroStep, NStep, NativeProgram, PatternSummary, PatternTicks,
     RampKind, MAX_CELLS, MAX_TRACKS, TICKS_PER_BEAT,
 };
+pub use tab::{Bend, BendPoint, Fretboard, Play, Reach, SongTab, TabTrack};
 pub use times::{SongTimes, TimeSpan};
 
 pub use crate::profile::{Effect, EffectType, ExtSub};

@@ -1,6 +1,6 @@
 //! Whole tracks: moved, doubled and taken out, through every pattern and with all that is
-//! theirs (cells, ramps, clip, lanes, name, colour, unknown keys of the file, the strip, and
-//! the recorded clips).
+//! theirs (cells, ramps, clip, lanes, name, colour, unknown keys of the file, the strip, the
+//! fretboard, and the recorded clips).
 //!
 //! The patterns of one song may have different numbers of tracks. What a pattern lacks is an
 //! empty track: it gets those a move needs, and stays short otherwise.
@@ -114,6 +114,7 @@ impl NativeDoc {
                 }
             })?;
             d.move_audio_tracks(|t| Some(moved(t, channel, to)));
+            d.move_fretboards(|t| Some(moved(t, channel, to)));
             Ok(())
         })?;
         Ok(changes)
@@ -149,6 +150,7 @@ impl NativeDoc {
                 }
             })?;
             d.duplicate_audio_track(channel);
+            d.duplicate_fretboard(channel);
             Ok(())
         })?;
         Ok((at, changes))
@@ -180,10 +182,12 @@ impl NativeDoc {
                     mix.tracks.remove(channel);
                 }
             })?;
-            d.move_audio_tracks(|t| match t {
+            let left = |t| match t {
                 t if t == channel => None,
                 t => Some(t - usize::from(t > channel)),
-            });
+            };
+            d.move_audio_tracks(left);
+            d.move_fretboards(left);
             Ok(())
         })?;
         Ok(changes)

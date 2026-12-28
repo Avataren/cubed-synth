@@ -4,7 +4,8 @@
 //! Modules (each a file under `native_clips/`): `file` (what is written, read, kept),
 //! `edits` (the operations), `convert` (cells to notes and back), `reads` (what a view asks),
 //! `steps` (undo, groups, labels), `touch` (what a patch is told of a velocity), `tracks` (moved,
-//! doubled, taken out), `hostile` (files that lie) and `random` (long sessions).
+//! doubled, taken out), `tab` (how notes are played on strings, and fretboards), `hostile` (files
+//! that lie) and `random` (long sessions).
 #![cfg(feature = "native-edit")]
 
 use std::path::{Path, PathBuf};
@@ -33,6 +34,8 @@ mod random;
 mod reads;
 #[path = "native_clips/steps.rs"]
 mod steps;
+#[path = "native_clips/tab.rs"]
+mod tab;
 #[path = "native_clips/touch.rs"]
 mod touch;
 #[path = "native_clips/tracks.rs"]

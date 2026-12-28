@@ -1,7 +1,8 @@
 //! The rules of a clip's notes, on the list alone: adding, changing and removing with the
 //! overlap rule, and the commands of `transform_notes`.
 //!
-//! **Two notes of one pitch never overlap after an edit.** The notes an edit names win: an
+//! **Two notes of one pitch never overlap after an edit**, unless each has a string and they are
+//! two ([`Note::apart`]). The notes an edit names win: an
 //! older note that runs into one ends at its start, an older note that starts under one is
 //! gone. Among the named the later one in time wins, and on one tick the one named last.
 
@@ -10,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use super::fields::NoteSet;
 use crate::edit::json::Res;
 use crate::native::clip::{note_order, Counters, Note, MAX_CLIP_NOTES, MAX_NOTE_LEN};
+use crate::native::tab::MAX_STRINGS;
 
 /// What an edit of a clip's notes asks for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -33,9 +35,12 @@ pub(super) struct Edited {
     pub removed: usize,
 }
 
-/// Whether a note's length, pitch and velocity are ones a file can hold.
+/// Whether a note's length, pitch, velocity and play are ones a file can hold.
 fn is_note(n: &Note) -> bool {
-    (1..=MAX_NOTE_LEN).contains(&(n.len as u32)) && n.pitch < 128 && (1..128).contains(&n.vel)
+    (1..=MAX_NOTE_LEN).contains(&(n.len as u32))
+        && n.pitch < 128
+        && (1..128).contains(&n.vel)
+        && n.play.is_right()
 }
 
 /// Applies `edit` to `old` in a pattern of `ticks`.
@@ -101,6 +106,10 @@ pub(super) fn edited(
         n.pitch = set.pitch.unwrap_or(n.pitch);
         n.vel = set.vel.unwrap_or(n.vel);
         n.mute = set.mute.unwrap_or(n.mute);
+        if let Some(play) = &set.play {
+            play.put(&mut n.play)
+                .map_err(|e| format!("note {}: {e}", set.id))?;
+        }
         if !is_note(n) {
             return Err(format!("note {} would be no note", set.id));
         }
@@ -130,25 +139,20 @@ pub(super) fn edited(
         }
     }
 
-    // The old ones give way to them. `by_pitch[p]` is where the winners of pitch `p` start.
-    let mut by_pitch = [0usize; 129];
-    for p in 0..=128 {
-        by_pitch[p] = winners.partition_point(|n| (n.pitch as usize) < p);
-    }
+    // The old ones give way to them.
+    let rows = Rows::of(&winners);
     let mut out = Vec::with_capacity(old.len() + edit.add.len());
     for (n, fate) in old.iter().zip(&fate) {
         if *fate != Fate::Stays {
             continue;
         }
-        let row = &winners[by_pitch[n.pitch as usize]..by_pitch[n.pitch as usize + 1]];
-        let next = row.partition_point(|w| w.tick <= n.tick);
-        if next > 0 && row[next - 1].end() > n.tick as u32 {
+        if rows.over(n) {
             removed += 1;
             continue;
         }
         let mut n = *n;
-        if let Some(w) = row.get(next).filter(|w| (w.tick as u32) < n.end()) {
-            n.len = w.tick - n.tick;
+        if let Some(tick) = rows.after(&n).filter(|tick| (*tick as u32) < n.end()) {
+            n.len = tick - n.tick;
             trimmed += 1;
         }
         out.push(n);
@@ -173,23 +177,96 @@ pub(super) fn edited(
     })
 }
 
+/// The strings a note can name, and none.
+const STRINGS: usize = MAX_STRINGS + 1;
+
+/// Notes without overlaps by pitch and string, to look up what is about a place.
+struct Rows<'a> {
+    notes: Vec<&'a Note>,
+    /// Whether some have strings: else there is one row a pitch.
+    strings: bool,
+}
+
+impl Rows<'_> {
+    fn of(notes: &[Note]) -> Rows<'_> {
+        let mut rows = Rows {
+            strings: notes.iter().any(|n| n.play.string != 0),
+            notes: notes.iter().collect(),
+        };
+        rows.notes
+            .sort_unstable_by_key(|n| (n.pitch, n.play.string, n.tick));
+        rows
+    }
+
+    /// For each row whose notes are not apart from `n`: its last note up to `n`'s tick, and its
+    /// first one after it.
+    fn about(&self, n: &Note) -> impl Iterator<Item = (Option<&Note>, Option<&Note>)> {
+        let last = if self.strings { MAX_STRINGS as u8 } else { 0 };
+        let own = n.play.string;
+        let (pitch, tick) = (n.pitch, n.tick);
+        let row = move |s: &u8| own == 0 || *s == 0 || *s == own;
+        (0..=last).filter(row).map(move |s| {
+            let next = self
+                .notes
+                .partition_point(|w| (w.pitch, w.play.string, w.tick) <= (pitch, s, tick));
+            let of_row = |w: &&&Note| (w.pitch, w.play.string) == (pitch, s);
+            let before = next.checked_sub(1).and_then(|i| self.notes.get(i));
+            (
+                before.filter(of_row).copied(),
+                self.notes.get(next).filter(of_row).copied(),
+            )
+        })
+    }
+
+    /// Whether `n` starts under one of them.
+    fn over(&self, n: &Note) -> bool {
+        self.about(n)
+            .any(|(before, _)| before.is_some_and(|w| w.end() > n.tick as u32))
+    }
+
+    /// The tick of the first one after the start of `n`.
+    fn after(&self, n: &Note) -> Option<u16> {
+        self.about(n)
+            .filter_map(|(_, next)| next.map(|w| w.tick))
+            .min()
+    }
+}
+
 /// Notes sorted by pitch and tick (the one that wins a tick last), without overlaps: `hit`
 /// is told of each that is shortened (true) or taken away.
 pub(super) fn without_overlaps(notes: Vec<Note>, mut hit: impl FnMut(&Note, bool)) -> Vec<Note> {
     let mut out: Vec<Note> = Vec::with_capacity(notes.len());
+    let mut gone = Vec::new();
+    // Of the pitch at hand, the last note on each string and on none.
+    let mut last: [Option<usize>; STRINGS] = [None; STRINGS];
     for n in notes {
-        if let Some(last) = out.last_mut().filter(|l| l.pitch == n.pitch) {
-            if last.tick == n.tick {
-                hit(last, false);
-                *last = n;
+        if out.last().is_some_and(|l| l.pitch != n.pitch) {
+            last = [None; STRINGS];
+        }
+        for held in &mut last {
+            let Some(i) = held.filter(|i| !out[*i].apart(&n)) else {
                 continue;
-            }
-            if last.end() > n.tick as u32 {
-                last.len = n.tick - last.tick;
-                hit(last, true);
+            };
+            let l = &mut out[i];
+            if l.tick == n.tick {
+                hit(l, false);
+                gone.push(i);
+                *held = None;
+            } else if l.end() > n.tick as u32 {
+                l.len = n.tick - l.tick;
+                hit(l, true);
             }
         }
+        last[n.play.string as usize % STRINGS] = Some(out.len());
         out.push(n);
+    }
+    if !gone.is_empty() {
+        gone.sort_unstable();
+        let mut i = 0;
+        out.retain(|_| {
+            i += 1;
+            gone.binary_search(&(i - 1)).is_err()
+        });
     }
     out
 }
@@ -200,15 +277,19 @@ pub(super) fn by_pitch(mut notes: Vec<Note>) -> Vec<Note> {
     notes
 }
 
-/// Whether two notes of one pitch overlap.
+/// Whether two notes of one pitch overlap that are not [apart](Note::apart).
 pub(super) fn overlaps(notes: &[Note]) -> bool {
-    let mut ends = [0u32; 128];
-    // (By tick: what ends last so far is enough.)
+    let mut ends = [[0u32; STRINGS]; 128];
+    // (By tick: what ends last so far on each string is enough.)
     notes.iter().any(|n| {
-        let end = &mut ends[n.pitch as usize & 127];
-        let over = *end > n.tick as u32;
-        *end = (*end).max(n.end());
-        over
+        let ends = &mut ends[n.pitch as usize & 127];
+        let string = n.play.string as usize % STRINGS;
+        let end = match string {
+            0 => ends.iter().copied().max().unwrap_or(0),
+            s => ends[0].max(ends[s]),
+        };
+        ends[string] = ends[string].max(n.end());
+        end > n.tick as u32
     })
 }
 

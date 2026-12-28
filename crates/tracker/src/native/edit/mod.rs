@@ -47,6 +47,12 @@
 //! `Arc`s: [`NativeDoc::song_edits_of`] hands a player the very block that is in the
 //! song. A view reads [`NativeDoc::revs`] and only what differs there.
 //!
+//! # Tabs
+//!
+//! A note may say how it is played on a string ([`crate::native::Play`]), and a track may have a
+//! fretboard, in all patterns (`tab.rs`). A tab is another view of the notes there are, for who
+//! asks for one: nothing gives a track a fretboard or a note a string by itself.
+//!
 //! # Recorded sound
 //!
 //! What was recorded into the song and the clips that play it lie on the song's timeline, not
@@ -83,6 +89,7 @@ mod notes;
 mod ops;
 mod overview;
 mod reads;
+mod tab;
 mod tracks;
 mod view;
 
@@ -113,7 +120,7 @@ pub use changes::{Changes, LiveEdit, SongEdit, MAX_CELLS};
 pub use clips::{NotesEdit, NotesEdited};
 pub use convert::{Chords, ConvertReport, Lost};
 pub use doc::WouldCut;
-pub use fields::{NoteSet, PointSet};
+pub use fields::{NoteSet, PlaySet, PointSet};
 pub use instruments::{InstrumentEdit, InstrumentResult};
 pub use lanes::{LaneEdit, LaneEdited, Remap};
 pub use overview::Overview;
@@ -458,6 +465,7 @@ impl NativeDoc {
         if c.audio {
             out.push(SongEdit::Audio(self.song.audio.clone()));
         }
+        // (Nobody hears a fretboard.)
         Some(out)
     }
 
