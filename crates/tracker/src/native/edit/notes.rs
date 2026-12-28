@@ -120,6 +120,7 @@ pub(super) fn edited(
         if let Some(play) = &set.play {
             play.put(&mut n.play)
                 .map_err(|e| format!("note {}: {e}", set.id))?;
+            n.play.settle();
         }
         if !is_note(n) {
             return Err(format!("note {} would be no note", set.id));
@@ -129,7 +130,9 @@ pub(super) fn edited(
     for n in &edit.add {
         let id = counters.id();
         ids.push(id);
-        named.push((Note { id, ..*n }, named.len()));
+        let mut n = Note { id, ..*n };
+        n.play.settle();
+        named.push((n, named.len()));
     }
 
     if let Some(board) = board.filter(|_| !moved.is_empty()) {

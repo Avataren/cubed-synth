@@ -130,7 +130,7 @@ impl NativeDoc {
             let (Some(was), Some(open)) = (was, board.open(n.play.string)) else {
                 continue;
             };
-            let Some(fret) = was.stopped(n.pitch, &n.play) else {
+            let Some(fret) = was.held(n.pitch, &n.play) else {
                 continue;
             };
             let by = open as i32 - (was.open(n.play.string).unwrap_or(open)) as i32;

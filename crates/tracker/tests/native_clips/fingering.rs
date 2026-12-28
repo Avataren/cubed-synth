@@ -390,13 +390,24 @@ fn a_note_goes_to_another_string_or_fret() {
     );
     let mut at = |fret: u8| {
         let op = json!({"op": "finger_note", "pattern": 0, "channel": 0, "id": id, "fret": fret});
-        d.apply(&op).map(|v| v["pitch"].clone())
+        d.apply(&op).map(|v| json!([v["pitch"], v["fret"]]))
     };
-    assert_eq!(at(12).unwrap(), json!(52));
-    assert_eq!(at(7).unwrap(), json!(59));
-    assert_eq!(at(5).unwrap(), json!(64));
-    assert!(at(6).unwrap_err().contains("no harmonic over fret 6"));
-    assert_eq!(clip(&d, 0, 0).notes[0].play.partial, 4);
+    assert_eq!(at(12).unwrap(), json!([52, 12]));
+    assert_eq!(at(7).unwrap(), json!([59, 7]));
+    assert_eq!(at(19).unwrap(), json!([59, 19]));
+    assert_eq!(at(5).unwrap(), json!([64, 5]));
+    assert!(at(11).unwrap_err().contains("no harmonic over fret 11"));
+    assert_eq!(at(24).unwrap(), json!([64, 24]));
+    assert_eq!(
+        clip(&d, 0, 0).notes[0].play.to_json(),
+        json!({"string": 6, "harmonic": "natural", "partial": 4, "over": 24})
+    );
+    // The same overtone is on no other open string.
+    let e = err(
+        &mut d,
+        json!({"op": "finger_note", "pattern": 0, "channel": 0, "id": id, "string": 5}),
+    );
+    assert!(e.contains("the open string 5 has no E-4"), "{e}");
 }
 
 #[test]
