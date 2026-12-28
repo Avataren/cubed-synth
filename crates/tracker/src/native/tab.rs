@@ -128,6 +128,20 @@ choice! {
     /// How hard it is played, as written. Only drawn: the velocity is what is heard.
     Mark { None, Ghost = "ghost", Accent = "accent", Heavy = "heavy", }
 }
+choice! {
+    /// The bends that have a name, each of one height: [`Bend::usual`] draws them.
+    BendKind {
+        None,
+        Bend = "bend",
+        /// Up, and down again.
+        Release = "release",
+        /// Bent before it is struck.
+        Prebend = "prebend",
+        PrebendRelease = "prebend-release",
+        /// The other way and back, as with the whammy bar.
+        Dip = "dip",
+    }
+}
 
 /// A place of a note's bend.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -165,6 +179,49 @@ impl Bend {
             bend.count = points.len() as u8;
         }
         Some(bend)
+    }
+
+    /// The usual bend of a kind, so many cents high, on a note of so many ticks. It rises within
+    /// 300 ticks, as a hand does, but takes no less than a tenth of the note and no more than half
+    /// of it.
+    pub fn usual(kind: BendKind, cents: i16, len: u32) -> Bend {
+        let rise = (300.0 / len.max(1) as f64).clamp(0.1, 0.5);
+        let points: &[(f64, i16)] = match kind {
+            BendKind::None => &[],
+            BendKind::Bend => &[(0.0, 0), (rise, cents), (1.0, cents)],
+            BendKind::Release => {
+                let r = rise.min(0.35);
+                &[(0.0, 0), (r, cents), ((1.0 - r).max(0.65), cents), (1.0, 0)]
+            }
+            BendKind::Prebend => &[(0.0, cents), (1.0, cents)],
+            BendKind::PrebendRelease => {
+                let at = rise.min(0.4);
+                &[(0.0, cents), (at, cents), (2.0 * at, 0), (1.0, 0)]
+            }
+            BendKind::Dip => {
+                let r = rise.min(0.3);
+                let down = cents.saturating_neg();
+                &[(0.0, 0), (r, down), (2.0 * r, 0), (1.0, 0)]
+            }
+        };
+        let far = (MAX_NOTE_BEND * 100.0) as i16;
+        let points: Vec<BendPoint> = points
+            .iter()
+            .map(|&(at, cents)| BendPoint {
+                at: (at * BEND_PARTS as f64).round() as u8,
+                cents: cents.clamp(-far, far),
+            })
+            .collect();
+        Bend::new(&points).unwrap_or_default()
+    }
+
+    /// Which of the usual bends of a note of so many ticks it is, and how high.
+    pub fn named(&self, len: u32) -> Option<(BendKind, i16)> {
+        let top = self.points().iter().max_by_key(|p| p.cents.abs())?.cents;
+        BendKind::ALL.iter().find_map(|&(kind, _)| {
+            let top = if kind == BendKind::Dip { -top } else { top };
+            (Bend::usual(kind, top, len) == *self).then_some((kind, top))
+        })
     }
 
     pub fn points(&self) -> &[BendPoint] {
@@ -793,6 +850,43 @@ pub(crate) fn read_tab(text: &str) -> Result<SongTab, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_usual_bend_is_as_quick_as_a_hand() {
+        let of = |kind, len| -> Vec<(u8, i16)> {
+            let bend = Bend::usual(kind, 200, len);
+            assert_eq!(bend.named(len), Some((kind, 200)));
+            bend.points().iter().map(|p| (p.at, p.cents)).collect()
+        };
+        // A quarter rises in 300 ticks of its 960; a sixteenth in half of it, a very long note in
+        // a tenth.
+        assert_eq!(of(BendKind::Bend, 960), [(0, 0), (75, 200), (240, 200)]);
+        assert_eq!(of(BendKind::Bend, 240), [(0, 0), (120, 200), (240, 200)]);
+        assert_eq!(of(BendKind::Bend, 9600), [(0, 0), (24, 200), (240, 200)]);
+        assert_eq!(
+            of(BendKind::Release, 960),
+            [(0, 0), (75, 200), (165, 200), (240, 0)]
+        );
+        assert_eq!(
+            of(BendKind::Release, 240),
+            [(0, 0), (84, 200), (156, 200), (240, 0)]
+        );
+        assert_eq!(of(BendKind::Prebend, 960), [(0, 200), (240, 200)]);
+        assert_eq!(
+            of(BendKind::PrebendRelease, 480),
+            [(0, 200), (96, 200), (192, 0), (240, 0)]
+        );
+        assert_eq!(
+            of(BendKind::Dip, 960),
+            [(0, 0), (72, -200), (144, 0), (240, 0)]
+        );
+        assert!(Bend::usual(BendKind::None, 200, 960).is_none());
+        assert!(Bend::usual(BendKind::Bend, 0, 0).is_none());
+        // One of a quarter is none of a whole note.
+        let bend = Bend::usual(BendKind::Bend, 100, 960);
+        assert_eq!(bend.named(3840), None);
+        assert_eq!(Bend::default().named(960), None);
+    }
 
     #[test]
     fn a_bend_is_cut_where_it_is() {

@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::grid::{self, Span, MAX_PATTERNS, MAX_ROWS};
 use super::read::{BankSound, Loss, Losses, Part, Read, Scale};
-use super::tracks::{self, Counts, Room, Track};
+use super::tracks::{self, Counts, Room};
 use super::{ImportOptions, ImportReport};
 use crate::midi::MidiBank;
 
@@ -22,7 +22,7 @@ pub(super) fn batch(
     let quarter = rows_per_quarter(song);
     let scale = Scale::new(file.division, quarter);
     let end = super::end_row(&file, &parts, &scale);
-    let places = Places::of(song, (order, row), end, quarter, options)?;
+    let places = Places::of(song, (order, row), end, quarter, options.bars_per_pattern)?;
 
     let free: Vec<usize> = (0..MAX_TRACKS).filter(|t| is_empty(song, *t)).collect();
     if free.is_empty() {
@@ -65,13 +65,20 @@ pub(super) fn batch(
             "chorus": number(track.strip.chorus),
         }));
     }
-    let slots = slots(song, &laid, bank, &mut ops)?;
+    let slots = slots(song, &super::sounds(&laid), bank, &mut ops)?;
 
     // The tempo goes on the first of the tracks: nothing is on it yet.
     let rows = spans.last().map_or(0, |s| s.start + s.rows);
     let mut tempo = Vec::new();
     if options.tempo {
-        let plan = grid::tempo(&file, &scale, rows, Some(song.initial_speed), &mut lost);
+        let plan = grid::tempo(
+            &file.tempos,
+            &file.tempo,
+            &scale,
+            rows,
+            Some(song.initial_speed),
+            &mut lost,
+        );
         tempo = plan.cells;
         if tempo.is_empty() {
             tempo.push((0, plan.bpm.round() as u8));
@@ -165,11 +172,11 @@ pub(crate) fn rows_per_quarter(song: &NativeSong) -> u8 {
     noted.map_or(song.song_meter().rows_per_beat.max(1), |n| n as u8)
 }
 
-fn number(v: f32) -> f64 {
+pub(crate) fn number(v: f32) -> f64 {
     (v as f64 * 1e5).round() / 1e5
 }
 
-fn point(p: &Point, first: u32) -> Value {
+pub(crate) fn point(p: &Point, first: u32) -> Value {
     if p.hold {
         json!([p.tick as u32 + first, number(p.value), "hold"])
     } else {
@@ -178,7 +185,7 @@ fn point(p: &Point, first: u32) -> Value {
 }
 
 /// Whether a track has nothing in any pattern.
-fn is_empty(song: &NativeSong, track: usize) -> bool {
+pub(crate) fn is_empty(song: &NativeSong, track: usize) -> bool {
     let empty = |t: &NativeTrack| {
         t.clip.is_none()
             && t.lanes.is_none()
@@ -192,21 +199,21 @@ fn is_empty(song: &NativeSong, track: usize) -> bool {
 }
 
 /// The places of the order list the file goes to, those it is made longer by among them.
-struct Places {
-    spans: Vec<Span>,
+pub(crate) struct Places {
+    pub spans: Vec<Span>,
     /// How many of them the song has already.
-    there: usize,
+    pub there: usize,
     /// The row of the first pattern the file starts at.
-    row: u64,
+    pub row: u64,
 }
 
 impl Places {
-    fn of(
+    pub fn of(
         song: &NativeSong,
         (order, row): (usize, usize),
         end: u64,
         quarter: u8,
-        options: &ImportOptions,
+        bars_per_pattern: u16,
     ) -> Result<Places, String> {
         let orders = song.sequence.len();
         if order > orders {
@@ -245,7 +252,7 @@ impl Places {
             0 => 4 * quarter as u64,
             bar => bar.min(MAX_ROWS),
         };
-        let bars = (options.bars_per_pattern.max(1) as u64).min(MAX_ROWS / bar);
+        let bars = (bars_per_pattern.max(1) as u64).min(MAX_ROWS / bar);
         let new = song.patterns.len()..MAX_PATTERNS;
         let mut new = new.len().min(MAX_PATTERNS - orders);
         while start < end {
@@ -272,7 +279,7 @@ impl Places {
 }
 
 /// The patterns of the order list as the edits leave them.
-struct Patterns {
+pub(crate) struct Patterns {
     /// By position.
     order: Vec<usize>,
     /// How often the order list plays each pattern.
@@ -280,7 +287,7 @@ struct Patterns {
 }
 
 impl Patterns {
-    fn of(song: &NativeSong) -> Patterns {
+    pub fn of(song: &NativeSong) -> Patterns {
         let mut uses = vec![0; song.patterns.len()];
         let index = |id: &String| song.pattern_index(id).unwrap_or(0);
         let order: Vec<usize> = song.sequence.iter().map(index).collect();
@@ -292,7 +299,7 @@ impl Patterns {
 
     /// The pattern to write to for a position; a new one past the end of the list.
     /// `write`: there is something to write, so nothing else may play it.
-    fn at(&mut self, position: usize, span: &Span, write: bool, ops: &mut Vec<Value>) -> usize {
+    pub fn at(&mut self, position: usize, span: &Span, write: bool, ops: &mut Vec<Value>) -> usize {
         let new = self.uses.len();
         let Some(pattern) = self.order.get(position).copied() else {
             ops.push(json!({ "op": "new_pattern", "rows": span.rows }));
@@ -314,9 +321,9 @@ impl Patterns {
 }
 
 /// The slot of each sound: one the song has it in, else the next empty one.
-fn slots(
+pub(crate) fn slots(
     song: &NativeSong,
-    laid: &[Track],
+    sounds: &[BankSound],
     bank: &MidiBank,
     ops: &mut Vec<Value>,
 ) -> Result<HashMap<BankSound, u32>, String> {
@@ -329,7 +336,7 @@ fn slots(
         .collect();
     empty.sort_unstable_by(|a, b| b.cmp(a));
     let mut out = HashMap::new();
-    for sound in super::sounds(laid) {
+    for &sound in sounds {
         let (name, patch) = super::slot_patch(bank, sound);
         let slot = match slot_with(song, &patch, &name) {
             Some(slot) => slot,

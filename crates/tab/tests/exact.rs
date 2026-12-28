@@ -3,7 +3,7 @@
 mod common;
 
 use common::Rng;
-use cubed_tab::tab::{Fretboard, Play};
+use cubed_tab::tab::{Bend, BendKind, Fretboard, Play};
 use cubed_tab::{exact_text, read_exact, Bar, Frame, OpenTie, TabNote};
 
 fn sorted(notes: &[TabNote]) -> Vec<TabNote> {
@@ -130,13 +130,19 @@ fn any_notes_come_back() {
                     1 => frame.quarter / 16,
                     n => sixteenth * n as u32,
                 };
+                let mut play = any_play(&mut rng);
+                if rng.one_in(6) {
+                    let kind = BendKind::ALL[rng.below(5)].0;
+                    let cents = [50, 100, 200, 300, -100][rng.below(5)];
+                    play.bend = Bend::usual(kind, cents, len);
+                }
                 TabNote {
                     tick: tick.min(end - 1),
                     len,
                     pitch: rng.below(128) as u8,
                     vel: [100, 100, 100, 1 + rng.below(127) as u8][rng.below(4)],
                     mute: rng.one_in(20),
-                    play: any_play(&mut rng),
+                    play,
                 }
             })
             .collect();
@@ -372,6 +378,28 @@ fn strums_and_velocities_are_written_short() {
 }
 
 /// A harmonic stays over the fret somebody wrote it at.
+#[test]
+fn a_bend_with_a_name_is_as_quick_on_a_long_note() {
+    let bend = |text: &str| notes(text)[0].play.bend;
+    let usual = |kind, cents, len| Bend::usual(kind, cents, len);
+    assert_eq!(bend("bar 1: q 2:8(bend)"), usual(BendKind::Bend, 200, 960));
+    let tied = "bar 1: w 2:8(bend=2)\nbar 2: w 2:8(tie)";
+    assert_eq!(bend(tied), usual(BendKind::Bend, 200, 7680));
+    assert_eq!(
+        bend("bar 1: q 2:8(release=half)"),
+        usual(BendKind::Release, 100, 960)
+    );
+    let dip = "bar 1 4/4: h 2:8(dip=1)  h 2:8(bend=2)";
+    let all = notes(dip);
+    assert_eq!(all[0].play.bend, usual(BendKind::Dip, 100, 1920));
+    let frame = read_exact(dip, &Frame::default()).unwrap().frame;
+    assert!(exact_text(&all, &frame).contains("h 2:8(dip=1)  h 2:8(bend=2)"));
+    // One with points of its own keeps them.
+    let own = "bar 1 4/4: q 2:8(bend=0:0,0.25:2)  h. r";
+    let points = notes(own)[0].play.bend.points().to_vec();
+    assert_eq!(points.iter().map(|p| p.at).collect::<Vec<u8>>(), [0, 60]);
+}
+
 #[test]
 fn harmonics_stay_where_they_are_touched() {
     let frame = Frame::default();

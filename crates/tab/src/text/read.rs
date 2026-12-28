@@ -2,7 +2,7 @@
 //! hand, and says of every mistake which bar and which line it is on.
 
 use cubed_tracker::native::tab::{
-    overtone, Damp, Fretboard, Harmonic, Play, Reach, Stroke, MAX_LATE, MAX_STRINGS,
+    overtone, Bend, BendKind, Damp, Fretboard, Harmonic, Play, Reach, Stroke, MAX_LATE, MAX_STRINGS,
 };
 
 use super::marks::Marks;
@@ -470,6 +470,7 @@ impl Reader<'_> {
             velocity: self.velocity,
             notes: Vec::new(),
             given: Vec::new(),
+            bends: Vec::new(),
             open: Vec::new(),
             last: 0,
             grace: Vec::new(),
@@ -565,6 +566,7 @@ impl Reader<'_> {
         }
         // (Grace notes with no beat after them end with the text.)
         out.lead(start);
+        out.bend();
         let frame = Frame::new(self.fretboard.clone(), quarter, bars);
         let mut order: Vec<usize> = (0..out.notes.len()).collect();
         let key = |n: &TabNote| (n.tick, n.pitch, n.play.string);
@@ -779,6 +781,8 @@ struct Notes {
     notes: Vec<TabNote>,
     /// Whether the length of each was given.
     given: Vec<bool>,
+    /// The usual bends, for the lengths the notes have in the end.
+    bends: Vec<(usize, BendKind, i16)>,
     /// The ones with a tie to nothing, by their place in the list, with their bars.
     open: Vec<(usize, u32)>,
     /// Where the notes of the last beat begin.
@@ -879,7 +883,7 @@ impl Notes {
                     None => short,
                 };
                 self.cut(note.play.string, tick);
-                self.push(note, marks.len.is_some());
+                self.push(note, &marks);
             }
         }
     }
@@ -895,9 +899,19 @@ impl Notes {
         }
     }
 
-    fn push(&mut self, note: TabNote, given: bool) {
+    fn push(&mut self, note: TabNote, marks: &Marks) {
+        if let Some((kind, cents)) = marks.usual_bend() {
+            self.bends.push((self.notes.len(), kind, cents));
+        }
         self.notes.push(note);
-        self.given.push(given);
+        self.given.push(marks.len.is_some());
+    }
+
+    fn bend(&mut self) {
+        for (note, kind, cents) in self.bends.drain(..) {
+            let note = &mut self.notes[note];
+            note.play.bend = Bend::usual(kind, cents, note.len);
+        }
     }
 
     fn beat(&mut self, beat: &Beat, at: Frac, next: Frac, bar: u32) -> Result<(), String> {
@@ -927,7 +941,7 @@ impl Notes {
             if marks.tie {
                 self.open.push((self.notes.len(), bar));
             }
-            self.push(note, marks.len.is_some());
+            self.push(note, &marks);
         }
         Ok(())
     }

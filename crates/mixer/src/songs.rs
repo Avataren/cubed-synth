@@ -27,7 +27,7 @@ mod a2m;
 mod ahx;
 mod audition;
 mod midi_export;
-mod midi_import;
+pub(crate) mod midi_import;
 mod native;
 mod native_audio;
 mod native_bank;

@@ -42,7 +42,7 @@ pub(super) struct Held {
 
 /// The sound of the bank a note plays: an index of `programs()` or `kits()`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) enum BankSound {
+pub(crate) enum BankSound {
     Program(usize),
     Kit(usize),
 }
@@ -98,10 +98,10 @@ pub(super) struct Read {
 
 /// Things that are not kept, by name: how many, and the tick of the first.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Losses(BTreeMap<Loss, (usize, u64)>);
+pub(crate) struct Losses(BTreeMap<Loss, (usize, u64)>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Loss {
+pub(crate) enum Loss {
     LeftOut,
     TooMany,
     TooLong,
@@ -937,14 +937,14 @@ fn whole_semitones(module: &Channels, channel: u8) -> i32 {
 
 /// How the file's ticks become a song's: 240 to a row.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Scale {
+pub(crate) struct Scale {
     pub rows_per_quarter: u8,
     /// Song ticks of a file's tick, as a fraction.
     num: u128,
     den: u128,
 }
 
-pub(super) const TICKS_PER_ROW: u64 = 240;
+pub(crate) const TICKS_PER_ROW: u64 = 240;
 
 impl Scale {
     pub fn new(division: Division, rows_per_quarter: u8) -> Scale {

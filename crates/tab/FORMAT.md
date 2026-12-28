@@ -99,11 +99,12 @@ the **same string** (there is a warning if none is), and a slide from nowhere is
 | `shift` | reached by a slide from the note before on its string, and struck |
 | `in=below` `in=above` | a slide into the note from nowhere |
 | `out=down` `out=up` | a slide out of it to nowhere |
-| `bend=2` | bent up 2 semitones in the first quarter of its length, and held. `bend=full` is the same, `bend=half` or `bend=1/2` is 1 semitone, `bend=1 1/2` is 3: what has a stroke is in whole tones, as over the arrows of a tab book |
+| `bend=2` | bent up 2 semitones at its beginning, and held. `bend=full` is the same, `bend=half` or `bend=1/2` is 1 semitone, `bend=1 1/2` is 3: what has a stroke is in whole tones, as over the arrows of a tab book |
 | `release=2` | bent up and let down again |
 | `prebend=2` | bent before it is struck |
 | `prebend-release=2` | and let down |
-| `bend=0:0,0.5:2,1:0` | any bend: up to 8 points, where in the note (0-1) : semitones |
+| `dip=1` | down 1 semitone and back, as with the whammy bar |
+| `bend=0:0,0.5:2,1:0` | any bend: up to 8 points, where in the note (0-1) : semitones. Those with a name take as long as a hand does (300 ticks, half the note at most), whatever the note's length, ties included |
 | `vibrato` `vibrato=wide` | |
 | `palm` `dead` | a palm mute; a dead note |
 | `harmonic=pinch` | or `natural` `artificial` `tapped`; the fret is where the string is stopped. `harmonic=pinch:3` is the third overtone, 2 the octave |

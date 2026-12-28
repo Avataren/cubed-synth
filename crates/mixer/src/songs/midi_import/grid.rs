@@ -1,17 +1,18 @@
 //! Where the bars of a file fall on rows and patterns, and its tempo on cells.
 
+use cubed_midi::TempoMap;
 use cubed_tracker::native::Meter;
 
 use super::read::{Loss, Losses, Read, Scale, TICKS_PER_ROW};
 
-pub(super) const MAX_ROWS: u64 = 256;
-pub(super) const MAX_PATTERNS: usize = 4096;
+pub(crate) const MAX_ROWS: u64 = 256;
+pub(crate) const MAX_PATTERNS: usize = 4096;
 /// The slowest and fastest tempo a song can have.
 pub(super) const BPM: (f64, f64) = (32.0, 255.0);
 
 /// A pattern to be, or a place in the order list of an open song.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Span {
+pub(crate) struct Span {
     /// The song's row it starts at, counted from the start of the file.
     pub start: u64,
     pub rows: u64,
@@ -27,7 +28,7 @@ impl Span {
 }
 
 /// The pattern a tick is in: the last for one past the end.
-pub(super) fn span_at(spans: &[Span], tick: u64) -> usize {
+pub(crate) fn span_at(spans: &[Span], tick: u64) -> usize {
     let row = tick / TICKS_PER_ROW;
     spans.partition_point(|s| s.start <= row).max(1) - 1
 }
@@ -48,7 +49,7 @@ fn bar_row(s: &Stretch, i: u64) -> u64 {
     (s.start + i as f64 * s.bar + 1e-6) as u64
 }
 
-fn meter(beats: u8, power: u8, rows_per_quarter: u8) -> (Meter, f64) {
+pub(crate) fn meter(beats: u8, power: u8, rows_per_quarter: u8) -> (Meter, f64) {
     let whole = 4.0 * rows_per_quarter as f64;
     let part = whole / (1u32 << power) as f64;
     let bar = beats as f64 * part;
@@ -222,7 +223,7 @@ fn named(mut spans: Vec<Span>, file: &Read, scale: &Scale) -> Vec<Span> {
 }
 
 /// The meter most of the rows have.
-pub(super) fn common_meter(spans: &[Span]) -> Meter {
+pub(crate) fn common_meter(spans: &[Span]) -> Meter {
     let mut found: Vec<(Meter, u64)> = Vec::new();
     for s in spans {
         match found.iter_mut().find(|f| f.0 == s.meter) {
@@ -240,7 +241,7 @@ pub(super) fn common_meter(spans: &[Span]) -> Meter {
 
 /// The tempo of a song: its own, its speed, and the `Fxx` that change it.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct TempoPlan {
+pub(crate) struct TempoPlan {
     pub bpm: f64,
     pub speed: u32,
     /// `(row, tempo)`; if there is one there is one at row 0 too, so that a song that plays
@@ -252,19 +253,20 @@ pub(super) struct TempoPlan {
 /// where nothing plays along.
 const MOST_DRIFT: f64 = 0.02;
 
-/// Plans the tempo of rows `0..rows`. `speed`: that of an open song, which stays; else the
+/// Plans the tempo of rows `0..rows` from its changes (the first at tick 0) and the map of them.
+/// `speed`: that of an open song, which stays; else the
 /// one that makes the tempo the file's own, or if that is too slow or too fast for a song
 /// throughout, half or double.
-pub(super) fn tempo(
-    file: &Read,
+pub(crate) fn tempo(
+    tempos: &[(u64, u32)],
+    map: &TempoMap,
     scale: &Scale,
     rows: u64,
     speed: Option<u32>,
     lost: &mut Losses,
 ) -> TempoPlan {
     let end = rows * TICKS_PER_ROW;
-    let used = file
-        .tempos
+    let used = tempos
         .iter()
         .take_while(|t| t.0 == 0 || scale.tick(t.0) < end);
     let used: Vec<(u64, u32)> = used.copied().collect();
@@ -298,9 +300,9 @@ pub(super) fn tempo(
     // A row lasts this long at a tempo of one.
     let row_seconds = 60.0 / scale.rows_per_quarter as f64 * speed / own;
     let mut now = 0.0f64;
-    let (mut drift, mut start) = (0.0f64, scale.seconds(&file.tempo, 0));
+    let (mut drift, mut start) = (0.0f64, scale.seconds(map, 0));
     for row in 0..rows {
-        let next = scale.seconds(&file.tempo, row + 1);
+        let next = scale.seconds(map, row + 1);
         let lasts = (next - start).max(1e-9);
         start = next;
         let wanted = (row_seconds / lasts).clamp(BPM.0, BPM.1);

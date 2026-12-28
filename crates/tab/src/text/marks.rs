@@ -2,8 +2,8 @@
 //! document's `play`, and the short ones of text tabs are read too.
 
 use cubed_tracker::native::tab::{
-    Bend, BendPoint, Damp, Harmonic, Mark, Play, Reach, Shake, SlideIn, SlideOut, Strike, Stroke,
-    BEND_PARTS, MAX_LATE,
+    Bend, BendKind, BendPoint, Damp, Harmonic, Mark, Play, Reach, Shake, SlideIn, SlideOut, Strike,
+    Stroke, BEND_PARTS, MAX_LATE, MAX_NOTE_BEND,
 };
 
 use super::value::{self, Length};
@@ -34,6 +34,8 @@ enum Change {
     SlideIn(SlideIn),
     SlideOut(SlideOut),
     Bend(Bend),
+    /// The usual one of a kind for the note's length, which is not known here.
+    Usual(BendKind, i16),
     Vibrato(Shake),
     Damp(Damp),
     Harmonic(Harmonic, u8),
@@ -75,6 +77,16 @@ impl Marks {
         all
     }
 
+    /// The usual bend it asks for, so many cents high.
+    pub fn usual_bend(&self) -> Option<(BendKind, i16)> {
+        let bends = self.changes.iter().rev();
+        let last = bends.filter(|c| matches!(c, Change::Bend(_) | Change::Usual(..)));
+        match last.take(1).next()? {
+            Change::Usual(kind, cents) => Some((*kind, *cents)),
+            _ => None,
+        }
+    }
+
     /// What of it makes a note's [`Play`], and its velocity in a tab of this one.
     pub fn play(&self, velocity: u8, quarter: u32) -> Result<(Play, u8), String> {
         let mut play = Play::default();
@@ -85,6 +97,7 @@ impl Marks {
                 Change::SlideIn(x) => play.slide_in = *x,
                 Change::SlideOut(x) => play.slide_out = *x,
                 Change::Bend(x) => play.bend = *x,
+                Change::Usual(..) => play.bend = Bend::default(),
                 Change::Vibrato(x) => play.vibrato = *x,
                 Change::Damp(x) => play.damp = *x,
                 Change::Harmonic(x, partial) => {
@@ -206,17 +219,17 @@ impl Marks {
                         _ => return Err(wrong("down or up")),
                     })
                 }
-                "bend" | "b" | "release" | "prebend" | "prebend-release" => {
+                "bend" | "b" | "release" | "prebend" | "prebend-release" | "dip" => {
                     alone = false;
-                    let shape = if lower == "b" { "bend" } else { &lower };
-                    let given = if given.is_empty() { "2" } else { given };
-                    let bend = read_bend(shape, given).ok_or_else(|| {
+                    let kind = BendKind::from_name(&lower).unwrap_or(BendKind::Bend);
+                    let usual = if kind == BendKind::Dip { "1" } else { "2" };
+                    let given = if given.is_empty() { usual } else { given };
+                    read_bend(kind, given).ok_or_else(|| {
                         wrong(
                             "semitones to 12 (2, 1, 0.5), or full, half, 1/2, 1 1/2, or up to 8 \
                              points in order as 0:0,0.5:2,1:0 (where in the note 0-1 : semitones)",
                         )
-                    })?;
-                    Change::Bend(bend)
+                    })?
                 }
                 "vibrato" | "vib" | "v" | "~" => {
                     alone = false;
@@ -367,7 +380,7 @@ impl Marks {
 }
 
 /// The marks as the writer spells them.
-const NAMES: [&str; 34] = [
+const NAMES: [&str; 35] = [
     "hammer",
     "slide",
     "shift",
@@ -377,6 +390,7 @@ const NAMES: [&str; 34] = [
     "release=",
     "prebend=",
     "prebend-release=",
+    "dip=",
     "vibrato",
     "palm",
     "dead",
@@ -420,25 +434,9 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// The shapes of a bend that have a name, of so many cents.
-fn shape(name: &str, cents: i16) -> Option<Bend> {
-    let points: &[(u8, i16)] = match name {
-        "bend" => &[(0, 0), (60, cents)],
-        "release" => &[(0, 0), (60, cents), (120, cents), (180, 0)],
-        "prebend" => &[(0, cents)],
-        "prebend-release" => &[(0, cents), (60, cents), (180, 0)],
-        _ => return None,
-    };
-    let points: Vec<BendPoint> = points
-        .iter()
-        .map(|&(at, cents)| BendPoint { at, cents })
-        .collect();
-    Bend::new(&points)
-}
-
-fn read_bend(name: &str, text: &str) -> Option<Bend> {
+fn read_bend(kind: BendKind, text: &str) -> Option<Change> {
     let cents = |text: &str| -> Option<i16> {
-        let far = cubed_tracker::native::tab::MAX_NOTE_BEND as f64;
+        let far = MAX_NOTE_BEND as f64;
         let semitones = match text {
             "full" => 2.0,
             "half" => 1.0,
@@ -451,7 +449,7 @@ fn read_bend(name: &str, text: &str) -> Option<Bend> {
             .then(|| (semitones * 100.0).round() as i16)
     };
     if !text.contains(':') {
-        return shape(name, cents(text)?);
+        return Some(Change::Usual(kind, cents(text)?));
     }
     let points: Option<Vec<BendPoint>> = text
         .split(',')
@@ -465,7 +463,7 @@ fn read_bend(name: &str, text: &str) -> Option<Bend> {
             })
         })
         .collect();
-    Bend::new(&points?)
+    Bend::new(&points?).map(Change::Bend)
 }
 
 /// `1/2`, `1 1/2`, `-1/4`: the whole tones that tab books write over an arrow.
@@ -491,16 +489,13 @@ fn number(v: f64, places: usize) -> String {
     }
 }
 
-fn write_bend(bend: &Bend) -> String {
-    let points = bend.points();
-    let most = points.iter().max_by_key(|p| p.cents.abs());
-    let cents = most.map_or(0, |p| p.cents);
-    for name in ["bend", "release", "prebend", "prebend-release"] {
-        if shape(name, cents) == Some(*bend) {
-            return format!("{name}={}", number(cents as f64 / 100.0, 2));
-        }
+fn write_bend(bend: &Bend, len: u32) -> String {
+    if let Some((kind, cents)) = bend.named(len) {
+        let name = kind.name().unwrap_or("bend");
+        return format!("{name}={}", number(cents as f64 / 100.0, 2));
     }
-    let points: Vec<String> = points
+    let points: Vec<String> = bend
+        .points()
         .iter()
         .map(|p| {
             let at = p.at as f64 / BEND_PARTS as f64;
@@ -536,7 +531,7 @@ pub(super) fn write(note: &TabNote, velocity: u8, quarter: u32, harmonic: bool) 
     put(play.reach.name());
     put(play.slide_in.name().map(|x| format!("in={x}")).as_deref());
     if !play.bend.is_none() {
-        put(Some(&write_bend(&play.bend)));
+        put(Some(&write_bend(&play.bend, note.len)));
     }
     put(match play.vibrato {
         Shake::None => None,
