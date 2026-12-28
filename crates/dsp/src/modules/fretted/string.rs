@@ -16,6 +16,13 @@ const LEVEL: f32 = 0.56;
 const SILENT: f32 = 1e-13;
 /// How far a finger bends a string, in octaves: what goes further is a slide.
 const BEND: f32 = 2.3 / 12.0;
+
+/// Turns of a guitar's winding a metre, over a string of 0.65 m, for a finger that slides over
+/// them. (A bass has fewer, and a longer string: it comes to about the same.)
+const WINDING: f32 = 2_600.0;
+const LONG: f32 = 0.65;
+/// A slide as fast as most, in metres a second.
+const SLIDES: f32 = 0.5;
 /// The seat of the palm, on an open string.
 const PALM: f32 = 0.035;
 /// The power of a string that is plucked as hard as it can be.
@@ -98,6 +105,10 @@ pub struct Str {
     /// Where the pitch was when the note began, in octaves, and the last fret passed since.
     from: f32,
     passed: f32,
+    /// The pitch at the last look, and how fast it moves, in octaves a second: the finger that
+    /// slides.
+    was: f32,
+    pace: f32,
     /// What the losses and the stiffness delay, and the period that is for.
     filters: (f32, f32),
     /// How much of its way the tension takes off it, how much of that beats with the swing, and
@@ -146,6 +157,8 @@ impl Str {
             fret: 0.0,
             from: 0.0,
             passed: 0.0,
+            was: 0.0,
+            pace: 0.0,
             filters: (0.0, 0.0),
             tight: 0.0,
             beats: 1.0,
@@ -209,6 +222,7 @@ impl Str {
         };
         self.from = now.hz.log2();
         self.passed = 0.0;
+        (self.was, self.pace) = (self.from, 0.0);
         let hz = self.own(now.hz, set).max(LOWEST);
         self.period = rate / hz;
         let (stages, delay) = stiff(hz, self.fret, set.stiffness, rate, None);
@@ -439,6 +453,7 @@ impl Str {
         self.fret = fret(now.hz, set.low);
         self.from = now.hz.log2();
         self.passed = 0.0;
+        (self.was, self.pace) = (self.from, 0.0);
         self.finger = if set.dead { FLAT.1 } else { 0.0 };
         self.lay(set, now.hz);
         let hz = self.own(now.hz, set).max(LOWEST);
@@ -685,6 +700,9 @@ impl Str {
         rng: &mut Rng,
     ) {
         let way = octave - self.from;
+        let pace_now = (octave - self.was).abs() * pace.rate / TICK as f32;
+        self.was = octave;
+        self.pace += 0.1 * (pace_now - self.pace);
         if (12.0 * way - self.passed).abs() < 0.8 {
             return;
         }
@@ -706,8 +724,20 @@ impl Str {
         self.filters.1 = 0.0;
         if set.scratch > 0.0 {
             let level = 1.8 * set.scratch * self.wound(set) * self.swings();
-            let turns = 1_300.0 * exp2(0.4 * rng.bipolar());
-            self.hand.scrape(level, 0.012, turns, pace.rate);
+            if set.scratch_speed {
+                // The turns that go by under the finger in a second, from this fret to the next.
+                let along = LONG * exp2(-(self.fret / 12.0 + way).max(0.0).min(2.0));
+                let speed = std::f32::consts::LN_2 * self.pace * along;
+                let turns = (WINDING * speed).max(250.0).min(4_000.0) * exp2(0.1 * rng.bipolar());
+                let level = level * (speed / SLIDES).max(0.25).min(1.6);
+                // (The whole way is rough, and as loud in all as a short scrape on every fret.)
+                let length = (0.1 / self.pace.max(0.5)).max(0.012).min(0.08);
+                let level = level * (0.012 / length).sqrt();
+                self.hand.scrape(level, length, turns, pace.rate);
+            } else {
+                let turns = 1_300.0 * exp2(0.4 * rng.bipolar());
+                self.hand.scrape(level, 0.012, turns, pace.rate);
+            }
         }
     }
 

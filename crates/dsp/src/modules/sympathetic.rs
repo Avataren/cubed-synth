@@ -38,6 +38,7 @@ const LEVEL: usize = 11;
 const DRY: usize = 12;
 const DAMPER: usize = 13;
 const PEDAL: usize = 14;
+const STRAY: usize = 15;
 
 const LANES: usize = 4;
 const GROUPS: usize = 4;
@@ -173,6 +174,8 @@ pub struct Sympathetic {
     root: f32,
     strings: usize,
     detune: f32,
+    /// How much of `detune` every string is out of tune by at least.
+    stray: f32,
     decay: f32,
     damping: f32,
     now: Moving,
@@ -212,7 +215,10 @@ impl Sympathetic {
             for lane in 0..LANES {
                 let j = g * LANES + lane;
                 let off = f32::from(TUNINGS[self.tuning].1[j]);
-                let off = off + 0.01 * self.detune * rng.bipolar();
+                // (One that is in tune by chance rings on far longer than its neighbours.)
+                let by = rng.bipolar();
+                let by = by + self.stray * (1.0 - by.abs()).copysign(by);
+                let off = off + 0.01 * self.detune * by;
                 let hz = 440.0 * exp2((self.root + off - 69.0) / 12.0);
                 let hz = hz.max(LOWEST_HZ).min(0.1 * self.rate);
                 // Higher strings are shorter and brighter.
@@ -360,6 +366,7 @@ impl EffectModule for Sympathetic {
             ParamSpec::float("dry", "Played", 0.0, 1.0, 1.0).glides(),
             ParamSpec::float("damper", "Damper pressure", 0.0, 1.0, 0.0).glides(),
             ParamSpec::float("pedal", "Sustain pedal", 0.0, 1.0, 0.0).glides(),
+            ParamSpec::float("stray", "None in tune", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -397,6 +404,7 @@ impl EffectModule for Sympathetic {
             root: 50.0,
             strings: 12,
             detune: 3.0,
+            stray: 0.0,
             decay: 6.0,
             damping: 0.3,
             now,
@@ -434,11 +442,12 @@ impl EffectModule for Sympathetic {
             ROOT => self.root = value,
             STRINGS => self.strings = (value as usize).max(1).min(MOST),
             DETUNE => self.detune = value,
+            STRAY => self.stray = value,
             DECAY => self.decay = value,
             DAMPING => self.damping = value,
             _ => {}
         }
-        self.stale |= matches!(index, TUNING..=DETUNE | DECAY | DAMPING);
+        self.stale |= matches!(index, TUNING..=DETUNE | DECAY | DAMPING | STRAY);
         if self.fresh {
             self.now = self.goal;
         }
@@ -598,6 +607,37 @@ mod tests {
         let (own, other) = (after(110.0), after(117.5));
         assert!(own > 0.01, "{own}");
         assert!(own > 8.0 * other, "{own} {other}");
+    }
+
+    /// Whatever the dice say, with `stray` no string is nearer to its pitch than that.
+    #[test]
+    fn no_string_is_in_tune_by_chance() {
+        let nearest = |stray: f32| {
+            let cents = (0..20).flat_map(|seed| {
+                let mut node = Sympathetic::new(&Context {
+                    sample_rate: RATE,
+                    block_size: 128,
+                    seed,
+                });
+                for (index, value) in [(ROOT, 45.0), (DETUNE, 50.0), (STRAY, stray)] {
+                    node.set_param(index, value);
+                }
+                node.string_up();
+                let tuned = |j: usize| {
+                    let four = &node.fours[j / LANES];
+                    let part = four.part.to_array()[j % LANES];
+                    let open = four.dull.to_array()[j % LANES];
+                    let rest = (1.0 - part) / (1.0 + part);
+                    let period = four.whole[j % LANES] as f32 + rest + (1.0 - open) / open + 2.0;
+                    let off = f32::from(TUNINGS[0].1[j]);
+                    1200.0 * (RATE / period / 440.0).log2() - 100.0 * (45.0 + off - 69.0)
+                };
+                (0..12).map(|j| tuned(j).abs()).collect::<Vec<f32>>()
+            });
+            cents.fold(f32::MAX, f32::min)
+        };
+        assert!(nearest(0.0) < 5.0, "{}", nearest(0.0));
+        assert!(nearest(0.6) > 29.0, "{}", nearest(0.6));
     }
 
     #[test]

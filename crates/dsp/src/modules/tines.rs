@@ -150,6 +150,9 @@ struct Settings {
     damping: f32,
     release: f32,
     variation: f32,
+    /// How much further than at A2 the deeper tines swing: 1 as they always did, 0 not at all.
+    /// (A tine; a reed goes its own way.)
+    bass_swing: f32,
 }
 
 /// Goes from one value to the next in a straight line.
@@ -264,6 +267,7 @@ impl Voice {
                 damping: 0.0,
                 release: 0.1,
                 variation: 0.0,
+                bass_swing: 1.0,
             },
             rng: Rng::new(ctx.seed),
             x: [0.0; LANES],
@@ -349,7 +353,12 @@ impl Voice {
             (true, true) => 1.0,
             (true, false) => 4.0,
         };
-        let stiff = kind.swing[1] * octaves + kind.swing[2] * (octaves - 0.75).max(0.0);
+        let deep = if set.kind == 0 {
+            (octaves + 1.25).min(0.0) * (1.0 - set.bass_swing)
+        } else {
+            0.0
+        };
+        let stiff = kind.swing[1] * (octaves - deep) + kind.swing[2] * (octaves - 0.75).max(0.0);
         let amp = kit::exp2(1.6 * log2(velocity) - stiff);
         // A ring that is wider than this stroke will be comes down with the swing, as the
         // loudness goes up, or a soft stroke after a hard one would make it louder.
@@ -532,6 +541,7 @@ const OCT: usize = 16;
 const SEMI: usize = 17;
 const CENTS: usize = 18;
 const GAIN: usize = 19;
+const BASS_SWING: usize = 20;
 
 pub struct Tines {
     voice: Voice,
@@ -599,6 +609,7 @@ impl VoiceModule for Tines {
                 .unit("cents")
                 .step(1.0),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+            ParamSpec::float("bass_swing", "Bass swing", 0.0, 1.0, 1.0),
         ],
     );
 
@@ -647,6 +658,7 @@ impl VoiceModule for Tines {
             }
             TONE => self.tone.set(value),
             VARIATION => set.variation = value,
+            BASS_SWING => set.bass_swing = value,
             OCT | SEMI | CENTS => {
                 self.detune[index - OCT] = value;
                 let [oct, semi, cents] = self.detune;

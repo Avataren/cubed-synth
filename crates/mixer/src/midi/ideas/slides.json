@@ -1,0 +1,8 @@
+{
+  "programs": [
+    {
+      "where": {"patch": ["bass_thumb", "bass_torn", "fretted_bass", "fretted_bow", "fretted_cable", "fretted_chug", "fretted_deep", "fretted_direct", "fretted_distortion", "fretted_grit", "fretted_growl", "fretted_jazz", "fretted_lead", "fretted_overdrive", "fretted_quack", "fretted_singing", "fretted_slide", "fretted_steel", "fretted_surf", "fretted_tapped", "fretted_torn", "fretted_twelve"]},
+      "set": [["String", "scratch_speed", true]]
+    }
+  ]
+}

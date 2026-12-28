@@ -93,6 +93,7 @@ const PROMPT: usize = 39;
 const DRIVE: usize = 40;
 const TOUCH: usize = 41;
 const IMPACT: usize = 42;
+const SCRATCH_SPEED: usize = 43;
 
 pub struct Fretted {
     pitch: Pitch,
@@ -222,6 +223,7 @@ impl VoiceModule for Fretted {
             ParamSpec::float("drive", "Drive of its own", 0.0, 1.0, 0.0),
             ParamSpec::float("touch", "Finger on the node", 0.0, 1.0, 1.0),
             ParamSpec::float("impact", "Fret impact damping", 0.0, 1.0, 0.0),
+            ParamSpec::boolean("scratch_speed", "Scratch follows speed", false),
         ],
     );
 
@@ -272,6 +274,7 @@ impl VoiceModule for Fretted {
             DRIVE => set.drive = value,
             TOUCH => set.touch = value,
             IMPACT => set.impact = value,
+            SCRATCH_SPEED => set.scratch_speed = value > 0.0,
             LOW => set.low = value,
             RASP => set.rasp = value,
             RASP_TIME => set.rasp_time = value,

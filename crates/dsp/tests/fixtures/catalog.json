@@ -1778,6 +1778,17 @@
           "macro": true,
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "stray",
+          "kind": "float",
+          "label": "None in tune",
+          "macro": true,
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -14278,6 +14289,16 @@
           "max": 2,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "bass_swing",
+          "kind": "float",
+          "label": "Bass swing",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -16915,6 +16936,12 @@
           "label": "Fret impact damping",
           "max": 1,
           "min": 0
+        },
+        {
+          "default": false,
+          "key": "scratch_speed",
+          "kind": "bool",
+          "label": "Scratch follows speed"
         }
       ],
       "singleton": false,

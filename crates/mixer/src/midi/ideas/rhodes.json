@@ -1,0 +1,8 @@
+{
+  "programs": [
+    {
+      "where": {"program": 4, "patch": "tine_piano"},
+      "set": [["Tines", "swing", 0.5], ["Tines", "bass_swing", 0.0]]
+    }
+  ]
+}
