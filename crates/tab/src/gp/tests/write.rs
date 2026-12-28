@@ -440,7 +440,7 @@ fn note(o: &mut Out, track: &Track, n: &Note, grace: Option<(&Beat, &Note)>) {
     };
     o.u8((dynamic(n) + moved) as u8);
     let fret = match p.harmonic {
-        Harmonic::Natural => fret_of(p.partial),
+        Harmonic::Natural => p.touched().unwrap(),
         _ => n.fret,
     };
     o.u8(fret);
@@ -904,7 +904,7 @@ impl Lists {
             );
         }
         let fret = match p.harmonic {
-            Harmonic::Natural => fret_of(p.partial),
+            Harmonic::Natural => p.touched().unwrap(),
             _ => n.fret,
         };
         let mut properties = property("Fret", &format!("<Fret>{fret}</Fret>"));
@@ -915,7 +915,11 @@ impl Lists {
                 Harmonic::Tapped => "Tap".to_owned(),
                 kind => format!("{kind:?}"),
             };
-            let at = super::super::shape::touched(fret_of(p.partial));
+            let at = match p.touched().unwrap_or(fret_of(p.partial)) {
+                2 => 2.4,
+                3 => 3.2,
+                fret => fret as f64,
+            };
             properties += &property("HarmonicType", &format!("<HType>{name}</HType>"));
             properties += &property("HarmonicFret", &format!("<HFret>{at}</HFret>"));
         }

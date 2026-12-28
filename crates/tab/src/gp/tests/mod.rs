@@ -11,7 +11,6 @@ use cubed_tracker::native::tab::*;
 use super::packed::tests::{filed, packed};
 use super::{binary, read, shape};
 use crate::score::*;
-use crate::stretch::overtone;
 
 const TUNING: [u8; 6] = [64, 59, 55, 50, 45, 40];
 
@@ -240,7 +239,9 @@ fn any_beat(rng: &mut Rng, version: u32, track: &Track, value: Value) -> Beat {
                 partial = 2;
             }
             if kind == Harmonic::Natural {
-                partial = [2, 3, 4, 5, 6, 8][rng.below(6)];
+                note.play
+                    .touch([12, 7, 5, 4, 3, 2, 19, 24, 9, 16][rng.below(10)]);
+                partial = note.play.partial;
                 note.fret = 0;
             }
             note.play.partial = partial;

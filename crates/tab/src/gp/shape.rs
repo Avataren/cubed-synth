@@ -1,10 +1,10 @@
 //! What the versions of Guitar Pro say in different words, as a [`Play`].
 
 use cubed_tracker::native::tab::{
-    Bend, BendPoint, Harmonic, Mark, Play, BEND_PARTS, MAX_BEND_POINTS, MAX_NOTE_BEND,
+    overtone, Bend, BendPoint, Harmonic, Mark, Play, BEND_PARTS, MAX_BEND_POINTS, MAX_NOTE_BEND,
 };
 
-use crate::stretch::{overtone, overtone_at};
+use crate::harmonic::{overtone_over, touch};
 
 /// The velocity of a dynamic from `ppp` (1) to `fff` (8).
 pub(crate) fn dynamic(n: i32) -> u8 {
@@ -74,27 +74,22 @@ pub(crate) fn bend(points: &[(f32, f32)]) -> Bend {
     Bend::new(&points).unwrap_or_default()
 }
 
-/// Where a string is touched for the natural harmonic of a fret: some lie beside it.
-pub(crate) fn touched(fret: u8) -> f64 {
-    match fret {
-        2 => 2.4,
-        3 => 3.2,
-        fret => fret as f64,
-    }
-}
-
 /// Makes a harmonic of a note. `stopped`: the key of its string where it is stopped; `touched`:
 /// how many frets over that it is touched. None: the string has no overtone there. (Only a
 /// natural one can be without: any other is at the octave then.)
 pub(crate) fn harmonic(play: &mut Play, kind: Harmonic, stopped: u8, touched: f64) -> Option<u8> {
-    let partial = match overtone_at(touched) {
-        None if kind != Harmonic::Natural => 2,
-        partial => partial?,
-    };
-    let pitch = stopped
-        .checked_add(overtone(partial))
-        .filter(|p| *p < 128)?;
-    (play.harmonic, play.partial) = (kind, partial);
+    let mut with = *play;
+    if kind != Harmonic::Natural {
+        let partial = overtone_over(touched).unwrap_or(2);
+        (with.harmonic, with.partial, with.over) = (kind, partial, 0);
+    } else if !touch(&mut with, touched) {
+        return None;
+    }
+    let pitch = stopped.checked_add(overtone(with.partial))?;
+    if pitch > 127 {
+        return None;
+    }
+    *play = with;
     Some(pitch)
 }
 
@@ -136,6 +131,10 @@ mod tests {
         let mut play = Play::default();
         assert_eq!(harmonic(&mut play, Harmonic::Natural, 40, 7.0), Some(59));
         assert_eq!((play.harmonic, play.partial), (Harmonic::Natural, 3));
+        assert_eq!(harmonic(&mut play, Harmonic::Natural, 40, 19.0), Some(59));
+        assert_eq!((play.partial, play.over, play.touched()), (3, 19, Some(19)));
         assert_eq!(harmonic(&mut play, Harmonic::Pinch, 120, 12.0), None);
+        assert_eq!(harmonic(&mut play, Harmonic::Pinch, 40, 12.0), Some(52));
+        assert_eq!((play.harmonic, play.over), (Harmonic::Pinch, 0));
     }
 }

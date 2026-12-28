@@ -351,7 +351,7 @@ impl Play {
     }
 
     /// Whether `over` is a place of the harmonic there is.
-    fn has_place(&self) -> bool {
+    pub fn has_place(&self) -> bool {
         self.harmonic == Harmonic::Natural && places_of(self.partial).any(|f| f == self.over)
     }
 

@@ -1,6 +1,6 @@
 //! Some bars of one track, as the text forms of a tab have them.
 
-use cubed_tracker::native::tab::{Fretboard, Harmonic, Play};
+use cubed_tracker::native::tab::{Fretboard, Play};
 use cubed_tracker::native::Note;
 
 use crate::frac::Frac;
@@ -121,83 +121,9 @@ impl Frame {
     }
 }
 
-/// Semitones from a string to its `partial`th overtone, as the nearest key: 2 is the octave.
-pub fn overtone(partial: u8) -> u8 {
-    (12.0 * (partial.max(1) as f64).log2()).round() as u8
-}
-
-/// The fret over which a finger finds an overtone on an open string, as tabs write it.
-pub fn touched_fret(partial: u8) -> Option<&'static str> {
-    Some(match partial {
-        2 => "12",
-        3 => "7",
-        4 => "5",
-        5 => "4",
-        6 => "3",
-        7 => "2.7",
-        8 => "2.4",
-        _ => return None,
-    })
-}
-
-/// The overtone that a finger over a fret of an open string leaves sounding: any place where a
-/// wave of it rests, the lower ones first as they are the louder ones. The string is touched so
-/// many frets over where it is stopped.
-pub fn overtone_at(fret: f64) -> Option<u8> {
-    let mut best: Option<(f64, u8)> = None;
-    for partial in 2u8..=12 {
-        for rest in 1..partial {
-            let place = -12.0 * (1.0 - rest as f64 / partial as f64).log2();
-            let off = (place - fret).abs();
-            let cost = off + 0.02 * partial as f64;
-            if off < 0.4 && best.is_none_or(|b| cost < b.0) {
-                best = Some((cost, partial));
-            }
-        }
-    }
-    best.map(|b| b.1)
-}
-
-/// The fret a note is stopped at, from the capo: of a harmonic that of the string below it.
-/// None if its string has no such fret (or it has no string).
-pub fn stopped_fret(pitch: u8, play: &Play, fretboard: &Fretboard) -> Option<u8> {
-    let up = match play.harmonic {
-        Harmonic::None => 0,
-        _ => overtone(play.partial),
-    };
-    fretboard.fret(play.string, pitch.checked_sub(up)?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn harmonics_are_where_a_guitarist_finds_them() {
-        for (fret, partial) in [
-            (12.0, 2),
-            (7.0, 3),
-            (19.0, 3),
-            (5.0, 4),
-            (24.0, 4),
-            (4.0, 5),
-            (3.9, 5),
-            (9.0, 5),
-            (16.0, 5),
-            (3.0, 6),
-            (3.2, 6),
-            (2.7, 7),
-            (2.4, 8),
-        ] {
-            assert_eq!(overtone_at(fret), Some(partial), "fret {fret}");
-        }
-        assert_eq!(overtone_at(0.0), None);
-        for partial in 2..=8 {
-            let fret: f64 = touched_fret(partial).unwrap().parse().unwrap();
-            assert_eq!(overtone_at(fret), Some(partial));
-        }
-        assert_eq!([2, 3, 4, 5].map(overtone), [12, 19, 24, 28]);
-    }
 
     #[test]
     fn a_bar_is_named_by_its_ticks() {

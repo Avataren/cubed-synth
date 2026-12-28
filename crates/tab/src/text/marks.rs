@@ -37,6 +37,8 @@ enum Change {
     Vibrato(Shake),
     Damp(Damp),
     Harmonic(Harmonic, u8),
+    /// The fret a natural harmonic is touched over.
+    Over(u8),
     Strike(Strike),
     Stroke(Stroke),
     Mark(Mark),
@@ -85,7 +87,20 @@ impl Marks {
                 Change::Bend(x) => play.bend = *x,
                 Change::Vibrato(x) => play.vibrato = *x,
                 Change::Damp(x) => play.damp = *x,
-                Change::Harmonic(x, partial) => (play.harmonic, play.partial) = (*x, *partial),
+                Change::Harmonic(x, partial) => {
+                    (play.harmonic, play.partial, play.over) = (*x, *partial, 0);
+                }
+                Change::Over(fret) if play.harmonic == Harmonic::None => {
+                    if !play.touch(*fret) {
+                        return Err(format!("no harmonic is over fret {fret}"));
+                    }
+                }
+                Change::Over(fret) => {
+                    play.over = *fret;
+                    if !play.has_place() {
+                        return Err(format!("over={fret} is no place of this harmonic"));
+                    }
+                }
                 Change::Strike(x) => play.strike = *x,
                 Change::Stroke(x) => play.stroke = *x,
                 Change::Mark(x) => play.mark = *x,
@@ -245,6 +260,11 @@ impl Marks {
                     };
                     Change::Harmonic(kind, partial)
                 }
+                "over" => {
+                    alone = false;
+                    let fret = given.parse().ok().filter(|n| (1..=36).contains(n));
+                    Change::Over(fret.ok_or_else(|| wrong("a fret from 1 to 36, as over=19"))?)
+                }
                 "tap" | "t" => Change::Strike(Strike::Tap),
                 "slap" => Change::Strike(Strike::Slap),
                 "pop" => Change::Strike(Strike::Pop),
@@ -347,7 +367,7 @@ impl Marks {
 }
 
 /// The marks as the writer spells them.
-const NAMES: [&str; 33] = [
+const NAMES: [&str; 34] = [
     "hammer",
     "slide",
     "shift",
@@ -361,6 +381,7 @@ const NAMES: [&str; 33] = [
     "palm",
     "dead",
     "harmonic=",
+    "over=",
     "tap",
     "slap",
     "pop",
@@ -520,6 +541,9 @@ pub(super) fn write(note: &TabNote, velocity: u8, quarter: u32, harmonic: bool) 
             0 | 2 => format!("harmonic={name}"),
             n => format!("harmonic={name}:{n}"),
         }));
+        if play.over > 0 {
+            put(Some(&format!("over={}", play.over)));
+        }
     }
     put(play.strike.name());
     put(play.stroke.name());

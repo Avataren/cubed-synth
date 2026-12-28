@@ -82,7 +82,7 @@ A note may last over the bar line: `q 1:5(len=h.)` in the last beat. Or it goes 
 |---|---|
 | `6:3` | string 6, fret 3 (from the capo) |
 | `6:x` | a dead note: a click |
-| `3:<12>` | a natural harmonic, touched over fret 12 (also `<7>` `<5>` `<4>` `<3>`) |
+| `3:<12>` | a natural harmonic of the open string, touched over fret 12 (also `<7>` `<5>` `<4>` `<3>`, and `<19>` `<24>` `<9>` `<16>`, which stay as they are written) |
 | `2:@E4` | the key that sounds, on string 2, whatever its fret |
 | `?:@E4` | a key without a string |
 
@@ -107,6 +107,7 @@ the **same string** (there is a warning if none is), and a slide from nowhere is
 | `vibrato` `vibrato=wide` | |
 | `palm` `dead` | a palm mute; a dead note |
 | `harmonic=pinch` | or `natural` `artificial` `tapped`; the fret is where the string is stopped. `harmonic=pinch:3` is the third overtone, 2 the octave |
+| `over=19` | the fret a natural harmonic is touched over, where `3:<19>` can not say it (`3:2(harmonic=natural:3 over=19)`) |
 | `tap` `slap` `pop` | how it is struck |
 | `down` `up` | the way of the plectrum |
 | `strum=down` `strum=up:30` | (behind the length) the strings one after another, so many ticks apart |

@@ -698,7 +698,7 @@ impl Reader<'_> {
         if flags & 0x08 != 0 {
             lead = self.note_effects(track, string, &mut note)?;
         }
-        let touched = shape::touched(note.fret);
+        let touched = note.fret as f64;
         if of.natural {
             self.harmonic(track, string, &mut note, Harmonic::Natural, touched);
         } else if of.artificial {
@@ -845,7 +845,7 @@ impl Reader<'_> {
         let kind = self.b.u8()?;
         let five = self.version >= 500;
         let (kind, touched) = match kind {
-            1 => (Harmonic::Natural, shape::touched(note.fret)),
+            1 => (Harmonic::Natural, note.fret as f64),
             2 if five => {
                 // The key that sounds: a letter, its sign, and the octaves over it.
                 let letter = self.b.u8()? as i32;

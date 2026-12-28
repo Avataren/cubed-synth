@@ -2,7 +2,7 @@
 //! hand, and says of every mistake which bar and which line it is on.
 
 use cubed_tracker::native::tab::{
-    Damp, Fretboard, Harmonic, Play, Reach, Stroke, MAX_LATE, MAX_STRINGS,
+    overtone, Damp, Fretboard, Harmonic, Play, Reach, Stroke, MAX_LATE, MAX_STRINGS,
 };
 
 use super::marks::Marks;
@@ -10,9 +10,8 @@ use super::pitch;
 use super::value::{self, Length};
 use super::{Mistake, Reading, TextError};
 use crate::frac::Frac;
-use crate::stretch::{
-    overtone, overtone_at, stopped_fret, touched_fret, Bar, Frame, TabNote, VELOCITY,
-};
+use crate::harmonic;
+use crate::stretch::{Bar, Frame, TabNote, VELOCITY};
 
 /// The longest text.
 const MOST_TEXT: usize = 8 << 20;
@@ -29,8 +28,8 @@ enum Place {
     Fret(u8),
     /// The open string, damped.
     Dead,
-    /// A natural harmonic: the overtone.
-    Touched(u8),
+    /// A natural harmonic of the open string.
+    Touched(f64),
     /// The key that sounds, whatever the fret.
     Key(u8),
 }
@@ -666,15 +665,12 @@ fn from_nothing(notes: &[TabNote], frame: &Frame) -> Vec<String> {
         };
         if !way.is_empty() {
             let key = pitch::key_name(n.pitch);
-            let touched = touched_fret(n.play.partial);
-            let touched = touched.filter(|_| n.play.harmonic == Harmonic::Natural);
-            let place = match stopped_fret(n.pitch, &n.play, &frame.fretboard) {
-                Some(0) if touched.is_some() => {
-                    format!("{string}:<{}>", touched.unwrap_or_default())
-                }
-                Some(fret) => format!("{string}:{fret}"),
-                None if string == 0 => format!("?:@{key}"),
-                None => format!("{string}:@{key}"),
+            let touched = harmonic::written(&n.play);
+            let place = match (frame.fretboard.held(n.pitch, &n.play), touched) {
+                (Some(0), Some(touched)) => format!("{string}:<{touched}>"),
+                (Some(fret), _) => format!("{string}:{fret}"),
+                (None, _) if string == 0 => format!("?:@{key}"),
+                (None, _) => format!("{string}:@{key}"),
             };
             let why = match ends.get(string).copied().flatten() {
                 _ if string == 0 => Some("it has no string"),
@@ -722,7 +718,8 @@ fn read_place(text: &str) -> Option<Place> {
     }
     if let Some(touched) = text.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
         let fret: f64 = touched.parse().ok()?;
-        return overtone_at(fret).map(Place::Touched);
+        let there = harmonic::touch(&mut Play::default(), fret);
+        return there.then_some(Place::Touched(fret));
     }
     if is_word(text, "x") {
         return Some(Place::Dead);
@@ -802,9 +799,8 @@ impl Notes {
                 play.damp = Damp::Dead;
                 0
             }
-            Place::Touched(partial) => {
-                play.harmonic = Harmonic::Natural;
-                play.partial = partial;
+            Place::Touched(fret) => {
+                harmonic::touch(&mut play, fret);
                 0
             }
             Place::Key(_) => 0,

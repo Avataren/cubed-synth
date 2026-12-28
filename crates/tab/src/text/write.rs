@@ -2,11 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use cubed_tracker::native::tab::{Damp, Fretboard, Harmonic};
+use cubed_tracker::native::tab::{Damp, Fretboard};
 
 use super::{marks, pitch, value};
 use crate::frac::Frac;
-use crate::stretch::{stopped_fret, touched_fret, Frame, TabNote, VELOCITY};
+use crate::harmonic;
+use crate::stretch::{Frame, TabNote, VELOCITY};
 
 /// Where a line is broken, in letters.
 const WIDTH: usize = 96;
@@ -395,9 +396,8 @@ impl Writer<'_> {
         let play = &note.play;
         let board = &self.frame.fretboard;
         let quarter = self.frame.quarter;
-        let fret = stopped_fret(note.pitch, play, board);
-        let touched = touched_fret(play.partial)
-            .filter(|_| play.harmonic == Harmonic::Natural && fret == Some(0));
+        let fret = board.held(note.pitch, play);
+        let touched = harmonic::written(play).filter(|_| fret == Some(0));
         let mut marks = marks::write(note, self.velocity, quarter, touched.is_none());
         let place = match (fret, touched) {
             (_, Some(touched)) => format!("<{touched}>"),

@@ -53,6 +53,9 @@ fn any_play(rng: &mut Rng) -> Play {
     if play.harmonic != Harmonic::None {
         play.partial = 2 + rng.below(15) as u8;
     }
+    if play.harmonic == Harmonic::Natural && rng.one_in(2) {
+        assert!(play.touch([19, 24, 9, 16, 12, 7, 5, 4, 28, 31][rng.below(10)]));
+    }
     if rng.one_in(5) {
         let mut at: Vec<u8> = (0..1 + rng.below(8))
             .map(|_| rng.below(241) as u8)
@@ -308,6 +311,30 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
             .len(),
         12
     );
+}
+
+/// A harmonic stays over the fret somebody wrote it at.
+#[test]
+fn harmonics_stay_where_they_are_touched() {
+    let frame = Frame::default();
+    let bar = "bar 1 4/4: e 1:<19>  e 1:<7>  e 3:<24>  e 3:<5>  s 4:<9>  s 4:<16>  s 4:<4>  s 4:<2.7>  q 6:<12>";
+    let read = read_exact(bar, &frame).unwrap();
+    let over: Vec<(u8, u8, u8)> = read
+        .notes
+        .iter()
+        .map(|n| (n.play.partial, n.play.over, n.pitch))
+        .collect();
+    assert_eq!(
+        over[..4],
+        [(3, 19, 83), (3, 0, 83), (4, 24, 79), (4, 0, 79)]
+    );
+    let text = exact_text(&read.notes, &frame);
+    for place in bar.split_whitespace().filter(|w| w.contains('<')) {
+        assert!(text.contains(place), "{place} in {text}");
+    }
+    let stopped = "bar 1: w 3:2(harmonic=natural:3 over=19)";
+    assert!(comes_back(&read_exact(stopped, &frame).unwrap().notes, &frame).contains("over=19"));
+    assert!(read_exact("bar 1: w 3:2(harmonic=natural:3 over=5)", &frame).is_err());
 }
 
 /// A note is only reached from one before it on its own string.
