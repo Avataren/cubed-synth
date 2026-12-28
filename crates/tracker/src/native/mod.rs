@@ -77,3 +77,9 @@ pub use program::{
 pub use times::{SongTimes, TimeSpan};
 
 pub use crate::profile::{Effect, EffectType, ExtSub};
+
+/// An entry of a ZIP archive by its name, if it has one of at most `max` bytes that is not
+/// damaged. (Other files than songs are archives too.)
+pub fn zip_entry(bytes: &[u8], name: &str, max: usize) -> Option<Vec<u8>> {
+    zip::open(bytes).ok()?.entry(name, max)
+}
