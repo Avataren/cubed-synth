@@ -195,7 +195,7 @@ pub struct WouldCut {
 }
 
 /// A clip's notes with overlapping ones of a pitch parted, the later one winning.
-fn parted(notes: Vec<Note>) -> Vec<Note> {
+pub(super) fn parted(notes: Vec<Note>) -> Vec<Note> {
     if !overlaps(&notes) {
         return notes;
     }

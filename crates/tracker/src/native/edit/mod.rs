@@ -81,6 +81,7 @@ mod clips;
 mod convert;
 mod doc;
 mod fields;
+mod fingering;
 mod history;
 mod instruments;
 mod lanes;
@@ -121,10 +122,12 @@ pub use clips::{NotesEdit, NotesEdited};
 pub use convert::{Chords, ConvertReport, Lost};
 pub use doc::WouldCut;
 pub use fields::{NoteSet, PlaySet, PointSet};
+pub use fingering::Fingered;
 pub use instruments::{InstrumentEdit, InstrumentResult};
 pub use lanes::{LaneEdit, LaneEdited, Remap};
 pub use overview::Overview;
 pub use reads::{KitView, LaneView, PlaySettings, TargetGroup, TargetView, TrackNotes};
+pub use tab::KeepNotes;
 pub use view::{
     check_numbers, effect_letter, effect_text, effect_view, instrument_text, letter_index,
     note_number, note_text, numbers_of, volume_text, CellUpdate, ClearMask, Clip, ClipCell,

@@ -1034,7 +1034,7 @@ impl NativeDoc {
                 add: within.clone(),
                 ..NotesEdit::default()
             };
-            let merged = edited(&notes, &edit, ticks, counters)?;
+            let merged = edited(&notes, &edit, None, ticks, counters)?;
             notes = merged.notes;
             for (new, old) in merged.ids.iter().zip(&within) {
                 if let Some(n) = notes.iter_mut().find(|n| n.id == *new) {

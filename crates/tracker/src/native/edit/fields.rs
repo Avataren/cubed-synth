@@ -175,6 +175,14 @@ pub enum PlaySet {
 }
 
 impl PlaySet {
+    /// Whether it says which string, or that there is none.
+    pub(super) fn names_string(&self) -> bool {
+        match self {
+            PlaySet::To(_) => true,
+            PlaySet::Part(with) => with.get("string").is_some(),
+        }
+    }
+
     pub(super) fn put(&self, play: &mut Play) -> Res<()> {
         match self {
             PlaySet::To(p) => *play = *p,

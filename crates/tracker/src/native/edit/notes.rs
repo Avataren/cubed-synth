@@ -8,10 +8,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::fields::NoteSet;
+use super::fields::{NoteSet, PlaySet};
+use super::fingering::refit;
 use crate::edit::json::Res;
 use crate::native::clip::{note_order, Counters, Note, MAX_CLIP_NOTES, MAX_NOTE_LEN};
-use crate::native::tab::MAX_STRINGS;
+use crate::native::tab::{Bend, Fretboard, Play, Reach, SlideIn, SlideOut, MAX_STRINGS};
 
 /// What an edit of a clip's notes asks for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -43,10 +44,12 @@ fn is_note(n: &Note) -> bool {
         && n.play.is_right()
 }
 
-/// Applies `edit` to `old` in a pattern of `ticks`.
+/// Applies `edit` to `old` in a pattern of `ticks`. A note whose pitch changes stays on its string
+/// if that has the pitch on `board`, else it gets another one or none.
 pub(super) fn edited(
     old: &[Note],
     edit: &NotesEdit,
+    board: Option<&Fretboard>,
     ticks: u32,
     counters: &mut Counters,
 ) -> Res<Edited> {
@@ -83,6 +86,8 @@ pub(super) fn edited(
     }
     // The named notes, each with its place among them (the later named wins on a tick).
     let mut named: Vec<(Note, usize)> = Vec::with_capacity(edit.set.len() + edit.add.len());
+    // The places of those whose pitch changes, and of whose string nothing is said.
+    let mut moved = HashSet::new();
     for set in &edit.set {
         let at = *places.get(&set.id).ok_or_else(|| unknown(set.id))?;
         if let Some(tick) = set.tick.filter(|t| *t as u32 >= ticks) {
@@ -101,6 +106,12 @@ pub(super) fn edited(
         };
         fate[at] = Fate::Set(place);
         let n = &mut named[place].0;
+        if set.pitch.is_some_and(|p| p != n.pitch) {
+            moved.insert(place);
+        }
+        if set.play.as_ref().is_some_and(|p| p.names_string()) {
+            moved.remove(&place);
+        }
         n.tick = set.tick.unwrap_or(n.tick);
         n.len = set.len.unwrap_or(n.len);
         n.pitch = set.pitch.unwrap_or(n.pitch);
@@ -119,6 +130,17 @@ pub(super) fn edited(
         let id = counters.id();
         ids.push(id);
         named.push((Note { id, ..*n }, named.len()));
+    }
+
+    if let Some(board) = board.filter(|_| !moved.is_empty()) {
+        // (With those that stay: they have strings too.)
+        let stays = old.iter().zip(&fate).filter(|(_, f)| **f == Fate::Stays);
+        let mut all: Vec<Note> = named.iter().map(|(n, _)| *n).collect();
+        all.extend(stays.map(|(n, _)| *n));
+        refit(board, &mut all, |i| moved.contains(&i));
+        for ((n, _), after) in named.iter_mut().zip(all) {
+            n.play.string = after.play.string;
+        }
     }
 
     let (mut trimmed, mut removed) = (0, 0);
@@ -277,6 +299,85 @@ pub(super) fn by_pitch(mut notes: Vec<Note>) -> Vec<Note> {
     notes
 }
 
+/// How the two notes are played that a cut at a `part` of its length makes of one. The first is
+/// let go into the second, which is struck, or reached as asked.
+fn cut(play: &Play, part: f32, reach: Reach) -> (Play, Play) {
+    if play.is_plain() && reach == Reach::Struck {
+        return (*play, *play);
+    }
+    let (before, after) = play.bend.cut(part);
+    (
+        Play {
+            bend: before,
+            slide_out: SlideOut::None,
+            ..*play
+        },
+        Play {
+            bend: after,
+            reach,
+            slide_in: SlideIn::None,
+            grace: false,
+            late: 0,
+            ..*play
+        },
+    )
+}
+
+/// Notes of one pitch by the strings they are joined on. One without a string goes to the note
+/// before it.
+fn by_string<'a>(notes: impl Iterator<Item = &'a Note>) -> Vec<Vec<&'a Note>> {
+    let mut rows: Vec<(u8, Vec<&Note>)> = Vec::new();
+    let mut last = 0;
+    for n in notes {
+        let s = n.play.string;
+        let of = |string: u8| rows.iter().position(|r| r.0 == string);
+        let place = match s {
+            0 => (!rows.is_empty()).then_some(last),
+            s => of(s).or_else(|| of(0)),
+        };
+        last = place.unwrap_or(rows.len());
+        match rows.get_mut(last) {
+            Some(row) => {
+                row.0 = row.0.max(s);
+                row.1.push(n);
+            }
+            None => rows.push((s, vec![n])),
+        }
+    }
+    rows.into_iter().map(|r| r.1).collect()
+}
+
+/// How the note is played that several of one pitch become, `len` long: as the first of them, bent
+/// as they were one after the other, and left as the last.
+fn joined(row: &[&Note], len: u16) -> Play {
+    let [head, .., tail] = row else {
+        return Play::default();
+    };
+    let string = row.iter().map(|n| n.play.string).find(|s| *s != 0);
+    let mut play = Play {
+        string: string.unwrap_or(0),
+        slide_out: tail.play.slide_out,
+        ..head.play
+    };
+    if play.vibrato == Default::default() {
+        play.vibrato = tail.play.vibrato;
+    }
+    if row.iter().any(|n| !n.play.bend.is_none()) {
+        let start = head.tick as f32;
+        play.bend = Bend::through(row.iter().flat_map(|n| {
+            let bend = &n.play.bend;
+            let at = move |part: f32| (n.tick as f32 + part * n.len as f32 - start) / len as f32;
+            let points = bend.points().iter().map(move |p| {
+                let part = p.at as f32 / crate::native::tab::BEND_PARTS as f32;
+                (at(part), p.cents)
+            });
+            let level = move |part: f32| (at(part), (bend.at(part) * 100.0).round() as i16);
+            [level(0.0)].into_iter().chain(points).chain([level(1.0)])
+        }));
+    }
+    play
+}
+
 /// Whether two notes of one pitch overlap that are not [apart](Note::apart).
 pub(super) fn overlaps(notes: &[Note]) -> bool {
     let mut ends = [[0u32; STRINGS]; 128];
@@ -325,6 +426,8 @@ pub(super) enum Transform {
     },
     Split {
         tick: u32,
+        /// How the second half is reached.
+        reach: Reach,
     },
     Join,
     Mute {
@@ -521,16 +624,20 @@ impl Transform {
                     });
                 }
             }
-            Transform::Split { tick } => {
+            Transform::Split { tick, reach } => {
                 for n in chosen {
                     if (n.tick as u32) < tick && tick < n.end() {
+                        let len = tick - n.tick as u32;
+                        let (first, second) = cut(&n.play, len as f32 / n.len as f32, reach);
                         edit.set.push(NoteSet {
-                            len: Some((tick - n.tick as u32) as u16),
+                            len: Some(len as u16),
+                            play: (first != n.play).then_some(PlaySet::To(first)),
                             ..set_of(n.id)
                         });
                         edit.add.push(Note {
                             tick: tick as u16,
                             len: (n.end() - tick) as u16,
+                            play: second,
                             id: 0,
                             ..*n
                         });
@@ -542,17 +649,20 @@ impl Transform {
                 pitches.sort_unstable();
                 pitches.dedup();
                 for p in pitches {
-                    let mut row = chosen.iter().filter(|n| n.pitch == p);
-                    let Some(head) = row.next() else { continue };
-                    let mut end = head.end();
-                    let rest = edit.remove.len();
-                    for n in row {
-                        end = end.max(n.end());
-                        edit.remove.push(n.id);
-                    }
-                    if edit.remove.len() > rest {
+                    for row in by_string(chosen.iter().filter(|n| n.pitch == p)) {
+                        let [head, rest @ ..] = row.as_slice() else {
+                            continue;
+                        };
+                        if rest.is_empty() {
+                            continue;
+                        }
+                        let end = row.iter().map(|n| n.end()).max().unwrap_or(0);
+                        edit.remove.extend(rest.iter().map(|n| n.id));
+                        let len = held_len((end - head.tick as u32) as f64);
+                        let play = joined(&row, len);
                         edit.set.push(NoteSet {
-                            len: Some(held_len((end - head.tick as u32) as f64)),
+                            len: Some(len),
+                            play: (play != head.play).then_some(PlaySet::To(play)),
                             ..set_of(head.id)
                         });
                     }

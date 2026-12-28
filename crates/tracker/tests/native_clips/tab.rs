@@ -1,6 +1,7 @@
 //! How notes are played on strings, and the fretboards of tracks: in the file, in the edits and
 //! in what a view reads. And what a song without them is: what it always was.
 
+use cubed_tracker::native::edit::{Block, KeepNotes, PasteMode};
 use cubed_tracker::native::{Bend, BendPoint, Fretboard, Play, Reach};
 
 use super::*;
@@ -36,6 +37,11 @@ fn put(d: &mut NativeDoc, notes: Value) -> Vec<u32> {
 /// The JSON of a song with a tab.
 fn song() -> Value {
     let mut d = doc();
+    ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "tuning": [64, 59, 55, 50, 45, 38], "capo": 2}),
+    );
+    // (A note that says its string is on it, whether it has the pitch or not.)
     put(
         &mut d,
         json!([
@@ -44,10 +50,6 @@ fn song() -> Value {
             {"tick": 240, "len": 240, "pitch": 67, "play": {"string": 1, "reach": "hammer"}},
             {"tick": 480, "len": 240, "pitch": 40},
         ]),
-    );
-    ok(
-        &mut d,
-        json!({"op": "set_fretboard", "channel": 0, "tuning": [64, 59, 55, 50, 45, 38], "capo": 2}),
     );
     json_of(&d.song())
 }
@@ -393,7 +395,10 @@ fn a_track_gets_a_fretboard_and_loses_it() {
     );
     let r = ok(&mut d, json!({"op": "set_fretboard", "channel": 2}));
     let guitar = json!({"tuning": [64, 59, 55, 50, 45, 40], "capo": 0, "frets": 24, "strings": 6});
-    assert_eq!(r, json!({"fretboard": guitar, "changed": {"tab": true}}));
+    assert_eq!(
+        r,
+        json!({"fretboard": guitar, "notes": 0, "changed": {"tab": true}})
+    );
     assert_eq!(d.undo_label(), Some("Change tuning"));
     assert_eq!(
         d.song_edits(),
@@ -455,7 +460,7 @@ fn a_track_gets_a_fretboard_and_loses_it() {
         capo: 0,
         frets: 0,
     };
-    assert!(d.set_fretboard(0, Some(board)).is_err());
+    assert!(d.set_fretboard(0, Some(board), KeepNotes::Pitches).is_err());
 }
 
 #[test]
@@ -523,6 +528,283 @@ fn whole_tracks_take_their_fretboards_along() {
     // In a file the same.
     let again = NativeDoc::from_bytes(&d.to_bytes().unwrap()).unwrap();
     assert_eq!(again.model().tab, d.model().tab);
+}
+
+/// `transform_notes` on all notes of the first clip.
+fn transform(d: &mut NativeDoc, mut op: Value) -> Value {
+    op["op"] = json!("transform_notes");
+    op["pattern"] = json!(0);
+    op["channel"] = json!(0);
+    ok(d, op)
+}
+
+#[test]
+fn a_note_moved_to_another_pitch_stays_on_its_string_or_finds_one() {
+    let mut d = doc();
+    ok(&mut d, json!({"op": "set_fretboard", "channel": 0}));
+    // E minor by the nut, and a line on the thickest string.
+    let on = |tick: u32, pitch: u32, string: u32| json!({"tick": tick, "len": 480, "pitch": pitch, "play": {"string": string, "damp": "palm"}});
+    let ids = put(
+        &mut d,
+        json!([
+            on(0, 40, 6),
+            on(0, 47, 5),
+            on(0, 52, 4),
+            on(960, 43, 6),
+            on(1440, 45, 6)
+        ]),
+    );
+    transform(&mut d, json!({"action": "move", "pitch": 3}));
+    let of = |d: &NativeDoc| -> Vec<[u32; 2]> {
+        strings(d, 0, 0).iter().map(|n| [n[2], n[3]]).collect()
+    };
+    assert_eq!(of(&d), [[43, 6], [50, 5], [55, 4], [46, 6], [48, 6]]);
+    // Down below the open strings: what still has one goes there, the lowest have none.
+    transform(&mut d, json!({"action": "move", "pitch": -5}));
+    assert_eq!(of(&d), [[38, 0], [45, 5], [50, 4], [41, 6], [43, 6]]);
+    transform(&mut d, json!({"action": "move", "pitch": -3}));
+    assert_eq!(of(&d), [[35, 0], [42, 6], [47, 5], [38, 0], [40, 6]]);
+    assert!(
+        clip(&d, 0, 0)
+            .notes
+            .iter()
+            .all(|n| n.play != Play::default()),
+        "how else they are played is kept"
+    );
+    for _ in 0..3 {
+        d.undo().unwrap();
+    }
+    assert_eq!(of(&d), [[40, 6], [47, 5], [52, 4], [43, 6], [45, 6]]);
+    // The same by `transpose`, by `edit_notes`, and where a string is named it is that one.
+    ok(
+        &mut d,
+        json!({"op": "transpose", "pattern": 0, "channel": 0, "semitones": -2}),
+    );
+    assert_eq!(of(&d), [[38, 0], [45, 5], [50, 4], [41, 6], [43, 6]]);
+    d.undo().unwrap();
+    ok(
+        &mut d,
+        json!({"op": "edit_notes", "pattern": 0, "channel": 0, "set": [{"id": ids[3], "pitch": 70}, {"id": ids[4], "pitch": 60, "play": {"string": 6}}]}),
+    );
+    let after = of(&d);
+    assert_eq!(after[4], [60, 6]);
+    assert!(after[3][1] > 0 && after[3][1] < 6, "{after:?}");
+    // Without a fretboard nothing is known of strings, and they stay.
+    ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "tuning": null}),
+    );
+    transform(&mut d, json!({"action": "move", "pitch": -30}));
+    assert_eq!(of(&d)[0], [10, 6]);
+}
+
+#[test]
+fn a_track_tuned_otherwise_keeps_its_pitches_or_its_frets() {
+    let start = || {
+        let mut d = doc();
+        ok(&mut d, json!({"op": "set_fretboard", "channel": 0}));
+        let on = |tick: u32, pitch: u32, string: u32| json!({"tick": tick, "len": 240, "pitch": pitch, "play": {"string": string}});
+        put(
+            &mut d,
+            json!([
+                on(0, 40, 6),
+                on(240, 43, 6),
+                on(480, 45, 5),
+                [720, 240, 64, 100]
+            ]),
+        );
+        d
+    };
+    let drop_d = [64, 59, 55, 50, 45, 38];
+    let mut d = start();
+    let r = ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "tuning": drop_d}),
+    );
+    assert_eq!(r["notes"], json!(0));
+    let mut d = start();
+    let r = ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "tuning": drop_d, "keep": "frets"}),
+    );
+    assert_eq!(r["notes"], json!(2));
+    assert_eq!(r["changed"]["tab"], json!(true));
+    let sounds = |d: &NativeDoc| -> Vec<[u32; 2]> {
+        strings(d, 0, 0).iter().map(|n| [n[2], n[3]]).collect()
+    };
+    assert_eq!(sounds(&d), [[38, 6], [41, 6], [45, 5], [64, 0]]);
+    d.undo().unwrap();
+    assert_eq!(sounds(&d), [[40, 6], [43, 6], [45, 5], [64, 0]]);
+    assert_eq!(d.fretboard(0).unwrap().tuning[5], 40, "one step");
+    // A capo: the shapes stay and sound higher, or the pitches stay where they can.
+    ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "capo": 2, "keep": "frets"}),
+    );
+    assert_eq!(sounds(&d), [[42, 6], [45, 6], [47, 5], [64, 0]]);
+    d.undo().unwrap();
+    ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "capo": 2}),
+    );
+    assert_eq!(sounds(&d), [[40, 0], [43, 6], [45, 6], [64, 0]]);
+    // A bass has no fifth string.
+    let mut d = start();
+    ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "tuning": [43, 38, 33, 28], "keep": "frets"}),
+    );
+    assert!(sounds(&d).iter().all(|n| n[1] <= 4), "{:?}", sounds(&d));
+    let e = err(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "keep": "both"}),
+    );
+    assert!(e.contains("pitches or frets"), "{e}");
+}
+
+#[test]
+fn a_note_is_split_with_its_bend_and_joined_again() {
+    let mut d = doc();
+    put(
+        &mut d,
+        json!([{"tick": 0, "len": 960, "pitch": 64, "play": {"string": 2, "bend": [[0, 0], [0.5, 2], [1, 0]],
+            "slideIn": "below", "slideOut": "down", "vibrato": "wide", "late": 20, "ring": true}}]),
+    );
+    let whole = clip(&d, 0, 0).notes[0];
+    transform(&mut d, json!({"action": "split", "tick": 240}));
+    assert_eq!(strings(&d, 0, 0), [[0, 240, 64, 2], [240, 720, 64, 2]]);
+    assert_eq!(
+        plays(&d, 0, 0),
+        [
+            json!({"string": 2, "bend": [[0.0, 0.0], [1.0, 1.0]], "slideIn": "below", "vibrato": "wide", "late": 20, "ring": true}),
+            json!({"string": 2, "bend": [[0.0, 1.0], [0.3333, 2.0], [1.0, 0.0]], "slideOut": "down", "vibrato": "wide", "ring": true}),
+        ]
+    );
+    transform(&mut d, json!({"action": "join"}));
+    let joined = clip(&d, 0, 0).notes[0];
+    assert_eq!(clip(&d, 0, 0).notes.len(), 1);
+    assert_eq!(joined.play.to_json(), whole.play.to_json());
+    // Only if asked it is reached by anything.
+    transform(
+        &mut d,
+        json!({"action": "split", "tick": 480, "reach": "hammer"}),
+    );
+    assert_eq!(plays(&d, 0, 0)[1]["reach"], json!("hammer"));
+    let e = d
+        .apply(&json!({"op": "transform_notes", "pattern": 0, "channel": 0, "action": "split", "tick": 480, "reach": "jump"}))
+        .unwrap_err();
+    assert!(e.contains("hammer, slide, shift"), "{e}");
+    // Notes of one pitch on two strings are joined each on its own.
+    let mut d = doc();
+    let on = |tick: u32, string: u8| json!({"tick": tick, "len": 200, "pitch": 64, "play": {"string": string}});
+    put(
+        &mut d,
+        json!([
+            on(0, 1),
+            on(0, 2),
+            on(240, 1),
+            on(240, 2),
+            [480, 240, 64, 100]
+        ]),
+    );
+    transform(&mut d, json!({"action": "join"}));
+    assert_eq!(strings(&d, 0, 0), [[0, 440, 64, 1], [0, 720, 64, 2]]);
+    let mut d = doc();
+    put(&mut d, json!([[0, 240, 64, 100], on(240, 1), on(240, 2)]));
+    transform(&mut d, json!({"action": "join"}));
+    assert_eq!(strings(&d, 0, 0), [[0, 440, 64, 1], [240, 200, 64, 2]]);
+}
+
+#[test]
+fn what_copies_notes_copies_how_they_are_played() {
+    let start = song();
+    let mut d = NativeDoc::from_song(read(&start)).unwrap();
+    let first = plays(&d, 0, 0);
+    transform(&mut d, json!({"action": "duplicate", "ticks": 960}));
+    assert_eq!(plays(&d, 0, 0), [first.clone(), first.clone()].concat());
+    transform(&mut d, json!({"action": "stretch", "factor": 2.0}));
+    transform(
+        &mut d,
+        json!({"action": "quantise", "grid": 480, "what": "both"}),
+    );
+    transform(&mut d, json!({"action": "legato"}));
+    transform(&mut d, json!({"action": "velocity", "set": 90}));
+    assert_eq!(plays(&d, 0, 0), [first.clone(), first.clone()].concat());
+    // Patterns: a copy, one split in two, more and fewer rows, rows put in.
+    let rows = d.model().patterns[0].rows;
+    ok(&mut d, json!({"op": "duplicate_pattern", "pattern": 0}));
+    assert_eq!(plays(&d, 1, 0), plays(&d, 0, 0));
+    ok(
+        &mut d,
+        json!({"op": "insert_row", "pattern": 0, "row": 1, "count": 2}),
+    );
+    ok(
+        &mut d,
+        json!({"op": "set_pattern_rows", "pattern": 1, "rows": rows / 2, "force": true}),
+    );
+    assert_eq!(plays(&d, 0, 0), plays(&d, 1, 0));
+    // A clip that gets another instrument, and the whole song by undo.
+    ok(
+        &mut d,
+        json!({"op": "set_clip", "pattern": 0, "channel": 0, "instrument": 3}),
+    );
+    assert_eq!(plays(&d, 0, 0), plays(&d, 1, 0));
+    while d.undo().is_some() {}
+    assert_eq!(json_of(&d.song()), start);
+}
+
+#[test]
+fn the_clipboard_takes_how_notes_are_played_along() {
+    let mut d = NativeDoc::from_song(read(&song())).unwrap();
+    let v = ok(
+        &mut d,
+        json!({"op": "copy_range", "pattern": 0, "channel": 0, "row0": 0, "row1": 3}),
+    );
+    let block = Block::from_json(&v).unwrap();
+    assert_eq!(v["notes"][0]["stride"], json!(5));
+    assert_eq!(
+        v["notes"][0]["play"],
+        json!([
+            [0, {"string": 1, "bend": [[0.0, 0.0], [0.5, 2.0]], "vibrato": "slight"}],
+            [1, {"string": 1, "reach": "hammer"}],
+        ])
+    );
+    assert_eq!(block.to_json(), v);
+    // On a track without a fretboard as they are; on another guitar where they are there.
+    d.paste_block(0, 8, 1, &block, PasteMode::Overwrite)
+        .unwrap();
+    assert_eq!(plays(&d, 0, 1), plays(&d, 0, 0));
+    ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 2, "tuning": [66, 57, 52]}),
+    );
+    d.paste_block(0, 0, 2, &block, PasteMode::Mix).unwrap();
+    let there: Vec<[u32; 2]> = strings(&d, 0, 2).iter().map(|n| [n[2], n[3]]).collect();
+    assert_eq!(there, [[64, 2], [67, 1], [40, 0]]);
+    // What is no `play` is refused with the block.
+    for (bad, says) in [
+        (json!(3), "'play'"),
+        (json!([[9, {}]]), "0 to 2"),
+        (json!([[0, {"fret": 3}]]), "'fret'"),
+        (json!([[0]]), "which note"),
+        (
+            json!([[0, {}], [0, {}], [0, {}], [0, {}]]),
+            "more than there are",
+        ),
+    ] {
+        let mut v = v.clone();
+        v["notes"][0]["play"] = bad.clone();
+        let e = Block::from_json(&v).unwrap_err();
+        assert!(e.contains(says), "{bad}: {e}");
+    }
+    // A block of notes that say nothing of it is what it was.
+    let mut d = doc();
+    add(&mut d, 0, 0, &[[0, 100, 60, 100]]);
+    let plain = ok(
+        &mut d,
+        json!({"op": "copy_range", "pattern": 0, "channel": 0}),
+    );
+    assert!(plain["notes"][0].get("play").is_none());
 }
 
 #[test]

@@ -8,13 +8,23 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::doc::parted;
 use super::fields::{self, whole_of};
+use super::fingering::refit;
 use super::history::Change;
 use super::{Changes, NativeDoc};
-use crate::edit::json::Res;
-use crate::native::clip::brief;
+use crate::edit::json::{opt_str, Res};
+use crate::native::clip::{brief, note_order, Note};
 use crate::native::tab::MAX_FRET;
-use crate::native::{Fretboard, SongTab, TabTrack};
+use crate::native::{Fretboard, NoteClip, SongTab, TabTrack};
+
+/// What stays of the notes that have strings when these are tuned to something else.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeepNotes {
+    #[default]
+    Pitches,
+    Frets,
+}
 
 /// `{tuning, capo, frets, strings}` as a script gets a fretboard.
 pub(super) fn fretboard_json(board: &Fretboard) -> Value {
@@ -62,14 +72,28 @@ impl NativeDoc {
         });
     }
 
-    /// Gives a track a fretboard, another one, or none. The notes stay as they are, with their
-    /// pitches and their strings.
-    pub fn set_fretboard(&mut self, channel: usize, board: Option<Fretboard>) -> Res<Changes> {
+    /// Gives a track a fretboard, another one, or none. By `keep` its notes that have strings
+    /// keep their pitches, and one whose string does not have it any more gets another or none;
+    /// or they keep their frets, and sound what those are now. Returns how many notes changed.
+    pub fn set_fretboard(
+        &mut self,
+        channel: usize,
+        board: Option<Fretboard>,
+        keep: KeepNotes,
+    ) -> Res<(usize, Changes)> {
         self.check_track(0, channel)?;
         // (Its fields are free: it may not have been made by `Fretboard::new`.)
         let board = board.map(|b| Fretboard::new(b.tuning, b.capo, b.frets));
         let board = board.transpose()?;
-        let ((), changes) = self.edit(|d| {
+        self.edit(|d| {
+            let was = d.fretboard(channel).cloned();
+            let mut moved = 0;
+            if let Some(board) = board.as_ref().filter(|b| was.as_ref() != Some(*b)) {
+                let was = was.as_ref().filter(|_| keep == KeepNotes::Frets);
+                for pattern in 0..d.pattern_count() {
+                    moved += d.notes_follow_board(pattern, channel, was, board);
+                }
+            }
             d.change_tab(|tab| {
                 let place = tab.tracks.iter().position(|t| t.track as usize == channel);
                 match (place, board) {
@@ -86,23 +110,67 @@ impl NativeDoc {
                     }),
                 }
             });
-            Ok(())
-        })?;
-        Ok(changes)
+            Ok(moved)
+        })
+    }
+
+    /// Fits the notes of a clip to a new fretboard; with the old one they keep their frets.
+    fn notes_follow_board(
+        &mut self,
+        pattern: usize,
+        channel: usize,
+        was: Option<&Fretboard>,
+        board: &Fretboard,
+    ) -> usize {
+        let Some(clip) = self.clip_ref(pattern, channel).cloned() else {
+            return 0;
+        };
+        let mut notes = clip.notes.clone();
+        for n in &mut notes {
+            let (Some(was), Some(open)) = (was, board.open(n.play.string)) else {
+                continue;
+            };
+            let Some(fret) = was.stopped(n.pitch, &n.play) else {
+                continue;
+            };
+            let by = open as i32 - (was.open(n.play.string).unwrap_or(open)) as i32;
+            let pitch = n.pitch as i32 + by;
+            if board.pitch(n.play.string, fret).is_some() && (0..128).contains(&pitch) {
+                n.pitch = pitch as u8;
+            }
+        }
+        refit(board, &mut notes, |_| true);
+        let changed = |(a, b): &(&Note, &Note)| a != b;
+        let moved = notes.iter().zip(&clip.notes).filter(changed).count();
+        if moved > 0 {
+            // (Two that come to one pitch on one string: the later one wins.)
+            notes.sort_by(note_order);
+            let clip = NoteClip {
+                notes: parted(notes),
+                ..(*clip).clone()
+            };
+            self.put_clip(pattern, channel, Some(clip));
+        }
+        moved
     }
 
     /// `set_fretboard`: what is left out stays, or is an ordinary guitar's on a track that had
-    /// none; `tuning: null` takes the fretboard away.
+    /// none; `tuning: null` takes the fretboard away; `keep` is `pitches` or `frets`.
     pub(super) fn op_set_fretboard(&mut self, op: &Value) -> Res<Value> {
-        fields::only(op, &["channel", "tuning", "capo", "frets"])?;
+        fields::only(op, &["channel", "tuning", "capo", "frets", "keep"])?;
+        let keep = match opt_str(op, "keep")? {
+            None | Some("pitches") => KeepNotes::Pitches,
+            Some("frets") => KeepNotes::Frets,
+            Some(other) => return Err(format!("'keep' is pitches or frets, not '{other}'")),
+        };
         let channel = fields::index(op, "channel")?;
         let tuning = match op.get("tuning") {
             Some(Value::Null | Value::Bool(false)) => {
                 if op.get("capo").is_some() || op.get("frets").is_some() {
                     return Err("a fretboard that is taken away has no capo and frets".to_owned());
                 }
-                let changes = self.set_fretboard(channel, None)?;
-                return Ok(json!({"fretboard": null, "changed": changes.to_json()}));
+                let (_, changes) = self.set_fretboard(channel, None, keep)?;
+                return Ok(json!({"fretboard": null, "notes": 0, "changed": changes.to_json()}));
             }
             None => None,
             Some(Value::Array(keys)) => Some(
@@ -125,8 +193,12 @@ impl NativeDoc {
             capo.map_or(now.capo, |v| v as u8),
             frets.map_or(now.frets, |v| v as u8),
         )?;
-        let changes = self.set_fretboard(channel, Some(board.clone()))?;
-        Ok(json!({"fretboard": fretboard_json(&board), "changed": changes.to_json()}))
+        let (notes, changes) = self.set_fretboard(channel, Some(board.clone()), keep)?;
+        Ok(json!({
+            "fretboard": fretboard_json(&board),
+            "notes": notes,
+            "changed": changes.to_json(),
+        }))
     }
 
     /// The read `fretboard` as a script gets it: null where the track has none.

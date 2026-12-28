@@ -16,7 +16,8 @@ use std::sync::Arc;
 use cubed_dsp::patch_edit::PatchDoc;
 use cubed_tracker::native::edit::{NativeDoc, NewSong, SongEdit};
 use cubed_tracker::native::{
-    read_cmod, to_json, Meter, NativeSong, Output, Recording, Returns, SongAudio, Strip, WriteMode,
+    read_cmod, to_json, Meter, NativeSong, Note, Output, Recording, Returns, SongAudio, Strip,
+    WriteMode,
 };
 use serde_json::{json, Value};
 
@@ -105,6 +106,7 @@ fn numbers(song: &NativeSong) -> Vec<u64> {
         out.push(a.rev);
         out.extend(a.clips.iter().map(|c| c.id as u64));
     }
+    out.extend(song.tab.iter().flat_map(|t| &t.tracks).map(|t| t.rev));
     out
 }
 
@@ -114,6 +116,7 @@ enum Part {
     Clip,
     Lanes,
     Audio,
+    Tab,
 }
 
 /// A `rev` belongs to a content: whatever has one that was seen before holds what that had.
@@ -138,6 +141,9 @@ fn same_rev_same_content(song: &NativeSong, seen: &mut HashMap<(Part, u64), Stri
     if let Some(a) = &song.audio {
         let ids: Vec<u32> = a.clips.iter().map(|c| c.id).collect();
         check(Part::Audio, a.rev, format!("{a:?} {ids:?}"));
+    }
+    for t in song.tab.iter().flat_map(|t| &t.tracks) {
+        check(Part::Tab, t.rev, format!("{:?}", t.board));
     }
 }
 
@@ -220,26 +226,35 @@ impl Player {
     }
 }
 
-/// No two notes of a pitch in a clip overlap, once it was edited.
+/// No two notes of a pitch in a clip overlap, once it was edited, but on two strings.
 fn no_overlaps(song: &NativeSong, pattern: usize, track: usize, what: &dyn Fn() -> String) {
-    let mut ends = [0u32; 128];
+    let mut held: Vec<Vec<Note>> = vec![Vec::new(); 128];
     let clip = song.patterns[pattern]
         .tracks
         .get(track)
         .and_then(|t| t.clip.as_ref());
     for n in clip.iter().flat_map(|c| &c.notes) {
-        let end = std::mem::replace(&mut ends[n.pitch as usize], n.end());
-        assert!(
-            end <= n.tick as u32,
-            "{}: {n:?} starts before {end}",
-            what()
-        );
+        let held = &mut held[n.pitch as usize];
+        held.retain(|o| o.end() > n.tick as u32);
+        let over = held.iter().find(|o| !o.apart(n));
+        assert!(over.is_none(), "{}: {n:?} starts within {over:?}", what());
+        held.push(*n);
     }
 }
 
-/// Clips, lanes, points, studios and recorded clips that are played, and those that are only
-/// kept.
-fn readable(song: &NativeSong) -> (usize, usize, usize, usize, bool, Option<usize>) {
+/// Clips, lanes, points, studios, recorded clips and fretboards that are played or shown, and
+/// those that are only kept.
+type Readable = (
+    usize,
+    usize,
+    usize,
+    usize,
+    bool,
+    Option<usize>,
+    Option<usize>,
+);
+
+fn readable(song: &NativeSong) -> Readable {
     let tracks = || song.patterns.iter().flat_map(|p| &p.tracks);
     let (_, points) = song.note_and_point_count();
     (
@@ -258,6 +273,7 @@ fn readable(song: &NativeSong) -> (usize, usize, usize, usize, bool, Option<usiz
             .sum(),
         song.kept_studio().is_some(),
         (song.kept_audio().is_none()).then(|| song.audio.as_ref().map_or(0, |a| a.clips.len())),
+        (song.kept_tab().is_none()).then(|| song.tab.as_ref().map_or(0, |t| t.tracks.len())),
     )
 }
 
@@ -275,7 +291,7 @@ fn recordings() -> SongAudio {
 }
 
 /// A song of `tracks` tracks with two instruments (one a kit, one with `playing`), clips, lanes,
-/// cells with effects, a studio and recorded clips.
+/// cells with effects, a studio, recorded clips, and a tab on one of the tracks.
 fn base(tracks: usize) -> Value {
     let new = NativeDoc::new(&NewSong {
         tracks,
@@ -335,6 +351,11 @@ fn base(tracks: usize) -> Value {
         {"channel": 3, "order": 0, "tick": 2000, "seconds": 1, "take": 1, "fade_out": 0.1,
             "takes": [{"recording": "r2", "from": 0.25}, {"recording": "r3", "from": 0.5}]},
         {"channel": 1, "order": 1, "tick": 0, "recording": "r3", "gain": 0.7, "name": "Solo"}]}));
+    ops.push(json!({"op": "set_fretboard", "channel": 1, "capo": 1}));
+    ops.push(json!({"op": "edit_notes", "pattern": 0, "channel": 1, "add": [
+        {"tick": 2000, "len": 300, "pitch": 64, "play": {"string": 1, "bend": [[0, 0], [0.5, 2]], "vibrato": "wide"}},
+        {"tick": 2000, "len": 300, "pitch": 64, "play": {"string": 2, "reach": "slide", "late": 30}},
+        {"tick": 2400, "len": 100, "pitch": 57, "play": {"damp": "palm", "trill": [2, 60]}}]}));
     for op in ops {
         let _ = d.apply(&op).map_err(|e| panic!("{op}: {e}"));
     }
@@ -419,7 +440,7 @@ fn break_it(v: &mut Value, rng: &mut Rng) {
     let mut all = Vec::new();
     places(&v["data"], "/data", &mut all);
     let young = |at: &&String| {
-        ["/clip", "/lanes", "/studio", "/meter", "/audio"]
+        ["/clip", "/lanes", "/studio", "/meter", "/audio", "/tab"]
             .iter()
             .any(|k| at.contains(k))
     };
@@ -492,13 +513,52 @@ fn num(rng: &mut Rng, max: usize) -> Value {
 
 fn a_note(rng: &mut Rng, ticks: usize) -> Value {
     let longest = if rng.one(5) { 61440 } else { 900 };
-    json!([
-        num(rng, ticks),
-        1 + rng.below(longest),
-        56 + rng.below(12),
-        1 + rng.below(127),
-        rng.below(2)
-    ])
+    let (tick, len, pitch) = (num(rng, ticks), 1 + rng.below(longest), 56 + rng.below(12));
+    if rng.one(2) {
+        return json!({"tick": tick, "len": len, "pitch": pitch, "play": a_play(rng)});
+    }
+    json!([tick, len, pitch, 1 + rng.below(127), rng.below(2)])
+}
+
+/// How a note is played: mostly right, and sometimes with a value that is none.
+fn a_play(rng: &mut Rng) -> Value {
+    let mut play = json!({});
+    for _ in 0..rng.below(4) {
+        let (key, value) = match rng.below(12) {
+            0..=3 => ("string", json!(1 + rng.below(7))),
+            4 => ("reach", json!(rng.of(&["hammer", "slide", "shift"]))),
+            5 => {
+                let mut places: Vec<usize> = (0..1 + rng.below(8)).map(|_| rng.below(9)).collect();
+                places.sort_unstable();
+                let cents = |rng: &mut Rng| rng.below(9) as f64 / 2.0 - 2.0;
+                let places = places.iter().map(|p| json!([*p as f64 / 8.0, cents(rng)]));
+                ("bend", places.collect())
+            }
+            6 => ("harmonic", json!(rng.of(&["natural", "pinch"]))),
+            7 => ("partial", num(rng, 17)),
+            8 => ("slideOut", json!(rng.of(&["down", "up"]))),
+            9 => (rng.of(&["ring", "staccato", "grace"]), json!(rng.one(2))),
+            10 => ("trill", json!([num(rng, 13), num(rng, 961)])),
+            _ => (
+                rng.of(&["late", "tremolo", "vibrato", "damp"]),
+                odd_value(rng),
+            ),
+        };
+        play[key] = value;
+    }
+    play
+}
+
+/// Some tuning, and sometimes none.
+fn a_tuning(rng: &mut Rng) -> Value {
+    match rng.below(8) {
+        0 => Value::Null,
+        1 => odd_value(rng),
+        2 => (0..rng.below(14)).map(|_| num(rng, 116)).collect(),
+        3 => json!([43, 38, 33, 28]),
+        4 => json!([67, 60, 64, 69]),
+        _ => json!([64, 59, 55, 50, 45, 40 - rng.below(5)]),
+    }
 }
 
 fn ids_of(d: &NativeDoc, p: usize, t: usize, rng: &mut Rng) -> Vec<u32> {
@@ -649,7 +709,7 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
     let rows = d.pattern_rows(p).unwrap_or(1);
     let ticks = rows * 240;
     let target = rng.of(&known.targets);
-    let mut o = match rng.below(42) {
+    let mut o = match rng.below(48) {
         0..=3 => {
             json!({"op": "edit_notes", "instrument": 1 + rng.below(3), "add": (0..rng.below(7)).map(|_| a_note(rng, ticks)).collect::<Vec<_>>()})
         }
@@ -667,6 +727,9 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
                         if rng.one(3) {
                             v[key] = num(rng, most);
                         }
+                    }
+                    if rng.one(4) {
+                        v["play"] = if rng.one(5) { Value::Null } else { a_play(rng) };
                     }
                     v
                 })
@@ -771,7 +834,20 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
             json!({"op": "set_strip", "volume": rng.of(&EDGES).abs() % 2.1, "pan": rng.of(&[-1.0, 0.0, 0.1, 1.0]), "reverb": rng.of(&[0.0, 0.3, 1.0])})
         }
         32 => json!({"op": "set_output", "level": rng.of(&EDGES), "limiter": rng.one(2)}),
-        34.. => return an_audio_op(d, rng),
+        34..=41 => return an_audio_op(d, rng),
+        42 | 43 => {
+            let mut o = json!({"op": "set_fretboard", "tuning": a_tuning(rng)});
+            if rng.one(2) {
+                o = json!({"op": "set_fretboard", "capo": num(rng, 8), "keep": rng.of(&["pitches", "frets"])});
+            }
+            o
+        }
+        44 | 45 => json!({"op": "suggest_strings", "all": rng.one(3)}),
+        46.. => {
+            let mut o = json!({"op": "finger_note", "id": ids_of(d, p, t, rng).first().copied().unwrap_or(1)});
+            o[rng.of(&["string", "fret"])] = num(rng, 13);
+            o
+        }
         _ => {
             json!({"op": "set_meter", "rows_per_beat": num(rng, 32), "rows_per_bar": num(rng, 256)})
         }
@@ -794,6 +870,9 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
         name.as_str(),
         "duplicate_pattern" | "delete_pattern" | "set_channels" | "set_pattern_rows" | "set_meter"
     );
+    if name == "set_fretboard" {
+        o.as_object_mut().unwrap().remove("pattern");
+    }
     if !no_track && (name == "set_strip" || !song_wide) {
         o["channel"] = json!(t);
     }
@@ -873,7 +952,10 @@ fn one(base: &Value, seed: u64) -> (bool, usize) {
                 if o["op"].as_str().is_some_and(|op| op.ends_with("_audio")) {
                     audio_holds(&now, &was, &what());
                 }
-                if matches!(o["op"].as_str(), Some("edit_notes" | "transform_notes")) {
+                if matches!(
+                    o["op"].as_str(),
+                    Some("edit_notes" | "transform_notes" | "suggest_strings" | "finger_note")
+                ) {
                     let at = |k: &str| o[k].as_u64().unwrap_or(0) as usize;
                     no_overlaps(&now, at("pattern"), at("channel"), &what);
                 }

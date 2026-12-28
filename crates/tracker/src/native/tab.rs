@@ -175,6 +175,77 @@ impl Bend {
         self.count == 0
     }
 
+    /// The bends of the two notes that a cut at a part of the length makes of one (0-1, neither):
+    /// the pitch goes on where it was, so the second may start bent.
+    pub fn cut(&self, part: f32) -> (Bend, Bend) {
+        let points = self.points();
+        let cut = (part * BEND_PARTS as f32).clamp(0.5, BEND_PARTS as f32 - 0.5);
+        let next = points.partition_point(|p| p.at as f32 <= cut);
+        let here = |before: bool| {
+            // (On a jump the first ends below it and the second starts above it.)
+            let on = points.partition_point(|p| (p.at as f32) < cut);
+            let cents = match points.get(on).filter(|p| p.at as f32 == cut) {
+                Some(p) if before => p.cents,
+                _ => (self.at(cut / BEND_PARTS as f32) * 100.0).round() as i16,
+            };
+            (cut, cents)
+        };
+        let as_is = |p: &BendPoint| (p.at as f32, p.cents);
+        let end = points.partition_point(|p| (p.at as f32) < cut);
+        let first = points[..end].iter().map(as_is).chain([here(true)]);
+        let second = [here(false)]
+            .into_iter()
+            .chain(points[next..].iter().map(as_is));
+        (
+            Bend::through(first.map(|(at, c)| (at / cut, c))),
+            Bend::through(second.map(|(at, c)| ((at - cut) / (BEND_PARTS as f32 - cut), c))),
+        )
+    }
+
+    /// The bend through places (a part 0-1, cents) in order. Those that lie on the line between
+    /// their neighbours are left out, and where there are still too many, those next to it.
+    pub fn through(places: impl IntoIterator<Item = (f32, i16)>) -> Bend {
+        let far = (MAX_NOTE_BEND * 100.0) as i16;
+        let mut points: Vec<BendPoint> = Vec::new();
+        for (at, cents) in places {
+            let at = (at.clamp(0.0, 1.0) * BEND_PARTS as f32).round() as u8;
+            points.push(BendPoint {
+                at: at.max(points.last().map_or(0, |p| p.at)),
+                cents: cents.clamp(-far, far),
+            });
+        }
+        // How far the line leads past a point if it is left out.
+        let off = |points: &[BendPoint], i: usize| -> f32 {
+            let p = points[i];
+            let line = match (i.checked_sub(1).map(|i| points[i]), points.get(i + 1)) {
+                (None, None) => return f32::MAX,
+                (None, Some(b)) => b.cents as f32,
+                (Some(a), None) => a.cents as f32,
+                (Some(a), Some(b)) if a.at == b.at => {
+                    // (Only the middle of a jump.)
+                    return 0.0;
+                }
+                (Some(a), Some(b)) => {
+                    let along = (p.at - a.at) as f32 / (b.at - a.at) as f32;
+                    a.cents as f32 + (b.cents - a.cents) as f32 * along
+                }
+            };
+            (p.cents as f32 - line).abs()
+        };
+        while points.len() > 1 {
+            let least = (0..points.len())
+                .map(|i| (off(&points, i), i))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            match least {
+                Some((off, i)) if off < 0.75 || points.len() > MAX_BEND_POINTS => {
+                    points.remove(i);
+                }
+                _ => break,
+            }
+        }
+        Bend::new(&points).unwrap_or_default()
+    }
+
     /// Semitones from the note's pitch at a part of its length, 0-1 (after it as at its end).
     pub fn at(&self, part: f32) -> f32 {
         let points = self.points();
@@ -227,9 +298,36 @@ pub struct Play {
     pub trill_ticks: u16,
 }
 
+/// Semitones from a string to its `partial`th overtone, as the nearest key: 2 is the octave.
+pub fn overtone(partial: u8) -> u8 {
+    (12.0 * (partial.max(1) as f64).log2()).round() as u8
+}
+
+/// The overtone (2-6) that a finger over a fret of an open string leaves sounding, if it is one
+/// that a guitarist looks for there.
+pub fn overtone_at(fret: u8) -> Option<u8> {
+    Some(match fret {
+        12 => 2,
+        7 | 19 => 3,
+        5 | 24 => 4,
+        4 | 9 | 16 | 28 => 5,
+        3 | 31 => 6,
+        _ => return None,
+    })
+}
+
 impl Play {
     pub fn is_plain(&self) -> bool {
         *self == Play::default()
+    }
+
+    /// What the string below a harmonic sounds, for a note of `pitch`; any other note's own
+    /// pitch. None below the MIDI keys.
+    pub fn stopped(&self, pitch: u8) -> Option<u8> {
+        match self.harmonic {
+            Harmonic::None => Some(pitch),
+            _ => pitch.checked_sub(overtone(self.partial)),
+        }
     }
 
     /// Whether every number is within its limits (a [`Bend`] always is): what an object can say.
@@ -491,6 +589,12 @@ impl Fretboard {
         (fret + self.capo <= self.frets && pitch < 128).then_some(pitch)
     }
 
+    /// The fret a note is stopped at on its string (of a harmonic that of the string below it),
+    /// if there is one: a note without a string has none.
+    pub fn stopped(&self, pitch: u8, play: &Play) -> Option<u8> {
+        self.fret(play.string, play.stopped(pitch)?)
+    }
+
     /// The fret a pitch has on a string, if it has one there.
     pub fn fret(&self, string: u8, pitch: u8) -> Option<u8> {
         let fret = pitch.checked_sub(self.open(string)?)?;
@@ -613,6 +717,72 @@ pub(crate) fn read_tab(text: &str) -> Result<SongTab, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bend_is_cut_where_it_is() {
+        let of = |points: &[(u8, i16)]| {
+            let points: Vec<BendPoint> = points
+                .iter()
+                .map(|&(at, cents)| BendPoint { at, cents })
+                .collect();
+            Bend::new(&points).unwrap()
+        };
+        let up = of(&[(0, 0), (120, 200)]);
+        assert_eq!(
+            up.cut(0.25),
+            (of(&[(0, 0), (240, 100)]), of(&[(0, 100), (80, 200)]))
+        );
+        assert_eq!(up.cut(0.5), (of(&[(0, 0), (240, 200)]), of(&[(0, 200)])));
+        assert_eq!(up.cut(0.75), (of(&[(0, 0), (160, 200)]), of(&[(0, 200)])));
+        // On a jump each has its side of it.
+        let jump = of(&[(0, 0), (120, 0), (120, 300)]);
+        assert_eq!(jump.cut(0.5), (Bend::default(), of(&[(0, 300)])));
+        // Eight points and a cut between them.
+        let full: Vec<(u8, i16)> = (0..8).map(|i| (i * 30, (i as i16 % 2) * 100)).collect();
+        let full = of(&full);
+        let (a, b) = full.cut(0.4);
+        for i in 0..=40 {
+            let part = i as f32 / 40.0;
+            assert!((a.at(part) - full.at(part * 0.4)).abs() < 0.05, "{part}");
+            assert!(
+                (b.at(part) - full.at(0.4 + part * 0.6)).abs() < 0.05,
+                "{part}"
+            );
+        }
+        assert_eq!(Bend::default().cut(0.3), Default::default());
+        // Too many places: what is left is near them.
+        let wave = Bend::through((0..=30).map(|i| {
+            let part = i as f32 / 30.0;
+            let up = (part * std::f32::consts::PI).sin();
+            (part, (up * 200.0) as i16)
+        }));
+        assert_eq!(wave.points().len(), MAX_BEND_POINTS);
+        assert!((wave.at(0.5) - 2.0).abs() < 0.2 && wave.at(1.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn a_harmonic_is_stopped_below_what_it_sounds() {
+        let board = Fretboard::default();
+        let mut play = Play {
+            string: 1,
+            harmonic: Harmonic::Natural,
+            partial: 3,
+            ..Play::default()
+        };
+        assert_eq!(board.stopped(83, &play), Some(0));
+        play.harmonic = Harmonic::Artificial;
+        play.partial = 2;
+        assert_eq!(board.stopped(81, &play), Some(5));
+        assert_eq!(board.stopped(75, &play), None);
+        assert_eq!(
+            board.stopped(75, &Play::default()),
+            None,
+            "without a string"
+        );
+        assert_eq!([12, 7, 5, 4].map(overtone_at), [2, 3, 4, 5].map(Some));
+        assert_eq!([2, 3, 4, 5].map(overtone), [12, 19, 24, 28]);
+        assert_eq!(overtone_at(1), None);
+    }
 
     #[test]
     fn a_play_is_written_as_it_is_read() {
