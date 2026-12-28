@@ -351,10 +351,16 @@ fn a_hammer_from_nothing_is_told() {
     assert_eq!(
         found,
         [
-            "bar 1: slide to 4:7 from nothing: no note comes before it on its string in this text",
+            "bar 1: slide to 4:7 from nothing: no note comes before it on its string",
             "bar 2: hammer to 3:<12> from nothing: the note before it on its string has ended",
             "bar 2: hammer to ?:@E4 from nothing: it has no string",
         ]
+    );
+    // A text from the middle of a song does not know what is before it.
+    let found = warnings("bar 5: h 4:7(slide)  q r  q 4:9(shift)");
+    assert_eq!(
+        found,
+        ["bar 5: shift to 4:9 from nothing: the note before it on its string has ended"]
     );
 }
 

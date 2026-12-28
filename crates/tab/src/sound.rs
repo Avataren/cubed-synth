@@ -17,6 +17,9 @@ pub struct Sound {
     pub whammy: Vec<(u32, f32)>,
     /// By tick.
     pub changes: Vec<(u32, Change)>,
+    /// The bars with more in them than their metre has room for, from 0, each with the notes that
+    /// were left out.
+    pub overfull: Vec<(usize, usize)>,
     pub lost: Lost,
 }
 
@@ -118,6 +121,14 @@ fn swung(feel: Feel, at: Frac) -> Frac {
 }
 
 impl Player {
+    fn leave_out(&mut self, notes: usize) {
+        match self.out.overfull.last_mut().filter(|o| o.0 == self.bar) {
+            Some(bar) => bar.1 += notes,
+            None if notes > 0 => self.out.overfull.push((self.bar, notes)),
+            None => {}
+        }
+    }
+
     fn voice(&mut self, beats: &[Beat], time: &Time, last: &mut Strings) {
         let mut at = Frac::ZERO;
         // Grace notes that wait for the beat they lead to.
@@ -133,9 +144,7 @@ impl Player {
             let changes = beat.changes.iter().map(|c| (on.min(time.end), *c));
             self.out.changes.extend(changes);
             if on >= time.end {
-                if !beat.notes.is_empty() {
-                    self.lose("notes past the end of a bar");
-                }
+                self.leave_out(beat.notes.len());
                 graces.clear();
                 continue;
             }

@@ -643,9 +643,11 @@ impl Reader<'_> {
 }
 
 /// What a hammer, a slide or a shift is reached from is the note before on its string. A
-/// warning for each that has none.
+/// warning for each that has none, as far as the text can know: before its first bar there may be
+/// one, unless that is the first of all.
 fn from_nothing(notes: &[TabNote], frame: &Frame) -> Vec<String> {
     let mut out = Vec::new();
+    let from_start = frame.bars.first().is_some_and(|b| b.number <= 1);
     // Where the last note of each string ends, by the string.
     let mut ends: [Option<u32>; MAX_STRINGS + 1] = [None; MAX_STRINGS + 1];
     let mut bars = frame.bars.iter().peekable();
@@ -674,7 +676,7 @@ fn from_nothing(notes: &[TabNote], frame: &Frame) -> Vec<String> {
             };
             let why = match ends.get(string).copied().flatten() {
                 _ if string == 0 => Some("it has no string"),
-                None => Some("no note comes before it on its string in this text"),
+                None => from_start.then_some("no note comes before it on its string"),
                 // (A 32nd of silence is only the way it was played.)
                 Some(end) if end + frame.quarter / 8 < n.tick => {
                     Some("the note before it on its string has ended")

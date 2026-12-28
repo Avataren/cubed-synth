@@ -10,6 +10,7 @@
 pub mod frac;
 pub mod gp;
 mod harmonic;
+pub mod order;
 pub mod score;
 pub mod sound;
 pub mod stretch;

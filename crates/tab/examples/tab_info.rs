@@ -57,6 +57,10 @@ fn main() {
         if !loud {
             continue;
         }
+        let order = score.order();
+        if !order.iter().copied().eq(0..score.bars.len()) {
+            println!("  played: {order:?}");
+        }
         for (i, b) in score.bars.iter().enumerate() {
             let mut says = Vec::new();
             if b.repeat_open {
@@ -104,6 +108,12 @@ fn main() {
                 }
                 if !sound.whammy.is_empty() {
                     println!("  whammy {:?}", sound.whammy);
+                }
+                for (bar, notes) in &sound.overfull {
+                    println!(
+                        "  - bar {} is longer than its metre: {notes} notes",
+                        bar + 1
+                    );
                 }
                 for (what, count, bar) in &sound.lost.0 {
                     println!("  - {what}: {count}, first in bar {}", bar + 1);
