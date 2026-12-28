@@ -52,6 +52,8 @@ pub mod native;
 pub mod songs;
 #[cfg(feature = "native")]
 pub mod stream;
+#[cfg(feature = "songs")]
+pub mod tabs;
 
 pub use analysis::{smooth_bins, Analysis, Spectrum, WebAnalysis, METER_FIELDS};
 pub use clip::Clip;

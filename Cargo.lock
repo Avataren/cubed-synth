@@ -186,6 +186,7 @@ dependencies = [
  "cubed-midi",
  "cubed-opl",
  "cubed-sid",
+ "cubed-tab",
  "cubed-tracker",
  "rtrb",
  "serde_json",

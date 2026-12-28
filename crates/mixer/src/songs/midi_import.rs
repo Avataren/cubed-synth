@@ -6,10 +6,10 @@
 //! * [`import_midi_into`] makes the edit that puts it into an open song at a row.
 //! * [`midi_notes`] gives the bare notes of each track, for one clip.
 
-mod grid;
-mod into;
-mod new;
-mod read;
+pub(crate) mod grid;
+pub(crate) mod into;
+pub(crate) mod new;
+pub(crate) mod read;
 mod tracks;
 
 use std::collections::HashMap;
@@ -228,7 +228,7 @@ pub fn import_midi_into(
     into::batch(song, file, parts, at, options, bank)
 }
 
-fn check_rows(rows_per_beat: u8) -> Result<(), String> {
+pub(crate) fn check_rows(rows_per_beat: u8) -> Result<(), String> {
     if [2, 3, 4, 6, 8].contains(&rows_per_beat) {
         Ok(())
     } else {
@@ -300,7 +300,7 @@ fn about(file: &Read, bank: &MidiBank) -> Vec<MidiTrackInfo> {
         .collect()
 }
 
-fn sound_name(bank: &MidiBank, sound: BankSound) -> String {
+pub(crate) fn sound_name(bank: &MidiBank, sound: BankSound) -> String {
     match sound {
         BankSound::Program(i) => bank.programs()[i].name.clone(),
         BankSound::Kit(i) => kit_name(&bank.kits()[i]),
@@ -355,7 +355,7 @@ fn sounds(tracks: &[Track]) -> Vec<BankSound> {
 }
 
 /// A sound's name and the patch for a slot.
-fn slot_patch(bank: &MidiBank, sound: BankSound) -> (String, String) {
+pub(crate) fn slot_patch(bank: &MidiBank, sound: BankSound) -> (String, String) {
     let patch = match sound {
         BankSound::Program(i) => bank.song_patch(&bank.programs()[i]),
         BankSound::Kit(i) => bank.kit_patch(&bank.kits()[i]),

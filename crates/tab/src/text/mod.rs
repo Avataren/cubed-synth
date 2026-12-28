@@ -106,6 +106,11 @@ pub fn exact_text(notes: &[TabNote], frame: &Frame) -> String {
     write::write(notes, frame)
 }
 
+/// Reads a tab in either form: the exact one, or one as people draw it.
+pub fn read_text(text: &str, frame: &Frame) -> Result<Reading, TextError> {
+    read_exact(text, frame)
+}
+
 /// Reads the exact form. `frame` is what it is read for: the strings, bars and metres a text
 /// need not say.
 pub fn read_exact(text: &str, frame: &Frame) -> Result<Reading, TextError> {

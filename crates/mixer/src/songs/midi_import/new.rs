@@ -8,14 +8,14 @@ use cubed_tracker::native::{
 };
 use serde_json::{json, Value};
 
-use super::read::{Losses, Part, Read, Scale};
+use super::read::{BankSound, Losses, Part, Read, Scale};
 use super::{grid, tracks, Counts, ImportOptions, Imported};
 use crate::midi::MidiBank;
 
 /// The output stage that makes a song as loud as the MIDI synth plays its file: that has
 /// the bank's level at the end, and its pan takes 3 dB from the middle where a track's
 /// takes none.
-fn output(bank: &MidiBank) -> Output {
+pub(crate) fn output(bank: &MidiBank) -> Output {
     let level = bank.settings().level as f64 / std::f64::consts::SQRT_2;
     Output {
         level: ((level * 1e5).round() / 1e5) as f32,
@@ -48,7 +48,7 @@ pub(super) fn song(
         &mut counts,
         &mut lost,
     );
-    let tempo = grid::tempo(&file, &scale, rows, None, &mut lost);
+    let tempo = grid::tempo(&file.tempos, &file.tempo, &scale, rows, None, &mut lost);
 
     let mut song = NativeSong::empty();
     let title = file.title.clone().unwrap_or_else(|| name.trim().to_owned());
@@ -58,30 +58,9 @@ pub(super) fn song(
     if let Some(author) = &file.copyright {
         song.author = author.clone();
     }
-    song.bpm = Number::from_f64(tempo.bpm).unwrap_or_else(|| Number::from(120));
-    if tempo.bpm.fract() == 0.0 {
-        song.bpm = Number::from(tempo.bpm as u32);
-    }
-    song.initial_speed = tempo.speed;
-
+    set_tempo(&mut song, &tempo);
     let slots = super::sounds(&laid);
-    song.patches.clear();
-    for (i, sound) in slots.iter().enumerate() {
-        let (name, patch) = super::slot_patch(bank, *sound);
-        let id = patch_id(&patch).unwrap_or_else(|| format!("midi_{}", i + 1));
-        song.slots[i] = NativeSlot {
-            bank_name: "General MIDI".to_owned(),
-            patch_id: Some(id.clone()),
-            patch_name: name.clone(),
-            instrument_name: name,
-            source: Some("song".to_owned()),
-            instrument_type: Some("synth".to_owned()),
-            instrument_format: Some("native".to_owned()),
-            volume: Some(Number::from(1)),
-            ..NativeSlot::empty(i as u32 + 1)
-        };
-        song.patches.push((id, Arc::from(patch)));
-    }
+    fill_slots(&mut song, &slots, bank);
 
     let meter = grid::common_meter(&spans);
     let names = super::names(&file, bank, laid.iter().map(|t| (t.track, t.line, t.sound)));
@@ -147,8 +126,38 @@ pub(super) fn song(
     Imported { song, report }
 }
 
+/// Gives a song the tempo of a plan, but for its cells.
+pub(crate) fn set_tempo(song: &mut NativeSong, plan: &grid::TempoPlan) {
+    song.bpm = Number::from_f64(plan.bpm).unwrap_or_else(|| Number::from(120));
+    if plan.bpm.fract() == 0.0 {
+        song.bpm = Number::from(plan.bpm as u32);
+    }
+    song.initial_speed = plan.speed;
+}
+
+/// Puts sounds of the bank into the slots of a new song, the first into slot 1.
+pub(crate) fn fill_slots(song: &mut NativeSong, sounds: &[BankSound], bank: &MidiBank) {
+    song.patches.clear();
+    for (i, sound) in sounds.iter().enumerate() {
+        let (name, patch) = super::slot_patch(bank, *sound);
+        let id = patch_id(&patch).unwrap_or_else(|| format!("midi_{}", i + 1));
+        song.slots[i] = NativeSlot {
+            bank_name: "General MIDI".to_owned(),
+            patch_id: Some(id.clone()),
+            patch_name: name.clone(),
+            instrument_name: name,
+            source: Some("song".to_owned()),
+            instrument_type: Some("synth".to_owned()),
+            instrument_format: Some("native".to_owned()),
+            volume: Some(Number::from(1)),
+            ..NativeSlot::empty(i as u32 + 1)
+        };
+        song.patches.push((id, Arc::from(patch)));
+    }
+}
+
 /// The id in a patch's metadata.
-pub(super) fn patch_id(patch: &str) -> Option<String> {
+fn patch_id(patch: &str) -> Option<String> {
     let patch: Value = serde_json::from_str(patch).ok()?;
     Some(patch.pointer("/metadata/id")?.as_str()?.to_owned())
 }
