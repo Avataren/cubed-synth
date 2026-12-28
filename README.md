@@ -1233,7 +1233,8 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
     `finger_note` puts a note on another string or fret, and `track_notes`, `fretboard` and `tab_revs` read them. All that moves, copies, splits and joins notes takes
     `play` along. A note that gets a pitch its string does not have goes to another string, or has none; no edit is refused for it. Two notes of one pitch may sound at once on two strings.
   - `suggest_strings` finds strings for notes without one: the cheapest way for a hand through the whole clip (`edit/fingering.rs`), around the notes that have theirs. Common chords
-    come out as chord books have them, scales in their box. 4,000 notes take about 0.1 s in a debug build. It knows nothing of the style: a fingering is one of several, and the notes may be moved.
+    come out as chord books have them, scales in their box. 4,000 notes take about 0.1 s in a debug build. The cheapest way moves the hand least, and need not be the one a player took: of 34,000 notes in Guitar Pro files 72 % came to the string
+    that is written there. With `all` it also looks for those that have a string, and takes none away.
   - `convert_track` to cells writes hammered and slid notes as `3xx` and vibrato as `4xy`, and counts by name what a cell cannot say.
 * **MIDI files in and out.** `songs::import_midi(bytes, name, &ImportOptions)` makes a native song of a MIDI file: a clip a channel, controllers and bends as lanes, tempo
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`

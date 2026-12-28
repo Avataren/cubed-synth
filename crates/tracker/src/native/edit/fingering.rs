@@ -67,7 +67,7 @@ const OPEN_FAR_OFF: f32 = 0.35;
 const OPEN_BASS: f32 = 0.27;
 /// Of moving the hand at all, and of each fret; and for a chord, for which it is lifted anyway.
 const MOVE: f32 = 0.9;
-const MOVE_FRET: f32 = 0.35;
+const MOVE_FRET: f32 = 0.7;
 const MOVE_CHORD: f32 = 0.3;
 const MOVE_CHORD_FRET: f32 = 0.2;
 /// Of the way from string to string.
@@ -122,7 +122,7 @@ struct Path {
 }
 
 /// The strings of `notes` (by tick) on `board`: of those with a string their own, of the others
-/// the ones found, 0 where none can play it. `free` says for each whether it is to be found: those
+/// the ones found, 0 where none can play it; one that has a string never loses it. `free` says for each whether it is to be found: those
 /// that are not and have no string are passed over, and stay without.
 fn finger(board: &Fretboard, notes: &[Note], free: &[bool]) -> Vec<u8> {
     let mut out: Vec<u8> = notes.iter().map(|n| n.play.string).collect();
@@ -169,9 +169,16 @@ fn finger(board: &Fretboard, notes: &[Note], free: &[bool]) -> Vec<u8> {
     for (event, paths) in events.iter().zip(&paths).rev() {
         let Some(path) = paths.get(at) else { break };
         let spots = &event.ways[path.way].spots;
-        for ((i, _, free), spot) in part[event.notes.clone()].iter().zip(spots) {
-            if *free {
-                out[*i] = spot.string;
+        let notes = &part[event.notes.clone()];
+        // (Where a note would lose its string all stay as they are: somebody found a way.)
+        let loses = |((_, n, _), spot): (&(usize, Note, bool), &Spot)| {
+            spot.string == 0 && n.play.string != 0
+        };
+        if !notes.iter().zip(spots).any(loses) {
+            for ((i, _, free), spot) in notes.iter().zip(spots) {
+                if *free {
+                    out[*i] = spot.string;
+                }
             }
         }
         at = path.from;
@@ -533,6 +540,61 @@ pub(super) fn refit(board: &Fretboard, notes: &mut [Note], may: impl Fn(usize) -
         }
         from = last + 1;
     }
+    // One pitch sounds twice at a time only on two strings: whatever no hand reaches there gets
+    // any string that is left, or one of the two would be gone.
+    let longest = notes.iter().map(|n| n.len).max().unwrap_or(0);
+    for at in 0..order.len() {
+        let n = notes[order[at]];
+        if !free[at] || n.play.string != 0 {
+            continue;
+        }
+        let from = n.tick.saturating_sub(longest);
+        let from = order.partition_point(|i| notes[*i].tick < from);
+        let with: Vec<Note> = (order[from..].iter().map(|i| notes[*i]).enumerate())
+            .take_while(|(_, o)| (o.tick as u32) < n.end())
+            .filter(|(i, o)| from + i != at && o.end() > n.tick as u32)
+            .map(|(_, o)| o)
+            .collect();
+        if with.iter().any(|o| o.pitch == n.pitch) {
+            let left = |string: &u8| {
+                let play = Play {
+                    string: *string,
+                    ..n.play
+                };
+                board.held(n.pitch, &play).is_some()
+                    && with.iter().all(|o| o.play.string != *string)
+            };
+            notes[order[at]].play.string = (1..=board.strings()).find(left).unwrap_or(0);
+        }
+    }
+}
+
+/// Gives notes their old strings back where the new ones would cut or remove one: one pitch
+/// sounds twice at a time only on two strings.
+fn keep_apart(notes: &[Note], strings: &mut [u8]) {
+    let mut order: Vec<usize> = (0..notes.len()).collect();
+    order.sort_by_key(|i| (notes[*i].pitch, notes[*i].tick));
+    loop {
+        // (Each round gives some back, and as they were none was in the way of another.)
+        let mut back = false;
+        for (at, &i) in order.iter().enumerate() {
+            let meets = |j: &&usize| {
+                notes[**j].pitch == notes[i].pitch && (notes[**j].tick as u32) < notes[i].end()
+            };
+            for &j in order[at + 1..].iter().take_while(meets) {
+                let apart = strings[i] != strings[j] && strings[i] != 0 && strings[j] != 0;
+                for n in [i, j] {
+                    if !apart && strings[n] != notes[n].play.string {
+                        strings[n] = notes[n].play.string;
+                        back = true;
+                    }
+                }
+            }
+        }
+        if !back {
+            return;
+        }
+    }
 }
 
 /// What [`NativeDoc::suggest_strings`] did.
@@ -579,7 +641,8 @@ impl NativeDoc {
                 named.as_ref().is_none_or(|ids| ids.contains(&n.id)) && (all || n.play.string == 0)
             })
             .collect();
-        let strings = finger(board, &clip.notes, &free);
+        let mut strings = finger(board, &clip.notes, &free);
+        keep_apart(&clip.notes, &mut strings);
         let mut done = Fingered::default();
         let mut edit = NotesEdit::default();
         for ((n, free), string) in clip.notes.iter().zip(&free).zip(strings) {
