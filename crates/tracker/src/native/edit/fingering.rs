@@ -23,9 +23,7 @@ use super::notes::NotesEdit;
 use super::{Changes, NativeDoc, NoteSet};
 use crate::edit::json::Res;
 use crate::native::clip::{note_order, Note};
-use crate::native::tab::{
-    overtone, overtone_at, Damp, Fretboard, Harmonic, Play, Reach, MAX_FRET, MAX_STRINGS,
-};
+use crate::native::tab::{overtone, Damp, Fretboard, Harmonic, Play, Reach, MAX_FRET, MAX_STRINGS};
 
 /// Notes that start so close to the first of them are one chord (a strum that was played).
 const TOGETHER: u32 = 24;
@@ -64,6 +62,9 @@ const STRETCH: f32 = 1.0;
 /// Of an open string in a chord (it costs no finger), and of one while the hand is up the neck.
 const OPEN: f32 = 0.1;
 const OPEN_FAR_OFF: f32 = 0.35;
+/// Of an open string in a quick line of a bass: a closed shape goes to every other root, and the
+/// hand can damp it.
+const OPEN_BASS: f32 = 0.27;
 /// Of moving the hand at all, and of each fret; and for a chord, for which it is lifted anyway.
 const MOVE: f32 = 0.9;
 const MOVE_FRET: f32 = 0.35;
@@ -178,6 +179,11 @@ fn finger(board: &Fretboard, notes: &[Note], free: &[bool]) -> Vec<u8> {
     out
 }
 
+/// Whether it is a bass: four to six strings, and none as high as a guitar's.
+fn is_bass(board: &Fretboard) -> bool {
+    (4..=6).contains(&board.strings()) && board.tuning.iter().all(|key| *key <= 48)
+}
+
 /// The paths one event further, the best first.
 fn step(
     board: &Fretboard,
@@ -199,6 +205,11 @@ fn step(
     // (There is always time to move the hand over a rest.)
     let hurry = (BEAT / (since.max(1) as f32)).clamp(0.4, 1.0);
     let single = notes.len() == 1;
+    let bass = if is_bass(board) {
+        OPEN_BASS * hurry
+    } else {
+        0.0
+    };
     let mut found: Vec<(f32, usize, u8, usize)> = Vec::new();
     for (w, way) in event.ways.iter().enumerate() {
         let hands = |now: u8| match way.span {
@@ -233,7 +244,7 @@ fn step(
                 for spot in way.spots.iter().filter(|s| s.string != 0) {
                     cost += match spot.fret {
                         None => 0.0,
-                        Some(0) if single => up * OPEN_FAR_OFF,
+                        Some(0) if single => bass + up * OPEN_FAR_OFF,
                         Some(0) => OPEN + up * OPEN_FAR_OFF,
                         Some(f) => match f.saturating_sub(hand) {
                             0..=2 => 0.0,
@@ -339,7 +350,7 @@ fn ways(board: &Fretboard, notes: &[(usize, Note, bool)]) -> Vec<Way> {
     let mut span: Option<(u8, u8)> = None;
     for (_, n, free) in notes {
         spots.push((!*free).then(|| {
-            let fret = board.stopped(n.pitch, &n.play);
+            let fret = board.held(n.pitch, &n.play);
             used |= 1 << n.play.string;
             if let Some(f) = fret.filter(|f| *f > 0 && n.play.damp != Damp::Dead) {
                 span = Some(span.map_or((f, f), |(a, b)| (a.min(f), b.max(f))));
@@ -486,7 +497,7 @@ const NOWHERE: Spot = Spot {
 
 /// Whether a note has a string that its pitch is not on.
 fn misplaced(board: &Fretboard, n: &Note) -> bool {
-    n.play.string != 0 && board.stopped(n.pitch, &n.play).is_none()
+    n.play.string != 0 && board.held(n.pitch, &n.play).is_none()
 }
 
 /// How many notes about one that needs a string are looked at.
@@ -623,8 +634,9 @@ impl NativeDoc {
                 let up = match n.play.harmonic {
                     Harmonic::None => fret,
                     Harmonic::Natural => {
-                        n.play.partial = overtone_at(fret)
-                            .ok_or_else(|| format!("there is no harmonic over fret {fret}"))?;
+                        if !n.play.touch(fret) {
+                            return Err(format!("there is no harmonic over fret {fret}"));
+                        }
                         overtone(n.play.partial)
                     }
                     _ => fret + overtone(n.play.partial),
@@ -634,17 +646,28 @@ impl NativeDoc {
                     .filter(|p| *p < 128)
                     .ok_or_else(|| format!("fret {fret} of string {s} is above every key"))?;
             }
-            None if board.stopped(n.pitch, &n.play).is_none() => {
-                let pitch = pitch_name(n.pitch);
-                return Err(match n.play.stopped(n.pitch) {
-                    Some(p) if p >= open => format!(
-                        "{pitch} would be fret {} of string {s}, and the last is {last}",
-                        p - open
-                    ),
-                    _ => format!("{pitch} is below string {s}, which is {}", pitch_name(open)),
-                });
+            None => {
+                let held = board.held(n.pitch, &n.play);
+                if n.play.harmonic == Harmonic::Natural && held != Some(0) {
+                    return Err(format!(
+                        "the open string {s} has no {} as this harmonic: 'fret' says which one there",
+                        pitch_name(n.pitch)
+                    ));
+                }
+                if held.is_none() {
+                    // (Of a harmonic the string below it is what must be there.)
+                    let pitch = n.play.stopped(n.pitch).unwrap_or(0);
+                    let name = pitch_name(pitch);
+                    return Err(match pitch.checked_sub(open) {
+                        Some(fret) => format!(
+                            "{name} would be fret {fret} of string {s}, and the last is {last}"
+                        ),
+                        None => {
+                            format!("{name} is below string {s}, which is {}", pitch_name(open))
+                        }
+                    });
+                }
             }
-            None => {}
         }
         let taken = |o: &&Note| o.id != id && o.tick == n.tick && o.play.string == s;
         if let Some(o) = clip.notes.iter().find(taken) {

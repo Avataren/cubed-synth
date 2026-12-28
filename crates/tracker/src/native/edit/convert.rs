@@ -7,7 +7,9 @@
 //! a clip cannot say is counted in the report.
 //!
 //! **To cells** a start goes to the row it is on, with `EDx` where it is a whole tick late
-//! and an effect column is free, else to the nearest row.
+//! and an effect column is free, else to the nearest row. Of how a note is played on a string a
+//! cell can say that it is hammered or slid to from the note before it (`3xx`) and that it is
+//! shaken (`4xy`, in every row); the rest is counted in the report.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -23,6 +25,9 @@ use super::{Changes, NativeDoc};
 use crate::edit::json::{opt_str, Res};
 use crate::native::clip::{
     note_order, Counters, Note, MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS, MAX_SONG_POINTS,
+};
+use crate::native::tab::{
+    Damp, Harmonic, Mark, Play, Reach, Shake, SlideIn, SlideOut, Strike, Stroke,
 };
 use crate::native::{
     Lane, Lanes, MacroGlide, NativeCommand, NativeCtx, NativeEntry, NativeNote, NativeObserver,
@@ -117,6 +122,45 @@ pub enum Chords {
     Tracks,
     /// The highest stays.
     Top,
+}
+
+// -------------------------------------------------------------------- how a note is played
+
+/// What of a note's [`Play`] no cell says, as the report calls it. (`reach` and `vibrato` are
+/// tried first: see `notes_as_cells`.)
+fn unsaid(play: &Play) -> Vec<&'static str> {
+    let slides = play.slide_in != SlideIn::None || play.slide_out != SlideOut::None;
+    let drawn = play.mark != Mark::None || play.stroke != Stroke::None || play.grace;
+    let mut out = Vec::new();
+    for (is, what) in [
+        (play.string != 0, "string number"),
+        (!play.bend.is_none(), "bend"),
+        (slides, "slide"),
+        (play.damp == Damp::Palm, "palm mute"),
+        (play.damp == Damp::Dead, "dead note"),
+        (play.harmonic != Harmonic::None, "harmonic"),
+        (play.strike == Strike::Tap, "tap"),
+        (play.strike == Strike::Slap, "slap"),
+        (play.strike == Strike::Pop, "pop"),
+        (play.ring, "let ring"),
+        (play.late > 0, "strum"),
+        (play.tremolo > 0, "tremolo"),
+        (play.trill != 0, "trill"),
+        (drawn, "written mark"),
+    ] {
+        if is {
+            out.push(what);
+        }
+    }
+    out
+}
+
+/// The parameter of `4xy` that shakes a note as a finger does, about 5.5 times a second (the
+/// wave has 64 steps, and goes `x` of them each tick), by sixteenths of a semitone.
+fn shake(kind: Shake, bpm: f64) -> u32 {
+    let ticks = (bpm * 0.4).max(1.0);
+    let speed = (64.0 * 5.5 / ticks).round().clamp(1.0, 15.0) as u32;
+    speed * 16 + if kind == Shake::Wide { 6 } else { 2 }
 }
 
 // -------------------------------------------------------------------- the song's own effects
@@ -1228,8 +1272,17 @@ impl NativeDoc {
         struct Voice {
             /// Of the note that sounds: where it is in `out`, and its end in ticks.
             sounding: Option<(usize, u32)>,
+            /// The string of its last note, and when that started.
+            last: Option<(u8, u32)>,
             taken: Vec<bool>,
         }
+        // Until when a note sounds.
+        let end_of = |n: &Note| match n.play.staccato {
+            true => n.tick as u32 + (n.len as u32 / 2).max(1),
+            false => n.end(),
+        };
+        // The notes that are shaken: where they are in `out`.
+        let mut shaken: Vec<(usize, Shake)> = Vec::new();
         let taken = |t: usize| -> Vec<bool> {
             let mut taken = vec![false; rows as usize];
             let track = self.song.patterns[pattern].tracks.get(t);
@@ -1244,6 +1297,7 @@ impl NativeDoc {
             .iter()
             .map(|t| Voice {
                 sounding: None,
+                last: None,
                 taken: taken(*t),
             })
             .collect();
@@ -1261,13 +1315,22 @@ impl NativeDoc {
                     || (end <= here && self.free_column(pattern, tracks[t], s.row).is_some())
             };
             let quiet = |t: usize, v: &Voice| v.sounding.is_none_or(|(_, end)| over(end, t));
+            // A note that is reached from another one is on the track of that, right after it.
+            let play = &s.note.play;
+            let from = voices.iter().enumerate().filter(|(_, v)| {
+                let held = v.sounding.is_some_and(|(_, end)| nearest_row(end) >= s.row);
+                held && free(v) && v.last.is_some_and(|l| l.0 == play.string)
+            });
+            let from = from.max_by_key(|(_, v)| v.last).map(|(t, _)| t);
+            let from = from.filter(|_| matches!(play.reach, Reach::Hammer | Reach::Slide));
             let mut all = voices.iter().enumerate();
-            let place = all.position(|(t, v)| free(v) && quiet(t, v)).or_else(|| {
+            let place = from.or_else(|| all.position(|(t, v)| free(v) && quiet(t, v)));
+            let place = place.or_else(|| {
                 // No track is silent: the one whose note would end first gives way.
                 let over = |end: &&mut u32| nearest_row(**end) <= s.row || **end <= here;
                 match beyond.iter_mut().find(over) {
-                    Some(end) => *end = s.note.end(),
-                    None => beyond.push(s.note.end()),
+                    Some(end) => *end = end_of(s.note),
+                    None => beyond.push(end_of(s.note)),
                 }
                 voices
                     .iter()
@@ -1282,10 +1345,15 @@ impl NativeDoc {
                 continue;
             };
             let voice = &mut voices[place];
+            let before_it = match voice.sounding.map(|(held, _)| out[held].says) {
+                Some(Says::Note(pitch, ..)) => pitch,
+                _ => s.note.pitch,
+            };
             if let Some((held, end)) = voice.sounding.take() {
-                if nearest_row(end) > s.row {
+                // (What is hammered on goes on with the note before: that has no end of its own.)
+                if nearest_row(end) > s.row || from.is_some() {
                     out[held].cut_by_next = true;
-                    if !over(end, place) {
+                    if !over(end, place) && from.is_none() {
                         report.lose("rest of a held note", 1, pattern, row);
                     }
                 }
@@ -1297,17 +1365,44 @@ impl NativeDoc {
             let mut plan = CellPlan {
                 track,
                 row: s.row,
-                note: Some((s.note.pitch, s.note.vel, instrument)),
+                says: Says::Note(s.note.pitch, s.note.vel, instrument),
                 effect: None,
-                end: s.note.end(),
+                end: end_of(s.note),
                 cut_by_next: false,
             };
             let mut heard_at = here;
             if s.delay > 0 {
                 match column {
-                    Some(c) => plan.effect = Some((c, 0xD0 + s.delay)),
+                    Some(c) => plan.effect = Some((c, 0xE, 0xD0 + s.delay)),
                     None => heard_at = at,
                 }
+            }
+            if play.reach != Reach::Struck {
+                match (from, column.filter(|_| plan.effect.is_none())) {
+                    (Some(_), Some(c)) => {
+                        // At once, or in about half a row (by sixteenths of a semitone a tick).
+                        let far = before_it.abs_diff(s.note.pitch) as u32 * 16;
+                        let ticks = (speeds[row] / 2).max(1);
+                        let param = match play.reach {
+                            Reach::Hammer => 0xFF,
+                            _ => far.div_ceil(ticks).clamp(1, 0xFF),
+                        };
+                        plan.effect = Some((c, 3, param));
+                    }
+                    _ => {
+                        let what = match play.reach {
+                            Reach::Hammer => "hammer-on",
+                            _ => "slide",
+                        };
+                        report.lose(what, 1, pattern, row);
+                    }
+                }
+            }
+            for what in unsaid(play) {
+                report.lose(what, 1, pattern, row);
+            }
+            if play.vibrato != Shake::None {
+                shaken.push((out.len(), play.vibrato));
             }
             let moved = heard_at.abs_diff(s.note.tick as u32);
             if moved > 0 {
@@ -1320,12 +1415,13 @@ impl NativeDoc {
                 let ticks =
                     ((plan.end.saturating_sub(at)) * speed + TICKS_PER_ROW / 2) / TICKS_PER_ROW;
                 if let Some(c) = column.filter(|_| (1..speed).contains(&ticks) && ticks <= 15) {
-                    plan.effect = Some((c, 0xC0 + ticks));
+                    plan.effect = Some((c, 0xE, 0xC0 + ticks));
                     plan.cut_by_next = true;
                     report.cut += 1;
                 }
             }
             voice.sounding = Some((out.len(), plan.end));
+            voice.last = Some((play.string, s.note.tick as u32));
             out.push(plan);
             report.notes += 1;
         }
@@ -1343,10 +1439,39 @@ impl NativeDoc {
             if row < rows && next.is_none_or(|n| n > row) {
                 offs.push(CellPlan {
                     row,
-                    note: None,
+                    says: Says::Off,
                     effect: None,
                     ..*plan
                 });
+            }
+        }
+        // A shaken note is so in all its rows but the first: it starts still.
+        let bpm = self.song.bpm.as_f64().unwrap_or(120.0);
+        for (i, kind) in shaken {
+            let plan = out[i];
+            let place = tracks.iter().position(|t| *t == plan.track).unwrap_or(0);
+            let end = nearest_row(plan.end).clamp(plan.row + 1, rows);
+            let still = |r: &u32| !voices[place].taken[*r as usize];
+            let after = (plan.row + 1..end).take_while(still);
+            let mut wrote = false;
+            for row in after {
+                if let Some(c) = self.free_column(pattern, plan.track, row) {
+                    offs.push(CellPlan {
+                        row,
+                        says: Says::Nothing,
+                        effect: Some((c, 4, shake(kind, bpm))),
+                        ..plan
+                    });
+                    wrote = true;
+                }
+            }
+            let own = self.free_column(pattern, plan.track, plan.row);
+            if let Some(c) = own.filter(|_| !wrote && plan.effect.is_none()) {
+                out[i].effect = Some((c, 4, shake(kind, bpm)));
+                wrote = true;
+            }
+            if !wrote {
+                report.lose("vibrato", 1, pattern, plan.row as usize);
             }
         }
         out.extend(offs);
@@ -1397,9 +1522,10 @@ impl NativeDoc {
     fn write_cells(&mut self, pattern: usize, plan: Vec<CellPlan>) -> Res<()> {
         for c in plan {
             let mut u = CellUpdate::default();
-            match c.note {
-                None => u.note = Some(NOTE_OFF),
-                Some((pitch, vel, instrument)) => {
+            match c.says {
+                Says::Nothing => {}
+                Says::Off => u.note = Some(NOTE_OFF),
+                Says::Note(pitch, vel, instrument) => {
                     u.note = Some(if pitch == 0 { NOTE_MIDI0 } else { pitch as u32 });
                     u.instrument = Some(instrument as u32);
                     // Full is what an instrument column means by itself.
@@ -1409,10 +1535,9 @@ impl NativeDoc {
                     });
                 }
             }
-            // (`E` is the 14th effect letter.)
             match c.effect {
-                Some((1, param)) => (u.effect, u.param) = (Some(14), Some(param)),
-                Some((_, param)) => (u.effect2, u.param2) = (Some(14), Some(param)),
+                Some((1, letter, param)) => (u.effect, u.param) = (Some(letter), Some(param)),
+                Some((_, letter, param)) => (u.effect2, u.param2) = (Some(letter), Some(param)),
                 None => {}
             }
             let entry = self.updated_entry(self.entry_ref(pattern, c.track, c.row), c.row, &u)?;
@@ -1464,15 +1589,24 @@ pub(super) struct NotesPlan {
     cells: Vec<(u32, Option<NativeEntry>)>,
 }
 
+/// What a cell that is written says in its note column.
+#[derive(Clone, Copy, Debug)]
+enum Says {
+    /// Pitch, velocity and instrument.
+    Note(u8, u8, u8),
+    Off,
+    /// It has only an effect.
+    Nothing,
+}
+
 /// A cell a note is written into.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CellPlan {
     pub track: usize,
     pub row: u32,
-    /// Pitch, velocity and instrument; none is a key off.
-    pub note: Option<(u8, u8, u8)>,
-    /// The column (1, 2) and parameter of an `E` effect.
-    effect: Option<(u8, u32)>,
+    says: Says,
+    /// The column (1, 2), the letter's number and the parameter of an effect.
+    effect: Option<(u8, u32, u32)>,
     /// Where the note ends, in ticks.
     end: u32,
     /// Something in the cells ends it: the next note, or its own `ECx`.

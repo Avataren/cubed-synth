@@ -535,7 +535,7 @@ fn a_play(rng: &mut Rng) -> Value {
                 ("bend", places.collect())
             }
             6 => ("harmonic", json!(rng.of(&["natural", "pinch"]))),
-            7 => ("partial", num(rng, 17)),
+            7 => (rng.of(&["partial", "over"]), num(rng, 25)),
             8 => ("slideOut", json!(rng.of(&["down", "up"]))),
             9 => (rng.of(&["ring", "staccato", "grace"]), json!(rng.one(2))),
             10 => ("trill", json!([num(rng, 13), num(rng, 961)])),

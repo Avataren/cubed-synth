@@ -210,6 +210,41 @@ fn what_cannot_be_read_of_a_note_costs_only_that() {
 }
 
 #[test]
+fn a_million_entries_and_deep_ones_cost_no_note() {
+    let v = with(&format!("{CLIP}/play"), json!("HERE"));
+    let plain = to_json(&read(&song()), WriteMode::Lossless).unwrap().len();
+    let with_text = |play: &str| v.to_string().replace("\"HERE\"", play);
+    let many = |entry: &str| format!("[{}{entry}]", format!("{entry},").repeat(999_999));
+    let deep = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+    for play in [
+        many(r#"[0,64,{"string":1}]"#),
+        many("[0,64]"),
+        many("7"),
+        deep(60),
+        deep(100_000),
+        format!("[[0,64,{}]]", deep(100_000)),
+        format!(r#"[[0,64,{{"string":1,"bend":{}}}]]"#, deep(100)),
+    ] {
+        let start = std::time::Instant::now();
+        // (JSON that is too deep for the reader is no song at all.)
+        let Ok(song) = read_cmod(with_text(&play).as_bytes()) else {
+            assert!(play.contains(&deep(1000)));
+            continue;
+        };
+        let clip = song.patterns[0].tracks[0].clip.clone().unwrap();
+        assert_eq!(clip.notes.len(), 3);
+        let said = clip.lost_play.clone().unwrap();
+        assert!(said.len() < 400, "{said}");
+        let written = to_json(&song, WriteMode::Lossless).unwrap().len();
+        assert!(
+            written < plain + 1000,
+            "{written}: and it is not written again"
+        );
+        assert!(start.elapsed().as_secs() < 20);
+    }
+}
+
+#[test]
 fn fretboards_are_read_whole_or_kept_whole() {
     for bad in [
         json!(7),
@@ -805,6 +840,102 @@ fn the_clipboard_takes_how_notes_are_played_along() {
         json!({"op": "copy_range", "pattern": 0, "channel": 0}),
     );
     assert!(plain["notes"][0].get("play").is_none());
+}
+
+/// The effect text of a cell's first column.
+fn effect(d: &NativeDoc, row: u32) -> String {
+    let track = &d.model().patterns[0].tracks[0];
+    let e = track.entries.iter().find(|e| e.row_index() == Some(row));
+    e.and_then(|e| e.macro_.clone()).unwrap_or_default()
+}
+
+#[test]
+fn cells_say_what_they_can_of_a_tab() {
+    let mut d = doc();
+    let on = |row: u32, rows: u32, pitch: u32, play: Value| json!({"tick": row * 240, "len": rows * 240, "pitch": pitch, "play": play});
+    put(
+        &mut d,
+        json!([
+            on(0, 2, 64, json!({"string": 1, "bend": [[0, 0], [1, 2]]})),
+            on(2, 2, 67, json!({"string": 1, "reach": "hammer"})),
+            on(
+                4,
+                4,
+                69,
+                json!({"string": 1, "reach": "slide", "vibrato": "wide"})
+            ),
+            // Nothing sounds before it: it is struck.
+            on(
+                10,
+                1,
+                60,
+                json!({"string": 1, "reach": "hammer", "vibrato": "slight"})
+            ),
+            on(
+                12,
+                4,
+                62,
+                json!({"string": 1, "staccato": true, "mark": "accent"})
+            ),
+            on(
+                20,
+                1,
+                62,
+                json!({"string": 1, "damp": "palm", "strike": "pop", "harmonic": "pinch"})
+            ),
+        ]),
+    );
+    let r = ok(
+        &mut d,
+        json!({"op": "convert_track", "pattern": 0, "channel": 0, "to": "cells"}),
+    );
+    let note = |row: usize| d.cell_numbers(0, row, 0).unwrap()[0];
+    assert_eq!([0, 2, 4, 8].map(note), [64, 67, 69, 255]);
+    let effects: Vec<String> = (0..9).map(|r| effect(&d, r)).collect();
+    // (Speed 6: two semitones in three ticks, by sixteenths.)
+    assert_eq!(effects, ["", "", "3FF", "", "30B", "476", "476", "476", ""]);
+    assert_eq!((note(10), effect(&d, 10)), (60, "472".to_owned()));
+    assert_eq!((note(12), note(14)), (62, 255), "half of its length");
+    let lost: Vec<(String, u64)> = r["lost"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["what"].as_str().unwrap().to_owned(),
+                l["count"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    for (what, count) in [
+        ("string number", 6),
+        ("bend", 1),
+        ("hammer-on", 1),
+        ("palm mute", 1),
+        ("pop", 1),
+        ("harmonic", 1),
+        ("written mark", 1),
+    ] {
+        assert!(lost.contains(&(what.to_owned(), count)), "{what}: {lost:?}");
+    }
+    assert_eq!(lost.len(), 7, "{lost:?}");
+    // A chord's note is hammered on where the note before it on its string is.
+    let mut d = doc();
+    put(
+        &mut d,
+        json!([
+            on(0, 4, 64, json!({"string": 1})),
+            on(0, 2, 55, json!({"string": 3})),
+            on(2, 2, 57, json!({"string": 3, "reach": "hammer"})),
+        ]),
+    );
+    ok(
+        &mut d,
+        json!({"op": "convert_track", "pattern": 0, "channel": 0, "to": "cells"}),
+    );
+    let cell = |row, track| d.cell_numbers(0, row, track).unwrap();
+    assert_eq!((cell(0, 0)[0], cell(0, 1)[0]), (64, 55));
+    assert_eq!((cell(2, 1)[0], cell(2, 1)[3], cell(2, 1)[4]), (57, 3, 0xFF));
 }
 
 #[test]

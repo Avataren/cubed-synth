@@ -279,6 +279,9 @@ pub struct Play {
     pub harmonic: Harmonic,
     /// Which overtone of the stopped (or open) string the note's pitch is, 2-16; 0 with none.
     pub partial: u8,
+    /// The fret over which a natural harmonic is touched, where several give the same overtone
+    /// (19 and 7); 0: over the lowest of them. It changes nothing of the sound.
+    pub over: u8,
     pub strike: Strike,
     pub stroke: Stroke,
     pub mark: Mark,
@@ -303,22 +306,60 @@ pub fn overtone(partial: u8) -> u8 {
     (12.0 * (partial.max(1) as f64).log2()).round() as u8
 }
 
-/// The overtone (2-6) that a finger over a fret of an open string leaves sounding, if it is one
-/// that a guitarist looks for there.
+/// The frets over which an open string's `partial`th overtone is found, the lowest first: where a
+/// wave of it rests, and none of a lower one does.
+fn places_of(partial: u8) -> impl Iterator<Item = u8> {
+    let divides = move |rest: u8| (2..=rest).any(|d| rest % d == 0 && partial % d == 0);
+    (1..partial)
+        .filter(move |rest| !divides(*rest))
+        .map(move |rest| {
+            let left = 1.0 - rest as f64 / partial as f64;
+            (-12.0 * left.log2()).round() as u8
+        })
+        .filter(|fret| (1..=MAX_FRET).contains(fret))
+}
+
+/// The overtone (2-8) that a finger over a fret of an open string leaves sounding: the lowest,
+/// which is the loudest. Over some frets there is none.
 pub fn overtone_at(fret: u8) -> Option<u8> {
-    Some(match fret {
-        12 => 2,
-        7 | 19 => 3,
-        5 | 24 => 4,
-        4 | 9 | 16 | 28 => 5,
-        3 | 31 => 6,
-        _ => return None,
-    })
+    (2..=8).find(|partial| places_of(*partial).any(|f| f == fret))
 }
 
 impl Play {
     pub fn is_plain(&self) -> bool {
         *self == Play::default()
+    }
+
+    /// Makes it the natural harmonic over a fret; false, and nothing changes, if there is none.
+    pub fn touch(&mut self, fret: u8) -> bool {
+        let Some(partial) = overtone_at(fret) else {
+            return false;
+        };
+        (self.harmonic, self.partial, self.over) = (Harmonic::Natural, partial, fret);
+        self.settle();
+        true
+    }
+
+    /// The fret over which a natural harmonic is touched, from the open string; none for any other
+    /// note.
+    pub fn touched(&self) -> Option<u8> {
+        match self.over {
+            _ if self.harmonic != Harmonic::Natural => None,
+            0 => places_of(self.partial).next(),
+            over => Some(over),
+        }
+    }
+
+    /// Whether `over` is a place of the harmonic there is.
+    fn has_place(&self) -> bool {
+        self.harmonic == Harmonic::Natural && places_of(self.partial).any(|f| f == self.over)
+    }
+
+    /// Takes `over` away where it says nothing: the usual place, and one that is none.
+    pub(crate) fn settle(&mut self) {
+        if !self.has_place() || places_of(self.partial).next() == Some(self.over) {
+            self.over = 0;
+        }
     }
 
     /// What the string below a harmonic sounds, for a note of `pitch`; any other note's own
@@ -339,6 +380,7 @@ impl Play {
                 Harmonic::None => self.partial == 0,
                 _ => (2..=16).contains(&self.partial),
             }
+            && (self.over == 0 || self.has_place())
             && self.late <= MAX_LATE
             && every(self.tremolo)
             && every(self.trill_ticks)
@@ -370,6 +412,9 @@ impl Play {
         put("damp", self.damp.name().map(Value::from));
         put("harmonic", self.harmonic.name().map(Value::from));
         put("partial", some(self.partial as i64));
+        let mut settled = *self;
+        settled.settle();
+        put("over", some(settled.over as i64));
         put("strike", self.strike.name().map(Value::from));
         put("stroke", self.stroke.name().map(Value::from));
         put("mark", self.mark.name().map(Value::from));
@@ -399,8 +444,24 @@ impl Play {
         if next.harmonic == Harmonic::None {
             next.partial = 0;
         } else if next.partial == 0 {
-            next.partial = 2;
+            // (Where it is touched says which it is.)
+            next.partial = overtone_at(next.over).unwrap_or(2);
         }
+        // What `over` was goes with the harmonic it belonged to; one that is named must be right.
+        let named = with.get("over").is_some() && next.over != 0;
+        if named && !next.has_place() {
+            if next.harmonic != Harmonic::Natural {
+                return Err("'over' is only for a natural harmonic".to_owned());
+            }
+            let places: Vec<String> = places_of(next.partial).map(|f| f.to_string()).collect();
+            return Err(format!(
+                "'over' {} is no place of overtone {}, which is over fret {}",
+                next.over,
+                next.partial,
+                places.join(", ")
+            ));
+        }
+        next.settle();
         if next.trill == 0 {
             next.trill_ticks = 0;
         }
@@ -423,6 +484,10 @@ impl Play {
         let mut right = value.clone();
         if let Value::Object(map) = &mut right {
             map.retain(|key, v| Play::default().set(key, v).is_ok());
+        }
+        if Play::from_json(&right).is_err() {
+            // (Each key is right, but the place is not one of this harmonic.)
+            right.as_object_mut().map(|map| map.remove("over"));
         }
         (Play::from_json(&right).unwrap_or_default(), Some(wrong))
     }
@@ -467,6 +532,7 @@ impl Play {
             "damp" => self.damp = named!(Damp),
             "harmonic" => self.harmonic = named!(Harmonic),
             "partial" => self.partial = whole(2, 16)? as u8,
+            "over" => self.over = whole(1, MAX_FRET as i64)? as u8,
             "strike" => self.strike = named!(Strike),
             "stroke" => self.stroke = named!(Stroke),
             "mark" => self.mark = named!(Mark),
@@ -589,10 +655,19 @@ impl Fretboard {
         (fret + self.capo <= self.frets && pitch < 128).then_some(pitch)
     }
 
-    /// The fret a note is stopped at on its string (of a harmonic that of the string below it),
-    /// if there is one: a note without a string has none.
-    pub fn stopped(&self, pitch: u8, play: &Play) -> Option<u8> {
+    /// The fret that the left hand holds a note's string at, 0 for an open one (of a harmonic that
+    /// of the string below it), if there is one: a note without a string has none.
+    pub fn held(&self, pitch: u8, play: &Play) -> Option<u8> {
         self.fret(play.string, play.stopped(pitch)?)
+    }
+
+    /// The fret a tab writes for a note: the one it is [`held`](Self::held) at, and of a natural
+    /// harmonic of an open string the one it is touched over.
+    pub fn stopped(&self, pitch: u8, play: &Play) -> Option<u8> {
+        match self.held(pitch, play)? {
+            0 => Some(play.touched().unwrap_or(0)),
+            fret => Some(fret),
+        }
     }
 
     /// The fret a pitch has on a string, if it has one there.
@@ -769,7 +844,13 @@ mod tests {
             partial: 3,
             ..Play::default()
         };
-        assert_eq!(board.stopped(83, &play), Some(0));
+        assert_eq!(board.held(83, &play), Some(0));
+        assert_eq!(board.stopped(83, &play), Some(7), "as a tab writes it");
+        assert_eq!(
+            board.stopped(85, &play),
+            Some(2),
+            "of a string that is held"
+        );
         play.harmonic = Harmonic::Artificial;
         play.partial = 2;
         assert_eq!(board.stopped(81, &play), Some(5));
@@ -781,7 +862,96 @@ mod tests {
         );
         assert_eq!([12, 7, 5, 4].map(overtone_at), [2, 3, 4, 5].map(Some));
         assert_eq!([2, 3, 4, 5].map(overtone), [12, 19, 24, 28]);
-        assert_eq!(overtone_at(1), None);
+        assert_eq!([1, 11, 14, 20].map(overtone_at), [None; 4]);
+    }
+
+    #[test]
+    fn a_harmonic_stays_where_it_was_touched() {
+        let places = |partial| places_of(partial).collect::<Vec<u8>>();
+        assert_eq!(places(2), [12]);
+        assert_eq!(places(3), [7, 19]);
+        assert_eq!(places(4), [5, 24]);
+        assert_eq!(places(5), [4, 9, 16, 28]);
+        assert_eq!(places(6), [3, 31]);
+        for partial in 2..=16 {
+            assert!(!places(partial).is_empty() && places(partial).is_sorted());
+        }
+        let board = Fretboard::default();
+        let mut play = Play {
+            string: 3,
+            ..Play::default()
+        };
+        for fret in [12, 7, 19, 5, 24, 4, 9, 16, 3] {
+            assert!(play.touch(fret));
+            assert_eq!(play.touched(), Some(fret));
+            let pitch = 55 + overtone(play.partial);
+            assert_eq!(board.stopped(pitch, &play), Some(fret));
+            assert_eq!(Play::from_json(&play.to_json()).unwrap(), play);
+        }
+        assert!(!play.touch(11));
+        assert_eq!(play.touched(), Some(3), "it stays what it was");
+        // In words: the usual place is not said.
+        let of = |v: Value| Play::from_json(&v).map(|p| p.to_json());
+        assert_eq!(
+            of(json!({"harmonic": "natural", "partial": 3, "over": 19})).unwrap(),
+            json!({"harmonic": "natural", "partial": 3, "over": 19})
+        );
+        assert_eq!(
+            of(json!({"harmonic": "natural", "partial": 3, "over": 7})).unwrap(),
+            json!({"harmonic": "natural", "partial": 3})
+        );
+        assert_eq!(
+            of(json!({"harmonic": "natural", "over": 9})).unwrap(),
+            json!({"harmonic": "natural", "partial": 5, "over": 9})
+        );
+        for (wrong, says) in [
+            (
+                json!({"harmonic": "natural", "partial": 3, "over": 12}),
+                "'over' 12 is no place of overtone 3, which is over fret 7, 19",
+            ),
+            (
+                json!({"harmonic": "pinch", "over": 7}),
+                "only for a natural harmonic",
+            ),
+            (json!({"over": 7}), "only for a natural harmonic"),
+            (
+                json!({"harmonic": "natural", "over": 99}),
+                "'over' is a whole number, 1 to 36",
+            ),
+        ] {
+            let e = of(wrong.clone()).unwrap_err();
+            assert!(e.contains(says), "{wrong}: {e}");
+        }
+        // It goes with its harmonic.
+        for (change, left) in [
+            (json!({"harmonic": null}), json!({})),
+            (
+                json!({"harmonic": "pinch"}),
+                json!({"harmonic": "pinch", "partial": 3}),
+            ),
+            (
+                json!({"partial": 4}),
+                json!({"harmonic": "natural", "partial": 4}),
+            ),
+            (
+                json!({"over": null}),
+                json!({"harmonic": "natural", "partial": 3}),
+            ),
+        ] {
+            let mut play = Play::default();
+            assert!(play.touch(19));
+            play.change(&change).unwrap();
+            assert_eq!(play.to_json(), left, "{change}");
+        }
+        // Of a file with a wrong place the harmonic stays.
+        let (play, wrong) = Play::from_what_is_right(
+            &json!({"string": 2, "harmonic": "natural", "partial": 2, "over": 5}),
+        );
+        assert_eq!(
+            play.to_json(),
+            json!({"string": 2, "harmonic": "natural", "partial": 2})
+        );
+        assert!(wrong.unwrap().contains("no place"));
     }
 
     #[test]
