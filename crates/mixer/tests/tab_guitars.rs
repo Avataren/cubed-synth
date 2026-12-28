@@ -36,7 +36,7 @@ const HALF: usize = 4 * ROW;
 fn hear(program: u8, list: &[Fret], rows: usize) -> Vec<f32> {
     let bank = MidiBank::general_midi();
     let patch = bank.song_patch(bank.program(0, 0, program).unwrap());
-    let mut song = song(&[patch.to_string()], &[64], 1);
+    let mut song = song(std::slice::from_ref(&patch), &[64], 1);
     put(&mut song, 0, 0, clip(1, list));
     let mut rig = Rig::new(&song);
     rig.player.control(SongControl::Play);
@@ -116,6 +116,29 @@ fn strings(program: u8) -> &'static [(u8, u8)] {
     }
 }
 
+/// How much of the energy is above 6 kHz, in dB: what a hiss is made of.
+fn hiss(x: &[f32]) -> f32 {
+    const HALF: i32 = 100;
+    let turn = std::f32::consts::TAU * 6_000.0 / RATE;
+    // What is left of the sound without its lows (a windowed sinc).
+    let taps: Vec<f32> = (-HALF..=HALF)
+        .map(|k| {
+            let window = 0.5 + 0.5 * (std::f32::consts::PI * k as f32 / HALF as f32).cos();
+            let low = if k == 0 {
+                turn / std::f32::consts::PI
+            } else {
+                (turn * k as f32).sin() / (std::f32::consts::PI * k as f32)
+            };
+            window * (if k == 0 { 1.0 } else { 0.0 } - low)
+        })
+        .collect();
+    let high = |x: &[f32]| x.iter().zip(&taps).map(|(x, t)| x * t).sum::<f32>();
+    db(
+        rms(&x.windows(taps.len()).map(high).collect::<Vec<_>>()),
+        rms(x),
+    )
+}
+
 fn median(mut x: Vec<f32>) -> f32 {
     x.sort_by(f32::total_cmp);
     x[x.len() / 2]
@@ -157,6 +180,65 @@ fn a_hammered_note_is_a_little_softer_than_a_picked_one() {
             };
         assert!(soft < most, "{program}: soft {soft}, up {up}");
     }
+}
+
+/// Flesh has no edge: a run that is hammered up and pulled down again is duller than the same one
+/// picked, note by note.
+#[test]
+fn a_hammered_run_does_not_hiss() {
+    for program in GUITARS {
+        for &(string, open) in strings(program) {
+            let run = |how: &Value| {
+                let keys = [5u8, 7, 8, 7, 5].map(|fret| open + fret);
+                let note = |(i, key): (usize, u8)| {
+                    let how = if i == 0 { json!({}) } else { how.clone() };
+                    (240 * i as u16, 240, string, key, 100, how)
+                };
+                let list: Vec<Fret> = keys.into_iter().enumerate().map(note).collect();
+                let sound = hear(program, &list, 6);
+                [1, 2, 3, 4].map(|i| hiss(&sound[i * ROW..(i + 1) * ROW]))
+            };
+            let (picked, hammered) = (run(&json!({})), run(&json!({"reach": "hammer"})));
+            println!("{program}/{string}: picked {picked:.1?}, hammered {hammered:.1?}");
+            for (picked, hammered) in picked.into_iter().zip(hammered) {
+                // (What an amplifier makes of the two is nearly the same.)
+                let most = picked.max(-40.0) + if program == LEAD { 1.5 } else { 0.0 };
+                assert!(
+                    hammered < most,
+                    "{program}/{string}: {hammered}, picked {picked}"
+                );
+            }
+        }
+    }
+}
+
+/// Every finger of a trill adds a little to a string that swings already. It is no louder for
+/// that than the note it began with, and no brighter.
+#[test]
+fn a_trill_does_not_build_up() {
+    let mut wrong = Vec::new();
+    for program in GUITARS {
+        for &(string, open) in strings(program) {
+            let hear = |how: Value| hear(program, &[(0, 1920, string, open + 7, 100, how)], 9);
+            let (picked, trill) = (hear(json!({})), hear(json!({"trill": [2, 60]})));
+            let (first, after) = (&picked[..7_200], 2_400..48_000);
+            // (An amplifier that distorts makes a string that fades as loud as one that is kept
+            // going, or nearly.)
+            let over = if [CRUNCH, LEAD].contains(&program) {
+                4.0
+            } else {
+                1.0
+            };
+            let most = picked[..48_000].chunks(7_200).map(rms).fold(0.0, f32::max);
+            let level = db(rms(&trill[after.clone()]), most);
+            let bright = hiss(&trill[after]) - hiss(first).max(-40.0);
+            println!("{program}/{string} trill: {level:.1} dB, {bright:.1} dB above 6 kHz");
+            if !(-10.0..over).contains(&level) || bright > 0.0 {
+                wrong.push(format!("{program}/{string}: {level:.1} dB, {bright:.1} dB"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Some tenths of a second: the note is there, and then it is not.
@@ -247,6 +329,43 @@ fn a_slapped_bass_stands_out_a_little() {
                 assert!(peak < 1.0, "{program}/{string} {strike}: {peak}");
             }
         }
+    }
+}
+
+/// A slapped line at a player's velocities is a part like others: it does not need the limiter.
+#[test]
+fn a_slapped_line_does_not_clip() {
+    let slap = |vel: u8, tick: u16, len: u16, string: u8, key: u8| {
+        (tick, len, string, key, vel, json!({"strike": "slap"}))
+    };
+    let pop = |vel: u8, tick: u16, len: u16, string: u8, key: u8| {
+        (tick, len, string, key, vel, json!({"strike": "pop"}))
+    };
+    let line = [
+        slap(108, 0, 480, 4, 28),
+        pop(104, 720, 240, 2, 40),
+        slap(104, 960, 240, 4, 31),
+        (1200, 480, 4, 33, 90, json!({"reach": "hammer"})),
+        slap(106, 1680, 240, 4, 28),
+        pop(106, 1920, 480, 1, 45),
+        slap(100, 2400, 240, 3, 38),
+        (2640, 240, 3, 40, 90, json!({"reach": "hammer"})),
+        pop(104, 2880, 480, 2, 42),
+        (
+            3360,
+            1920,
+            4,
+            28,
+            112,
+            json!({"strike": "slap", "ring": true}),
+        ),
+        pop(104, 3600, 960, 1, 47),
+    ];
+    for program in BASSES {
+        let sound = hear(program, &line, 20);
+        let peak = sound.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        println!("{program}: {peak:.2}");
+        assert!(peak < 0.9, "{program}: {peak}");
     }
 }
 

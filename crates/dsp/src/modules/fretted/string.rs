@@ -8,6 +8,7 @@ use super::neck::{
 };
 use crate::modules::kit::{exp2, sin_cycle, Rng};
 use crate::modules::wood::{ear, Wood};
+use crate::touch::adds;
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LEVEL: f32 = 0.56;
@@ -27,9 +28,10 @@ const FLAT: (f32, f32) = (0.31, 0.06);
 /// partial, and a bass would hum on under it. It is for the notes below a pitch, in Hz.
 const CHUG: (f32, f32) = (2.2, 75.0);
 /// How loud a note is, against one that is plucked, that a finger comes down for and that one
-/// leaves the string for, where a tab asks for it.
-const HAMMERED: f32 = 0.55;
+/// leaves the string for, where a tab asks for it; and one that is tapped on a string at rest.
+const HAMMERED: f32 = 0.5;
 const PULLED: f32 = 0.8;
+const TAPPED: f32 = 0.55;
 /// Where a finger comes down on the string: right behind its end.
 const DOWN: f32 = 0.96;
 /// How firmly a finger touches the string for a harmonic, and for how many trips along it.
@@ -118,6 +120,8 @@ pub struct Str {
     /// The mean square of the swing over the pickup.
     swing: f32,
     quiet: usize,
+    /// Seconds since it was struck, or a finger came down on it.
+    since: f32,
 }
 
 /// The seconds a finger takes to push the string down on a fret: on a short one it is there
@@ -155,6 +159,7 @@ impl Str {
             ticks: 0.0,
             swing: 0.0,
             quiet: 0,
+            since: 0.0,
         }
     }
 
@@ -211,6 +216,7 @@ impl Str {
         self.letting = self.letting_goal;
         let losses = Losses::at(set, hz, now.mute, self.letting);
         (self.quiet, self.slide, self.beats) = (0, 0.0, 1.0);
+        self.since = 0.0;
 
         // No finger lands on quite the same place twice.
         let place = self.place(now) * (1.0 + 0.05 * rng.bipolar());
@@ -223,7 +229,7 @@ impl Str {
         let loud = loud * exp2(0.06 * rng.bipolar());
         let loud = if set.tap {
             // (As a finger that comes down on a string that rings.)
-            HAMMERED * loud * self.as_plucked(now, set, wood, (hz, 1.0 - DOWN, slip, 1.0))
+            TAPPED * loud * self.as_plucked(now, set, wood, (hz, 1.0 - DOWN, slip, 1.0))
         } else {
             loud
         };
@@ -254,6 +260,7 @@ impl Str {
                 slip,
                 scratch: loud * set.scratch * (0.7 + 2.3 * self.wound(set)),
                 turns: 900.0 * exp2(1.6 * now.hardness + 0.5 * velocity),
+                soft: false,
             },
             rate,
         );
@@ -441,7 +448,13 @@ impl Str {
         let losses = Losses::at(set, hz, now.mute, self.letting);
         self.line.set_losses(losses.way(set, hz, rate), true);
         self.filters = (self.line.filters(self.period), self.period);
-        self.line.stop_at(self.period - self.filters.0);
+        if set.fingered {
+            // (As tight as it is, or it would be another row long as soon as the finger pulls.)
+            let way = self.period * (1.0 - self.tight.min(0.3)) - self.filters.0;
+            self.line.press_at(way, self.filters.0);
+        } else {
+            self.line.stop_at(self.period - self.filters.0);
+        }
         self.slide = 0.0;
         self.listen(now, set, true);
         let velocity = if set.force > 0.0 { set.force } else { velocity };
@@ -456,6 +469,7 @@ impl Str {
             } else {
                 loud
             };
+            let loud = loud * adds(std::mem::take(&mut self.since));
             self.meant(now, set, wood, (hz, was, loud))
         } else if down {
             (self.line.hand, self.at) = (self.line.place(DOWN), DOWN);
@@ -466,6 +480,7 @@ impl Str {
                 slip: 0.0012,
                 scratch: 0.0,
                 turns: 1_500.0,
+                soft: false,
             }
         } else {
             self.at = was / self.period;
@@ -479,6 +494,7 @@ impl Str {
                 slip: 0.0006,
                 scratch: 0.9 * loud * set.scratch * self.wound(set),
                 turns: 1_500.0,
+                soft: false,
             }
         };
         self.hand.start(&stroke, rate);
@@ -501,6 +517,7 @@ impl Str {
             slip: down_in(hz),
             scratch: 0.0,
             turns: 1_500.0,
+            soft: true,
         };
         if self.period < was {
             let even = self.as_plucked(now, set, wood, (hz, 1.0 - DOWN, stroke.slip, 1.0));
@@ -509,9 +526,9 @@ impl Str {
             (self.line.hand, self.at) = (self.line.place(DOWN), DOWN);
         } else {
             let at = was / self.period;
-            stroke.slip = 0.0006;
+            stroke.slip = (0.5 / hz).min(0.001);
             let from = at.min(1.0 - at);
-            let even = self.as_plucked(now, set, wood, (hz, from, stroke.slip, 0.0));
+            let even = self.as_plucked(now, set, wood, (hz, from, stroke.slip, 1.0));
             let pull = PULLED * loud * even;
             // (Out of the way it swings already, not back against that.)
             let hand = self.line.hand_at(at);
@@ -520,11 +537,8 @@ impl Str {
             } else {
                 pull
             };
-            let (up, side) = (0.25 * set.angle, 0.25 * set.angle + 0.25);
-            stroke.hold = [pull * sin_cycle(up), pull * sin_cycle(side)];
-            stroke.scratch = 0.9 * loud * set.scratch * self.wound(set);
+            stroke.blow = [pull, 0.2 * pull];
             (self.line.hand, self.at) = (hand, at);
-            self.line.pull(self.line.hand, stroke.hold, self.period);
         }
         stroke
     }
@@ -556,6 +570,7 @@ impl Str {
     ) {
         let rate = pace.rate;
         let frames = TICK as f32;
+        self.since += frames / rate;
         let goal = match hz {
             Some(hz) => rate / self.own(hz, set).max(LOWEST).min(0.1 * rate),
             None => self.period,

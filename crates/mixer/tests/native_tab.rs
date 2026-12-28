@@ -15,9 +15,10 @@ use std::sync::Arc;
 
 use clip_song::{db, rms, song, Rig, RATE, ROW};
 use common::{largest_step, Patch};
+use cubed_mixer::midi::MidiBank;
 use cubed_mixer::songs::{ClipPlay, SongData, SongPlayer};
 use cubed_mixer::SongControl;
-use cubed_tracker::native::{NativeSong, Number};
+use cubed_tracker::native::{read_cmod, write_cmod, NativeSong, Number};
 use serde_json::{json, Value};
 use tab::{clip, put, Fret};
 
@@ -583,6 +584,77 @@ fn a_muted_note_is_shorter_and_softer_on_any_patch() {
     assert!((-20.0..-6.0).contains(&start(&dead)), "{}", start(&dead));
     assert!(db(loud(&palm, 480), loud(&open, 480)) < -12.0);
     assert!(loud(&dead, 240) < 1e-3);
+}
+
+/// A guitar of the General MIDI bank with a riff of all that hands do, saved and read again: the
+/// same sound, to the bit. (With CUBED_CMOD_OUT=<dir> the file stays there, for the worklet's
+/// tests in node.)
+#[test]
+fn a_tab_from_a_file_sounds_as_it_did_before_it_was_saved() {
+    let bank = MidiBank::general_midi();
+    let patch = bank.song_patch(bank.program(0, 0, 27).unwrap());
+    let mut song = song(&[patch], &[32], 1);
+    let riff = [
+        (0, 240, 6, 40, 100, json!({"damp": "palm"})),
+        (240, 240, 6, 40, 80, json!({"damp": "dead"})),
+        (480, 480, 4, 57, 100, json!({})),
+        (960, 480, 4, 59, 90, json!({"reach": "hammer"})),
+        (1440, 480, 4, 57, 90, json!({"reach": "hammer"})),
+        (
+            1920,
+            960,
+            3,
+            62,
+            100,
+            json!({"reach": "slide", "vibrato": "wide"}),
+        ),
+        (
+            2880,
+            960,
+            2,
+            69,
+            100,
+            json!({"bend": [[0, 0], [0.4, 2], [1, 0]]}),
+        ),
+        (
+            3840,
+            960,
+            1,
+            76,
+            90,
+            json!({"harmonic": "natural", "partial": 2, "ring": true}),
+        ),
+        (4800, 960, 2, 66, 100, json!({"trill": [2, 60]})),
+        (
+            5760,
+            480,
+            5,
+            47,
+            100,
+            json!({"strike": "slap", "slideOut": "down"}),
+        ),
+        (
+            6240,
+            960,
+            1,
+            71,
+            100,
+            json!({"tremolo": 120, "stroke": "up", "late": 20}),
+        ),
+    ];
+    put(&mut song, 0, 0, clip(1, &riff));
+    let file = write_cmod(&song).unwrap();
+    if let Ok(dir) = std::env::var("CUBED_CMOD_OUT") {
+        std::fs::write(format!("{dir}/tab.cmod"), &file).unwrap();
+    }
+    let again = read_cmod(&file).unwrap();
+    let (sound, read) = (play_from(&song, 0, 0, 34), play_from(&again, 0, 0, 34));
+    assert!(sound == read && rms(&sound) > 0.01);
+    if let Some(clip) = &mut Arc::make_mut(&mut song.patterns[0]).tracks[0].clip {
+        let plain = Arc::make_mut(clip).notes.iter_mut();
+        plain.for_each(|n| n.play = Default::default());
+    }
+    assert!(play_from(&song, 0, 0, 34) != sound, "the hands are heard");
 }
 
 /// Everything at once, at every tempo: nothing hangs, and a stop leaves nothing.

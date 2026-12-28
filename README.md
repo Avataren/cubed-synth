@@ -1236,6 +1236,12 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
     come out as chord books have them, scales in their box. 4,000 notes take about 0.1 s in a debug build. The cheapest way moves the hand least, and need not be the one a player took: of 34,000 notes in Guitar Pro files 72 % came to the string
     that is written there. With `all` it also looks for those that have a string, and takes none away.
   - `convert_track` to cells writes hammered and slid notes as `3xx` and vibrato as `4xy`, and counts by name what a cell cannot say.
+* **Tabs as they are played.** The deck gives each string of a clip that says how it is played a voice of its own (`songs/native_deck/fingers.rs`): a note on a string ends the one before
+  it there, a hammered or slid note goes on with that voice, and a slide is on its fret at the note's tick. Bends, slides and vibrato (about 5.5 Hz) are worked out for that voice alone,
+  every 32 frames. A ringing note lasts until its string is played again, at most two bars. How the string is struck or damped reaches the patch's nodes as a `dsp::Touch`, which `fretted`
+  and `plucked` make sound: palm, dead note, harmonics, tap, slap, pop, and a finger that comes down or leaves. Another patch plays such a note with what every patch has: pitch, length and level.
+  A clip without `play` sounds the same to the bit as before there were tabs. `cargo run --release -p cubed-mixer --features songs --example tab_sounds -- <folder> <sheet.txt>..` writes what small
+  text files say (`crates/mixer/examples/tab_sounds/`) as WAV files, all as loud, and `tests/tab_guitars.rs` measures the guitars and basses of the General MIDI bank beside the same notes picked.
 * **MIDI files in and out.** `songs::import_midi(bytes, name, &ImportOptions)` makes a native song of a MIDI file: a clip a channel, controllers and bends as lanes, tempo
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`
   makes one `batch` for `NativeDoc::apply` that puts it into an open song from a row on, `midi_notes` gives the bare notes, and `midi_song_info` says what is in a file before that.
@@ -2482,6 +2488,8 @@ cargo test -p cubed-tracker --test native_bytes     # songs from before clips ar
 cargo test -p cubed-tracker --features native-edit --test native_edited   # songs without tabs through 60 edits each: answers and bytes as before there were tabs
 cargo test --release -p cubed-mixer --features songs --test native_deck --test native_deck_live --test native_deck_clicks --test native_strips  # how they sound,
                                                      # and that no edit of a playing song clicks; --test native_deck_budget: what twelve tracks of notes cost
+cargo test --release -p cubed-mixer --features songs --test native_tab --test tab_guitars  # a tab as it is played: its strings, and the General MIDI
+                                                     # guitars and basses beside the same notes picked
 cargo test --release -p cubed-mixer --features songs --test native_follow --test native_reach   # an edited song brought to the one that plays
 cargo test --release -p cubed-mixer --features songs --test midi_files                          # MIDI files in and out; MIDI_FOLDER=<dir> takes yours
 cargo test -p cubed-dsp --test automation           # what a lane may move, measured

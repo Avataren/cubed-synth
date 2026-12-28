@@ -425,7 +425,11 @@ impl Line {
     }
 
     #[inline(never)]
-    fn travel<const HITS: bool, const TOUCHED: bool>(&mut self, n: usize, push: Option<&[Two]>) {
+    pub(super) fn travel<const HITS: bool, const TOUCHED: bool>(
+        &mut self,
+        n: usize,
+        push: Option<&[Two]>,
+    ) {
         let reach = self.reach();
         let from = self.at.saturating_sub(reach);
         let now = self.at - from;

@@ -5,6 +5,7 @@ use super::hands::{Hammer, Release, Scrape};
 use super::strings::{self, Make, Strings, Stroke, BODY, CHUNKS, FIRST, PARTIALS, SECOND};
 use crate::modules::kit::{self, exp2, Rng};
 use crate::modules::Context;
+use crate::touch::adds;
 
 pub const HAMMER: usize = 1;
 pub const WIND: usize = 2;
@@ -32,6 +33,10 @@ const LANDS: f32 = 0.47;
 /// and how much harder than its plucked sound it can be on a soft string.
 pub const FRET: (f32, f32) = (0.6, 0.25);
 const LEAVES: f32 = 0.67;
+/// And how hard the fingertip is that leaves it, at most.
+const LETS: f32 = 0.4;
+/// The seconds that one pushes which comes down.
+const FINGERTIP: f32 = 0.0008;
 
 /// The settings that are read at a stroke or as they are.
 #[derive(Clone, Copy, Default)]
@@ -114,6 +119,8 @@ pub struct Core {
     /// fingers slid from, in semitones, and the last fret they passed.
     pub lands: bool,
     pub slid: (f32, f32),
+    /// Seconds since the string was struck, or a finger came down on it.
+    pub since: f32,
     pub tuned: (f32, [f32; 3]),
     pub damper: f32,
     /// How firmly a finger holds the string before the next stroke.
@@ -171,6 +178,7 @@ impl Core {
             part: 1.0,
             lands: false,
             slid: (0.0, 0.0),
+            since: 0.0,
             tuned: (0.0, [0.0; 3]),
             damper: 0.0,
             held: 0.0,
@@ -284,6 +292,7 @@ impl Core {
         self.part = set.part;
         let make = self.make(controls.hz[at] * set.part, set);
         self.slid = (12.0 * (make.hz / self.made_hz.max(1.0)).log2(), 0.0);
+        self.since = 0.0;
         if !self.rings() || self.made_hz == 0.0 {
             self.slid.0 = 0.0;
             let damping = controls.damping[at];
@@ -505,6 +514,7 @@ impl Core {
         self.edge.gives = 0.97;
         self.edge.gap = 0.5 * self.strings.level * gap;
         let bend = (controls.hz[at] * self.part).max(LOWEST) / self.made_hz.max(LOWEST);
+        self.since += tick;
         if set.fingered && self.waiting.is_none() {
             self.finger(12.0 * bend.max(0.01).log2(), at, set, controls);
         }
@@ -558,18 +568,14 @@ impl Core {
                 } else {
                     (1.0 - exp2(way / 12.0)).max(0.05).min(0.5)
                 },
-                hardness: if up {
-                    FRET.0.min(controls.hardness[at] + FRET.1).max(0.1)
-                } else {
-                    0.4
-                },
+                // (Its flesh is no harder than what plucks the string.)
+                hardness: controls.hardness[at].min(LETS),
                 angle: set.angle,
                 apart: 0.0,
             };
             self.release = Release::of(hz, stroke.hardness, 0.0, self.rate);
             if up {
-                self.hammer.finger = true;
-                self.hammer.swing(hz, stroke.position, stroke.hardness, 0.0);
+                self.hammer.press((1.0 / hz).min(FINGERTIP));
             }
             let make = self.make(hz, set);
             self.strings.stroke(
@@ -581,6 +587,7 @@ impl Core {
                 strings::damping(controls.damping[at]).0,
             );
             let loud = loud * set.louder / self.strings.evens.max(0.05);
+            let loud = loud * adds(std::mem::take(&mut self.since));
             if up {
                 self.hammer.start(LANDS * loud);
             } else {
