@@ -1,0 +1,8 @@
+{
+  "kits": [
+    {
+      "where": {"kit": [0, 8, 16], "key": [41, 43, 45, 47, 48, 50], "patch": "drum_skins"},
+      "set": [["Skins", "bend", 3.5], ["Skins", "bend_time", 0.07]]
+    }
+  ]
+}
