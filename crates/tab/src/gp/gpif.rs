@@ -450,7 +450,11 @@ impl<'a> Reader<'a> {
         note.play.stroke = of.play.stroke;
         note.play.tremolo = of.play.tremolo;
         if track.track.kind == Kind::Drums {
-            note.pitch = one.drum(&track.drums)?;
+            let Some(key) = one.drum(&track.drums) else {
+                self.lose("a drum that no key is known for");
+                return None;
+            };
+            note.pitch = key;
             return Some(note);
         }
         let staff = &track.staves[staff];
@@ -674,6 +678,10 @@ impl Staves {
         }
         track.tuning = first.tuning.clone();
         (track.capo, track.frets) = (first.capo, first.frets);
+        if track.frets == 0 && !track.tuning.is_empty() {
+            // (Version 6 does not say how many.)
+            track.frets = 24;
+        }
         Staves {
             track,
             staves,
@@ -1167,7 +1175,7 @@ impl OneNote {
     fn drum(&self, kit: &[u8]) -> Option<u8> {
         let known = |key: &u8| (27..=87).contains(key);
         if let Some((element, variation)) = self.element {
-            return Some(six(element, variation));
+            return six(element, variation);
         }
         if let Some(i) = self.drum {
             // (Where the kit has not so many, the number is the key.)
@@ -1181,7 +1189,7 @@ impl OneNote {
 }
 
 /// The key of a drum by its element and variation, that Guitar Pro 6 has numbers for.
-fn six(element: usize, variation: usize) -> u8 {
+fn six(element: usize, variation: usize) -> Option<u8> {
     const KEYS: [[u8; 3]; 17] = [
         [36; 3],
         // The snare: hit, on the rim, a stick on the side.
@@ -1207,5 +1215,5 @@ fn six(element: usize, variation: usize) -> u8 {
         [51, 51, 53],
         [52; 3],
     ];
-    KEYS.get(element).map_or(38, |k| k[variation.min(2)])
+    KEYS.get(element).map(|k| k[variation.min(2)])
 }

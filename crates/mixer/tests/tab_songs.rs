@@ -289,6 +289,28 @@ fn levels_and_the_whammy_bar_are_lanes() {
     );
 }
 
+/// A file that is mixed low is made louder, all of it by the same.
+#[test]
+fn a_file_mixed_low_is_as_loud_as_others() {
+    let mut s = score(4);
+    s.tracks.push(s.tracks[0].clone());
+    (s.tracks[0].volume, s.tracks[1].volume) = (0.4, 0.2);
+    s.tracks[1].bars[2][0][0].changes = vec![Change::Volume(0.1)];
+    let Imported { song, report } = made(&s);
+    let strip = |t: usize| song.studio.as_ref().unwrap().tracks[t].unwrap().volume;
+    assert!((strip(0) - 0.64).abs() < 1e-3 && (strip(1) / strip(0) - 0.25).abs() < 1e-3);
+    assert!((report.louder - 12.04).abs() < 0.01, "{}", report.louder);
+    // The usual volume stays, and so does silence.
+    for volume in [0.8, 1.0, 0.0] {
+        s.tracks[0].volume = volume;
+        s.tracks[1].volume = volume;
+        s.tracks[1].bars[2][0][0].changes.clear();
+        let Imported { song, report } = made(&s);
+        let strip = song.studio.as_ref().unwrap().tracks[0].unwrap();
+        assert_eq!((strip.volume, report.louder), (volume * volume, 0.0));
+    }
+}
+
 #[test]
 fn drums_are_a_kit_and_a_piano_has_no_strings() {
     let mut s = score(2);

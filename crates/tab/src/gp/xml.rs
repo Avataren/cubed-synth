@@ -119,20 +119,43 @@ impl<'a> Node<'a> {
     /// The characters of an element that has nothing in it but them.
     pub fn plain(&self) -> &'a str {
         let text = self.inner.trim();
-        match text.strip_prefix("<![CDATA[") {
-            Some(text) => text.strip_suffix("]]>").unwrap_or(text).trim(),
-            None => text,
-        }
+        // (Some files have an empty piece before the one that says something.)
+        pieces(text)
+            .map(|(text, _)| text.trim())
+            .find(|t| !t.is_empty())
+            .unwrap_or("")
     }
 
-    /// The same, as they are meant.
+    /// The same, as they are meant, of all pieces.
     pub fn text(&self) -> String {
-        let text = self.plain();
-        if self.inner.trim_start().starts_with("<![CDATA[") {
-            return text.to_owned();
+        let mut out = String::new();
+        for (text, is_raw) in pieces(self.inner) {
+            match is_raw {
+                true => out.push_str(text),
+                false => out.push_str(&meant(text)),
+            }
         }
-        meant(text).trim().to_owned()
+        out.trim().to_owned()
     }
+}
+
+/// A text in its pieces: each, and whether it is one of those that are taken as they are
+/// (`<![CDATA[..]]>`).
+fn pieces(text: &str) -> impl Iterator<Item = (&str, bool)> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        if let Some(raw) = rest.strip_prefix("<![CDATA[") {
+            let (piece, more) = raw.split_once("]]>").unwrap_or((raw, ""));
+            rest = more;
+            return Some((piece, true));
+        }
+        let (piece, more) = rest.split_at(rest.find("<![CDATA[").unwrap_or(rest.len()));
+        rest = more;
+        Some((piece, false))
+    })
 }
 
 /// `&amp;` and its like as what they stand for.
@@ -258,6 +281,14 @@ mod tests {
         assert_eq!(texts[..3], ["1 2 <3", "</B> & so", ""]);
         assert_eq!(a.child("A").unwrap().text_of("B"), "in");
         assert_eq!(a.child("B").unwrap().words().count(), 3);
+        let title = |text| Node::root(text).unwrap().text();
+        assert_eq!(
+            title("<A><![CDATA[]]><![CDATA[Two & one]]></A>"),
+            "Two & one"
+        );
+        assert_eq!(title("<A>\n 1 &amp; <![CDATA[2]]>, 3</A>"), "1 & 2, 3");
+        let words = Node::root("<A><![CDATA[]]>\n<![CDATA[1 2]]></A>").unwrap();
+        assert_eq!(words.words().count(), 2);
         assert_eq!(meant("a &nix; &#65;&#x42; &"), "a &nix; AB &");
     }
 

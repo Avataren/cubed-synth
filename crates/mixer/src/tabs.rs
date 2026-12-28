@@ -117,6 +117,8 @@ pub struct TabReport {
     pub warnings: Vec<String>,
     pub guessed: Vec<String>,
     pub sure: f32,
+    /// A file that was mixed very low is louder by so many decibels, all its tracks alike.
+    pub louder: f32,
 }
 
 /// A tab as a new song.
@@ -500,6 +502,7 @@ fn report(
         warnings: music.sentences(Some(parts)),
         guessed: music.guessed.clone(),
         sure: music.sure,
+        louder: music.louder,
         ..TabReport::default()
     }
 }
@@ -549,7 +552,8 @@ impl TabTrackInfo {
 
 impl TabReport {
     /// The keys of [`ImportReport::to_json`], and `format`, `channels` (the tracks that were
-    /// written), `names`, `fretboards`, `warnings`, `guessed` and `sure`.
+    /// written), `names`, `fretboards`, `warnings`, `guessed`, `sure`
+    /// and `louder`.
     pub fn to_json(&self) -> Value {
         let mut v = self.import.to_json();
         v["format"] = json!(self.format);
@@ -559,6 +563,7 @@ impl TabReport {
         v["warnings"] = json!(self.warnings);
         v["guessed"] = json!(self.guessed);
         v["sure"] = json!(hundredths(self.sure));
+        v["louder"] = json!(hundredths(self.louder));
         v
     }
 }
