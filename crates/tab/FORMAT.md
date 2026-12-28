@@ -34,6 +34,9 @@ capo 2                                    frets are counted from the capo
 frets 22                                  the last fret; 24 if not said
 velocity 90                               of the notes that say none; 100 if not said
 meter 3/4                                 of the bars that say none
+title A song                              these three are for a text that becomes a song of its own;
+artist Somebody                           written into a track they change nothing
+tempo 96                                  quarters a minute
 # anything                                a comment: # at the start of a line or after a space
 ```
 
@@ -172,3 +175,47 @@ note    = ( string | "?" ) ":" ( fret | "x" | "<" fret ">" | "@" key ) [marks]
 marks   = "(" mark { " " mark } ")"
 mark    = name [ "=" value ]
 ```
+
+## The drawn form
+
+What people paste from the web and write in mails is read too (`read_text` takes either form), and any tab is written so with
+`drawn_text`:
+
+```
+Tuning: drop d
+Capo 2
+4/4
+   PM------
+   e e e e e q   e   h       q   e e
+e|-----------------|-----------------|
+B|-----------------|-8b10----7~------|
+G|-----------------|-------------7/9-|
+D|-0-0-3-5-5p3---0-|-----------------|
+A|-0-0-3-5---------|-----------------|
+D|-0-0-3-5---------|-----------------|
+```
+
+Read are
+
+- systems of 4 to 8 strings (three if they have names), with names in front or none, the thickest on top too, with bar lines or
+  without, long dashes, tabs, CRLF, an empty line after each line, and words, chords and headings around them, which are left out;
+- the tuning from the names, `Tuning: ...` or its name, `Capo 2`, `3/4`, `Tempo: 96` and `96 bpm`; a title and an artist from `Title:`,
+  `Artist:` or a first line `Song by Somebody`;
+- `h p / \ s ~ x X ( ) < > t tr b r pb g %`, bends as `7b9`, `7b9r7`, `7bfull`, `7b1/2`, `7b(9)`; numbers one behind the other (`5775`) that
+  are no fret; slides that go on over a bar line; a number in brackets where a bar begins, held from the bar before;
+- `PM---|`, `let ring---`, `N.H.`, `P.H.`, `A.H.`, `~~~`, `T`, `>`, `full` and `1/2` over the notes they stand above.
+
+**Lengths** come from the letters over the strings (`w h q e s t` with dots and a `3` for triplets, rests in brackets) or from a count
+under them (`1 e & a 2`), if they fit the metre. Else they are guessed from the spaces: every even way to part the bar is tried, and
+the simplest that the columns fit is taken; a dash too many somewhere and numbers of two digits are allowed for. A metre
+that nobody says is guessed from the bars. All that was guessed is in `Reading.guessed`, each as a sentence, what was left out in
+`Reading.warnings`, and `Reading.sure` (for each bar `DrawnBar.sure`) says how sure the lengths are, 0 to 1.
+
+In our own trials, real rhythms typed in even columns come back with 94 of 100 notes where they were, with a dash too many after
+every tenth note 91, and where long notes have hardly more room than short ones 69. A bar of 2/4 looks as one of 4/4 and is taken for
+one, and 6/8 and 3/4 are easily mistaken for each other.
+
+**Not read**: `x4` and repeat signs (each bar is there once, and a warning says so), names of chords, words, rhythm drawn with stems.
+
+Written are the same signs, with the letters of the lengths over the strings, so that it is read back in its rhythm. What has no sign there
+is lost: velocities, the exact bends, how fast a trill is, vibrato that is wide.

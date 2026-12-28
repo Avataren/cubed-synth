@@ -362,6 +362,10 @@ fn another_sound_begins_a_pattern() {
 
 #[test]
 fn what_is_left_out_is_told() {
+    // Before an import too.
+    let text = "bar 1: q 6:0  h. r";
+    let v = tab_info(text.as_bytes()).unwrap().to_json();
+    assert_eq!((&v["lost"], &v["louder"]), (&json!([]), &json!(0.0)));
     let mut s = score(6);
     for bar in [1, 2, 4] {
         let full = &mut s.tracks[0].bars[bar][0];
@@ -449,6 +453,42 @@ fn a_text_is_a_song_too() {
     assert!(import_tab(b"bar 1: r", &options)
         .unwrap_err()
         .contains("no notes"));
+}
+
+/// What people paste from the web: a drawn tab, whose lengths are guessed. What was read of it
+/// comes as exact text, and that text is the same song.
+#[test]
+fn a_drawn_tab_is_a_song_too() {
+    let text = "A small riff by Nobody\r\n90 bpm\r\n\r\n\
+                e|-----------------|-----------------|\r\n\
+                B|-----------------|-8b10---5---5h8--|\r\n\
+                G|---------2---2---|-----------------|\r\n\
+                D|-----2-------2---|-----------------|\r\n\
+                A|-----2-------0---|-----------------|\r\n\
+                E|-0-0-----3-------|-----------------|\r\n";
+    let info = tab_info(text.as_bytes()).unwrap();
+    assert_eq!((info.bars, info.tempo, info.tracks[0].notes), (2, 90.0, 13));
+    assert_eq!(info.guessed[0], "It is in 4/4");
+    assert_eq!(info.drawn[0].columns, [3, 5, 7, 11, 15]);
+    assert_eq!((info.drawn[1].line, info.drawn[1].columns.len()), (4, 4));
+    let v = info.to_json();
+    assert_eq!(v["drawn"][0]["columns"], json!([3, 5, 7, 11, 15]));
+
+    let options = ImportOptions::default();
+    let drawn = import_tab(text.as_bytes(), &options).unwrap();
+    sound(&drawn.song);
+    let notes = played(&drawn.song, 0);
+    let starts: Vec<u32> = notes.iter().map(|n| n.0).take(7).collect();
+    assert_eq!(starts, [0, 2, 4, 4, 8, 8, 12]);
+    assert!(drawn.report.sure > 0.5 && drawn.report.sure < 1.0);
+    let exact = import_tab(info.text.unwrap().as_bytes(), &options).unwrap();
+    assert_eq!(played(&exact.song, 0), notes);
+    assert_eq!(exact.song.bpm, drawn.song.bpm);
+    assert_eq!(
+        (exact.song.title.as_str(), &drawn.song.title),
+        ("A small riff", &exact.song.title)
+    );
+    assert_eq!(exact.report.sure, 1.0);
 }
 
 #[test]
