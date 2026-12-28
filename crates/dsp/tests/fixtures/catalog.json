@@ -3989,6 +3989,28 @@
           "key": "starter",
           "kind": "bool",
           "label": "Starter motor"
+        },
+        {
+          "default": 0,
+          "fresh": 1,
+          "key": "quality",
+          "kind": "enum",
+          "label": "Quality",
+          "options": [
+            "Classic",
+            "Clean"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "fresh": 0.4,
+          "key": "edge",
+          "kind": "float",
+          "label": "Edge of the strokes",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -15299,6 +15321,44 @@
           "max": 2,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "fresh": 1,
+          "key": "order",
+          "kind": "float",
+          "label": "Rasp (by chance to in step)",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "chest",
+          "kind": "float",
+          "label": "Chest under the voice",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "edge",
+          "kind": "float",
+          "label": "Edge of the folds (soft to hard)",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "default": true,
+          "fresh": false,
+          "key": "squeeze",
+          "kind": "bool",
+          "label": "Every loud stroke squeezed"
         }
       ],
       "singleton": false,

@@ -405,3 +405,143 @@ fn no_two_calls_are_alike() {
         assert!((both / each(&one) / each(&two)).abs() < 0.9);
     }
 }
+
+/// How much of a held sound is there again within 60 ms: 1 what only repeats itself, near 0
+/// noise.
+fn repeats(x: &[f32]) -> f32 {
+    const N: usize = 3_600;
+    let one = &x[..N];
+    let own: f32 = one.iter().map(|x| x * x).sum();
+    let like = |lag: usize| {
+        let other = &x[lag..lag + N];
+        let both: f32 = one.iter().zip(other).map(|(a, b)| a * b).sum();
+        both / (own * other.iter().map(|x| x * x).sum::<f32>()).sqrt()
+    };
+    (300..2_900).map(like).fold(0.0, f32::max)
+}
+
+/// Rough by chance is noise; rough in step is a voice that has grown.
+#[test]
+fn a_rasp_in_step_still_sings() {
+    let play = |order: f32, seed: u64| {
+        let set = [(RASP_, 0.6), (ORDER, order), (CHANCE, 0.0), (BREATH, 0.05)];
+        let sound = Rig::new(RATE, seed, &set).note(43.0, 0.9, 1.5, 0.0);
+        let cents = off(&sound[14_400..62_400], hz(43.0), RATE);
+        assert!(cents.abs() < 25.0, "in step by {order}: {cents} cents");
+        (0..8)
+            .map(|i| repeats(&sound[12_000 + 6_000 * i..]))
+            .sum::<f32>()
+            / 8.0
+    };
+    let mean = |order| (1..5).map(|seed| play(order, seed)).sum::<f32>() / 4.0;
+    // What does not come again is the noise in it.
+    let (chance, step) = (1.0 - mean(0.0), 1.0 - mean(1.0));
+    assert!(step < 0.4 * chance, "{chance} by chance, {step} in step");
+}
+
+#[test]
+fn a_chest_is_under_the_voice_and_not_over_it() {
+    let play = |chest: f32| {
+        let set = [(SIZE, 30.0), (CHEST_, chest), (CHANCE, 0.0)];
+        Rig::new(RATE, 1, &set).note(33.0, 0.8, 1.4, 0.0)[14_400..62_400].to_vec()
+    };
+    let (none, whole) = (play(0.0), play(1.0));
+    let more = |partial: f32| {
+        let at = |x: &[f32]| line(x, partial * hz(33.0), RATE);
+        10.0 * (at(&whole) / at(&none)).log10()
+    };
+    assert!(more(1.0) > 6.0, "{} dB at the note", more(1.0));
+    assert!(more(12.0).abs() < 1.5, "{} dB at 660 Hz", more(12.0));
+}
+
+/// A large throat is dull by its size alone; folds with an edge give it highs that are still
+/// its voice.
+#[test]
+fn folds_with_an_edge_brighten_a_large_throat() {
+    let play = |edge: f32| {
+        let set = [(SIZE, 30.0), (EDGE, edge), (CHANCE, 0.0), (BREATH, 0.05)];
+        Rig::new(RATE, 1, &set).note(45.0, 0.8, 1.4, 0.0)[14_400..62_400].to_vec()
+    };
+    let (soft, hard) = (play(0.0), play(1.0));
+    let more = |partial: f32| {
+        let at = |x: &[f32]| line(x, partial * hz(45.0), RATE);
+        10.0 * (at(&hard) / at(&soft)).log10()
+    };
+    assert!(more(1.0).abs() < 3.0, "{} dB at the note", more(1.0));
+    let highs = (40..60).map(|k| more(k as f32)).sum::<f32>() / 20.0;
+    assert!(highs > 10.0, "{highs} dB from 4.4 to 6.6 kHz");
+    assert!(off(&hard, hz(45.0), RATE).abs() < 25.0);
+}
+
+/// How far the peaks are over the loudest 50 ms, in dB.
+fn crest(x: &[f32]) -> f32 {
+    let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32;
+    let loudest = x.chunks_exact(2_400).map(power).fold(1e-12, f32::max);
+    let peak = x.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    20.0 * (peak / loudest.sqrt()).log10()
+}
+
+/// To cut off every stroke of a loud voice is a crackle that never stops. It is turned down as
+/// a whole instead, and is no louder for it; and a soft note is a soft one.
+#[test]
+fn a_loud_voice_is_turned_down_and_not_squeezed() {
+    let play = |squeeze: f32, push: f32, velocity: f32| {
+        let mut set = vec![
+            (PUSH_, push),
+            (SQUEEZE, squeeze),
+            (CHANCE, 0.0),
+            (CLOSE, 0.7),
+        ];
+        set.extend([
+            (SIZE, 20.0),
+            (MOUTH_, 1.0),
+            (LIPS_, 1.0),
+            (WALLS, 0.6),
+            (EDGE, 0.6),
+        ]);
+        Rig::new(RATE, 1, &set).note(40.0, velocity, 1.4, 0.0)[14_400..62_400].to_vec()
+    };
+    let (cut, whole) = (play(1.0, 1.0, 1.0), play(0.0, 1.0, 1.0));
+    let peak = whole.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(peak < LOUD, "{peak}");
+    let (before, after) = (crest(&cut), crest(&whole));
+    assert!(after > before + 0.5, "{before} dB, {after} dB");
+    let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
+    let softer = 10.0 * (power(&whole) / power(&play(0.0, 1.0, 0.3))).log10();
+    assert!(softer > 5.0, "{softer} dB");
+}
+
+/// What is over 1.4 kHz.
+fn highs(x: &[f32]) -> Vec<f32> {
+    let fall = (-(std::f32::consts::TAU) * 1_400.0 / RATE).exp();
+    let mut low = [0.0f32; 3];
+    let over = |x: &f32| {
+        let mut x = *x;
+        for low in &mut low {
+            *low += (1.0 - fall) * (x - *low);
+            x -= *low;
+        }
+        x
+    };
+    x.iter().map(over).collect()
+}
+
+/// A stroke that comes a little early or late is on its note still, but its highs are anywhere:
+/// a voice that is rough in step is so in how hard it strikes alone, and does not hiss.
+#[test]
+fn a_rasp_in_step_is_no_noise() {
+    let own = |order: f32, rasp: f32| {
+        let mut set = vec![(SIZE, 21.0), (RASP_, rasp), (ORDER, order), (CHANCE, 0.0)];
+        set.extend([(BREATH, 0.0), (EDGE, 0.4), (SQUEEZE, 0.0)]);
+        let mut all = vec![];
+        for seed in 1..4 {
+            let x = highs(&Rig::new(RATE, seed, &set).note(52.0, 0.9, 2.0, 0.0));
+            all.extend((0..10).map(|i| repeats(&x[12_000 + 7_000 * i..])));
+        }
+        all.sort_by(f32::total_cmp);
+        all[15]
+    };
+    let (clean, step, chance) = (own(1.0, 0.0), own(1.0, 0.6), own(0.0, 0.6));
+    assert!(clean > 0.9 && step > 0.8, "{clean}, {step}");
+    assert!(chance < 0.5, "{chance}: by chance it is noise");
+}

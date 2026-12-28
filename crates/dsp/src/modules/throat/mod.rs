@@ -12,6 +12,7 @@
 mod body;
 mod caller;
 mod calls;
+mod chest;
 mod folds;
 mod reader;
 mod spec;
@@ -24,6 +25,7 @@ mod tests;
 use self::body::{Mouth, SOUND};
 use self::caller::{Caller, Manner};
 use self::calls::*;
+use self::chest::Chest;
 use self::folds::{Air, Folds, VALVES};
 use self::reader::Reader;
 use self::tube::{Shape, Tube, PIECES};
@@ -62,6 +64,10 @@ const WHOLE: usize = 27;
 const CLICKS: usize = 28;
 const TUNE: usize = 29;
 const GAIN: usize = 30;
+const ORDER: usize = 31;
+const CHEST_: usize = 32;
+const EDGE: usize = 33;
+const SQUEEZE: usize = 34;
 
 /// Frames from one look at the call and the knobs to the next, and those in which the mouth
 /// stands still.
@@ -78,8 +84,12 @@ const SMALL: f32 = 8.0;
 const TINY: f32 = 4.2;
 /// So that a voice is about as loud as the other generators at a gain of 0.5.
 const LEVEL: f32 = 16.0;
-/// Where a voice that screams begins to be held back, and the most it comes to beyond it.
+/// Where a voice that screams begins to be held back, and the most it comes to beyond it. (Every
+/// stroke of a loud call is over that, and what is cut off all of them is heard as a crackle.)
 const LOUD: f32 = 1.2;
+/// A voice that is not squeezed is turned down as a whole when it gets loud, so its strokes keep
+/// their shape: the seconds in which that follows it up and down.
+const RIDE: [f32; 2] = [0.001_5, 0.18];
 
 /// The settings that are read once a tick.
 #[derive(Clone, Copy)]
@@ -100,6 +110,10 @@ struct Settings {
     second: f32,
     interval: f32,
     clicks: f32,
+    order: f32,
+    chest: f32,
+    edge: f32,
+    squeeze: bool,
 }
 
 pub struct Throat {
@@ -121,6 +135,11 @@ pub struct Throat {
     caller: Caller,
     folds: Folds,
     tube: Tube,
+    chest: Chest,
+    /// How loud the voice has been of late.
+    loudest: f32,
+    /// How far something loose is from its rate, for it is no machine.
+    loose: f32,
     rng: Rng,
     velocity: f32,
     sounding: bool,
@@ -211,6 +230,10 @@ impl VoiceModule for Throat {
                 second: 0.0,
                 interval: 7.0,
                 clicks: 0.3,
+                order: 0.0,
+                chest: 0.0,
+                edge: 0.0,
+                squeeze: true,
             },
             manner: Manner {
                 call: 0,
@@ -235,6 +258,9 @@ impl VoiceModule for Throat {
             caller: Caller::new(own()),
             folds: Folds::new(own()),
             tube: Tube::new(),
+            chest: Chest::default(),
+            loudest: 0.0,
+            loose: 0.0,
             rng: own(),
             velocity: 1.0,
             sounding: false,
@@ -297,6 +323,10 @@ impl VoiceModule for Throat {
                 settings.tuned = value / 12.0;
             }
             GAIN => self.gain.set(value),
+            ORDER => settings.order = value,
+            CHEST_ => settings.chest = value,
+            EDGE => settings.edge = value,
+            SQUEEZE => settings.squeeze = value >= 0.5,
             _ => {}
         }
     }
@@ -341,7 +371,12 @@ impl VoiceModule for Throat {
         }
         self.tube.flush();
         self.reader.flush();
+        self.chest.flush();
+        kit::flush(std::slice::from_mut(&mut self.loudest));
         if let Some(out) = outputs.get_mut(&PortId::AudioOutput0) {
+            if !self.settings.squeeze {
+                self.ride(frames);
+            }
             for ((out, x), i) in out[..frames].iter_mut().zip(&self.out).zip(0..) {
                 *out = held(x * LEVEL) * self.gain.at(i);
             }
@@ -382,6 +417,8 @@ impl Throat {
         self.tube.silence();
         self.reader.silence();
         self.still.reset();
+        self.chest.reset();
+        self.loudest = 0.0;
         self.smack = 0.0;
         self.hiss = 0.0;
         self.heard = 0.0;
@@ -504,9 +541,13 @@ impl Throat {
             if plays {
                 self.heard = heard;
             }
-            let y = self.reader.read(self.phase);
+            let mut y = self.reader.read(self.phase);
             self.level += swell;
-            self.out[i] = self.still.next(y * self.level);
+            y *= self.level;
+            if self.chest.sounds() {
+                y += self.chest.next(self.folds.flow);
+            }
+            self.out[i] = self.still.next(y);
         }
         self.clock = clock;
         self.wind = wind;
@@ -590,6 +631,8 @@ impl Throat {
         self.shut = mouth.shut;
 
         let pitch = pose[PITCH];
+        let sung = self.pitch.at(at).max(1.0) * semitones(pitch);
+        self.chest.follow(set.chest, size, sung, self.rate);
         // Two sides of a syrinx are led by themselves, often against each other.
         let other = if set.bird { -0.6 * pitch } else { pitch };
         let next = Moment {
@@ -624,9 +667,27 @@ impl Throat {
         exp2(-0.6 * high.log2().max(-5.0).min(5.0) + 1.3 * (0.5 - self.settings.walls))
     }
 
+    /// Turns the voice down by how loud it has been, to no more than [`LOUD`] or, for a soft
+    /// note, less.
+    fn ride(&mut self, frames: usize) {
+        let [up, down] = RIDE.map(|time| 1.0 - (-1.0 / (time * self.rate)).exp());
+        let hard = 0.2 + 0.8 * self.velocity;
+        let most = 1.0 / (LOUD * hard);
+        for x in &mut self.out[..frames] {
+            let over = x.abs() * LEVEL - self.loudest;
+            self.loudest += over * if over > 0.0 { up } else { down };
+            let much = self.loudest * most;
+            let much = much * much;
+            *x /= (1.0 + much * much).sqrt().sqrt();
+        }
+    }
+
     /// What lungs and folds do in a pose.
-    fn air(&self, pose: &Pose, at: usize, clock: f32, size: f32) -> Air {
-        let set = &self.settings;
+    fn air(&mut self, pose: &Pose, at: usize, clock: f32, size: f32) -> Air {
+        let set = self.settings;
+        if set.order > 0.0 && set.flutter > 0.0 {
+            self.loose += 0.012 * (6.0 * self.rng.bipolar() - self.loose);
+        }
         // As much noise in a formant's width at every clock and size. (A syrinx never shuts, and
         // what blows through it all the time is to stay a breath beside the note.)
         let fine = (clock * size * (1.0 / 550_000.0)).sqrt() * if set.bird { 0.35 } else { 1.0 };
@@ -663,18 +724,24 @@ impl Throat {
         } else {
             push.min(2.5)
         };
+        // Large folds are soft and slow, and leave a large throat dull; under tension they clap
+        // together like small ones do. (The wind between them stays dull: highs that are its own
+        // are a hiss over the voice.)
+        let clap = 1.0 + 11.0 * set.edge * set.edge;
         Air {
             push,
             rest,
             lag,
             swing: [swing, swing * set.second],
             rasp,
+            order: set.order,
             growl: set.growl,
             flutter: set.flutter,
-            loose: set.flutter_rate / clock,
+            loose: set.flutter_rate * (1.0 + 0.6 * set.order * self.loose).max(0.5) / clock,
             breath: 1.2 * breath * breath * fine,
             soft: (220_000.0 / (size * clock)).min(1.0),
-            keen: ((130_000.0 + 235_000.0 * snap) * (1.0 + 3.0 * tight * tight) / (size * clock))
+            keen: (clap * (130_000.0 + 235_000.0 * snap) * (1.0 + 3.0 * tight * tight)
+                / (size * clock))
                 .min(1.0),
         }
     }

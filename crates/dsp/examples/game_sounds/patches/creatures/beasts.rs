@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::super::{luck, Maker};
-use super::{afar, grows, mood, throat};
+use super::{afar, flesh, grows, mood, throat};
 use crate::patch::{port, By, Patch};
 
 pub const SOUNDS: &[Maker] = &[
@@ -44,8 +44,9 @@ fn dog_bark(p: &mut Patch) {
         p,
         "Dog",
         json!({
-            "call": "Bark", "size": 8.5, "push": 0.62, "rasp": 0.25, "breath": 0.35, "mouth": 0.85,
-            "lips": 0.8, "tongue": 0.35, "close": 0.62, "ring": 0.5, "whole": true, "chance": 0.5,
+            "call": "Bark", "size": 8.5, "push": 0.62, "rasp": 0.12, "breath": 0.15, "mouth": 0.85,
+            "lips": 0.8, "tongue": 0.35, "close": 0.6, "ring": 0.5, "whole": true, "chance": 0.5,
+            "order": 1, "chest": 0.45, "walls": 0.35,
         }),
     );
     grows(p, 0, &[&dog], 1.3, 12.0);
@@ -55,17 +56,20 @@ fn dog_bark(p: &mut Patch) {
         0.4,
         &[(&dog, port::RASP, 0.5), (&dog, port::PUSH, 0.25)],
     );
-    p.out_mono(&dog, 0.42);
+    p.out_mono(&dog, 0.53);
 }
 
 fn lion_roar(p: &mut Patch) {
     p.voices(1);
+    // Its folds are heavy pads that also swing at half the pace: the second voice.
     let lion = throat(
         p,
         "Lion",
         json!({
-            "call": "Roar", "size": 19, "push": 0.6, "rasp": 0.15, "breath": 0.4, "growl": 0.35,
-            "mouth": 0.95, "lips": 0.9, "tongue": 0.3, "close": 0.7, "whole": true, "chance": 0.4,
+            "call": "Roar", "size": 21, "tune": 12, "push": 0.6, "rasp": 0.15, "breath": 0.1,
+            "growl": 0.1, "second": 0.8, "interval": -12, "mouth": 0.9, "lips": 0.9,
+            "tongue": 0.25, "close": 0.58, "whole": true, "chance": 0.4, "walls": 0.2,
+            "chest": 0.9, "order": 1, "edge": 0.4,
         }),
     );
     grows(p, 0, &[&lion], 0.9, 9.0);
@@ -73,9 +77,10 @@ fn lion_roar(p: &mut Patch) {
         p,
         1,
         0.5,
-        &[(&lion, port::RASP, 0.45), (&lion, port::PUSH, 0.3)],
+        &[(&lion, port::RASP, 0.4), (&lion, port::PUSH, 0.3)],
     );
-    afar(p, 2, &[(&lion, 0.38, 0.38)], 500.0, 0.75);
+    let hide = flesh(p, &[(&lion, 0.4, 0.4)], 2.0, 14_000.0, 0.0);
+    afar(p, 2, &[(&hide, 0.57, 0.57)], 500.0, 0.75);
 }
 
 fn bear_growl(p: &mut Patch) {
@@ -84,19 +89,20 @@ fn bear_growl(p: &mut Patch) {
         p,
         "Bear",
         json!({
-            "call": "Growl", "size": 19, "push": 0.55, "rasp": 0.15, "breath": 0.4, "growl": 0.35,
-            "flutter": 0.5, "flutter_rate": 31, "mouth": 0.6, "lips": 0.7, "close": 0.7,
-            "chance": 0.5,
+            "call": "Growl", "size": 22, "tune": 12, "push": 0.55, "rasp": 0.15, "breath": 0.09,
+            "growl": 0.15, "second": 0.8, "interval": -12, "flutter": 0.15, "flutter_rate": 27,
+            "mouth": 0.8, "lips": 0.85, "close": 0.68, "chance": 0.5, "walls": 0.2,
+            "chest": 0.9, "order": 1, "edge": 0.4,
         }),
     );
     grows(p, 0, &[&bear], 0.9, 9.0);
     let rage = [
-        (&bear, port::RASP, 0.5),
+        (&bear, port::RASP, 0.45),
         (&bear, port::PUSH, 0.3),
         (&bear, port::MOUTH, 0.35),
     ];
     mood(p, 1, 0.4, &rage);
-    p.out_mono(&bear, 0.55);
+    flesh(p, &[(&bear, 0.5, 0.5)], 2.0, 14_000.0, 0.51);
 }
 
 fn horse_neigh(p: &mut Patch) {
@@ -106,8 +112,8 @@ fn horse_neigh(p: &mut Patch) {
         p,
         "Horse",
         json!({
-            "call": "Whinny", "size": 20, "push": 0.55, "rasp": 0.08, "breath": 0.45,
-            "second": 0.45, "interval": 16, "mouth": 0.8, "lips": 0.8, "whole": true,
+            "call": "Whinny", "size": 20, "push": 0.55, "rasp": 0.06, "breath": 0.2,
+            "order": 1, "chest": 0.4, "second": 0.35, "interval": 16, "mouth": 0.8, "lips": 0.8, "whole": true,
             "chance": 0.45, "mood": 0.35, "close": 0.6,
         }),
     );
@@ -118,7 +124,7 @@ fn horse_neigh(p: &mut Patch) {
         (&horse, port::RASP, 0.35),
     ];
     mood(p, 1, 0.35, &fear);
-    p.out_mono(&horse, 0.27);
+    p.out_mono(&horse, 0.33);
 }
 
 fn frog_croak(p: &mut Patch) {
@@ -139,7 +145,7 @@ fn frog_croak(p: &mut Patch) {
         0.4,
         &[(&frog, port::BREATH, 0.25), (&frog, port::TONGUE, 0.5)],
     );
-    p.out_mono(&frog, 0.5);
+    p.out_mono(&frog, 0.53);
 }
 
 fn snake_hiss(p: &mut Patch) {
@@ -157,7 +163,7 @@ fn snake_hiss(p: &mut Patch) {
     grows(p, 0, &[&snake], 1.4, 1.0);
     let anger = [(&snake, port::PUSH, 0.5), (&snake, port::MOUTH, 0.2)];
     mood(p, 1, 0.4, &anger);
-    p.out_mono(&snake, 0.17);
+    p.out_mono(&snake, 0.24);
 }
 
 fn rat_squeak(p: &mut Patch) {

@@ -238,14 +238,14 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `metal` | hi-hats, rides, crashes, a china, cowbells, triangles, jingles and small bells: hundreds of modes that each ring for themselves, struck from the bell to the edge |
 | `hand_drum` | a skin under a hand: conga, bongo, surdo, timbale, with the place, the hardness, the slap and the palm that stays on it |
 | `shaker` | many small blows on one hollow thing: beads in a gourd, a stick over a comb, hands that clap |
-| `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load; the starter motor is a switch, off in a new node |
+| `engine` | combustion engines by cylinders, layout, pipes and muffler, driven by speed and load; the edge of the strokes is what an engine has over 1 kHz, and the clean quality of a new node leaves out the hiss the old one has there; the starter motor is a switch, off in a new node |
 | `nature` | a fire, rain, thunder, wind, the sea, a brook: beds whose bands swell each by itself, and snaps, drops, strikes and bubbles out of them |
 | `blast` | gunshots, explosions, near and far |
 | `particles` | many small sounds: gravel, bubbles, debris, sparks |
 | `rotor` | motors, turbines, propellers, helicopters, jets, a sword's swing |
 | `zdf_filter` | a clean filter, a ladder and a comb that stay in tune at any resonance and take a cutoff that moves at audio rate |
 | `dco_voice` | one whole voice of a Juno-106 by its own sliders, 0 to 127: saw, pulse, sub and noise from a steady oscillator, the high-pass switch, a four-pole filter that sings, one envelope, one LFO for all voices |
-| `throat` | the voice of a person, a beast or a bird: folds or a syrinx under pressure, a tube of any length with tongue, jaw, lips and nose, and what is done with it: a howl, a bark, a roar, a whinny, a caw, a bird's song, a croak, a snore, a laugh, a scream, babble that says nothing; another sound can go through its mouth |
+| `throat` | the voice of a person, a beast or a bird: folds or a syrinx under pressure, a tube of any length with tongue, jaw, lips and nose, and what is done with it: a howl, a bark, a roar, a whinny, a caw, a bird's song, a croak, a snore, a laugh, a scream, babble that says nothing; it gets rough by chance, which is hoarse, or in step, which is large, over a chest that carries what the lips keep back, and the edge of its folds keeps a large one from being dull; a loud one is turned down as a whole, where the old way cut off every stroke; another sound can go through its mouth |
 | `singers` | one voice, a few or a choir of twelve: men and women with cords, breath and a throat of their own, who sing ee, eh, ah, oh, oo or hum |
 | `formant` | vowels, and the bodies of violins, guitars, horns: resonances that stay where they are while the note moves |
 | `shaper` | clipping, folding and an octave rectifier for one voice, oversampled |

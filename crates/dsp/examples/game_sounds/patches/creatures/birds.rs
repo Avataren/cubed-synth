@@ -19,7 +19,7 @@ fn crow_caw(p: &mut Patch) {
         p,
         "Crow",
         json!({
-            "call": "Caw", "size": 4, "push": 0.65, "rasp": 0.2, "breath": 0.12, "mouth": 1,
+            "call": "Caw", "size": 4, "push": 0.65, "rasp": 0, "breath": 0.08, "mouth": 1,
             "lips": 1, "tongue": 0.3, "close": 0.75, "repeats": 2, "whole": true, "chance": 0.45,
         }),
     );
@@ -28,9 +28,9 @@ fn crow_caw(p: &mut Patch) {
         p,
         1,
         0.5,
-        &[(&crow, port::RASP, 0.6), (&crow, port::BREATH, 0.12)],
+        &[(&crow, port::RASP, 1.0), (&crow, port::BREATH, 0.35)],
     );
-    afar(p, 2, &[(&crow, 0.52, 0.52)], 1_100.0, 0.75);
+    afar(p, 2, &[(&crow, 0.49, 0.49)], 1_100.0, 0.75);
 }
 
 fn songbird(p: &mut Patch) {

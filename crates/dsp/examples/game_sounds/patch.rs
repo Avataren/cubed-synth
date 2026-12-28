@@ -197,6 +197,13 @@ impl Patch {
         self.connect(right, (to, port::IN2), By::Add, amount, bend::NONE);
     }
 
+    /// A sound of one side into both of a node that takes two.
+    pub fn pair_mono(&mut self, from: &Node, to: &Node, amount: f32) {
+        for side in [port::IN, port::IN2] {
+            self.wire(from, to, side, By::Add, amount);
+        }
+    }
+
     /// Both sides of a sound to the voice's output.
     pub fn out(&mut self, from: &Node, amount: f32) {
         let mixer = self.mixer();
@@ -206,9 +213,7 @@ impl Patch {
     /// A sound of one side to the voice's output.
     pub fn out_mono(&mut self, from: &Node, amount: f32) {
         let mixer = self.mixer();
-        for side in [port::IN, port::IN2] {
-            self.wire(from, &mixer, side, By::Add, amount);
-        }
+        self.pair_mono(from, &mixer, amount);
     }
 
     /// An envelope on the level of the whole voice.

@@ -21,6 +21,13 @@
 //!   (`uneven`: a V-twin), headers of different lengths (`headers`: a boxer), two
 //!   pipes that take turns irregularly (a cross-plane V8).
 //!
+//! `quality` says what the gas sounds like. "Classic" has white noise in the intake, in the
+//! knock and wherever gas flows, which lies over the engine as one even hiss. "Clean" has
+//! noise only while a stroke rushes out, more than the pipe has all the time, dulled as
+//! gas in a pipe is; the knock is a blow on the block; and what is over 1 kHz comes from the
+//! strokes themselves: `edge` is how steep their waves have become on their way, and how much
+//! of it is heard as the open end of a pipe throws it, which has little use for lows.
+//!
 //! `cubed-mixer` has an engine voice too (its `engine` module): a car complete with
 //! tyres and wind that a game drives without a patch. This one is the part of a
 //! patch: per voice, for filters, envelopes and other generators to work on.
@@ -58,9 +65,13 @@ const CRACKLE: usize = 22;
 const WIDTH: usize = 23;
 const GAIN: usize = 24;
 const STARTER: usize = 25;
-const PARAMS: usize = 26;
+const QUALITY: usize = 26;
+const EDGE: usize = 27;
+const PARAMS: usize = 28;
 
 const MAX_CYLINDERS: usize = 12;
+/// The strongest wave an open pipe throws, against a stroke at idle of about a third.
+const MOST: f32 = 0.9;
 /// Coefficients are worked out this often, counted from the engine's start.
 const TICK: usize = 16;
 /// The other bank's pipe is this much longer, and the listener further from it.
@@ -151,6 +162,8 @@ impl VoiceModule for Engine {
             ParamSpec::float("width", "Width", 0.0, 1.0, 0.4),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
             ParamSpec::boolean("starter", "Starter motor", true).fresh(0.0),
+            ParamSpec::enumeration("quality", "Quality", &["Classic", "Clean"], 0).fresh(1.0),
+            ParamSpec::float("edge", "Edge of the strokes", 0.0, 1.0, 0.0).fresh(0.4),
         ],
     );
 
@@ -401,7 +414,23 @@ struct Core {
     dull: f32,
     knock: f32,
 
+    clean: bool,
+    /// How many pops there should have been since the last one.
+    waiting: f32,
+    /// How fast the mean of the flow follows it.
+    even: f32,
+    wind_coef: f32,
+    /// What the end of the pipe adds over `bark_coef`.
+    bark: f32,
+    bark_coef: f32,
+
     // The sound.
+    /// Dulled noise, for the exhaust and (twice) for the intake.
+    wind: [f32; 2],
+    /// What flows through each pipe all the time.
+    steady: [f32; 2],
+    /// The lows of the exhaust and of what is apart in it.
+    lows: [f32; 2],
     pulses: [[f32; POLES]; 2],
     pop: [f32; 2],
     pop_decay: f32,
@@ -502,6 +531,15 @@ impl Core {
             chamber: 0.0,
             dull: 0.0,
             knock: 0.0,
+            clean: false,
+            waiting: 0.0,
+            even: 0.0,
+            wind_coef: 0.0,
+            bark: 0.0,
+            bark_coef: 0.0,
+            wind: [0.0; 2],
+            steady: [0.0; 2],
+            lows: [0.0; 2],
             pulses: [[0.0; POLES]; 2],
             pop: [0.0; 2],
             pop_decay: 0.0,
@@ -603,6 +641,9 @@ impl Core {
         self.pulses = [[0.0; POLES]; 2];
         self.pop = [0.0; 2];
         self.gulp = [0.0; 3];
+        self.wind = [0.0; 2];
+        self.steady = [0.0; 2];
+        self.lows = [0.0; 2];
         for pipe in &mut self.pipes {
             pipe.clear();
         }
@@ -623,6 +664,7 @@ impl Core {
         self.fuel = 0.0;
         self.lead = 0.0;
         self.streak = 0.0;
+        self.waiting = 0.0;
     }
 
     fn flush(&mut self) {
@@ -630,6 +672,8 @@ impl Core {
             kit::flush(pulse);
         }
         kit::flush(&mut self.pop);
+        kit::flush(&mut self.steady);
+        kit::flush(&mut self.lows);
         kit::flush(&mut self.gulp);
         kit::flush(&mut self.dulled);
         kit::flush(std::slice::from_mut(&mut self.apart));
@@ -660,8 +704,13 @@ impl Core {
         // the strokes come fast, on the piston's slower push.
         let blow = 1.0 / (1.0 / (2.4 * ms * size) + 1.2 * per_sample);
         let push = 1.0 / (1.0 / (28.0 * ms) + 1.7 * per_sample);
-        let rise = (size * ms * (0.45 - 0.33 * load)).max(2.0);
+        self.clean = now[QUALITY] >= 0.5;
+        // A strong wave runs up on itself in the pipe, until its front is a wall.
+        let steep = 1.0 - now[EDGE] * (0.55 + 0.3 * load);
+        let rise = (size * ms * (0.45 - 0.33 * load) * steep).max(2.0);
         self.shape = Shape::new(blow, push, rise);
+        self.bark = 3.0 * now[EDGE];
+        self.bark_coef = kit::one_pole(600.0 / size.sqrt(), rate);
         // An engine that is switched off, or not yet running, still pumps air.
         self.cranking = (self.cranking - TICK as f32 / rate).max(0.0);
         let lit = self.on && self.cranking <= 0.0;
@@ -690,6 +739,15 @@ impl Core {
         let kept = (0.12 * (2.0 - self.rush_coef) / self.rush_coef).sqrt();
         self.gas = now[NOISE] * (0.4 + load) * 1.5 * kept;
         self.bang_noise = 1.6 * kept;
+        if self.clean {
+            // It may be bright, as there is none of it between the strokes.
+            let coef = kit::one_pole(1_400.0 + 2_600.0 * load, rate);
+            self.wind_coef = coef;
+            let kept = (0.12 * (2.0 - coef) / coef).sqrt();
+            self.gas = now[NOISE] * (0.4 + load) * 1.5 * kept;
+            self.bang_noise = 3.5 * kept;
+            self.even = (0.6 * per_sample).min(0.1);
+        }
         // Hot gas carries sound faster.
         let sound = rate / (470.0 + 110.0 * load);
         self.reflect = 0.93 * now[RESONANCE];
@@ -800,9 +858,24 @@ impl Core {
         }
         // A strong stroke pushes the crank on.
         self.lead += 0.5 * (self.follow * (height - 1.0) - self.lead);
-        if self.pops > 0.0 && self.rng.unit() < self.pops * 0.55 {
+        let mut pops = self.pops > 0.0;
+        if pops && self.clean {
+            // Few cylinders have few strokes to pop with: each is the likelier to. And what
+            // has long been due comes: no overrun goes by without.
+            let likely = self.pops * 0.55 * (8.0 / self.count as f32).sqrt().max(1.0);
+            self.waiting += likely;
+            pops = self.rng.unit() < likely || self.waiting > 1.2;
+            if pops {
+                self.waiting = 0.0;
+            }
+        } else if pops {
+            pops = self.rng.unit() < self.pops * 0.55;
+        }
+        if pops {
             let u = self.rng.unit();
-            let bang = self.pops.sqrt() * (0.5 + 2.4 * u * u * u);
+            // (Without a hiss over them none has to be as loud as a shot to be heard.)
+            let (least, luck) = if self.clean { (0.6, 0.6) } else { (0.5, 2.4) };
+            let bang = self.pops.sqrt() * (least + luck * u * u * u);
             if self.rng.next_u32() & 1 == 0 {
                 height += bang * 2.2;
                 self.pop[bank] += bang;
@@ -916,7 +989,11 @@ impl Core {
         // Gas rushing through a port is dull, less so under load.
         self.rush += self.rush_coef * (self.rng.bipolar() - self.rush);
         let noise = self.rush;
-        let hiss = self.rng.bipolar();
+        let mut hiss = self.rng.bipolar();
+        if self.clean {
+            self.wind[0] += self.wind_coef * (hiss - self.wind[0]);
+            self.wind[1] += self.wind_coef * (noise - self.wind[1]);
+        }
         let mut banks = [0.0f32; 2];
         for b in 0..2 {
             let pulse = &mut self.pulses[b];
@@ -926,13 +1003,20 @@ impl Core {
                 pulse[i] *= self.shape.decay[i];
             }
             self.pop[b] *= self.pop_decay;
-            let rush = noise * (self.gas * flow.max(0.0) + self.bang_noise * self.pop[b]);
+            let rush = if self.clean {
+                self.steady[b] += self.even * (flow - self.steady[b]);
+                let burst = (flow - self.steady[b]).max(0.0);
+                self.wind[0] * (self.gas * burst + self.bang_noise * self.pop[b])
+            } else {
+                noise * (self.gas * flow.max(0.0) + self.bang_noise * self.pop[b])
+            };
             banks[b] = flow + rush;
         }
         let damp = self.dull_pipe();
         let a = self.pipes[0].next(banks[0], self.reflect, damp);
         let b = self.pipes[1].next(banks[1], self.reflect, damp);
         let out = self.dc[0].next(a + BANK_LEVEL * b);
+        let out = self.thrown(0, out);
         // The muffler: a chamber the wave bounces about in, and wool.
         let held = self.muffle.linear(self.chamber_delay);
         let out = out + self.chamber * (held - out);
@@ -945,9 +1029,18 @@ impl Core {
             gulp += self.gulp[i];
             self.gulp[i] *= self.intake_decay[i];
         }
-        let breath = -gulp * (1.0 + 0.9 * hiss * self.now[NOISE]);
+        let gust = if self.clean {
+            3.0 * self.wind[1]
+        } else {
+            0.9 * hiss
+        };
+        let breath = -gulp * (1.0 + gust * self.now[NOISE]);
         let intake = self.dc[1].next(self.pipes[2].next(breath, 0.8, 0.3 * damp + 0.05));
 
+        if self.clean {
+            // A blow, and what is loose rattles along.
+            hiss = 0.45 + 0.35 * hiss;
+        }
         let x = self.hit * hiss;
         self.hit *= self.hit_decay;
         let ring = &mut self.ring;
@@ -978,6 +1071,7 @@ impl Core {
         } else {
             0.5 * (a - BANK_LEVEL * b)
         };
+        let apart = self.thrown(1, apart);
         self.apart += self.dull * (apart - self.apart);
         let side = self.now[WIDTH] * (self.apart * 0.9 + 0.7 * odd);
         let level = self.level;
@@ -986,6 +1080,18 @@ impl Core {
             block: (intake * 1.2 + knock) * level,
             side: side * level,
         }
+    }
+
+    /// What the open end of a pipe makes of what comes out of it.
+    #[inline(always)]
+    fn thrown(&mut self, k: usize, x: f32) -> f32 {
+        if self.bark <= 0.0 {
+            return x;
+        }
+        self.lows[k] += self.bark_coef * (x - self.lows[k]);
+        let y = x + self.bark * (x - self.lows[k]);
+        // The air there gives way to what is too strong.
+        y / (1.0 + y * y * (1.0 / (MOST * MOST))).sqrt()
     }
 
     /// How much of the highs turns back at a pipe's end: about 3 kHz and up

@@ -13,6 +13,13 @@
 //! chaos, with windows of order between, which is the way real folds go when they are driven
 //! too hard (Titze, Herzel, Fitch). Its mean is taken out, so a rough voice is still on its
 //! note.
+//!
+//! Chaos of every turn against the next is noise to the ear, though, and a big beast is not
+//! hoarse: its folds fall in step over two, three or four turns, stay there for a few dozen,
+//! and tip over into another pattern (Anikin and others, "Harsh is large", 2021). `order` goes
+//! from the one to the other: what is left are tones below the note, which make it larger. A
+//! pattern is in how hard the turns are and leaves their time alone, as in ANGUS (Liuni and
+//! others, 2020), whose growls were not told from real ones.
 
 use super::super::kit::{sin_cycle, Rng};
 
@@ -31,6 +38,8 @@ pub struct Air {
     /// How far each valve would swing.
     pub swing: [f32; VALVES],
     pub rasp: f32,
+    /// How far the rasp keeps to a pattern of turns.
+    pub order: f32,
     /// The false folds above, which shut every second time.
     pub growl: f32,
     /// How deep something loose shuts the way, `loose` cycles a step.
@@ -50,6 +59,7 @@ impl Air {
         lag: 0.1,
         swing: [0.0; VALVES],
         rasp: 0.0,
+        order: 0.0,
         growl: 0.0,
         flutter: 0.0,
         loose: 0.0005,
@@ -67,6 +77,7 @@ impl Air {
             lag: mix(self.lag, to.lag),
             swing: std::array::from_fn(|k| mix(self.swing[k], to.swing[k])),
             rasp: mix(self.rasp, to.rasp),
+            order: to.order,
             growl: mix(self.growl, to.growl),
             flutter: mix(self.flutter, to.flutter),
             loose: mix(self.loose, to.loose),
@@ -83,6 +94,25 @@ const THRESHOLD: f32 = 0.04;
 const GROWTH: f32 = 0.55;
 const SEED: f32 = 0.12;
 
+/// How strong the turns of a pattern are against each other, over two, three and four turns.
+/// Each is as much above as below nothing, which keeps the voice on its note.
+const PATTERNS: [&[f32]; 5] = [
+    &[0.85, -0.85],
+    &[1.0, -0.65, -0.35],
+    &[1.0, -0.6, 0.35, -0.75],
+    &[0.9, 0.15, -1.05],
+    &[0.7, -0.5, 0.55, -0.75],
+];
+
+/// The pattern a valve's turns are in.
+#[derive(Clone, Copy, Default)]
+struct Step {
+    pattern: usize,
+    at: usize,
+    /// Turns until it tips over into another.
+    left: u32,
+}
+
 pub struct Folds {
     phase: [f32; VALVES],
     /// How far it swings now, and what this turn makes of it and of its own length.
@@ -92,8 +122,13 @@ pub struct Folds {
     /// The return map, and its mean.
     map: [f32; VALVES],
     mean: [f32; VALVES],
+    step: [Step; VALVES],
+    /// Their tempo wanders, from turn to turn a little.
+    drift: [f32; VALVES],
     odd: bool,
     loose: f32,
+    /// The air that went through at the last step.
+    pub flow: f32,
     area: [f32; VALVES],
     noise: [f32; 2],
     /// The gap between the folds and the sound from elsewhere, rounded.
@@ -111,8 +146,11 @@ impl Folds {
             pace: [1.0; VALVES],
             map: [0.6; VALVES],
             mean: [0.0; VALVES],
+            step: [Step::default(); VALVES],
+            drift: [0.0; VALVES],
             odd: false,
             loose: 0.0,
+            flow: 0.0,
             area: [0.0; VALVES],
             noise: [0.0; 2],
             gap: [0.0; 2],
@@ -128,6 +166,7 @@ impl Folds {
         self.kick = [1.0; VALVES];
         self.pace = [1.0; VALVES];
         self.mean = [0.0; VALVES];
+        self.flow = 0.0;
         self.noise = [0.0; 2];
         self.gap = [0.0; 2];
         self.other = [0.0; 2];
@@ -144,6 +183,22 @@ impl Folds {
         }
     }
 
+    /// Where the next turn of a valve stands in its pattern. The rougher, the longer they are.
+    fn in_step(&mut self, k: usize, rasp: f32) -> f32 {
+        let step = &mut self.step[k];
+        step.at += 1;
+        if step.at >= PATTERNS[step.pattern].len() {
+            step.at = 0;
+            if step.left == 0 {
+                let most = 1.0 + (PATTERNS.len() - 1) as f32 * (1.2 * rasp).min(1.0);
+                step.pattern = (self.rng.unit() * most) as usize % PATTERNS.len();
+                step.left = 8 + (self.rng.unit() * 24.0) as u32;
+            }
+            step.left -= 1;
+        }
+        PATTERNS[step.pattern][step.at]
+    }
+
     /// A valve comes round.
     #[inline(never)]
     fn turn(&mut self, k: usize, air: &Air) {
@@ -156,12 +211,26 @@ impl Folds {
         self.map[k] = next.max(0.02).min(0.98);
         let off = (self.map[k] - 0.6) * 2.2;
         self.mean[k] += 0.06 * (off - self.mean[k]);
-        let off = (off - self.mean[k]) * (3.0 * rasp).min(1.0);
-        let deep = 0.25 + 0.75 * rasp;
+        let mut off = off - self.mean[k];
+        let mut uneven = 0.34;
+        if air.order > 0.0 {
+            // In how hard they strike and not in when: a stroke that is a few hundredths early or
+            // late is on its note still, but its highs are anywhere, and that is noise.
+            off += (self.in_step(k, rasp) - off) * air.order;
+            uneven *= 1.0 - air.order;
+        }
+        let off = off * (3.0 * rasp).min(1.0);
+        // (Nor by much: folds that hardly swing do not meet, and make no highs. One hard stroke
+        // among weak ones is a needle in the highs, which is heard as clipping.)
+        let deep = (0.25 + 0.75 * rasp) * (1.0 - 0.6 * air.order);
         // No two turns of a living thing are quite alike.
         let (a, b) = (self.rng.bipolar(), self.rng.bipolar());
         self.kick[k] = (1.0 + off * deep + 0.03 * a).max(0.05);
-        self.pace[k] = (1.0 - 0.34 * off * deep + 0.004 * b).max(0.4).min(2.0);
+        self.drift[k] += 0.1 * (b - self.drift[k]);
+        let drift = b + (1.3 * self.drift[k] - b) * air.order;
+        self.pace[k] = (1.0 - uneven * off * deep + 0.004 * drift)
+            .max(0.4)
+            .min(2.0);
         let to = air.swing[k] * (1.0 - THRESHOLD / air.push.max(THRESHOLD)).sqrt();
         let swing = self.swing[k];
         self.swing[k] = if to > swing {
@@ -227,6 +296,7 @@ impl Folds {
             rounds[1] += air.keen * (rounds[0] - rounds[1]);
         }
         let through = flow(air.push - 2.0 * back, self.gap[1]);
+        self.flow = through;
         let [first, second] = &mut self.noise;
         *first += air.soft * (noise - *first);
         *second += air.soft * (*first - *second);

@@ -17,6 +17,35 @@ fn throat(p: &mut Patch, name: &str, settings: Value) -> Node {
     p.add("throat", name, settings)
 }
 
+/// Voices, with a level for each side, on their way out of a big animal: `bite` is how much of
+/// what is over 900 Hz comes in once more, for a mouth's first tone is so strong that a roar
+/// without it comes out of a box, and `dull` Hz is where flesh and fur end it. At an `amount` of
+/// 0 it is not heard until it is wired on. (Nothing here is pressed against a limit: a roar
+/// that is clipped at every stroke has a crackle in it that never stops.)
+fn flesh(p: &mut Patch, from: &[(&Node, f32, f32)], bite: f32, dull: f64, amount: f32) -> Node {
+    let teeth = p.add(
+        "zdf_filter",
+        "Teeth",
+        json!({"model": "Clean 12 dB", "mode": "High", "cutoff": 900}),
+    );
+    let hide = p.add(
+        "zdf_filter",
+        "Hide",
+        json!({"model": "Clean 12 dB", "cutoff": dull}),
+    );
+    for (node, left, right) in from {
+        for to in [&teeth, &hide] {
+            p.wire(node, to, port::IN, By::Add, *left);
+            p.wire(node, to, port::IN2, By::Add, *right);
+        }
+    }
+    p.pair(&teeth, &hide, bite);
+    if amount > 0.0 {
+        p.out(&hide, amount);
+    }
+    hide
+}
+
 /// Macro `index` is how big it is: from the length its throat has to one `octaves` longer,
 /// from `semitones` above the note down to it. It stands in the middle.
 fn grows(p: &mut Patch, index: usize, throats: &[&Node], octaves: f32, semitones: f32) {
@@ -40,8 +69,8 @@ fn mood(p: &mut Patch, index: usize, at: f64, ways: &[(&Node, PortId, f32)]) {
     }
 }
 
-/// Throats to the ear, through the air that is between: macro `index` takes the highs above
-/// `far` Hz and `quieter` of the level.
+/// Throats (of two sides, if they have them) to the ear, through the air that is between:
+/// macro `index` takes the highs above `far` Hz and `quieter` of the level.
 fn afar(p: &mut Patch, index: usize, from: &[(&Node, f32, f32)], far: f64, quieter: f32) {
     let air = p.add(
         "zdf_filter",

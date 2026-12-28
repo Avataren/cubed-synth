@@ -505,8 +505,10 @@ fn every_sound_does_what_its_row_says() {
             seen.lock().unwrap().push((sound, faults, loudest));
         }
     };
+    // (Half the machine: each of them is on its own.)
+    let cores = std::thread::available_parallelism().map_or(6, |n| n.get());
     std::thread::scope(|scope| {
-        for _ in 0..6 {
+        for _ in 0..(cores / 2).clamp(2, 16) {
             scope.spawn(work);
         }
     });
@@ -523,6 +525,145 @@ fn every_sound_does_what_its_row_says() {
     }
     faults.sort();
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// Full throttle and off it, where the fuel left in the pipe goes off: every time there is
+/// something to hear, and none of it is too much.
+#[test]
+fn an_overrun_pops_and_does_not_clip() {
+    for name in ["v8_muscle", "motorbike_vtwin"] {
+        let sound = game_sounds::find(name).unwrap();
+        for seed in 1..9 {
+            let lift = |pops: f32| {
+                let revs = vec![(0.0, 1.0), (1.0, 1.0), (2.3, 0.0)];
+                let foot = vec![(0.0, 1.0), (1.0, 1.0), (1.1, 0.0)];
+                let courses = [revs, foot, vec![], vec![(0.0, pops)]];
+                let hit = Hit {
+                    at: 0.0,
+                    held: 9.0,
+                    velocity: 1.0,
+                    note: sound.note,
+                };
+                let mut player = Player::new(sound.patch, seed).expect(name);
+                player.play(2.5, &[hit], &courses)[(1.1 * RATE) as usize..].to_vec()
+            };
+            let (none, all) = (lift(0.0), lift(1.0));
+            // From 1.4 kHz on, as the motor itself is below, and once its last strong strokes
+            // are over.
+            let highs = |x: &Sound| {
+                let power = octaves(&x[(0.15 * RATE) as usize..]);
+                db(power[5..].iter().map(|x| 10f64.powf(0.1 * x)).sum::<f64>())
+            };
+            let more = highs(&all) - highs(&none);
+            assert!(more > 3.0, "{name}, {seed}: its pops do {more:.1} dB");
+            assert!(peak(&all) < 1.0, "{name}, {seed}: {:.2}", peak(&all));
+        }
+    }
+}
+
+/// What is over so many Hz of a sound.
+fn over(x: &Sound, hz: f32) -> Vec<f32> {
+    let fall = (-(std::f32::consts::TAU) * hz / RATE).exp();
+    let mut low = [0.0f32; 3];
+    let high = |mut x: f32| {
+        for low in &mut low {
+            *low += (1.0 - fall) * (x - *low);
+            x -= *low;
+        }
+        x
+    };
+    mono(x).into_iter().map(high).collect()
+}
+
+/// How far the highs stand out of their own mean within 20 ms, in dB. Roars on a tape have 11
+/// to 14 of it. More is one hard stroke among weak ones, which is heard as clipping.
+fn needles(x: &Sound) -> f64 {
+    let (mut both, mut all) = (0.0, 0.0);
+    for x in over(x, 4_000.0).chunks_exact(960) {
+        let power = x.iter().map(|x| (x * x) as f64).sum::<f64>();
+        let most = x.iter().fold(0.0f32, |a, x| a.max(x.abs())) as f64;
+        both += power * db((most * most * x.len() as f64 / power.max(1e-12)).max(1e-12));
+        all += power;
+    }
+    both / all.max(1e-12)
+}
+
+/// How much of a sound over 1.4 kHz is there again within 30 ms, 1 all of it: a voice or an
+/// engine's strokes. Noise has 0.15 of it by chance.
+fn own_highs(x: &Sound) -> f64 {
+    let highs = over(x, 1_400.0);
+    const N: usize = 1_800;
+    const LAG: usize = 1_440;
+    let (mut both, mut all) = (0.0, 0.0);
+    for x in highs.chunks_exact(N + LAG).step_by(4) {
+        let power = |x: &[f32]| x.iter().map(|x| (x * x) as f64).sum::<f64>();
+        let own = power(&x[..N]);
+        let like = |lag: usize| {
+            let other = &x[lag..lag + N];
+            let sum: f32 = x[..N].iter().zip(other).map(|(a, b)| a * b).sum();
+            sum as f64 / (own * power(other)).sqrt().max(1e-12)
+        };
+        // (From 4 ms on: what is nearer is only how dull it is.)
+        both += own * (192..LAG).map(like).fold(0.0, f64::max);
+        all += own;
+    }
+    both / all.max(1e-12)
+}
+
+/// A big beast and an engine have weight, a middle and highs, and the highs are their own: no
+/// hiss that lies over them, and no box that they come out of.
+#[test]
+fn roars_and_engines_are_neither_hissy_nor_dull() {
+    let mut wrong = String::new();
+    // At least so much under 180 Hz, from 700 Hz, and from 2.8 kHz; at most so much from
+    // 11 kHz, all in dB of the whole; and at least so much of the highs its own.
+    for (name, [low, middle, high, top, own]) in [
+        ("dragon_roar", [-13.0, -7.0, -14.0, -22.0, 0.48]),
+        ("lion_roar", [-13.0, -7.0, -15.0, -22.0, 0.42]),
+        ("bear_growl", [-13.0, -8.0, -15.0, -22.0, 0.44]),
+        ("ogre_grunt", [-13.0, -9.0, -15.0, -22.0, 0.34]),
+        ("zombie_moan", [-10.0, -12.0, -15.0, -22.0, 0.36]),
+        ("giant_asleep", [-10.0, -16.0, -23.0, -30.0, 0.3]),
+        ("v8_muscle", [-10.0, -9.0, -19.0, -22.0, 0.22]),
+        ("motorbike_vtwin", [-6.0, -13.0, -19.0, -22.0, 0.12]),
+        ("diesel_truck", [-6.0, -15.0, -20.0, -22.0, 0.18]),
+    ] {
+        let sound = game_sounds::find(name).unwrap();
+        let (seconds, held) = listen(sound);
+        let sound = strike(sound, 1.0, held, seconds, at_rest(sound));
+        let power = octaves(&sound);
+        let sum = |x: &[f64]| db(x.iter().map(|x| 10f64.powf(0.1 * x)).sum::<f64>());
+        let part = |x: &[f64]| sum(x) - sum(&power);
+        // (The octaves begin at 44 Hz.)
+        for (what, is, least) in [
+            ("weight", part(&power[..2]), low),
+            ("middle", part(&power[4..6]), middle),
+            ("highs", part(&power[6..8]), high),
+        ] {
+            if is < least {
+                wrong += &format!("{name} has no {what}: {is:.1} dB\n");
+            }
+        }
+        // What is cut off at every stroke crackles all the time.
+        let both = mono(&sound);
+        let loudest = both.chunks_exact(2_400).map(|x| {
+            let power = x.iter().map(|x| (x * x) as f64).sum::<f64>();
+            power / x.len() as f64
+        });
+        let crest = 2.0 * db(peak(&sound) as f64) - db(loudest.fold(0.0, f64::max));
+        if crest < 10.0 {
+            wrong += &format!("{name} is clipped: its peaks are {crest:.1} dB over it\n");
+        }
+        let needle = needles(&sound);
+        if needle > 17.6 {
+            wrong += &format!("{name} crackles: its highs have needles of {needle:.1} dB\n");
+        }
+        let (hiss, voice) = (part(&power[8..]), own_highs(&sound));
+        if hiss > top || voice < own {
+            wrong += &format!("{name} hisses: {hiss:.1} dB, {voice:.2} its own\n");
+        }
+    }
+    assert!(wrong.is_empty(), "\n{wrong}");
 }
 
 /// The rulers themselves: a level cut by a tenth from one sample to the next, and a

@@ -189,6 +189,40 @@ fn a_game_that_steps_the_speed_is_not_heard_to() {
     assert!(jump(&sweep(true)) < 1.05 * jump(&sweep(false)));
 }
 
+/// What is over 5 kHz against all of it, in dB.
+fn hiss(x: &[f32]) -> f64 {
+    let fall = (-(TAU as f32) * 5_000.0 / RATE).exp();
+    let mut low = [0.0f32; 2];
+    let over = x.iter().map(|x| {
+        low[0] += (1.0 - fall) * (x - low[0]);
+        low[1] += (1.0 - fall) * (x - low[0] - low[1]);
+        (x - low[0] - low[1]) as f64
+    });
+    let over: f64 = over.map(|x| x * x).sum();
+    10.0 * (over / x.iter().map(|x| (*x as f64).powi(2)).sum::<f64>()).log10()
+}
+
+/// The old one lies under a hiss from its intake and its knock, at any speed; the clean one is
+/// as loud, and what it has of highs under load are its strokes'.
+#[test]
+fn a_clean_engine_does_not_hiss() {
+    for (rpm, load) in [(0.0, 0.1), (0.3, 0.4), (0.8, 0.3)] {
+        let play = |quality: f32| {
+            let set = [("rpm", rpm), ("load", load), ("cylinders", 8.0)];
+            let set = [&set[..], &[("quality", quality), ("edge", 0.4)]].concat();
+            Player::new("engine", 3, &set).hold(3.0).split_off(48_000)
+        };
+        let (old, clean) = (play(0.0), play(1.0));
+        let (before, after) = (hiss(&old), hiss(&clean));
+        assert!(
+            after < before - 8.0,
+            "{rpm}, {load}: {before:.1} dB, {after:.1} dB"
+        );
+        let louder = 20.0 * (rms(&clean) / rms(&old)).log10();
+        assert!(louder.abs() < 2.0, "{rpm}, {load}: {louder:.1} dB");
+    }
+}
+
 #[test]
 fn an_engine_stops_when_it_is_switched_off() {
     let mut p = Player::new("engine", 3, &[("start", 1.0)]);

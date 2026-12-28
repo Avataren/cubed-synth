@@ -327,7 +327,9 @@ fn motor() -> Patch {
     let engine = p.add(
         "engine",
         "Engine",
-        json!({"cylinders": 4, "idle": 850, "redline": 6500, "pipe": 2.2, "muffler": 0.3, "rough": 0.35, "load": 0.2}),
+        // (The filter behind it takes what the old quality has too much of.)
+        json!({"cylinders": 4, "idle": 850, "redline": 6500, "pipe": 2.2, "muffler": 0.3, "rough": 0.35, "load": 0.2,
+            "quality": "Classic", "edge": 0}),
     );
     let revs = p.add("stages", "Revs", json!({}));
     p.wire(&revs, &engine, ParamMod1, By::Add, 1.0);

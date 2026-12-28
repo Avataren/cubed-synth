@@ -70,5 +70,9 @@ pub const THROAT: NodeSpec = NodeSpec::module(
         ParamSpec::float("clicks", "Smacks and clicks", 0.0, 1.0, 0.3),
         ParamSpec::float("tune", "Tune", -48.0, 48.0, 0.0).unit("st"),
         ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
+        ParamSpec::float("order", "Rasp (by chance to in step)", 0.0, 1.0, 0.0).fresh(1.0),
+        ParamSpec::float("chest", "Chest under the voice", 0.0, 1.0, 0.0),
+        ParamSpec::float("edge", "Edge of the folds (soft to hard)", 0.0, 1.0, 0.0),
+        ParamSpec::boolean("squeeze", "Every loud stroke squeezed", true).fresh(0.0),
     ],
 );

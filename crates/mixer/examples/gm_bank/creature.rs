@@ -15,6 +15,8 @@ pub fn add(bank: &mut Bank) {
 fn throat(name: &str, settings: Value) -> (Patch, Node) {
     let mut p = Patch::new(name);
     let throat = p.add("throat", "Throat", settings);
+    // (The bank's voices are as they were liked: rough by chance, and squeezed.)
+    p.set(&throat, json!({"order": 0, "squeeze": true}));
     p.out_mono(&throat, 1.0);
     p.knob(knob::BRIGHTNESS, &throat, ParamMod1, By::Swing, 0.3);
     p.knob(knob::BREATH, &throat, ParamMod4, By::Add, 0.2);
