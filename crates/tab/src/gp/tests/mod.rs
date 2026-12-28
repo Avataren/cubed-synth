@@ -477,6 +477,64 @@ fn a_tempo_is_on_its_beat_among_tuplets() {
     }
 }
 
+/// Version 6 names a drum by two numbers, and does not say how many frets there are.
+#[test]
+fn drums_of_version_6_have_their_keys_or_are_missed() {
+    let note = |pitch| Note {
+        pitch,
+        vel: 95,
+        play: Play {
+            string: 1,
+            ..Play::default()
+        },
+        ..Note::default()
+    };
+    let score = Score {
+        tempo: 120.0,
+        bars: vec![MasterBar {
+            beats: 4,
+            unit: 4,
+            ..MasterBar::default()
+        }],
+        tracks: vec![Track {
+            tuning: TUNING.to_vec(),
+            kind: Kind::Drums,
+            bars: vec![vec![vec![Beat {
+                notes: [36, 38, 46, 54].map(note).to_vec(),
+                ..Beat::default()
+            }]]],
+            ..Track::default()
+        }],
+        ..Score::default()
+    };
+    let mut text = write::gpif(&score);
+    // (Of the last nothing is known.)
+    for (key, element, variation) in [(36, 0, 0), (38, 1, 2), (46, 10, 2), (54, 40, 0)] {
+        let from = format!("<InstrumentArticulation>{key}</InstrumentArticulation>");
+        let to = format!(
+            "<Properties><Property name=\"Element\"><Element>{element}</Element></Property>\
+             <Property name=\"Variation\"><Variation>{variation}</Variation></Property></Properties>"
+        );
+        assert!(text.contains(&from));
+        text = text.replace(&from, &to);
+    }
+    let from = text.find("<Property name=\"FretCount\">").unwrap();
+    let to = from + text[from..].find("</Property>").unwrap() + "</Property>".len();
+    text.replace_range(from..to, "");
+    let read = read(&packed(&filed("score.gpif", text.as_bytes()))).unwrap();
+    let keys: Vec<u8> = read.tracks[0].bars[0][0][0]
+        .notes
+        .iter()
+        .map(|n| n.pitch)
+        .collect();
+    assert_eq!(keys, [36, 37, 46]);
+    assert_eq!(
+        read.lost.0,
+        [("a drum that no key is known for".to_owned(), 1, 0)]
+    );
+    assert_eq!(read.tracks[0].frets, 24);
+}
+
 /// Reads a damaged file and makes the most of what comes of it.
 fn try_all(bytes: &[u8]) {
     let Ok(score) = read(bytes) else {

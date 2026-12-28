@@ -31,6 +31,40 @@ pub(super) struct Music {
     pub warnings: Vec<String>,
     pub guessed: Vec<String>,
     pub sure: f32,
+    /// By how many decibels all of it was made louder, and 0 as a rule.
+    pub louder: f32,
+}
+
+/// The volume a track of Guitar Pro has when nobody touches it, in most versions.
+const USUAL_VOLUME: f32 = 0.8;
+
+/// Makes all parts louder by the same if the loudest of them is under the usual volume. (Some
+/// files are mixed very low, and one song saved by three versions is so at three levels.)
+fn level(parts: &mut [Part]) -> f32 {
+    let heard = parts.iter().filter(|p| !p.notes.is_empty() && !p.mute);
+    let each = heard.flat_map(|p| {
+        let later = p.changes.iter().filter_map(|(_, change)| match change {
+            Change::Volume(v) => Some(*v),
+            _ => None,
+        });
+        later.chain([p.volume])
+    });
+    let loudest = each.fold(0.0f32, f32::max);
+    // (Of one that is all but silent it is meant.)
+    if !(0.05..USUAL_VOLUME).contains(&loudest) {
+        return 0.0;
+    }
+    let by = USUAL_VOLUME / loudest;
+    for part in parts {
+        part.volume = (part.volume * by).min(1.0);
+        for (_, change) in &mut part.changes {
+            if let Change::Volume(v) = change {
+                *v = (*v * by).min(1.0);
+            }
+        }
+    }
+    // (Our volumes are the squares of these.)
+    40.0 * by.log10()
 }
 
 /// A track of it.
@@ -144,6 +178,7 @@ impl Music {
                 overfull,
             });
         }
+        let louder = level(&mut parts);
         Music {
             format: score.format.name(),
             is_text: false,
@@ -160,6 +195,7 @@ impl Music {
             warnings: score.warnings.clone(),
             guessed: score.guessed.clone(),
             sure: score.sure,
+            louder,
         }
     }
 
@@ -215,6 +251,7 @@ impl Music {
             warnings: reading.warnings,
             guessed: reading.guessed,
             sure: reading.sure,
+            louder: 0.0,
         }
     }
 
