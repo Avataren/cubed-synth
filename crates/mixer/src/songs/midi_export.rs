@@ -10,6 +10,7 @@ use cubed_midi::message::cc;
 use cubed_midi::{file::TrackEvent, gm};
 use cubed_midi::{EventKind, Message, Meta, MidiFile, TextKind, Track, DRUM_CHANNEL};
 use cubed_tracker::native::{
+    clip::{Note, NoteClip},
     EffectType, ExtSub, Lane, Meter, NStep, NativeCommand, NativeCtx, NativeObserver,
     NativeOptions, NativePlayer, NativeProgram, NativeSong, Number, PatchInfo, RowInfo, Strip,
     Target, VolumeEnd,
@@ -17,6 +18,9 @@ use cubed_tracker::native::{
 use serde_json::{json, Value};
 
 use super::midi_import::{rows_per_quarter, Lost};
+
+mod fingered;
+use fingered::Fingered;
 
 /// What of a song is written, and how.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -34,6 +38,9 @@ pub struct ExportOptions {
     pub muted: u32,
     /// Rows of a quarter note: else what an import wrote down, else the song's rows of a beat.
     pub rows_per_quarter: Option<u8>,
+    /// Each string of a tab on a track and a channel of its own, while there are any, as a
+    /// guitar with a MIDI pickup plays: then each can be bent alone.
+    pub strings: bool,
 }
 
 /// A song as a file.
@@ -301,7 +308,15 @@ struct Part {
     notes: Vec<Written>,
     /// Of its clips: `(note, clip time it ends at)`.
     ends: Vec<(usize, u64)>,
+    /// Of clips that say how their notes are played.
+    fingered: Vec<Fingered>,
+    /// Where they take the wheel.
+    wheel: Vec<(u64, f32)>,
 }
+
+/// Whose a part is: the track, the instrument, and the string if those have parts of their own
+/// (else 0).
+type Whose = (usize, u8, u8);
 
 /// The lanes a file can have, each on a controller or on the wheel.
 const TARGETS: [Target; 9] = [
@@ -336,7 +351,7 @@ struct Writer<'a> {
     meters: Vec<(u64, Meter)>,
     marks: Vec<(u64, String)>,
     sounds: HashMap<u8, Option<Sound>>,
-    parts: BTreeMap<(usize, u8), Part>,
+    parts: BTreeMap<Whose, Part>,
     moves: Vec<Moves>,
     /// The note a track's cells play: its part and its place there.
     cells: Vec<Option<(u8, usize)>>,
@@ -417,7 +432,7 @@ impl<'a> Writer<'a> {
             self.lose("notes past the keys");
             return None;
         };
-        let notes = &mut self.parts.entry((track, slot)).or_default().notes;
+        let notes = &mut self.parts.entry((track, slot, 0)).or_default().notes;
         notes.push(Written {
             on,
             off: u64::MAX,
@@ -430,7 +445,7 @@ impl<'a> Writer<'a> {
     /// Ends the note a track's cells play.
     fn end_cell(&mut self, track: usize, tick: u64) {
         if let Some((slot, note)) = self.cells[track].take() {
-            if let Some(part) = self.parts.get_mut(&(track, slot)) {
+            if let Some(part) = self.parts.get_mut(&(track, slot, 0)) {
                 part.notes[note].off = tick.max(part.notes[note].on + 1);
             }
         }
@@ -460,18 +475,19 @@ impl<'a> Writer<'a> {
             }
             if let Some(clip) = &track.clip {
                 let first = clip.notes.partition_point(|n| (n.tick as u32) < from);
-                for n in &clip.notes[first..] {
-                    if n.tick as u32 >= to {
-                        break;
-                    }
-                    if n.mute {
+                let here = clip.notes[first..].iter();
+                let here = here.take_while(|n| (n.tick as u32) < to);
+                let tab = here.clone().next().is_some() && self.is_tab(clip);
+                for n in here.filter(|n| !n.mute) {
+                    let into = (n.tick as u32 - from) as u64;
+                    if tab {
+                        self.finger(t, clip.instrument, n, clock + into, info);
                         continue;
                     }
-                    let into = (n.tick as u32 - from) as u64;
                     let note = self.note(t, clip.instrument, n.pitch as i32, n.vel, tick + into);
                     if let Some(note) = note {
                         let end = clock + into + n.len as u64;
-                        let part = self.parts.entry((t, clip.instrument)).or_default();
+                        let part = self.parts.entry((t, clip.instrument, 0)).or_default();
                         part.ends.push((note, end));
                     }
                 }
@@ -493,6 +509,33 @@ impl<'a> Writer<'a> {
                 }
             }
         }
+    }
+
+    /// Whether a clip says how its notes are played, on an instrument that has fingers.
+    fn is_tab(&mut self, clip: &NoteClip) -> bool {
+        self.sound(clip.instrument).is_some_and(|s| !s.kit)
+            && clip.notes.iter().any(|n| !n.play.is_plain())
+    }
+
+    /// Keeps a note of such a clip until its strings are known.
+    fn finger(&mut self, track: usize, slot: u8, note: &Note, place: u64, info: &RowInfo) {
+        let Some(transpose) = self.sound(slot).map(|s| s.transpose) else {
+            return;
+        };
+        let string = if self.options.strings {
+            note.play.string
+        } else {
+            0
+        };
+        let bar = self.song.meter(info.pattern).rows_per_bar as u32;
+        let part = self.parts.entry((track, slot, string)).or_default();
+        part.fingered.push(Fingered {
+            note: *note,
+            place,
+            rings: 2 * bar * TICKS_PER_ROW as u32,
+            tick_seconds: (info.sec_per_row / TICKS_PER_ROW as f64) as f32,
+            transpose,
+        });
     }
 
     /// Counts what the cells of a row do that a MIDI file does not say.
@@ -612,7 +655,7 @@ impl NativeObserver for Writer<'_> {
                     let Some((slot, note)) = self.cells[track] else {
                         return;
                     };
-                    let vel = self.parts[&(track, slot)].notes[note].vel;
+                    let vel = self.parts[&(track, slot, 0)].notes[note].vel;
                     self.start_cell(track, slot, midi as f64, vel, tick);
                 }
             }
@@ -680,12 +723,32 @@ impl Writer<'_> {
             let i = rows.partition_point(|r| r.1 < clock).max(1) - 1;
             rows.get(i).map_or(clock, |r| r.0 + (clock - r.1))
         };
+        // (What starts with a row that is held starts with it.)
+        let from_tick = |clock: u64| {
+            let i = rows.partition_point(|r| r.1 <= clock).max(1) - 1;
+            rows.get(i).map_or(clock, |r| r.0 + (clock - r.1))
+        };
         let mut parts = std::mem::take(&mut self.parts);
+        let (mut stiff, mut past) = (0, 0);
         for part in parts.values_mut() {
             for (note, end) in std::mem::take(&mut part.ends) {
                 part.notes[note].off = to_tick(end);
             }
+            let fingered = &mut part.fingered;
+            let mut spread = fingered::spread(fingered, &part.notes, from_tick, to_tick);
+            part.notes.append(&mut spread.notes);
+            part.wheel = spread.wheel;
+            stiff += spread.stiff;
+            past += spread.past;
             one_of_each_key(&mut part.notes);
+        }
+        for (what, count) in [
+            ("bends and slides under other notes of a track", stiff),
+            ("notes past the keys", past),
+        ] {
+            if count > 0 {
+                self.lost.entry(what).or_insert((0, (0, 0))).0 += count;
+            }
         }
         parts.retain(|_, part| !part.notes.is_empty());
 
@@ -696,7 +759,7 @@ impl Writer<'_> {
             seconds: (self.seconds * 1e3).round() / 1e3,
             ..ExportReport::default()
         };
-        let slots: Vec<(usize, u8)> = parts.keys().copied().collect();
+        let slots: Vec<(usize, u8)> = parts.keys().map(|k| (k.0, k.1)).collect();
         let mut known: Vec<u8> = Vec::new();
         for (_, slot) in &slots {
             let Some(sound) = self.sounds.get(slot).and_then(Option::as_ref) else {
@@ -713,8 +776,11 @@ impl Writer<'_> {
         }
         let desks: Vec<Desk> = slots
             .iter()
-            .filter_map(|(track, slot)| Some((*track, self.sounds.get(slot)?.as_ref()?)))
-            .map(|(track, sound)| self.desk(track, sound, &mut report))
+            .zip(parts.values())
+            .filter_map(|((track, slot), part)| {
+                Some((*track, self.sounds.get(slot)?.as_ref()?, &part.wheel))
+            })
+            .map(|(track, sound, wheel)| self.desk(track, sound, wheel, &mut report))
             .collect();
         let channels = channels(&slots, &desks, &self.sounds, &mut report);
 
@@ -742,17 +808,22 @@ impl Writer<'_> {
                 }
             }
         }
-        for (i, ((track, slot), part)) in parts.iter().enumerate() {
+        for (i, ((track, slot, string), part)) in parts.iter().enumerate() {
             let Some(Some(sound)) = self.sounds.get(slot) else {
                 continue;
             };
-            let alone = slots.iter().filter(|s| s.0 == *track).count() == 1;
+            let others = parts.keys().filter(|k| k.0 == *track);
+            let alone = others.filter(|k| k.1 != *slot).count() == 0;
             let name = self.song.patterns[0].tracks.get(*track);
             let name = name.map_or("", |t| t.name.trim());
             let name = match (alone, name.is_empty()) {
                 (_, true) => sound.name.clone(),
                 (true, _) => name.to_owned(),
                 (false, _) => format!("{name} ({})", sound.name),
+            };
+            let name = match string {
+                0 => name,
+                string => format!("{name}, string {string}"),
             };
             tracks.push(write_part(
                 &name,
@@ -814,7 +885,13 @@ impl Writer<'_> {
     }
 
     /// What a part's controllers say, from its strip and its lanes.
-    fn desk(&self, track: usize, sound: &Sound, report: &mut ExportReport) -> Desk {
+    fn desk(
+        &self,
+        track: usize,
+        sound: &Sound,
+        wheel: &[(u64, f32)],
+        report: &mut ExportReport,
+    ) -> Desk {
         let strip = self.song.strip(track);
         let Strip {
             volume,
@@ -822,7 +899,13 @@ impl Writer<'_> {
             reverb,
             chorus,
         } = strip;
-        let moves = &self.moves[track];
+        let mut moves: [&[(u64, f32)]; TARGETS.len()] =
+            std::array::from_fn(|i| self.moves[track][i].as_slice());
+        let bent;
+        if !wheel.is_empty() {
+            bent = fingered::both(moves[4], wheel);
+            moves[4] = &bent;
+        }
         let mut desk = Desk::default();
         let mut loud = 0;
         let round = |v: f32| (v * 127.0).round().clamp(0.0, 127.0) as u8;
