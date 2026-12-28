@@ -180,6 +180,7 @@ fn decode_clip(r: &mut Reader, slot: u8, count: usize) -> Result<ClipPlay, WireE
             vel,
             mute,
             id,
+            play: cubed_tracker::native::tab::Play::default(),
         });
     }
     Ok(ClipPlay::of_notes(slot, notes).with_touch(touch))
@@ -438,6 +439,7 @@ mod tests {
             vel: 100,
             mute: id % 2 == 1,
             id,
+            play: cubed_tracker::native::tab::Play::default(),
         }
     }
 

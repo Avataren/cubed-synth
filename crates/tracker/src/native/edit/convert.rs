@@ -563,6 +563,7 @@ fn hear(
                         },
                         mute: false,
                         id: 0,
+                        play: crate::native::tab::Play::default(),
                     });
                     volume.set(at, if velocity == 0 { 0.0 } else { 1.0 }, 1.0);
                 }

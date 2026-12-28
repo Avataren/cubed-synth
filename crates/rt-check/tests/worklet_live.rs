@@ -88,6 +88,7 @@ fn notes(shift: u16) -> Vec<Note> {
         vel: 100,
         mute: false,
         id: i as u32 + 1,
+        play: cubed_tracker::native::tab::Play::default(),
     };
     (0..16).map(note).collect()
 }

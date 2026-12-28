@@ -41,6 +41,7 @@ use serde_json::{Number, Value};
 
 use super::model::{Extras, NativeSong, SharedExtras, SLOT_COUNT};
 use super::program::MAX_TRACKS;
+use super::tab::Play;
 
 /// Ticks of a row, whatever the speed: 960 a quarter note at 4 rows a beat.
 pub const TICKS_PER_ROW: u32 = 240;
@@ -86,6 +87,8 @@ pub struct Note {
     /// 1-127.
     pub vel: u8,
     pub mute: bool,
+    /// How it is played on a string: what a tab shows of it.
+    pub play: Play,
     /// 0 only before the song has numbered it.
     pub id: u32,
 }
@@ -105,6 +108,7 @@ impl PartialEq for Note {
     fn eq(&self, o: &Note) -> bool {
         (self.tick, self.len, self.pitch, self.vel, self.mute)
             == (o.tick, o.len, o.pitch, o.vel, o.mute)
+            && self.play == o.play
     }
 }
 
@@ -700,6 +704,7 @@ impl<'de> Deserialize<'de> for Note {
                     vel: n[3] as u8,
                     mute,
                     id: 0,
+                    play: Play::default(),
                 })
             }
         }

@@ -62,6 +62,7 @@ fn notes(track: usize, drag: usize) -> Vec<Note> {
                 vel: 90,
                 mute: false,
                 id: i as u32 + 1,
+                play: cubed_tracker::native::tab::Play::default(),
             }
         })
         .collect();
@@ -292,6 +293,7 @@ fn the_price_of_the_biggest_clip() {
             vel: 90,
             mute: false,
             id: i as u32 + 1,
+            play: cubed_tracker::native::tab::Play::default(),
         };
         SongData::Clip {
             pattern: 0,

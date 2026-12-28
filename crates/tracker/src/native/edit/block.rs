@@ -182,6 +182,7 @@ impl Block {
                     vel: whole_of("vel", &n[3], 1, 127)? as u8,
                     mute: switch_of("mute", &n[4])?,
                     id: 0,
+                    play: crate::native::tab::Play::default(),
                 });
             }
             block.notes.push(BlockNotes {

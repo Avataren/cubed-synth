@@ -849,6 +849,7 @@ mod tests {
             vel: 100,
             mute: false,
             id,
+            play: cubed_tracker::native::tab::Play::default(),
         };
         let clip = ClipPlay::of_notes(4, vec![note(50, 60, 3), note(0, 70, 9), note(0, 64, 5)]);
         let order: Vec<_> = clip.notes().iter().map(|n| n.id).collect();

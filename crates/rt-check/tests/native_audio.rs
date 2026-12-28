@@ -85,6 +85,7 @@ fn song(bpm: u32) -> NativeSong {
                 vel: 100,
                 mute: false,
                 id: i as u32 + 1,
+                play: cubed_tracker::native::tab::Play::default(),
             })
             .collect();
         for t in [1, 2] {

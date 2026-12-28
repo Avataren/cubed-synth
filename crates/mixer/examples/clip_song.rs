@@ -41,6 +41,7 @@ fn notes(track: usize, pattern: usize) -> Vec<Note> {
             vel: 70 + (i * 13 % 40) as u8,
             mute: false,
             id: i as u32 + 1,
+            play: cubed_tracker::native::tab::Play::default(),
         })
         .collect()
 }
@@ -53,6 +54,7 @@ fn drums() -> Vec<Note> {
         vel,
         mute: false,
         id: 0,
+        play: cubed_tracker::native::tab::Play::default(),
     };
     let mut notes: Vec<_> = (0..ROWS as usize)
         .flat_map(|i| {

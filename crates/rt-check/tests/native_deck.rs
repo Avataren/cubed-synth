@@ -121,6 +121,7 @@ fn some_notes(dice: &mut Dice, count: usize) -> Vec<Note> {
         vel: 1 + dice.next(127) as u8,
         mute: dice.next(20) == 0,
         id: i as u32 + 1,
+        play: cubed_tracker::native::tab::Play::default(),
     };
     let mut notes: Vec<_> = (0..count).map(note).collect();
     notes.sort_by_key(|n| (n.tick, n.pitch));

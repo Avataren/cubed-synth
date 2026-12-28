@@ -74,6 +74,7 @@ impl Dice {
                 vel: self.byte(127),
                 mute: self.below(9) == 0,
                 id: id as u32 & 15,
+                play: cubed_tracker::native::tab::Play::default(),
             });
             let notes = notes.collect();
             let clip = Some(Arc::new(

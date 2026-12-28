@@ -40,6 +40,7 @@ mod patch;
 mod player;
 mod playing;
 mod program;
+pub mod tab;
 mod times;
 mod zip;
 

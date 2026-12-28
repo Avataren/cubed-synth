@@ -1554,6 +1554,7 @@ fn any_song_can_be_written() {
                         vel: 1 + dice.next(127) as u8,
                         mute: dice.next(5) == 0,
                         id: 0,
+                        play: cubed_tracker::native::tab::Play::default(),
                     })
                     .collect();
                 if !clip.notes.is_empty() {

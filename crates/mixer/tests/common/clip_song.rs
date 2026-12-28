@@ -45,6 +45,7 @@ pub fn notes(notes: &[(u16, u16, u8, u8)]) -> Vec<Note> {
             vel,
             mute: false,
             id: i as u32 + 1,
+            play: cubed_tracker::native::tab::Play::default(),
         })
         .collect()
 }

@@ -229,6 +229,7 @@ pub(super) fn note_to_add(v: &Value) -> Res<Note> {
         vel: set.vel.unwrap_or(100),
         mute: set.mute.unwrap_or(false),
         id: 0,
+        play: crate::native::tab::Play::default(),
     })
 }
 
