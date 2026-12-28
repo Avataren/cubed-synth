@@ -439,3 +439,80 @@ fn a_whole_clip_is_fingered_in_time() {
     );
     assert!(r["set"].as_u64().unwrap() > 1000, "{}", r["set"]);
 }
+
+/// A song with a clip of `(tick, len, string, fret)` on a guitar.
+fn tab(notes: &[(u32, u32, u8, u32)]) -> NativeDoc {
+    let mut d = song(&GUITAR, 0, &[]);
+    let add: Vec<Value> = notes
+        .iter()
+        .map(|(tick, len, string, fret)| {
+            let pitch = u32::from(GUITAR[*string as usize - 1]) + fret;
+            json!({"tick": tick, "len": len, "pitch": pitch, "vel": 100, "play": {"string": string}})
+        })
+        .collect();
+    ok(
+        &mut d,
+        json!({"op": "edit_notes", "pattern": 0, "channel": 0, "instrument": 1, "add": add}),
+    );
+    assert_eq!(clip(&d, 0, 0).notes.len(), notes.len());
+    d
+}
+
+#[test]
+fn looking_for_strings_takes_none_away_and_no_note() {
+    let all = json!({"op": "suggest_strings", "pattern": 0, "channel": 0, "all": true});
+    // (Without its string a note is where and what it was.)
+    let bare = |d: &NativeDoc| -> Vec<[u32; 4]> {
+        let of = |n: &Note| [n.id, n.tick.into(), n.len.into(), n.pitch.into()];
+        let mut notes: Vec<[u32; 4]> = clip(d, 0, 0).notes.iter().map(of).collect();
+        notes.sort_unstable();
+        notes
+    };
+    // One pitch on four strings, and a chord from the third fret to the eighth: no hand has them.
+    let wide = [
+        (0, 960, 2, 3),
+        (0, 960, 3, 7),
+        (0, 960, 4, 12),
+        (0, 960, 6, 22),
+        (960, 960, 6, 3),
+        (960, 960, 4, 0),
+        (960, 960, 3, 7),
+        (960, 960, 2, 8),
+        (960, 960, 1, 7),
+        (1920, 480, 6, 5),
+    ];
+    let mut d = tab(&wide);
+    let was = (bare(&d), spots(&d));
+    let r = ok(&mut d, all.clone());
+    assert_eq!((bare(&d), &spots(&d)[..9]), (was.0.clone(), &was.1[..9]));
+    assert_eq!(r["out"], json!([]), "each has a string");
+    // Another tuning takes pitches from their strings, and no note is lost over it either.
+    ok(
+        &mut d,
+        json!({"op": "set_fretboard", "channel": 0, "tuning": [62, 59, 57, 50, 45, 40], "frets": 24}),
+    );
+    assert_eq!(bare(&d), was.0);
+
+    // The same with whatever there may be.
+    let mut seed = 7u32;
+    let mut any = |below: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) % below
+    };
+    for _ in 0..150 {
+        let mut notes = Vec::new();
+        for beat in 0..12 {
+            for string in 1..=6 {
+                if any(3) == 0 {
+                    let len = 60 + any(4) * 150;
+                    notes.push((beat * 240 + any(2) * 10, len, string, any(23)));
+                }
+            }
+        }
+        let mut d = tab(&notes);
+        let before = bare(&d);
+        ok(&mut d, all.clone());
+        assert_eq!(bare(&d), before);
+        assert!(spots(&d).iter().all(|s| s.0 != 0 && s.1.is_some()));
+    }
+}

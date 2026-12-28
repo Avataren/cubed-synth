@@ -309,7 +309,8 @@ pub fn overtone(partial: u8) -> u8 {
 /// The frets over which an open string's `partial`th overtone is found, the lowest first: where a
 /// wave of it rests, and none of a lower one does.
 fn places_of(partial: u8) -> impl Iterator<Item = u8> {
-    let divides = move |rest: u8| (2..=rest).any(|d| rest % d == 0 && partial % d == 0);
+    let divides =
+        move |rest: u8| (2..=rest).any(|d| rest.is_multiple_of(d) && partial.is_multiple_of(d));
     (1..partial)
         .filter(move |rest| !divides(*rest))
         .map(move |rest| {
