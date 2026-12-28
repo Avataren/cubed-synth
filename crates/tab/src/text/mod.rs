@@ -27,6 +27,9 @@ pub struct Reading {
     /// The bars that the text itself names, from and to, in order: the ones to write over. The
     /// frame has the empty ones between them too.
     pub named: Vec<(u32, u32)>,
+    /// The notes with a `tie` and nothing before them to go on with: they are struck here. In a
+    /// song the note before may be in a bar that the text does not have.
+    pub open_ties: Vec<OpenTie>,
     /// It was the exact form: nothing is guessed.
     pub exact: bool,
     /// How sure the lengths are, 0-1.
@@ -35,6 +38,16 @@ pub struct Reading {
     pub guessed: Vec<String>,
     /// What is odd in the text and was read all the same.
     pub warnings: Vec<String>,
+}
+
+/// A note that was to go on with the one before it on its string, which the text does not have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenTie {
+    /// Its place in [`Reading::notes`].
+    pub note: usize,
+    pub bar: u32,
+    /// 0: it has none, and goes on with its key.
+    pub string: u8,
 }
 
 /// A mistake in a text.

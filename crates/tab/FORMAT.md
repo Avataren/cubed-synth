@@ -118,7 +118,7 @@ the **same string** (there is a warning if none is), and a slide from nowhere is
 | `trill=2:t` | a trill with the note 2 semitones higher, in 32nds |
 | `vel=64` | its velocity, 1-127 |
 | `len=h` | its own length, if that is not the beat's |
-| `tie` | goes on with the note before on its string instead of a new one |
+| `tie` | goes on with the note before on its string instead of a new one; that note must last until here (if there is none in the text, the note is struck and there is a warning) |
 | `at=+12tk` | so many ticks after (or before) the beat's place |
 | `late=30tk` | sounds so many ticks after its place |
 | `silent` | is there and not played |

@@ -1,8 +1,6 @@
 //! Writes the exact form: see `FORMAT.md`.
 
-use std::collections::BTreeMap;
-
-use cubed_tracker::native::tab::{Damp, Fretboard};
+use cubed_tracker::native::tab::{Damp, Fretboard, Mark, Stroke, MAX_LATE};
 
 use super::{marks, pitch, value};
 use crate::frac::Frac;
@@ -166,14 +164,52 @@ fn header(notes: &[TabNote], frame: &Frame) -> String {
     out
 }
 
-/// The velocity most notes have.
+/// The velocity for the head: the usual one, unless most notes have another and the text is
+/// shorter for saying so once. (An accent is louder by itself.)
 fn common_velocity(notes: &[TabNote]) -> u8 {
-    let mut count: BTreeMap<u8, usize> = BTreeMap::new();
+    const MARKS: [Mark; 4] = [Mark::None, Mark::Ghost, Mark::Accent, Mark::Heavy];
+    let mut count = [[0usize; 128]; MARKS.len()];
     for n in notes {
-        *count.entry(n.vel).or_default() += 1;
+        let mark = MARKS.iter().position(|m| *m == n.play.mark);
+        count[mark.unwrap_or(0)][n.vel as usize & 127] += 1;
     }
-    let most = count.iter().max_by_key(|(vel, n)| (**n, **vel));
-    most.map_or(VELOCITY, |(vel, _)| (*vel).max(1))
+    let with = |velocity: u8| -> usize {
+        let marks = MARKS.iter().zip(&count);
+        let has = marks.map(|(mark, count)| count[marks::louder(velocity, *mark) as usize]);
+        has.sum()
+    };
+    let (usual, line) = (with(VELOCITY), "velocity 90\n".len());
+    let saves = |n: &usize| *n > notes.len() / 2 && (n.saturating_sub(usual)) * 7 > line;
+    let all = (1..128).map(|v| (with(v), v));
+    let best = all.filter(|(n, _)| saves(n)).max();
+    best.map_or(VELOCITY, |b| b.1)
+}
+
+/// The even stroke of a chord over its strings, as a reader of it makes it again: the way and
+/// the ticks from one string to the next.
+fn strum(beat: &Beat) -> Option<(Stroke, u16)> {
+    let way = beat.notes.first()?.0.play.stroke;
+    let mut strings: Vec<u8> = beat.notes.iter().map(|(n, _)| n.play.string).collect();
+    strings.sort_unstable();
+    let whole = strings.windows(2).all(|s| s[0] < s[1]) && strings.first() != Some(&0);
+    if way == Stroke::None || strings.len() < 2 || !whole {
+        return None;
+    }
+    let nth = |n: &TabNote| {
+        let nth = strings.iter().position(|s| *s == n.play.string);
+        let nth = nth.unwrap_or(0) as u32;
+        match way {
+            Stroke::Up => nth,
+            _ => strings.len() as u32 - 1 - nth,
+        }
+    };
+    let second = beat.notes.iter().find(|(n, _)| nth(n) == 1)?;
+    let each = second.0.play.late;
+    let even = beat.notes.iter().all(|(n, _)| {
+        let late = (nth(n) * each as u32).min(MAX_LATE as u32);
+        n.play.stroke == way && n.play.late as u32 == late
+    });
+    (even && each > 0).then_some((way, each))
 }
 
 /// A bar's beats behind its name, over as many lines as they need.
@@ -347,8 +383,13 @@ impl Writer<'_> {
     ) -> String {
         let long = (to.round() - from.round()).max(1) as u32;
         let mut notes: Vec<(String, Vec<String>)> = Vec::new();
+        let strum = strum(beat);
         for (note, at) in &beat.notes {
-            let (place, mut marks) = self.note(note);
+            let mut own = *note;
+            if strum.is_some() {
+                (own.play.stroke, own.play.late) = (Stroke::None, 0);
+            }
+            let (place, mut marks) = self.note(&own);
             if *at != 0 {
                 marks.push(format!("at={at:+}tk"));
             }
@@ -372,6 +413,9 @@ impl Writer<'_> {
             for (_, marks) in &mut notes {
                 marks.retain(|m| !common.contains(m));
             }
+        }
+        if let Some((way, each)) = strum {
+            common.push(marks::write_strum(way, each));
         }
         let mut out = format!("{name}{}", brackets(&common));
         for (place, marks) in &notes {

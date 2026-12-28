@@ -4,7 +4,7 @@ mod common;
 
 use common::Rng;
 use cubed_tab::tab::{Fretboard, Play};
-use cubed_tab::{exact_text, read_exact, Bar, Frame, TabNote};
+use cubed_tab::{exact_text, read_exact, Bar, Frame, OpenTie, TabNote};
 
 fn sorted(notes: &[TabNote]) -> Vec<TabNote> {
     let mut notes = notes.to_vec();
@@ -311,6 +311,64 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
             .len(),
         12
     );
+}
+
+/// What a tie goes on with may be in a bar that the text does not have.
+#[test]
+fn a_tie_to_nothing_is_told() {
+    let read = |text| read_exact(text, &Frame::default()).unwrap();
+    let found = read("bar 8: h 3:5(tie) 1:0  h 1:3");
+    assert_eq!(
+        found.warnings,
+        [
+            "bar 8: 3:5(tie) has no note right before it on its string in this text to go on \
+             with: it is struck here"
+        ]
+    );
+    assert_eq!(found.notes.len(), 3);
+    let tie = OpenTie {
+        note: 0,
+        bar: 8,
+        string: 3,
+    };
+    assert_eq!(found.open_ties, [tie]);
+    assert_eq!(found.notes[0].play.string, 3);
+    // One that has ended is none either, be it a rest or a bar that is left out between them.
+    for text in [
+        "bar 1: q 3:5  q r  h 3:5(tie)",
+        "bar 1: w 3:5\nbar 3: w 3:5(tie)",
+    ] {
+        let found = read(text);
+        assert_eq!((found.notes.len(), found.open_ties.len()), (2, 1), "{text}");
+    }
+    let whole = read("bar 1: w 3:5\nbar 2: w 3:5(tie)");
+    assert_eq!((whole.notes.len(), whole.notes[0].len), (1, 7680));
+    assert_eq!((whole.open_ties.len(), whole.warnings.len()), (0, 0));
+}
+
+/// A stroke over the strings, and a velocity, are written as somebody would.
+#[test]
+fn strums_and_velocities_are_written_short() {
+    let frame = Frame::default();
+    let again = |text: &str| {
+        let notes = read_exact(text, &frame).unwrap().notes;
+        comes_back(&notes, &frame)
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for bar in [
+        "bar 1 4/4: h(strum=down) 6:0 5:2 4:2  h(strum=up:30) 3:0 2:0 1:0",
+        "bar 1 4/4: q(accent) 6:0 5:2  q 6:0 5:2  h 6:0(vel=80)",
+        "velocity 80\nbar 1 4/4: e 6:0 *5  e 6:0(accent)  q 6:0(ghost)",
+        "bar 1 4/4: h(accent) 6:0 5:2 4:2  h(accent) 6:3 5:5 4:5",
+    ] {
+        assert_eq!(again(bar), bar);
+    }
+    // One that is not even is written as it is.
+    let uneven = "bar 1 4/4: w(down) 6:0 5:2(late=20tk) 4:2(late=50tk)";
+    assert_eq!(again(uneven), uneven);
 }
 
 /// A harmonic stays over the fret somebody wrote it at.

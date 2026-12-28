@@ -8,7 +8,7 @@ use cubed_tracker::native::tab::{
 use super::marks::Marks;
 use super::pitch;
 use super::value::{self, Length};
-use super::{Mistake, Reading, TextError};
+use super::{Mistake, OpenTie, Reading, TextError};
 use crate::frac::Frac;
 use crate::harmonic;
 use crate::stretch::{Bar, Frame, TabNote, VELOCITY};
@@ -470,6 +470,7 @@ impl Reader<'_> {
             velocity: self.velocity,
             notes: Vec::new(),
             given: Vec::new(),
+            open: Vec::new(),
             last: 0,
             grace: Vec::new(),
         };
@@ -564,14 +565,31 @@ impl Reader<'_> {
         }
         // (Grace notes with no beat after them end with the text.)
         out.lead(start);
-        let mut notes = out.notes;
-        notes.sort_by_key(|n| (n.tick, n.pitch, n.play.string));
         let frame = Frame::new(self.fretboard.clone(), quarter, bars);
+        let mut order: Vec<usize> = (0..out.notes.len()).collect();
+        let key = |n: &TabNote| (n.tick, n.pitch, n.play.string);
+        order.sort_by_key(|i| key(&out.notes[*i]));
+        let notes: Vec<TabNote> = order.iter().map(|i| out.notes[*i]).collect();
+        let mut open_ties = Vec::new();
+        for (note, i) in order.iter().enumerate() {
+            let Ok(at) = out.open.binary_search_by_key(i, |o| o.0) else {
+                continue;
+            };
+            let (bar, n) = (out.open[at].1, &notes[note]);
+            let string = n.play.string;
+            open_ties.push(OpenTie { note, bar, string });
+            self.warnings.push(format!(
+                "bar {bar}: {}(tie) has no note right before it on its string in this text to go \
+                 on with: it is struck here",
+                name_of(n, &frame)
+            ));
+        }
         self.warnings.extend(from_nothing(&notes, &frame));
         Reading {
             notes,
             frame,
             named,
+            open_ties,
             exact: true,
             sure: 1.0,
             guessed: Vec::new(),
@@ -626,7 +644,7 @@ impl Reader<'_> {
             }
             let on = at.round() as u32;
             out.lead(on);
-            if let Err(e) = out.beat(beat, at, next) {
+            if let Err(e) = out.beat(beat, at, next, bar.number) {
                 wrong(beat.line, e);
             }
             at = next;
@@ -639,6 +657,18 @@ impl Reader<'_> {
                 bar.number
             ));
         }
+    }
+}
+
+/// A note's place as the text has it.
+fn name_of(n: &TabNote, frame: &Frame) -> String {
+    let (key, string) = (pitch::key_name(n.pitch), n.play.string);
+    let fret = frame.fretboard.held(n.pitch, &n.play);
+    match (fret, harmonic::written(&n.play)) {
+        (Some(0), Some(touched)) => format!("{string}:<{touched}>"),
+        (Some(fret), _) => format!("{string}:{fret}"),
+        (None, _) if string == 0 => format!("?:@{key}"),
+        (None, _) => format!("{string}:@{key}"),
     }
 }
 
@@ -666,14 +696,7 @@ fn from_nothing(notes: &[TabNote], frame: &Frame) -> Vec<String> {
             Reach::Struck => "",
         };
         if !way.is_empty() {
-            let key = pitch::key_name(n.pitch);
-            let touched = harmonic::written(&n.play);
-            let place = match (frame.fretboard.held(n.pitch, &n.play), touched) {
-                (Some(0), Some(touched)) => format!("{string}:<{touched}>"),
-                (Some(fret), _) => format!("{string}:{fret}"),
-                (None, _) if string == 0 => format!("?:@{key}"),
-                (None, _) => format!("{string}:@{key}"),
-            };
+            let place = name_of(n, frame);
             let why = match ends.get(string).copied().flatten() {
                 _ if string == 0 => Some("it has no string"),
                 None => from_start.then_some("no note comes before it on its string"),
@@ -756,6 +779,8 @@ struct Notes {
     notes: Vec<TabNote>,
     /// Whether the length of each was given.
     given: Vec<bool>,
+    /// The ones with a tie to nothing, by their place in the list, with their bars.
+    open: Vec<(usize, u32)>,
     /// Where the notes of the last beat begin.
     last: usize,
     /// Grace notes that wait for the beat they lead to.
@@ -875,7 +900,7 @@ impl Notes {
         self.given.push(given);
     }
 
-    fn beat(&mut self, beat: &Beat, at: Frac, next: Frac) -> Result<(), String> {
+    fn beat(&mut self, beat: &Beat, at: Frac, next: Frac, bar: u32) -> Result<(), String> {
         let on = at.round();
         let mut placed = Vec::new();
         for written in &beat.notes {
@@ -899,6 +924,9 @@ impl Notes {
             self.last = self.notes.len();
         }
         for (note, marks) in placed {
+            if marks.tie {
+                self.open.push((self.notes.len(), bar));
+            }
             self.push(note, marks.len.is_some());
         }
         Ok(())
@@ -935,6 +963,10 @@ impl Notes {
             return Ok(false);
         };
         let before = &mut self.notes[i];
+        // (A 32nd of silence is only the way it was played.)
+        if before.end() + self.quarter / 8 < note.tick {
+            return Ok(false);
+        }
         if before.pitch != note.pitch {
             return Err(
                 "a tie goes on with the note before on its string: that is another \

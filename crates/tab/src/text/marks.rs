@@ -51,7 +51,7 @@ enum Change {
 }
 
 /// What a mark makes of a velocity that is not given.
-fn louder(vel: u8, mark: Mark) -> u8 {
+pub(super) fn louder(vel: u8, mark: Mark) -> u8 {
     let by = match mark {
         Mark::None => 0,
         Mark::Ghost => -36,
@@ -515,6 +515,15 @@ fn length(ticks: u16, quarter: u32) -> String {
     match value::step(Frac::ZERO, ticks as u32, quarter, "") {
         Some(one) => one.text.clone(),
         None => format!("{ticks}tk"),
+    }
+}
+
+/// `strum=down`, with its ticks if they are not the usual ones.
+pub(super) fn write_strum(way: Stroke, each: u16) -> String {
+    let name = way.name().unwrap_or("down");
+    match each {
+        STRUM => format!("strum={name}"),
+        _ => format!("strum={name}:{each}"),
     }
 }
 
