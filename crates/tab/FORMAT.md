@@ -208,12 +208,16 @@ Read are
 **Lengths** come from the letters over the strings (`w h q e s t` with dots and a `3` for triplets, rests in brackets) or from a count
 under them (`1 e & a 2`), if they fit the metre. Else they are guessed from the spaces: every even way to part the bar is tried, and
 the simplest that the columns fit is taken; a dash too many somewhere and numbers of two digits are allowed for. A metre
-that nobody says is guessed from the bars. All that was guessed is in `Reading.guessed`, each as a sentence, what was left out in
+that nobody says is guessed from the bars: one bar alone is in 4/4, and the rarer ones need three that agree. A first bar much
+narrower than the next is an upbeat. All that was guessed is in `Reading.guessed`, each as a sentence, what was left out in
 `Reading.warnings`, and `Reading.sure` (for each bar `DrawnBar.sure`) says how sure the lengths are, 0 to 1.
 
 In our own trials, real rhythms typed in even columns come back with 94 of 100 notes where they were, with a dash too many after
-every tenth note 91, and where long notes have hardly more room than short ones 69. A bar of 2/4 looks as one of 4/4 and is taken for
+every tenth note 90, and where long notes have hardly more room than short ones 73. A bar of 2/4 looks as one of 4/4 and is taken for
 one, and 6/8 and 3/4 are easily mistaken for each other.
+
+Systems whose strings have other names are written for another tuning. A track has one, so their frets stay, all sounds as in the
+first, and a warning says which bars they are.
 
 **Not read**: `x4` and repeat signs (each bar is there once, and a warning says so), names of chords, words, rhythm drawn with stems.
 

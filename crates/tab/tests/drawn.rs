@@ -243,7 +243,7 @@ fn what_is_left_out_and_guessed_is_told() {
     assert!(r.warnings[0].contains("'q'") && r.warnings[0].contains("bar 1"));
     assert!(r.warnings[1].contains("not repeated"));
     assert_eq!(r.guessed[0], "It is in 4/4");
-    let bare = "|-0---1---3---0---|\n".repeat(1) + &"|-----------------|\n".repeat(5);
+    let bare = "|-0---1---3---0---|\n".to_owned() + &"|-----------------|\n".repeat(5);
     let r = read(&bare);
     assert_eq!(
         r.guessed[1],
@@ -641,4 +641,64 @@ fn rhythms(score: &Score) -> Vec<Rhythm> {
         }
     }
     out
+}
+
+/// Tabs as they stand on the web, written by us without a look at the reader.
+#[test]
+fn tabs_in_the_manner_of_the_web() {
+    let verse = read(include_str!("web/1-verse.txt"));
+    assert_eq!((verse.frame.bars.len(), verse.frame.fretboard.capo), (4, 2));
+    assert_eq!((verse.artist.as_str(), verse.notes.len()), ("Nobody", 41));
+
+    // The second riff is for another tuning.
+    let riff = read(include_str!("web/2-riff.txt"));
+    let said =
+        "Bar 3 is written for the tuning D A D F A D, and the first for D G C F A D: a track";
+    assert!(riff.warnings[0].starts_with(said), "{:?}", riff.warnings);
+    assert_eq!(riff.frame.fretboard.tuning, [62, 57, 53, 48, 43, 38]);
+
+    // Without bar lines, and with a count that says no more than the metre.
+    let bass = read(include_str!("web/3-bass.txt"));
+    assert_eq!((bass.frame.fretboard.strings(), bass.notes.len()), (4, 13));
+    let bar = bass.frame.bars[0];
+    assert_eq!((bar.beats % 4, bar.unit), (0, 4));
+    let said = format!("each line of the tab is one long bar, of {}/4", bar.beats);
+    assert!(
+        bass.guessed.iter().any(|g| g.ends_with(&said)),
+        "{:?}",
+        bass.guessed
+    );
+    assert!(bass.guessed.iter().all(|g| !g.starts_with("It is in")));
+
+    // Bars that are drawn alike are read alike.
+    let bare = read(include_str!("web/4-nolabels.txt"));
+    let starts = |bar: u32| -> Vec<u32> {
+        let own = bare.notes.iter().filter(|n| n.tick / 3840 == bar);
+        let mut own: Vec<u32> = own.map(|n| n.tick % 3840).collect();
+        own.dedup();
+        own
+    };
+    assert!(bare.frame.bars.iter().all(|b| (b.beats, b.unit) == (4, 4)));
+    assert_eq!(starts(0), starts(1));
+    assert_eq!(starts(3), [0, 1440, 2400, 3360]);
+
+    // One bar alone is in 4/4, and nobody can be sure of it.
+    let one = read(include_str!("web/5-crlf.txt"));
+    assert_eq!((one.frame.bars.len(), one.frame.bars[0].beats), (1, 4));
+    assert!(one.sure <= 0.6);
+}
+
+/// A first bar that is much narrower than the next is an upbeat.
+#[test]
+fn a_narrow_first_bar_is_an_upbeat() {
+    let r = read(&strings(&[(
+        2,
+        "-3---|-5---5---7---7---|-8---7---5---3---",
+    )]));
+    let beats: Vec<u16> = r.frame.bars.iter().map(|b| b.beats).collect();
+    assert_eq!(beats, [1, 4, 4]);
+    assert_eq!(
+        r.guessed[..2],
+        ["It is in 4/4", "It begins with an upbeat of 1/4"]
+    );
 }

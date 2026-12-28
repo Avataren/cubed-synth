@@ -248,7 +248,7 @@ fn part(run: &[StringLine], usual: usize, out: &mut Vec<System>) {
         for count in STRINGS {
             let parts = steps.chunks(count);
             if run.len() > count
-                && run.len() % count == 0
+                && run.len().is_multiple_of(count)
                 && parts.clone().all(|p| p == &steps[..count])
             {
                 out.extend(run.chunks(count).map(<[StringLine]>::to_vec));
