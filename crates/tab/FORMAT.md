@@ -200,7 +200,7 @@ Read are
 - systems of 4 to 8 strings (three if they have names), with names in front or none, the thickest on top too, with bar lines or
   without, long dashes, tabs, CRLF, an empty line after each line, and words, chords and headings around them, which are left out;
 - the tuning from the names, `Tuning: ...` or its name, `Capo 2`, `3/4`, `Tempo: 96` and `96 bpm`; a title and an artist from `Title:`,
-  `Artist:` or a first line `Song by Somebody`;
+  `Artist:` or a first line `Song by Somebody`, or a short first line alone over one that says the artist, the tuning or the capo;
 - `h p / \ s ~ x X ( ) < > t tr b r pb g %`, bends as `7b9`, `7b9r7`, `7bfull`, `7b1/2`, `7b(9)`; numbers one behind the other (`5775`) that
   are no fret; slides that go on over a bar line; a number in brackets where a bar begins, held from the bar before;
 - `PM---|`, `let ring---`, `N.H.`, `P.H.`, `A.H.`, `~~~`, `T`, `>`, `full` and `1/2` over the notes they stand above.
@@ -212,8 +212,9 @@ that nobody says is guessed from the bars: one bar alone is in 4/4, and the rare
 narrower than the next is an upbeat. All that was guessed is in `Reading.guessed`, each as a sentence, what was left out in
 `Reading.warnings`, and `Reading.sure` (for each bar `DrawnBar.sure`) says how sure the lengths are, 0 to 1.
 
-In our own trials, real rhythms typed in even columns come back with 94 of 100 notes where they were, with a dash too many after
-every tenth note 90, and where long notes have hardly more room than short ones 73. A bar of 2/4 looks as one of 4/4 and is taken for
+In our own trials 857 stretches of eight bars from Guitar Pro files were typed as tabs by a program, which people do less evenly. With
+two or three columns for a sixteenth 92 to 95 of 100 notes came back where they were, with one column 78, with a dash too many after
+every tenth note 90, and where long notes have hardly more room than short ones 73. The metre was right for 81 to 88 of 100. A bar of 2/4 looks as one of 4/4 and is taken for
 one, and 6/8 and 3/4 are easily mistaken for each other.
 
 Systems whose strings have other names are written for another tuning. A track has one, so their frets stay, all sounds as in the

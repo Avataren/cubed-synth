@@ -252,6 +252,31 @@ pub(super) fn is_chords(line: &Line) -> bool {
         })
 }
 
+/// Short, and no heading of a part, chords or a sentence.
+fn is_title(line: &Line) -> bool {
+    const PARTS: [&str; 9] = [
+        "intro", "verse", "chorus", "bridge", "solo", "riff", "outro", "bass", "guitar",
+    ];
+    let text = line.text();
+    let text = text.trim();
+    let low = text.to_lowercase();
+    let words = low.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    let is_part = |w: &&str| PARTS.contains(w) || w.chars().all(|c| c.is_ascii_digit());
+    let of_tabs = |w: &&str| matches!(*w, "tab" | "tabs" | "tabbed" | "tablature");
+    let sentence = text.ends_with('.') || text.contains(". ");
+    text.chars().count() <= 60
+        && (1..=8).contains(&words.len())
+        && !sentence
+        && !text.starts_with('[')
+        && !text.contains(['|', '='])
+        && !text.contains("--")
+        && !words.iter().all(is_part)
+        && !words.iter().any(of_tabs)
+        && !is_chords(line)
+        && !Head::of(line).says_how()
+}
+
 /// What a text says of the whole tab.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Head {
@@ -332,8 +357,10 @@ impl Head {
         self.meter(at, &low, &has);
     }
 
-    /// The first line of a text is often its name: `A Song by Somebody`.
-    pub fn first(&mut self, line: &Line) {
+    /// The first line of a text is often its name: `A Song by Somebody`, or `A Song` over a line
+    /// that says the artist, the tuning or the capo. For when all other lines are read: what they
+    /// call by its name counts more.
+    pub fn first(&mut self, line: &Line, next: Option<&Line>) {
         const NOT: [&str; 12] = [
             "tab",
             "tabs",
@@ -350,15 +377,52 @@ impl Head {
         ];
         let text = line.text();
         let text = text.trim();
-        let Some(at) = text.to_ascii_lowercase().find(" by ") else {
-            return;
-        };
-        let (title, artist) = (text[..at].trim(), text[at + 4..].trim());
-        let low = title.to_ascii_lowercase();
         let is_name = |name: &str| !name.is_empty() && name.len() <= 80 && !name.contains(':');
-        if is_name(title) && is_name(artist) && !NOT.iter().any(|w| low.ends_with(w)) {
-            (self.title, self.artist) = (title.to_owned(), artist.to_owned());
+        if !self.title.is_empty() || !is_name(text) {
+            return;
         }
+        if let Some(at) = text.to_ascii_lowercase().find(" by ") {
+            let (title, artist) = (text[..at].trim(), text[at + 4..].trim());
+            let low = title.to_ascii_lowercase();
+            if NOT.iter().any(|w| low.ends_with(w)) {
+                return;
+            }
+            if self.artist.is_empty() {
+                if is_name(title) && is_name(artist) {
+                    (self.title, self.artist) = (title.to_owned(), artist.to_owned());
+                }
+                return;
+            }
+        }
+        if next.is_some_and(Head::is_of_one) && is_title(line) {
+            self.title = text.to_owned();
+        }
+    }
+
+    /// A line that says something of the whole tab, as those under a title do.
+    fn is_of_one(line: &Line) -> bool {
+        const KEYS: [&str; 8] = [
+            "artist", "band", "album", "tuning", "capo", "tempo", "key", "bpm",
+        ];
+        let low = line.text().trim().to_lowercase();
+        let key = low.split_once(':').map_or("", |(key, _)| key.trim());
+        KEYS.contains(&key) || low.starts_with("capo ") || Head::of(line).says_how()
+    }
+
+    fn of(line: &Line) -> Head {
+        let mut head = Head::default();
+        head.line(0, line);
+        head
+    }
+
+    /// How it is to be tuned or played is said.
+    fn says_how(&self) -> bool {
+        self.tuning.is_some()
+            || !self.steps.is_empty()
+            || self.down > 0
+            || self.capo.is_some()
+            || self.tempo.is_some()
+            || !self.meters.is_empty()
     }
 
     fn tuning(&mut self, low: &str, text: &str, has: &dyn Fn(&str) -> bool) {
@@ -497,16 +561,37 @@ mod tests {
         );
         assert_eq!((h.capo, h.tempo), (Some(3), Some(96.0)));
         let first = |text: &str| {
-            let mut head = Head::default();
-            head.first(&Line::new(text));
-            (head.title, head.artist)
+            let lines: Vec<Line> = text.lines().map(Line::new).collect();
+            let mut of = head(text);
+            of.first(&lines[0], lines.get(1));
+            (of.title, of.artist)
         };
         let names = |a: &str, b: &str| (a.to_owned(), b.to_owned());
-        assert_eq!(
-            first("  Small Riff by Nobody "),
-            names("Small Riff", "Nobody")
-        );
+        let small = "  Small Riff by Nobody ";
+        assert_eq!(first(small), names("Small Riff", "Nobody"));
         assert_eq!(first("Tabbed by Nobody"), names("", ""));
+        // A line alone is a title over others that say what it is of.
+        assert_eq!(first("River Road\nCapo 2nd fret"), names("River Road", ""));
+        assert_eq!(first("Help!\nTuning: Standard"), names("Help!", ""));
+        let both = "Stood by a River\nArtist: Nobody";
+        assert_eq!(first(both), names("Stood by a River", "Nobody"));
+        let told = "River Road\nTitle: The Other\nArtist: Nobody";
+        assert_eq!(first(told), names("The Other", "Nobody"));
+        for not in [
+            "[Intro]",
+            "Verse 2",
+            "Am  F  C  G",
+            "This is my first one. Enjoy",
+            "Play it slowly.",
+            "Bass tab",
+            "Drop D tuning",
+            "Tabbed by Nobody",
+            "==========",
+            "one two three four five six seven eight nine",
+        ] {
+            assert_eq!(first(&format!("{not}\nCapo 2")).0, "", "{not}");
+        }
+        assert_eq!(first("River Road\nsome words"), names("", ""));
         assert_eq!(h.meters, [(3, (6, 8))]);
         assert_eq!(head("Capo II").capo, Some(2));
         assert_eq!(head("no capo").capo, None);

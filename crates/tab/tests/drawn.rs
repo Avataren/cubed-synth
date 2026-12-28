@@ -648,7 +648,11 @@ fn rhythms(score: &Score) -> Vec<Rhythm> {
 fn tabs_in_the_manner_of_the_web() {
     let verse = read(include_str!("web/1-verse.txt"));
     assert_eq!((verse.frame.bars.len(), verse.frame.fretboard.capo), (4, 2));
-    assert_eq!((verse.artist.as_str(), verse.notes.len()), ("Nobody", 41));
+    assert_eq!(
+        (verse.title.as_str(), verse.artist.as_str()),
+        ("River Road", "Nobody")
+    );
+    assert_eq!(verse.notes.len(), 41);
 
     // The second riff is for another tuning.
     let riff = read(include_str!("web/2-riff.txt"));
