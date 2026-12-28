@@ -408,8 +408,71 @@ fn every_version_reads_what_it_can_say() {
                     }
                 }
             }
-            assert_eq!(score, read, "{version}, seed {seed}");
+            let (a, b) = (format!("{score:?}"), format!("{read:?}"));
+            let same = a.bytes().zip(b.bytes()).take_while(|(a, b)| a == b).count();
+            let part = |s: &str| -> String {
+                s.chars().skip(same.saturating_sub(120)).take(240).collect()
+            };
+            assert!(
+                score == read,
+                "{version}, seed {seed}:\n{}\n{}",
+                part(&a),
+                part(&b)
+            );
         }
+    }
+}
+
+/// Seed 421 of the scores above: 1039/1008 of a quarter, which six digits of a bar do not tell
+/// from 637/618.
+#[test]
+fn a_tempo_is_on_its_beat_among_tuplets() {
+    let value = |part, tuplet| Value {
+        part,
+        tuplet,
+        ..Value::default()
+    };
+    let before = [
+        value(4, (9, 8)),
+        value(32, (1, 1)),
+        value(64, (7, 4)),
+        value(64, (6, 4)),
+        value(64, (1, 1)),
+    ];
+    let rest = |value| Beat {
+        value,
+        ..Beat::default()
+    };
+    let mut beats: Vec<Beat> = before.into_iter().map(rest).collect();
+    let at = beats
+        .iter()
+        .fold(crate::Frac::ZERO, |at, b| at + b.value.length());
+    assert!(at.denominator() > 960, "{at:?}");
+    beats.push(rest(value(8, (1, 1))));
+    let bar = MasterBar {
+        beats: 4,
+        unit: 4,
+        tempos: vec![TempoChange {
+            at,
+            bpm: 130.0,
+            glides: false,
+        }],
+        ..MasterBar::default()
+    };
+    let track = Track {
+        tuning: TUNING.to_vec(),
+        bars: vec![vec![beats]],
+        ..Track::default()
+    };
+    let score = Score {
+        tempo: 75.0,
+        bars: vec![bar],
+        tracks: vec![track],
+        ..Score::default()
+    };
+    for version in [600, 700] {
+        let read = read(&written(&score, version)).unwrap();
+        assert_eq!(read.bars, score.bars, "{version}");
     }
 }
 

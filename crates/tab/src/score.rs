@@ -1,5 +1,5 @@
 //! What a file of tabs holds: bars, tracks, voices, beats and notes, as musicians write them.
-//! [`Score::notes`] makes the notes of a track of it as they sound.
+//! [`Score::sound`] makes the notes of a track of it as they sound.
 
 use cubed_tracker::native::tab::{Fretboard, Play, Reach, MAX_STRINGS};
 

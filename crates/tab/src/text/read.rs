@@ -1,14 +1,18 @@
 //! Reads the exact form: see `FORMAT.md`. It takes what people and language models write by
 //! hand, and says of every mistake which bar and which line it is on.
 
-use cubed_tracker::native::tab::{Damp, Fretboard, Harmonic, Play, Stroke, MAX_LATE, MAX_STRINGS};
+use cubed_tracker::native::tab::{
+    Damp, Fretboard, Harmonic, Play, Reach, Stroke, MAX_LATE, MAX_STRINGS,
+};
 
 use super::marks::Marks;
 use super::pitch;
 use super::value::{self, Length};
 use super::{Mistake, Reading, TextError};
 use crate::frac::Frac;
-use crate::stretch::{overtone, overtone_at, Bar, Frame, TabNote, VELOCITY};
+use crate::stretch::{
+    overtone, overtone_at, stopped_fret, touched_fret, Bar, Frame, TabNote, VELOCITY,
+};
 
 /// The longest text.
 const MOST_TEXT: usize = 8 << 20;
@@ -471,6 +475,7 @@ impl Reader<'_> {
             grace: Vec::new(),
         };
         let mut bars: Vec<Bar> = Vec::new();
+        let mut named: Vec<(u32, u32)> = Vec::new();
         let mut start: u32 = 0;
         if self.bars.is_empty() && self.mistakes.is_empty() {
             self.wrong(1, "there is no bar in the text; one begins as 'bar 1:'");
@@ -531,6 +536,10 @@ impl Reader<'_> {
             let (beats, unit) = self.meter_of(measures[i].meter, number, last);
             let bar = Bar::new(number, beats, unit);
             bars.push(bar);
+            match named.last_mut().filter(|n| n.1 + 1 == number) {
+                Some(last) => last.1 = number,
+                None => named.push((number, number)),
+            }
             let end = start + bar.ticks(quarter);
             if end > MOST_TICKS {
                 self.mistakes.push(Mistake {
@@ -558,9 +567,12 @@ impl Reader<'_> {
         out.lead(start);
         let mut notes = out.notes;
         notes.sort_by_key(|n| (n.tick, n.pitch, n.play.string));
+        let frame = Frame::new(self.fretboard.clone(), quarter, bars);
+        self.warnings.extend(from_nothing(&notes, &frame));
         Reading {
             notes,
-            frame: Frame::new(self.fretboard.clone(), quarter, bars),
+            frame,
+            named,
             exact: true,
             sure: 1.0,
             guessed: Vec::new(),
@@ -629,6 +641,61 @@ impl Reader<'_> {
             ));
         }
     }
+}
+
+/// What a hammer, a slide or a shift is reached from is the note before on its string. A
+/// warning for each that has none.
+fn from_nothing(notes: &[TabNote], frame: &Frame) -> Vec<String> {
+    let mut out = Vec::new();
+    // Where the last note of each string ends, by the string.
+    let mut ends: [Option<u32>; MAX_STRINGS + 1] = [None; MAX_STRINGS + 1];
+    let mut bars = frame.bars.iter().peekable();
+    let mut bar_end = 0;
+    let mut number = 1;
+    for n in notes {
+        while let Some(bar) = bars.next_if(|_| bar_end <= n.tick) {
+            bar_end += bar.ticks(frame.quarter);
+            number = bar.number;
+        }
+        let string = n.play.string as usize;
+        let way = match n.play.reach {
+            Reach::Hammer => "hammer",
+            Reach::Slide => "slide",
+            Reach::Shift => "shift",
+            Reach::Struck => "",
+        };
+        if !way.is_empty() {
+            let key = pitch::key_name(n.pitch);
+            let touched = touched_fret(n.play.partial);
+            let touched = touched.filter(|_| n.play.harmonic == Harmonic::Natural);
+            let place = match stopped_fret(n.pitch, &n.play, &frame.fretboard) {
+                Some(0) if touched.is_some() => {
+                    format!("{string}:<{}>", touched.unwrap_or_default())
+                }
+                Some(fret) => format!("{string}:{fret}"),
+                None if string == 0 => format!("?:@{key}"),
+                None => format!("{string}:@{key}"),
+            };
+            let why = match ends.get(string).copied().flatten() {
+                _ if string == 0 => Some("it has no string"),
+                None => Some("no note comes before it on its string in this text"),
+                // (A 32nd of silence is only the way it was played.)
+                Some(end) if end + frame.quarter / 8 < n.tick => {
+                    Some("the note before it on its string has ended")
+                }
+                Some(_) => None,
+            };
+            if let Some(why) = why {
+                out.push(format!(
+                    "bar {number}: {way} to {place} from nothing: {why}"
+                ));
+            }
+        }
+        if let Some(end) = ends.get_mut(string) {
+            *end = Some(end.unwrap_or(0).max(n.end()));
+        }
+    }
+    out
 }
 
 /// `4 1/2`.

@@ -89,13 +89,14 @@ A note may last over the bar line: `q 1:5(len=h.)` in the last beat. Or it goes 
 ## Marks
 
 In brackets, with spaces between them, in any order. Behind the length they are for all notes of the beat: `e(palm) 6:0 5:2 4:2`.
-What a mark says of the way to a note stands at the note that is **reached**.
+What a mark says of the way to a note stands at the note that is **reached**: `hammer`, `slide` and `shift` need a note before it on
+the **same string** (there is a warning if none is), and a slide from nowhere is `in=below`.
 
 | Mark | |
 |---|---|
 | `hammer` | a hammer-on or pull-off: reached from the note before on its string without a new stroke |
 | `slide` | reached by a slide from the note before on its string, without a new stroke |
-| `shift` | reached by a slide and struck |
+| `shift` | reached by a slide from the note before on its string, and struck |
 | `in=below` `in=above` | a slide into the note from nowhere |
 | `out=down` `out=up` | a slide out of it to nowhere |
 | `bend=2` | bent up 2 semitones in the first quarter of its length, and held. `bend=full` is the same, `bend=half` or `bend=1/2` is 1 semitone, `bend=1 1/2` is 3: what has a stroke is in whole tones, as over the arrows of a tab book |
@@ -145,7 +146,7 @@ A blues lick with triplets, a slide and a grace note, on a guitar tuned half a s
 
 ```tab
 tuning half step down
-bar 1 4/4: e3 2:8(bend=2)  e3 1:5  e3 2:8  e3 2:5  e3 3:7(release=2)  e3 3:5(hammer)  q 4:7(shift vibrato)  g 3:4  q 3:5(hammer)
+bar 1 4/4: e3 2:8(bend=2)  e3 1:5  e3 2:8  e3 2:5  e3 3:7(release=2)  e3 3:5(hammer)  q 4:7(in=below vibrato)  g 3:4  q 3:5(hammer)
 ```
 
 ## What a mistake looks like

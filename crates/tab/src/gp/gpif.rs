@@ -129,6 +129,7 @@ pub(super) fn read(text: &str, six: bool) -> Result<Score, String> {
         settle(&mut track, &staves.changes, &r.score);
         r.score.tracks.push(track);
     }
+    on_beats(&mut r.score);
     Ok(r.score)
 }
 
@@ -820,6 +821,38 @@ fn settle(track: &mut Track, changes: &[(Automation, Change)], score: &Score) {
             }
             at = Frac::ZERO;
         }
+    }
+}
+
+/// Puts each change of the tempo on the beat it is written over: six digits do not say exactly
+/// where in a bar of tuplets that is.
+fn on_beats(score: &mut Score) {
+    let (bars, tracks) = (&mut score.bars, &score.tracks);
+    for (i, bar) in bars
+        .iter_mut()
+        .enumerate()
+        .filter(|b| !b.1.tempos.is_empty())
+    {
+        let mut places = Vec::new();
+        for voice in tracks.iter().filter_map(|t| t.bars.get(i)).flatten() {
+            let mut at = Frac::ZERO;
+            for beat in voice.iter().filter(|b| b.grace == Grace::None) {
+                places.push(at);
+                at = at + beat.value.length();
+            }
+        }
+        places.sort_unstable();
+        places.dedup();
+        for tempo in &mut bar.tempos {
+            let off = |p: &Frac| (p.to_f64() - tempo.at.to_f64()).abs();
+            let next = places.partition_point(|p| *p < tempo.at);
+            let around = &places[next.saturating_sub(1)..(next + 1).min(places.len())];
+            let nearest = around.iter().min_by(|a, b| off(a).total_cmp(&off(b)));
+            if let Some(place) = nearest.filter(|p| off(p) < 2e-5) {
+                tempo.at = *place;
+            }
+        }
+        bar.tempos.dedup_by_key(|t| t.at);
     }
 }
 

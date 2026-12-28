@@ -20,7 +20,10 @@ fn comes_back(notes: &[TabNote], frame: &Frame) -> String {
         panic!("note {i}\n{:?}\n{:?}\n{text}", a.get(i), b.get(i));
     }
     assert_eq!(&read.frame, frame, "{text}");
-    assert_eq!(read.warnings, Vec::<String>::new(), "{text}");
+    // (Notes by chance are hammered from anywhere.)
+    let mut warnings = read.warnings.iter();
+    let other = warnings.find(|w| !w.contains("from nothing"));
+    assert_eq!(other, None, "{text}");
     text
 }
 
@@ -242,6 +245,7 @@ fn bars_are_named_once_and_come_again() {
     assert_eq!(ticks, [0, 2880, 5760, 8640, 5 * 2880]);
     assert_eq!(read.frame.bars.len(), 6);
     assert_eq!(read.warnings, ["bar 7 is not in the text: it is empty"]);
+    assert_eq!(read.named, [(3, 6), (8, 8)]);
     assert_eq!(read.frame.bars[5], Bar::new(8, 2, 4));
     let short = read_exact("bar 1: q 1:0  e 1:0", &Frame::default()).unwrap();
     assert_eq!(
@@ -303,6 +307,27 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
             .mistakes
             .len(),
         12
+    );
+}
+
+/// A note is only reached from one before it on its own string.
+#[test]
+fn a_hammer_from_nothing_is_told() {
+    let warnings = |text| read_exact(text, &Frame::default()).unwrap().warnings;
+    let fine = "bar 1: e 3:5 2:5  e 3:7(hammer)  e 3:9(slide)  e 2:8(shift)  h r";
+    let found = warnings(fine);
+    assert_eq!(
+        found,
+        ["bar 1: shift to 2:8 from nothing: the note before it on its string has ended"]
+    );
+    let found = warnings("bar 1: h 3:5  h 4:7(slide)\nbar 2: h 3:<12>(hammer)  h ?:@E4(hammer)");
+    assert_eq!(
+        found,
+        [
+            "bar 1: slide to 4:7 from nothing: no note comes before it on its string in this text",
+            "bar 2: hammer to 3:<12> from nothing: the note before it on its string has ended",
+            "bar 2: hammer to ?:@E4 from nothing: it has no string",
+        ]
     );
 }
 

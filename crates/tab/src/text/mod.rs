@@ -24,6 +24,9 @@ pub struct Reading {
     pub notes: Vec<TabNote>,
     /// The strings and bars the text has; what it does not say is as it was asked with.
     pub frame: Frame,
+    /// The bars that the text itself names, from and to, in order: the ones to write over. The
+    /// frame has the empty ones between them too.
+    pub named: Vec<(u32, u32)>,
     /// It was the exact form: nothing is guessed.
     pub exact: bool,
     /// How sure the lengths are, 0-1.
