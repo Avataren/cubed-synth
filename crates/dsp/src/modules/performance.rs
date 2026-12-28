@@ -576,6 +576,7 @@ mod tests {
                     key: None,
                     count: 0,
                     beat: Beat::default(),
+                    touch: Default::default(),
                 });
                 let source = [ModulationSource {
                     buffer: &level,

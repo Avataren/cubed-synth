@@ -7,7 +7,9 @@
 //! `wire/audio.rs` says. Before a clip's notes comes how much of
 //! their velocities its patch is told (`f32`, 0-1).
 //!
-//! * a note: tick, length (`u16`), pitch, velocity, mute, 0 (`u8`), id (`u32`), by their ticks;
+//! * a note: tick, length (`u16`), pitch, velocity, mute, a 1 if it says how it is played (`u8`), id
+//!   (`u32`), by their ticks; behind the last one how each of those is played that say so
+//!   (`wire/play.rs`);
 //! * a lane: its target (`u8`: 0 volume, 1 pan, 2 pitch, 3-6 the macros, 7 reverb, 8 chorus, 9 a
 //!   parameter, which is followed by its slot (`u8`), node (`u128`), type and number (`u16`)), how
 //!   many points it has (`u16`), and points of 12 bytes: tick (`u16`), hold, 0 (`u8`), curve and
@@ -21,7 +23,7 @@ use std::sync::Arc;
 use cubed_tracker::native::clip::{MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS};
 use cubed_tracker::native::{Meter, Note, Output, Returns, Strip};
 
-use super::{audio, tag, Reader, WireError, Writer};
+use super::{audio, play, tag, Reader, WireError, Writer};
 use crate::command::{Command, VoiceId};
 use crate::songs::{
     ClipPlay, LanePlay, LaneTarget, LanesPlay, LiveControl, MonitorMode, ParamLane, SongData, Spot,
@@ -60,8 +62,11 @@ pub(super) fn encode_data(w: &mut Writer, voice: VoiceId, data: &SongData) -> bo
                 w.u8(note.pitch);
                 w.u8(note.vel);
                 w.u8(note.mute as u8);
-                w.u8(0);
+                w.u8(!note.play.is_plain() as u8);
                 w.u32(note.id);
+            }
+            for note in clip.notes().iter().filter(|n| !n.play.is_plain()) {
+                play::encode(w, &note.play);
             }
         }
         SongData::Lanes {
@@ -165,13 +170,17 @@ fn decode_clip(r: &mut Reader, slot: u8, count: usize) -> Result<ClipPlay, WireE
     let touch = r.f32()?;
     check(r, count, MAX_CLIP_NOTES, ITEM)?;
     let mut notes: Vec<Note> = Vec::with_capacity(count);
+    let mut say = Vec::new();
     for _ in 0..count {
         let (tick, len) = (r.u16()?, r.u16()?);
-        let (pitch, vel, mute, _) = (r.u8()?, r.u8()?, r.bool()?, r.u8()?);
+        let (pitch, vel, mute, says) = (r.u8()?, r.u8()?, r.bool()?, r.bool()?);
         let id = r.u32()?;
         let ordered = notes.last().is_none_or(|last| last.tick <= tick);
         if !ordered || pitch > 127 {
             return Err(MALFORMED);
+        }
+        if says {
+            say.push(notes.len());
         }
         notes.push(Note {
             tick,
@@ -180,8 +189,11 @@ fn decode_clip(r: &mut Reader, slot: u8, count: usize) -> Result<ClipPlay, WireE
             vel,
             mute,
             id,
-            play: cubed_tracker::native::tab::Play::default(),
+            play: Default::default(),
         });
+    }
+    for n in say {
+        notes[n].play = play::decode(r)?;
     }
     Ok(ClipPlay::of_notes(slot, notes).with_touch(touch))
 }
@@ -269,6 +281,23 @@ pub(super) fn encode_live(w: &mut Writer, voice: VoiceId, control: &LiveControl)
                 w.u8(byte);
             }
             w.f32(touch);
+        }
+        LiveControl::Pluck {
+            track,
+            slot,
+            pitch,
+            velocity,
+            touch,
+            len,
+            play,
+        } => {
+            w.u8(14);
+            for byte in [track, slot, pitch, velocity] {
+                w.u8(byte);
+            }
+            w.f32(touch);
+            w.u16(len);
+            play::encode(w, &play);
         }
         LiveControl::KeyOff { track, pitch } => {
             w.u8(4);
@@ -399,6 +428,15 @@ pub(super) fn decode_live(r: &mut Reader) -> Result<Command, WireError> {
                 _ => return Err(WireError::Malformed(tag::SONG_LIVE)),
             },
         },
+        14 => LiveControl::Pluck {
+            track: r.u8()?,
+            slot: r.u8()?,
+            pitch: r.u8()?,
+            velocity: r.u8()?,
+            touch: r.f32()?,
+            len: r.u16()?,
+            play: play::decode(r)?,
+        },
         // The tag is known; the kind is from a newer sender.
         _ => return Err(WireError::UnknownTag(tag::SONG_LIVE)),
     };
@@ -407,6 +445,9 @@ pub(super) fn decode_live(r: &mut Reader) -> Result<Command, WireError> {
 
 #[cfg(test)]
 mod tests {
+    use cubed_tracker::native::tab::Play;
+    use serde_json::json;
+
     use super::super::{decode, encode};
     use super::*;
 
@@ -451,6 +492,31 @@ mod tests {
             clip: Some(Arc::new(
                 ClipPlay::of_notes(9, notes.collect()).with_touch(0.5),
             )),
+        }
+    }
+
+    /// Notes that are played in every way there is, by turns with some that say nothing.
+    fn a_tab() -> SongData {
+        let ways = [
+            json!({"string": 1, "reach": "hammer", "vibrato": "slight", "mark": "ghost"}),
+            json!({"string": 12, "reach": "slide", "slideOut": "up", "stroke": "up"}),
+            json!({"reach": "shift", "slideIn": "above", "ring": true, "grace": true}),
+            json!({"string": 3, "bend": [[0, -12], [0.2, 12], [1, 0.5]], "staccato": true}),
+            json!({"harmonic": "tapped", "partial": 16, "strike": "pop", "mark": "heavy"}),
+            json!({"harmonic": "natural", "damp": "dead", "strike": "tap", "late": 240}),
+            json!({"damp": "palm", "tremolo": 960, "vibrato": "wide", "stroke": "down"}),
+            json!({"trill": [-12, 20], "bend": [[0, 1], [0, 2], [0.1, 1], [0.2, 2], [0.3, 1], [0.4, 2], [0.5, 1], [1, 2]]}),
+            json!({"trill": [12, 960], "strike": "slap"}),
+            json!({}),
+        ];
+        let notes = (0..40).map(|i| Note {
+            play: Play::from_json(&ways[i % ways.len()]).unwrap(),
+            ..note(i as u16 * 7, 40 + i as u8, i as u32 + 1)
+        });
+        SongData::Clip {
+            pattern: 3,
+            track: 4,
+            clip: Some(Arc::new(ClipPlay::of_notes(9, notes.collect()))),
         }
     }
 
@@ -559,6 +625,41 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_comes_out_as_it_went_in() {
+        let bytes = bytes_of(&data(a_tab()));
+        let points = 4 * (3 + 8);
+        assert_eq!(bytes.len(), 22 + 40 * ITEM + 36 * 16 + 4 * points);
+        let Ok(Command::SongData { data: got, .. }) = one(&bytes) else {
+            panic!("no data");
+        };
+        let (SongData::Clip { clip: got, .. }, SongData::Clip { clip: was, .. }) = (*got, a_tab())
+        else {
+            panic!("no clip");
+        };
+        assert_eq!(got, was);
+        // Whatever a byte of it says, it is read as something that is played, or refused.
+        for at in 22 + 40 * ITEM..bytes.len() {
+            for value in [0, 1, 7, 13, 31, 32, 128, 255] {
+                let mut lying = bytes.clone();
+                lying[at] = value;
+                let Some(Ok(Command::SongData { data: got, .. })) = decode(&lying).next() else {
+                    continue;
+                };
+                let SongData::Clip {
+                    clip: Some(got), ..
+                } = *got
+                else {
+                    panic!("no clip");
+                };
+                for note in got.notes() {
+                    let said = note.play.to_json();
+                    assert_eq!(Play::from_json(&said), Ok(note.play), "{at}: {value}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn what_holds_an_engine_has_no_bytes() {
         let mut bytes = Vec::new();
         let song = SongData::Program(Box::new(crate::songs::SongProgram {
@@ -575,7 +676,8 @@ mod tests {
 
     #[test]
     fn cut_short_or_lying_blocks_are_errors_and_ask_for_no_memory() {
-        for bytes in [bytes_of(&data(a_clip(20))), bytes_of(&data(some_lanes()))] {
+        for block in [a_clip(20), a_tab(), some_lanes()] {
+            let bytes = bytes_of(&data(block));
             for end in 1..bytes.len() {
                 assert!(
                     one(&bytes[..end]).is_err(),
@@ -668,6 +770,15 @@ mod tests {
                 pitch: 127,
                 velocity: 1,
                 touch: 0.25,
+            },
+            LiveControl::Pluck {
+                track,
+                slot: 7,
+                pitch: 64,
+                velocity: 90,
+                touch: 1.0,
+                len: 960,
+                play: Play::from_json(&json!({"string": 2, "bend": [[0, 0], [1, 2]]})).unwrap(),
             },
             LiveControl::KeyOff { track, pitch: 255 },
             LiveControl::Bend {

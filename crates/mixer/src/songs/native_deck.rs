@@ -17,6 +17,7 @@
 //!   none is struck late.
 //! * **Keys** by hand share the engines, and are heard on a muted track.
 //! * **Cells on a drum kit** strike the kit's keys here too: the bank's engines play one patch.
+//! * **Notes as a tab has them**, on strings, bent and slid, are played by `fingers`.
 //! * **Recordings** ([`Tape`]) and the computer's input are heard by the patch of their track,
 //!   whose voice is held open for them (`carrier`).
 //!
@@ -26,11 +27,13 @@ use std::sync::Arc;
 
 use cubed_dsp::Beat;
 use cubed_tracker::native::clip::{MAX_BEND, MAX_NOTE_LEN};
+use cubed_tracker::native::tab::Play;
 use cubed_tracker::native::{NativePlayer, Note, Strip, MAX_TRACKS};
 use cubed_tracker::Loop;
 
 use super::native_bank::{VoiceBank, BLOCK, SLOTS};
 use super::native_engine::TrackEngine;
+use super::native_play::ways::Way;
 use super::native_play::{ClipPlay, LaneTarget, LanesPlay, SongPlay};
 use super::native_rows::{RowSpan, RowSpans, TICKS_PER_ROW};
 use super::native_strips::TrackStrips;
@@ -42,6 +45,9 @@ use crate::midi::voice::{NoteStart, Pace, HELD};
 use crate::midi::StripValues;
 
 mod carrier;
+mod fingers;
+
+use fingers::{Cue, Due, Manner, Moving, Waiting, MOVING, WAITING};
 
 const ROW: i64 = TICKS_PER_ROW as i64;
 /// Lanes are read and strips set every so many frames.
@@ -104,6 +110,10 @@ struct Sounding {
     on: bool,
     /// The key is up and the pedal holds the note.
     up: bool,
+    /// The string it is on; 0: none is named.
+    string: u8,
+    /// What moves it has the same number ([`Moving`]); 0: nothing does.
+    moving: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -113,6 +123,12 @@ enum KeyEvent {
         pitch: u8,
         velocity: u8,
         touch: f32,
+    },
+    /// As a tab has it.
+    Pluck {
+        slot: u8,
+        touch: f32,
+        note: Note,
     },
     Off {
         pitch: u8,
@@ -208,6 +224,15 @@ impl Rows {
     }
 }
 
+/// How much of a velocity a patch is told, from anybody.
+fn share(touch: f32) -> f32 {
+    if touch.is_finite() {
+        touch.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
 /// The first tick of a row that is on or after a frame.
 pub(super) fn first_tick(row: &RowSpan, frame: u64, rate: f64) -> i64 {
     let at = |tick: i64| row.frame_of(tick as f64, rate);
@@ -245,6 +270,8 @@ struct Hit {
     live: bool,
     /// It may slide from the key before.
     slides: bool,
+    /// How the hands do it.
+    manner: Manner,
 }
 
 /// See the module docs.
@@ -260,6 +287,11 @@ pub(super) struct Deck {
     /// Engines another stands in for, and how much is left of them.
     leaving: Vec<(Box<TrackEngine>, f32)>,
     sounding: Vec<Sounding>,
+    /// Those among them that a finger moves, how many there have been, and notes that are
+    /// struck later than their place.
+    moving: Vec<Moving>,
+    moves: u32,
+    waiting: Vec<Waiting>,
     order: u64,
     keys: Vec<(u8, KeyEvent)>,
     cells: Vec<CellEvent>,
@@ -296,6 +328,9 @@ impl Deck {
             of_track: (0..MAX_TRACKS).map(|_| Vec::with_capacity(SLOTS)).collect(),
             leaving: Vec::with_capacity(LEAVING),
             sounding: Vec::with_capacity(SOUNDING),
+            moving: Vec::with_capacity(MOVING),
+            moves: 0,
+            waiting: Vec::with_capacity(WAITING),
             order: 0,
             keys: Vec::with_capacity(KEYS),
             cells: Vec::with_capacity(CELLS),
@@ -455,7 +490,7 @@ impl Deck {
         }
         if self.keys.len() < KEYS {
             self.keys.push((track as u8, event));
-        } else if !matches!(event, KeyEvent::On { .. }) {
+        } else if !matches!(event, KeyEvent::On { .. } | KeyEvent::Pluck { .. }) {
             // More than anybody plays in 3 ms: rather no note than one that never ends.
             self.keys.clear();
             for track in 0..MAX_TRACKS {
@@ -471,13 +506,26 @@ impl Deck {
             slot,
             pitch: pitch.min(127),
             velocity: velocity.clamp(1, 127),
-            touch: if touch.is_finite() {
-                touch.clamp(0.0, 1.0)
-            } else {
-                1.0
-            },
+            touch: share(touch),
         };
         self.key(track, on);
+    }
+
+    /// A key that says how it is played, for as long as the note is (0: until it is let go of).
+    pub(super) fn pluck(&mut self, track: usize, slot: u8, touch: f32, note: Note) {
+        let note = Note {
+            tick: 0,
+            pitch: note.pitch.min(127),
+            vel: note.vel.clamp(1, 127),
+            mute: false,
+            play: Play {
+                late: 0,
+                ..note.play
+            },
+            ..note
+        };
+        let touch = share(touch);
+        self.key(track, KeyEvent::Pluck { slot, touch, note });
     }
 
     /// Lets go of a key, or of all with a pitch past 127.
@@ -590,7 +638,7 @@ impl Deck {
                 i += 1;
                 continue;
             }
-            self.sounding.remove(i);
+            self.forget(i);
             // (One that was let go since the last block, too, has been let go.)
             let off = |(t, event): &(u8, KeyEvent)| {
                 *t as usize == track
@@ -670,6 +718,9 @@ impl Deck {
         }
         let until = block.head + BLOCK as u64;
         self.cells.retain(|c| c.frame >= until);
+        if !self.moving.is_empty() {
+            self.age_moving();
+        }
         self.params(&rows, block);
     }
 
@@ -698,6 +749,9 @@ impl Deck {
         let mut at = 0;
         self.steer(t, 0, rows, block);
         if engines {
+            if !self.moving.is_empty() {
+                self.guide_track(t, rows, block.head);
+            }
             if self.let_go || block.end.is_some_and(|end| end <= block.head) {
                 self.release_clips(t, 0);
             }
@@ -708,7 +762,7 @@ impl Deck {
                 self.hush_track(t);
             }
             self.carry(t, block.strips);
-            self.keys_of(t, block);
+            self.keys_of(t, rows, block);
             self.fresh_engines(t, rows, block);
             self.cells_of(t, &mut at, rows, block);
             for part in rows.iter() {
@@ -782,8 +836,13 @@ impl Deck {
     /// Lets go of every note of the track's clips, and of its cells on kits.
     fn release_clips(&mut self, t: usize, frame: usize) {
         let ours = |s: &Sounding| s.track as usize == t && s.by == By::Clip;
+        self.drop_waiting(t);
         // (Those that wait first: nothing is gone back to that ends as well.)
-        self.sounding.retain(|s| !ours(s) || s.on);
+        for i in (0..self.sounding.len()).rev() {
+            if ours(&self.sounding[i]) && !self.sounding[i].on {
+                self.forget(i);
+            }
+        }
         while let Some(i) = self.sounding.iter().position(ours) {
             self.end(i, frame);
         }
@@ -810,6 +869,7 @@ impl Deck {
         engine.strip.fill(frame);
         engine.glide_from(s.pitch, &mut strike.start, &self.pace);
         strike.start.live = to.by == By::Key;
+        strike.start.string = to.string;
         engine.last_key = Some(to.pitch);
         let part = &mut engine.parts[strike.part].part;
         // (The level stays that of the note it is.)
@@ -848,7 +908,7 @@ impl Deck {
         if s.on && !self.hand_over(i, frame, waits) && !self.hand_back(i) {
             self.release_voice(s.track as usize, s.slot, s.order, frame);
         }
-        self.sounding.remove(i);
+        self.forget(i);
     }
 
     /// Everything the row has for the track's notes in the block.
@@ -859,7 +919,7 @@ impl Deck {
             if row.wrap {
                 self.release_clips(t, part.from);
             }
-            self.cover(t, None, 0, part.from, &row, block);
+            self.cover(t, None, 0, part.from, &row, rows, block);
         }
         if row.held {
             return;
@@ -872,26 +932,39 @@ impl Deck {
         let clip = self.clip(part, t).cloned();
         let notes = clip.as_deref().map_or(&[][..], |clip| &clip.notes);
         let (slot, touch) = clip.as_deref().map_or((0, 1.0), |c| (c.slot, c.touch));
+        let says = |n: usize| clip.as_deref().is_some_and(|c| c.says(n));
         let row_tick = row.row as i64 * ROW;
         let place = |tick: i64| notes.partition_point(|n| (n.tick as i64) < row_tick + tick);
         let clock = row.clock as i64;
         let pattern = self.play.patterns.get(row.pattern as usize);
         let key = pattern.map_or(0, |p| p.key);
-        for note in notes[place(from)..place(to)]
-            .iter()
-            .map(Some)
-            .chain(std::iter::once(None))
-        {
+        let (first, over) = (place(from), place(to));
+        for n in first..=over {
+            let note = notes.get(n).filter(|_| n < over);
             let tick = note.map_or(to, |n| n.tick as i64 - row_tick);
-            // What ends first; at the same tick too.
-            let last = clock + tick + note.is_some() as i64;
-            while let Some(i) = self.next_end(t, last) {
-                let over = (self.sounding[i].end - clock).max(from);
-                let frame = (row.frame_of(over as f64, self.rate) - head) as usize;
-                self.steer_to(t, frame, at, rows, block);
-                self.end(i, frame);
+            let note = note.filter(|n| !n.mute);
+            if let Some(note) = note.filter(|_| says(n)) {
+                self.hold_string(t, note, clock + tick);
             }
-            let Some(note) = note.filter(|n| !n.mute) else {
+            // What ends first; at the same tick too.
+            let last = clock + tick + (n < over) as i64;
+            while let Some((due, what)) = self.next_due(t, last) {
+                let tick = (due - clock).max(from);
+                let frame = (row.frame_of(tick as f64, self.rate) - head) as usize;
+                self.steer_to(t, frame, at, rows, block);
+                if !matches!(what, Due::End(_)) && frame > *at {
+                    self.steer(t, frame, rows, block);
+                }
+                match what {
+                    Due::End(i) => self.end(i, frame),
+                    Due::Late(i) => self.strike_late(i, frame, rows, block),
+                    Due::Again(i) => {
+                        self.strike_again(i, frame);
+                        self.guide(i, rows, head);
+                    }
+                }
+            }
+            let Some(note) = note else {
                 continue;
             };
             let frame = (row.frame_of(tick as f64, self.rate) - head) as usize;
@@ -899,6 +972,19 @@ impl Deck {
             if frame > *at {
                 // The lanes as they are at the note, which is what it starts with.
                 self.steer(t, frame, rows, block);
+            }
+            if says(n) {
+                let cue = Cue {
+                    by: By::Clip,
+                    note: *note,
+                    way: self.way(t, row.order as usize, n, block.sequencer),
+                    slot,
+                    touch,
+                    pattern: key,
+                    place: clock + tick,
+                };
+                self.cue(t, cue, frame, rows, block);
+                continue;
             }
             let voice = (slot, touch);
             self.play_note(t, voice, note, key, clock + tick, frame, true, block.strips);
@@ -937,6 +1023,7 @@ impl Deck {
             frame,
             live: false,
             slides,
+            manner: Manner::PLAIN,
         };
         if let Some(order) = self.strike(&hit, strips) {
             self.remember(Sounding {
@@ -954,6 +1041,8 @@ impl Deck {
                 end: at + note.len as i64,
                 on: true,
                 up: false,
+                string: 0,
+                moving: 0,
             });
         }
     }
@@ -972,10 +1061,19 @@ impl Deck {
         let e = self.engine_at(hit.track, hit.slot)?;
         let mut strike = self.engines[e].strike(hit.pitch, hit.velocity, hit.touch)?;
         strike.start.live = hit.live;
+        let string = hit.manner.string;
+        (strike.start.string, strike.start.touch) = (string, hit.manner.touch);
+        strike.start.away = hit.manner.away;
+        strike.start.level *= hit.manner.level;
+        strike.start.velocity *= hit.manner.force;
+        if string != 0 {
+            self.stop_string(hit.track, string, hit.frame);
+        }
         // A key sounds once.
         let same = |s: &Sounding| {
             (s.track as usize, s.slot, s.pitch) == (hit.track, hit.slot, hit.pitch)
                 && s.by != By::Tape
+                && string == 0
         };
         let carried = self.is_carried(hit.track, hit.slot);
         while let Some(i) = self.sounding.iter().position(same) {
@@ -984,7 +1082,7 @@ impl Deck {
             } else if self.sounding[i].on {
                 self.release_voice(hit.track, hit.slot, self.sounding[i].order, hit.frame);
             }
-            self.sounding.remove(i);
+            self.forget(i);
         }
         let engine = &mut self.engines[e];
         engine.strip.fill(hit.frame);
@@ -993,10 +1091,12 @@ impl Deck {
             .sounding
             .iter()
             .rposition(|s| s.on && (s.track as usize, s.slot) == (hit.track, hit.slot));
-        if let Some(from) = before.filter(|_| hit.slides && engine.glides(held.is_some())) {
+        let glides = hit.slides && string == 0 && engine.glides(held.is_some());
+        if let Some(from) = before.filter(|_| glides) {
             engine.glide_from(from, &mut strike.start, &self.pace);
         }
-        if engine.is_mono() {
+        // (Each string is a voice of its own.)
+        if engine.is_mono() && string == 0 {
             if let Some(held) = held {
                 let order = self.sounding[held].order;
                 // (What is heard through the voice does not get louder by a key.)
@@ -1085,6 +1185,7 @@ impl Deck {
         tick: i64,
         frame: usize,
         row: &RowSpan,
+        rows: &Rows,
         block: &mut Block,
     ) {
         #[derive(Clone, Copy)]
@@ -1145,6 +1246,8 @@ impl Deck {
         let mut count = 0;
         // The keys of each slot that a later note struck again: that ended those before it.
         let mut struck = [(0u8, 0u128); BACK_SLOTS];
+        // And the strings that were played again.
+        let mut strings = 0u16;
         let mut looked = 0;
         clips(&mut |order, start, over, clip| {
             if start + over <= oldest {
@@ -1153,19 +1256,38 @@ impl Deck {
             let of_slot = |(slot, _): &(u8, u128)| *slot == clip.slot || *slot == 0;
             let keys = struck.iter().position(of_slot).unwrap_or(BACK_SLOTS - 1);
             struck[keys].0 = clip.slot;
-            let before = clip.notes.partition_point(|n| (n.tick as i64) < over);
-            for (n, note) in clip.notes[..before].iter().enumerate().rev() {
+            let before = clip.heads.partition_point(|n| (n.tick as i64) < over);
+            for (n, note) in clip.heads[..before].iter().enumerate().rev() {
                 looked += 1;
                 let at = start + note.tick as i64;
                 if at < oldest || looked > BACK_NOTES {
                     return false;
                 }
                 let key = 1u128 << (note.pitch & 127);
-                if note.mute || struck[keys].1 & key != 0 {
+                let mut end = at + note.len as i64;
+                if note.mute {
                     continue;
                 }
-                struck[keys].1 |= key;
-                if at + note.len as i64 > now && count < under.len() {
+                let (mut string, mut waits) = (0, false);
+                if note.says {
+                    let play = &clip.notes[n].play;
+                    string = (1u16 << (play.string & 15)) & !1;
+                    waits = at + play.late as i64 > now;
+                    end = at + self.way(t, order, n, block.sequencer).end as i64;
+                }
+                if string != 0 {
+                    if strings & string != 0 {
+                        continue;
+                    }
+                    // (One that is yet to be struck stops nothing.)
+                    strings |= if waits { 0 } else { string };
+                } else {
+                    if struck[keys].1 & key != 0 {
+                        continue;
+                    }
+                    struck[keys].1 |= if waits { 0 } else { key };
+                }
+                if end > now && count < under.len() {
                     under[count] = Some(Under {
                         order,
                         slot: clip.slot,
@@ -1203,9 +1325,11 @@ impl Deck {
                 continue;
             };
             let (slot, touch, note) = (clip.slot, clip.touch, clip.notes[u.note as usize]);
+            let says = clip.says(u.note as usize);
             let key = self.play.patterns[pattern].key;
             let there = |s: &Sounding| {
                 (s.track as usize, s.slot, s.pitch, s.at) == (t, slot, note.pitch, u.at)
+                    && s.string == note.play.string
             };
             if self.sounding.iter().any(there) {
                 continue;
@@ -1214,6 +1338,7 @@ impl Deck {
                 .engine_at(t, slot)
                 .is_some_and(|e| self.engines[e].is_mono());
             let above = &under[i + 1..count];
+            let mono = mono && note.play.string == 0;
             if mono && above.iter().flatten().any(|u| u.slot == slot) {
                 // Another is on top of it: it only waits.
                 self.remember(Sounding {
@@ -1231,7 +1356,22 @@ impl Deck {
                     end: u.at + note.len as i64,
                     on: false,
                     up: false,
+                    string: 0,
+                    moving: 0,
                 });
+                continue;
+            }
+            if says {
+                let cue = Cue {
+                    by: By::Clip,
+                    note,
+                    way: self.way(t, u.order, u.note as usize, block.sequencer),
+                    slot,
+                    touch,
+                    pattern: key,
+                    place: u.at,
+                };
+                self.go_on(t, cue, now, frame, rows, block);
                 continue;
             }
             let voice = (slot, touch);
@@ -1255,7 +1395,7 @@ impl Deck {
                 } else {
                     first_tick(&part.row, block.head, self.rate)
                 };
-                self.cover(t, Some(slot), tick, 0, &part.row, block);
+                self.cover(t, Some(slot), tick, 0, &part.row, rows, block);
             }
         }
     }
@@ -1280,21 +1420,32 @@ impl Deck {
             let pattern = self.play.pattern_of(s.pattern);
             let clip = pattern.and_then(|p| self.play.patterns[p].tracks[t].clip.as_ref());
             let clip = clip.filter(|clip| clip.slot == s.slot);
-            let note = clip.and_then(|clip| clip.note(s.id)).copied();
+            let note = clip.and_then(|clip| {
+                let n = clip.place(s.id)?;
+                Some((clip.notes[n], self.ring(pattern?, clip, n)))
+            });
             let at = |n: &Note| s.at - s.tick as i64 + n.tick as i64;
-            let sounds = |n: &Note| {
-                let end = (at(n) + n.len as i64) as f64;
-                !n.mute && now.is_none_or(|now| at(n) as f64 <= now && now < end)
+            let sounds = |(n, way): &(Note, Way)| {
+                let end = (at(n) + way.end as i64) as f64;
+                let from = (at(n) + n.play.late as i64) as f64;
+                !n.mute && now.is_none_or(|now| from <= now && now < end)
             };
-            let Some(note) = note.filter(sounds) else {
+            let Some((note, way)) = note.filter(sounds) else {
                 self.end(i, 0);
                 continue;
             };
             let place = &mut self.sounding[i];
             place.at = at(&note);
-            place.end = place.at + note.len as i64;
+            place.end = place.at + way.end as i64;
             place.tick = note.tick;
+            let fingered = s.moving != 0 || !note.play.is_plain();
+            if fingered || s.string != 0 {
+                self.refinger(i, &note, &way);
+            }
             if (note.pitch, note.vel) == (s.pitch, s.velocity) {
+                if fingered {
+                    self.guide(i, rows, block.head);
+                }
                 continue;
             }
             let Some(e) = self.engine_at(t, s.slot) else {
@@ -1310,6 +1461,7 @@ impl Deck {
             if s.on {
                 let part = &mut engine.parts[strike.part].part;
                 if note.pitch != s.pitch {
+                    strike.start.string = self.sounding[i].string;
                     strike.start.glide_frames = self.pace.frames(RETUNE_SECONDS).max(2.0);
                     let (start, strip) = (&strike.start, &engine.strip);
                     part.slide_note(s.order, start, None, 0, strip, &self.pace);
@@ -1322,6 +1474,9 @@ impl Deck {
             }
             let place = &mut self.sounding[i];
             (place.pitch, place.velocity) = (note.pitch, note.vel);
+            if fingered {
+                self.guide(i, rows, block.head);
+            }
         }
     }
 
@@ -1340,7 +1495,7 @@ impl Deck {
         }
     }
 
-    fn keys_of(&mut self, t: usize, block: &mut Block) {
+    fn keys_of(&mut self, t: usize, rows: &Rows, block: &mut Block) {
         for k in 0..self.keys.len() {
             let (track, event) = self.keys[k];
             if track as usize != t {
@@ -1362,6 +1517,7 @@ impl Deck {
                         frame: 0,
                         live: true,
                         slides: true,
+                        manner: Manner::PLAIN,
                     };
                     let Some(order) = self.strike(&hit, block.strips) else {
                         continue;
@@ -1381,7 +1537,12 @@ impl Deck {
                         end: i64::MAX,
                         on: true,
                         up: false,
+                        string: 0,
+                        moving: 0,
                     });
+                }
+                KeyEvent::Pluck { slot, touch, note } => {
+                    self.finger_key(t, slot, touch, &note, rows, block);
                 }
                 KeyEvent::Off { pitch } => {
                     let pedal = self.hands[t].pedal;
@@ -1449,6 +1610,7 @@ impl Deck {
                         frame,
                         live: false,
                         slides: false,
+                        manner: Manner::PLAIN,
                     };
                     let before = self.order;
                     self.strike(&hit, block.strips);

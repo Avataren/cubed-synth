@@ -15,8 +15,10 @@ use cubed_mixer::{
 };
 use cubed_rt_check::{allocations_during, trace_allocations, CountingAllocator};
 use cubed_tracker::native::clip::{Note, NoteClip, Point};
+use cubed_tracker::native::tab::Play;
 use cubed_tracker::native::{write_cmod_snapshot, NativePattern, NativeSong};
 use cubed_worklet as w;
+use serde_json::json;
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -233,6 +235,44 @@ fn a_song_is_edited_while_the_worklet_plays_it() {
         },
     });
     assert!(run(200) > 1e-3, "the key is heard");
+
+    // A riff as a tab has it, and a key that is played as one.
+    let ways = [
+        json!({"string": 2}),
+        json!({"string": 2, "reach": "hammer", "vibrato": "wide"}),
+        json!({"string": 2, "reach": "slide", "bend": [[0, 0], [0.5, 2], [1, 0]]}),
+        json!({"string": 3, "damp": "palm", "ring": true, "late": 30}),
+    ];
+    let mut riff = notes(0);
+    for (note, way) in riff.iter_mut().zip(ways.iter().cycle()) {
+        note.play = Play::from_json(way).unwrap();
+    }
+    let len = 480;
+    let play = Play::from_json(&ways[2]).unwrap();
+    send(Command::SongLive {
+        voice: VOICE,
+        control: LiveControl::Pluck {
+            track: 1,
+            slot: 2,
+            pitch: 64,
+            velocity: 100,
+            touch: 1.0,
+            len,
+            play,
+        },
+    });
+    assert!(run(200) > 1e-3);
+    run(1_500);
+    send(Command::SongData {
+        voice: VOICE,
+        data: Box::new(SongData::Clip {
+            pattern: 1,
+            track: 2,
+            clip: Some(Arc::new(ClipPlay::of_notes(2, riff))),
+        }),
+    });
+    control(SongControl::Play);
+    assert!(run(400) > 1e-3, "the tab is heard");
 
     // What cannot be: a slot without a song, a file that is none, a patch that was never sent.
     assert_eq!(w::cw_song_update(5, 1.0), 0);

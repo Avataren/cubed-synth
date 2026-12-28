@@ -2196,6 +2196,9 @@ impl AudioEngine {
         for (voice, struck) in self.voices.iter_mut().zip(frame.struck()) {
             (voice.current_key, voice.current_count) = *struck;
         }
+        for (voice, touch) in self.voices.iter_mut().zip(frame.touches()) {
+            voice.current_touch = *touch;
+        }
     }
 
     fn take_beat(&mut self, frame: &AutomationFrame) {

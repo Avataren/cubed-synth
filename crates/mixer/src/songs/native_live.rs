@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use cubed_tracker::native::tab::Play;
 use cubed_tracker::native::{Meter, NativeProgram, Output, Returns, Strip};
 
 use super::native_audio::AudioPlay;
@@ -103,6 +104,18 @@ pub enum LiveControl {
         pitch: u8,
         velocity: u8,
         touch: f32,
+    },
+    /// A key that is played as a note of a tab is: on a string, hammered on to from the key before
+    /// on it, bent, muted. It lasts for `len` ticks at the song's tempo, which its bend is spread
+    /// over, or until it is let go of, if that is sooner; 0: until then, and a bend takes a beat.
+    Pluck {
+        track: u8,
+        slot: u8,
+        pitch: u8,
+        velocity: u8,
+        touch: f32,
+        len: u16,
+        play: Play,
     },
     /// Lets go of a key; `pitch` 255: of all of the track.
     KeyOff { track: u8, pitch: u8 },

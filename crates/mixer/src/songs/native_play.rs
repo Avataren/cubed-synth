@@ -21,6 +21,21 @@ use super::native_engine::{kit_of, EngineNeed, ParamLane};
 use super::native_rows::TICKS_PER_ROW;
 use super::native_strips::{CellPaths, StripUse};
 
+pub(super) mod ways;
+
+use ways::Way;
+
+/// What a look for the notes that are under way reads of each: there may be tens of thousands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Head {
+    pub tick: u16,
+    pub len: u16,
+    pub pitch: u8,
+    pub mute: bool,
+    /// It says how it is played.
+    pub says: bool,
+}
+
 /// The notes of a track in a pattern, in the order they are played.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClipPlay {
@@ -29,6 +44,9 @@ pub struct ClipPlay {
     /// (`cubed_tracker::native::NoteClip::touch`).
     pub(super) touch: f32,
     pub(super) notes: Box<[Note]>,
+    pub(super) heads: Box<[Head]>,
+    /// How each of them goes on; empty if none of them says how it is played.
+    ways: Box<[Way]>,
     /// Where the note of an id is, by id.
     ids: Box<[(u32, u16)]>,
     /// The longest note: how far back one may have started that still sounds.
@@ -52,10 +70,22 @@ impl ClipPlay {
         let ids = notes.iter().enumerate().filter(|(_, n)| n.id != 0);
         let mut ids: Vec<_> = ids.map(|(i, n)| (n.id, i as u16)).collect();
         ids.sort_unstable();
+        let ways = ways::of(&notes);
+        let heads = notes.iter().map(|n| Head {
+            tick: n.tick,
+            len: n.len,
+            pitch: n.pitch,
+            mute: n.mute,
+            says: !n.play.is_plain(),
+        });
+        let heads = heads.collect();
+        let lengths = notes.iter().map(|n| n.len as u32);
         ClipPlay {
             slot,
             touch: 1.0,
-            longest: notes.iter().map(|n| n.len as u32).max().unwrap_or(0),
+            longest: lengths.chain(ways.iter().map(|w| w.end)).max().unwrap_or(0),
+            ways,
+            heads,
             ids: ids.into(),
             notes: notes.into(),
         }
@@ -81,9 +111,28 @@ impl ClipPlay {
         &self.notes
     }
 
-    pub(super) fn note(&self, id: u32) -> Option<&Note> {
+    /// The place of the note of an id.
+    pub(super) fn place(&self, id: u32) -> Option<usize> {
         let at = self.ids.binary_search_by_key(&id, |(id, _)| *id).ok()?;
-        self.notes.get(self.ids[at].1 as usize)
+        Some(self.ids[at].1 as usize)
+    }
+
+    #[cfg(test)]
+    fn note(&self, id: u32) -> Option<&Note> {
+        self.notes.get(self.place(id)?)
+    }
+
+    /// Whether a note says how it is played.
+    pub(super) fn says(&self, n: usize) -> bool {
+        self.heads.get(n).is_some_and(|head| head.says)
+    }
+
+    /// How a note goes on.
+    pub(super) fn way(&self, n: usize) -> Way {
+        match self.ways.get(n) {
+            Some(way) => *way,
+            None => self.notes.get(n).map_or(Way::default(), Way::plain),
+        }
     }
 }
 
@@ -480,12 +529,18 @@ impl SongNeeds {
         let mut slots = slots_to_build(song, program, build);
         // By track and slot: the keys that are played.
         let mut played: HashMap<(u8, u8), u128> = HashMap::new();
+        // And the strings they are played on.
+        let mut strung: HashMap<(u8, u8), u16> = HashMap::new();
         for pattern in &song.patterns {
             for (t, track) in pattern.tracks.iter().take(MAX_TRACKS).enumerate() {
                 if let Some(clip) = &track.clip {
                     let keys = played.entry((t as u8, clip.instrument)).or_default();
                     for note in &clip.notes {
                         *keys |= 1u128 << note.pitch.min(127);
+                    }
+                    let strings = strings_of(&clip.notes);
+                    if strings != 0 {
+                        *strung.entry((t as u8, clip.instrument)).or_default() |= strings;
                     }
                 }
             }
@@ -533,9 +588,11 @@ impl SongNeeds {
             let Some(patch) = song.slot_patch(slot as u32) else {
                 continue;
             };
+            let strings = strung.get(&(track, slot)).map_or(0, |s| s.count_ones());
             let need = EngineNeed {
                 track,
                 slot,
+                strings: EngineNeed::strings_for(patch, strings as u8),
                 patch: patch.clone(),
                 volume: volumes.get(slot as usize).copied().unwrap_or(1.0),
                 pitches: if kit_of(patch).is_some() { pitches } else { 0 },
@@ -613,6 +670,7 @@ impl SongNeeds {
                 (old.track, old.slot, old.volume) == (need.track, need.slot, need.volume)
                     && same_patch(&old.patch, &need.patch)
                     && need.pitches & !old.pitches == 0
+                    && need.strings <= old.strings
             })
         };
         Needed {
@@ -708,6 +766,14 @@ impl SongNeeds {
             format!("track {track}: too many instruments, number {slot:02} is not played")
         })
     }
+}
+
+/// The strings that notes are on, a bit each.
+pub(super) fn strings_of(notes: &[Note]) -> u16 {
+    let strings = notes.iter().map(|n| n.play.string);
+    strings
+        .filter(|s| *s != 0)
+        .fold(0, |all, s| all | 1 << (s & 15))
 }
 
 /// The volume of each slot, 0-2; 1 for one that says nothing or has no instrument.

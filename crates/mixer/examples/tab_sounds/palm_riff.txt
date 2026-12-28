@@ -1,0 +1,50 @@
+30 132 64,59,55,50,45,40
+# 64 Low strings under the palm, with slides
+0 1 6 0 104 {"damp":"palm"}
+1 1 6 0 92 {"damp":"palm"}
+2 1 6 0 98 {"damp":"palm"}
+3 3 6 3 112
+3 3 5 5 108
+6 1 6 0 98 {"damp":"palm"}
+7 1 6 0 92 {"damp":"palm"}
+8 2 6 5 112
+8 2 5 7 108
+10 3 6 7 100 {"reach":"slide"}
+10 3 5 9 100 {"reach":"slide"}
+13 1 6 0 98 {"damp":"palm"}
+14 2 6 3 110
+14 2 5 5 106
+16 1 6 0 104 {"damp":"palm"}
+17 1 6 0 92 {"damp":"palm"}
+18 1 6 0 98 {"damp":"palm"}
+19 3 6 3 112
+19 3 5 5 108
+22 1 6 0 98 {"damp":"palm"}
+23 1 6 0 92 {"damp":"palm"}
+24 2 6 5 112
+24 2 5 7 108
+26 3 6 7 100 {"reach":"slide"}
+26 3 5 9 100 {"reach":"slide"}
+29 1 6 0 98 {"damp":"palm"}
+30 2 6 5 110
+30 2 5 7 106
+32 1 6 0 104 {"damp":"palm"}
+33 1 6 0 92 {"damp":"palm"}
+34 1 6 0 98 {"damp":"palm"}
+35 3 6 3 112
+35 3 5 5 108
+38 1 6 0 98 {"damp":"palm"}
+39 1 6 0 92 {"damp":"palm"}
+40 2 6 5 112
+40 2 5 7 108
+42 3 6 7 100 {"reach":"slide"}
+42 3 5 9 100 {"reach":"slide"}
+45 1 6 0 98 {"damp":"palm"}
+46 2 6 3 110
+46 2 5 5 106
+48 1 6 0 104 {"damp":"palm"}
+49 1 6 0 92 {"damp":"palm"}
+50 1 6 0 98 {"damp":"dead"}
+51 1 6 0 98 {"damp":"dead"}
+52 12 6 0 115 {"slideOut":"down"}
+52 12 5 2 112 {"slideOut":"down"}

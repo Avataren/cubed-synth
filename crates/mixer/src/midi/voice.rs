@@ -9,7 +9,7 @@
 //! under a note. (But for an instrument whose one voice remembers the last note:
 //! [`Voice::again`].)
 
-use cubed_dsp::{AutomationFrame, Beat};
+use cubed_dsp::{AutomationFrame, Beat, Touch};
 
 use super::bank::Vibrato;
 use super::ending::Presence;
@@ -87,6 +87,42 @@ pub(crate) struct NoteStart {
     pub preview: bool,
     /// Played by hand on a song's track: heard whatever is muted, and a note as any other.
     pub live: bool,
+    /// The string of its instrument it is on, 1 the thinnest; 0: none is said. A string has one
+    /// note, and leaves those on the others alone.
+    pub string: u8,
+    /// What the hands do to it.
+    pub touch: Touch,
+    /// Where it starts, in semitones from `note`, for one with a [`Course`] of its own.
+    pub away: f32,
+}
+
+/// The places of a block that a [`Course`] has.
+pub(crate) const PLACES: usize = 5;
+/// The frames from one to the next.
+pub(crate) const PLACE: usize = BLOCK / (PLACES - 1);
+
+/// Where the finger on the string takes the note in a block, this voice's alone: semitones from
+/// its pitch, and how loud, at every [`PLACE`] frames and in straight lines between.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Course {
+    pub pitch: [f32; PLACES],
+    pub level: [f32; PLACES],
+}
+
+impl Course {
+    /// Calls `f` with the place of each frame from `from` on and what `lane` is there.
+    fn along<'a>(
+        lane: &[f32; PLACES],
+        from: usize,
+        out: impl Iterator<Item = &'a mut f32>,
+        f: impl Fn(&mut f32, f32),
+    ) {
+        for (i, x) in out.enumerate() {
+            let at = from + i;
+            let (k, part) = (at / PLACE, (at % PLACE) as f32 / PLACE as f32);
+            f(x, lane[k] + (lane[k + 1] - lane[k]) * part);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +199,8 @@ pub(crate) struct Voice {
     pub pressure_target: f32,
     /// The macro values in the engine's lanes, where they are the same all along.
     written: [f32; MACROS],
+    /// What the finger on its string does; most notes have none.
+    course: Option<Course>,
 }
 
 const AT_REST: NoteStart = NoteStart {
@@ -178,6 +216,9 @@ const AT_REST: NoteStart = NoteStart {
     gate: HELD,
     preview: false,
     live: false,
+    string: 0,
+    touch: Touch::NONE,
+    away: 0.0,
 };
 
 impl Voice {
@@ -211,6 +252,7 @@ impl Voice {
             pressure: (0.0, 0.0),
             pressure_target: 0.0,
             written: [f32::NAN; MACROS],
+            course: None,
         }
     }
 
@@ -297,10 +339,13 @@ impl Voice {
         let at = v * BLOCK;
         lanes.gates_mut()[at..at + frame].fill(0.0);
         lanes.gain_lane_mut(v)[..frame].fill(0.0);
-        let first = self.base * exp2((self.bend + self.glide) / 12.0);
+        let first = self.base * exp2((self.bend + self.glide + start.away) / 12.0);
         lanes.frequencies_mut()[at..at + frame].fill(first);
         lanes.velocities_mut()[v] = start.velocity;
         lanes.strike(v, start.note);
+        if start.touch != Touch::NONE {
+            lanes.touch(v, start.touch);
+        }
     }
 
     /// Starts a note at `frame` on a voice that may still sound, without a rest in between: what
@@ -356,6 +401,12 @@ impl Voice {
         self.glide_step = self.glide.abs() / to.glide_frames.max(1.0);
         self.pressure_target = 0.0;
         self.pedalled = false;
+        self.course = None;
+    }
+
+    /// Where the finger takes the note, from the frame on that it is written up to.
+    pub(crate) fn set_course(&mut self, course: Course) {
+        self.course = Some(course);
     }
 
     /// Goes to another level, softly unless the note starts at this frame. What the patch made
@@ -407,6 +458,11 @@ impl Voice {
         self.fresh = false;
         self.closed_at = None;
         self.bent = false;
+        if let Some(course) = &mut self.course {
+            // (It stays where it was left, while the note dies away.)
+            course.pitch = [course.pitch[PLACES - 1]; PLACES];
+            course.level = [course.level[PLACES - 1]; PLACES];
+        }
         let now = self.pressure.1;
         let next = self.pressure_target + (now - self.pressure_target) * pace.block_keep;
         self.pressure = (now, if next < 1e-5 { 0.0 } else { next });
@@ -497,6 +553,9 @@ impl Voice {
                 *x *= strip_gain;
             }
         }
+        if let Some(course) = self.course.filter(|c| c.level != [1.0; PLACES]) {
+            Course::along(&course.level, from, gain.iter_mut(), |x, level| *x *= level);
+        }
         if self.fade_step != 0.0 {
             for x in gain {
                 self.fade = (self.fade - self.fade_step).max(0.0);
@@ -560,8 +619,11 @@ impl Voice {
                 self.bend = bends[n - 1];
             }
         }
+        if let Some(course) = &self.course {
+            Course::along(&course.pitch, from, away.iter_mut(), |x, off| *x += off);
+        }
         let shaken = self.shake(from, away, strip, vibrato, pace);
-        if still && !shaken {
+        if still && !shaken && self.course.is_none() {
             pitch.fill(self.base * exp2(self.bend / 12.0));
         } else {
             for (x, away) in pitch.iter_mut().zip(away.iter()) {

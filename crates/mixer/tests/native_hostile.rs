@@ -17,6 +17,9 @@ use cubed_mixer::songs::{
     ParamLane, SongData, SongOptions, SongPlayer, Spot,
 };
 use cubed_mixer::{wire, Command, SongCell, SongControl, SourceEvent, VoiceId};
+use cubed_tracker::native::tab::{
+    Bend, BendPoint, Damp, Harmonic, Play, Reach, Shake, SlideIn, SlideOut, Strike, Stroke,
+};
 use cubed_tracker::native::{
     read_cmod_json, to_json, Meter, NativeSong, Note, Output, Strip, WriteMode,
 };
@@ -64,6 +67,65 @@ impl Dice {
         }
     }
 
+    fn one<T: Copy>(&mut self, all: &[(T, &str)]) -> T {
+        all[self.below(all.len())].0
+    }
+
+    /// How a note is played: for every other one in no way of its own, and for one in twelve in
+    /// a way that nobody plays.
+    fn play(&mut self) -> Play {
+        if self.below(2) == 0 {
+            return Play::default();
+        }
+        let strange = self.below(6) == 0;
+        let points: Vec<_> = (0..self.below(9) as u8)
+            .map(|i| BendPoint {
+                at: i * 30,
+                cents: self.below(2401) as i16 - 1200,
+            })
+            .collect();
+        let harmonic = self.one(Harmonic::ALL);
+        let trill = self.below(5) as i8 - 2;
+        Play {
+            string: match strange {
+                true => self.byte(12),
+                false => 1 + self.below(6) as u8,
+            },
+            reach: self.one(Reach::ALL),
+            slide_in: self.one(SlideIn::ALL),
+            slide_out: self.one(SlideOut::ALL),
+            bend: Bend::new(&points).unwrap(),
+            vibrato: self.one(Shake::ALL),
+            damp: self.one(Damp::ALL),
+            harmonic,
+            partial: match harmonic {
+                _ if strange => self.byte(20),
+                Harmonic::None => 0,
+                _ => 2 + self.below(8) as u8,
+            },
+            strike: self.one(Strike::ALL),
+            stroke: self.one(Stroke::ALL),
+            ring: self.below(3) == 0,
+            staccato: self.below(3) == 0,
+            late: match strange {
+                true => self.word(300),
+                false => self.below(240) as u16,
+            },
+            tremolo: match self.below(4) {
+                0 if strange => self.word(30),
+                0 => 20 + self.below(200) as u16,
+                _ => 0,
+            },
+            trill,
+            trill_ticks: match trill {
+                _ if strange => self.word(30),
+                0 => 0,
+                _ => 20 + self.below(200) as u16,
+            },
+            ..Play::default()
+        }
+    }
+
     fn data(&mut self) -> SongData {
         let (pattern, track) = (self.word(1), self.byte(3));
         if self.below(2) == 0 {
@@ -74,7 +136,7 @@ impl Dice {
                 vel: self.byte(127),
                 mute: self.below(9) == 0,
                 id: id as u32 & 15,
-                play: cubed_tracker::native::tab::Play::default(),
+                play: self.play(),
             });
             let notes = notes.collect();
             let clip = Some(Arc::new(
@@ -118,7 +180,7 @@ impl Dice {
 
     fn live(&mut self) -> LiveControl {
         let track = self.byte(3);
-        match self.below(11) {
+        match self.below(13) {
             0 => LiveControl::Strip {
                 track,
                 strip: Strip {
@@ -165,6 +227,15 @@ impl Dice {
             },
             9 => LiveControl::Metronome {
                 level: self.value(),
+            },
+            10 | 11 => LiveControl::Pluck {
+                track,
+                slot: self.byte(2),
+                pitch: self.byte(127),
+                velocity: self.byte(127),
+                touch: self.value(),
+                len: self.word(2000),
+                play: self.play(),
             },
             _ => match self.below(2) {
                 0 => LiveControl::CountIn {

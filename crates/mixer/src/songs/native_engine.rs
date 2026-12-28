@@ -15,6 +15,7 @@ use cubed_dsp::audio_engine::native::AudioEngine;
 use cubed_dsp::catalog::{self, NodeSpec, ParamSpec};
 use cubed_dsp::live::{self, ParamEdit};
 use cubed_dsp::patch_edit::PatchDoc;
+use cubed_dsp::Touch;
 use cubed_tracker::native::{Glides, Kit, KitKey, PatchInfo};
 use serde_json::Value;
 
@@ -48,9 +49,28 @@ pub struct EngineNeed {
     /// The keys that are played, a bit each: a kit is built for these. (A patch without a kit
     /// plays them all, whatever is here.)
     pub pitches: u128,
+    /// The strings its notes are on, where that is more than the patch has voices, so that each
+    /// can have its own; 0 where it is not.
+    pub strings: u8,
 }
 
 impl EngineNeed {
+    /// What `strings` is for a patch whose notes are on so many of them.
+    pub(super) fn strings_for(patch: &str, strings: u8) -> u8 {
+        let enough = |voices: usize| voices >= strings as usize;
+        if enough(1) || kit_of(patch).is_some() {
+            return 0;
+        }
+        let info = PatchInfo::parse(patch);
+        // (A patch that cannot be read is not played.)
+        let voices = info.map_or(usize::MAX, |info| Manner::of_patch(&info, patch).voices());
+        if enough(voices) {
+            0
+        } else {
+            strings
+        }
+    }
+
     /// Builds it. **Takes milliseconds a sound and allocates: off the audio thread.**
     pub fn build(&self, rate: f32, seed: u64) -> Result<Box<TrackEngine>, String> {
         TrackEngine::build(self, rate, seed).map(Box::new)
@@ -477,6 +497,7 @@ impl TrackEngine {
                         name: &sound.first.name,
                         playing: first.playing,
                         polyphony: sound.voices,
+                        strings: 0,
                         // A drum is tuned, not bent.
                         vibrato: Vibrato {
                             rate: 1.0,
@@ -512,6 +533,7 @@ impl TrackEngine {
                     name: &info.name,
                     playing: manner.playing,
                     polyphony: manner.voices(),
+                    strings: need.strings as usize,
                     vibrato: manner.vibrato,
                     wheel: &manner.wheel,
                     pan: 0.0,
@@ -631,6 +653,9 @@ impl TrackEngine {
             gate: HELD,
             preview: false,
             live: false,
+            string: 0,
+            touch: Touch::NONE,
+            away: 0.0,
         };
         match &self.sounds {
             Sounds::Keys(k) => Some(Strike {
@@ -795,7 +820,7 @@ impl Sound {
             part: Part::build(build, pace)?,
             moved: MovedParams::new(),
             print: Some(hasher.finish()),
-            voices: build.polyphony,
+            voices: build.polyphony.max(build.strings),
             ran: false,
         })
     }

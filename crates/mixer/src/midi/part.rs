@@ -11,14 +11,14 @@ use cubed_dsp::audio_engine::native::AudioEngine;
 use cubed_dsp::live::ParamEdit;
 use cubed_dsp::patch_edit::{NodeInfo, PatchDoc};
 use cubed_dsp::seed::with_deterministic;
-use cubed_dsp::AutomationFrame;
+use cubed_dsp::{AutomationFrame, Touch};
 
 use super::bank::{Playing, Vibrato, WheelSetting};
 use super::ending;
 use super::recordings::{Library, Patch};
 use super::sends::peak;
 use super::strip::{Strip, MACROS};
-use super::voice::{NoteStart, Pace, Source, Stage, Voice, HELD};
+use super::voice::{Course, NoteStart, Pace, Source, Stage, Voice, HELD};
 use super::BLOCK;
 
 mod tape;
@@ -27,6 +27,8 @@ mod tape;
 const SPARE_VOICES: usize = 3;
 /// How long a voice that is taken for another note, or silenced, takes to fade.
 pub(crate) const STEAL_SECONDS: f32 = 0.002;
+/// How long a string takes to stop that is played again.
+const STRING_SECONDS: f32 = 0.003;
 /// How long a drum cut off by another of its group takes.
 pub(crate) const CHOKE_SECONDS: f32 = 0.006;
 /// How long the oldest of several notes on one key takes, once there are more
@@ -50,6 +52,8 @@ const LOUDEST: f32 = 1e6;
 const EFFECT_TAIL_SECONDS: f32 = 2.5;
 /// A note this young is not taken for another.
 const NEW_NOTE_SECONDS: f32 = 0.03;
+/// Nodes that make of a [`Touch`] what a string would.
+const STRINGS: [&str; 2] = ["fretted", "plucked"];
 
 /// How long the last swing of a key takes to give way to the next stroke: a hammer stops a
 /// short string at once, and a long one hardly.
@@ -69,6 +73,9 @@ pub(crate) struct PartBuild<'a> {
     pub name: &'a str,
     pub playing: Playing,
     pub polyphony: usize,
+    /// The strings its notes are on: there is a voice for each, unless it is an instrument that
+    /// has a single one.
+    pub strings: usize,
     pub vibrato: Vibrato,
     pub wheel: &'a [WheelSetting],
     /// -1 to 1.
@@ -103,6 +110,8 @@ pub(crate) struct Part {
     one_voice: bool,
     /// The patch has a node of [`LISTENS`].
     listens: bool,
+    /// The patch has a node of [`STRINGS`].
+    strings: bool,
     /// What the patch is to a recording. No takes at all once somebody has had the engine in
     /// hand: from then on it plays live.
     recorded: Patch,
@@ -119,9 +128,11 @@ impl Part {
     pub(crate) fn build(build: &PartBuild, pace: &Pace) -> Result<Part, String> {
         let doc = PatchDoc::from_json(build.patch).unwrap_or_else(|_| PatchDoc::new(""));
         let listens = has_one_of(&doc, &LISTENS);
-        let (polyphony, spare) = match listens {
-            true => (1, 0),
-            false => (build.polyphony.max(1), SPARE_VOICES),
+        let one_voice = build.polyphony <= 1 && has_one_of(&doc, &ONE_VOICE);
+        let (polyphony, spare) = match (listens, one_voice) {
+            (true, _) => (1, 0),
+            (_, true) => (1, SPARE_VOICES),
+            _ => (build.polyphony.max(build.strings).max(1), SPARE_VOICES),
         };
         let count = polyphony + spare;
         let (engine, lanes) = with_deterministic(build.seed, || -> Result<_, String> {
@@ -162,8 +173,9 @@ impl Part {
             has_effects,
             patch_gain: build.patch_gain,
             one_to_a_key: has_one_of(&doc, &ONE_TO_A_KEY),
-            one_voice: listens || (polyphony == 1 && has_one_of(&doc, &ONE_VOICE)),
+            one_voice: listens || one_voice,
             listens,
+            strings: has_one_of(&doc, &STRINGS),
             recorded,
             awake: false,
             quiet: 0,
@@ -183,6 +195,11 @@ impl Part {
     /// Whether the patch plays what [`hear`](Self::hear) is given.
     pub(crate) fn listens(&self) -> bool {
         self.listens
+    }
+
+    /// Whether the patch does what a note's [`Touch`] says.
+    pub(crate) fn has_strings(&self) -> bool {
+        self.strings
     }
 
     /// What comes in from outside, for the block that is rendered next.
@@ -245,7 +262,10 @@ impl Part {
     /// How many notes the key of a note may have sounding, and how long the oldest takes to go for
     /// one more.
     pub(crate) fn strokes(&self, note: &NoteStart) -> (usize, f32) {
-        if self.one_to_a_key {
+        if note.string != 0 {
+            // (Two strings may have the same pitch.)
+            (usize::MAX, RESTRIKE_SECONDS)
+        } else if self.one_to_a_key {
             (1, give_way(note.key))
         } else {
             (note.per_key, RESTRIKE_SECONDS)
@@ -457,6 +477,51 @@ impl Part {
         false
     }
 
+    /// Stops a string, for the next note on it.
+    pub(crate) fn stop_string(&mut self, string: u8, frame: usize, strip: &Strip, pace: &Pace) {
+        self.drop_next(|next, _| next.string == string);
+        self.fade(frame, STRING_SECONDS, strip, pace, |v| {
+            v.start.string == string
+        });
+    }
+
+    /// Notes that wait for a voice are not played.
+    fn drop_next(&mut self, which: impl Fn(&NoteStart, u64) -> bool) {
+        for voice in &mut self.voices {
+            if voice.next.is_some_and(|(next, order)| which(&next, order)) {
+                voice.next = None;
+            }
+        }
+    }
+
+    /// A note is on another string.
+    pub(crate) fn set_string(&mut self, order: u64, string: u8) {
+        for voice in &mut self.voices {
+            if let Some((next, _)) = voice.next.as_mut().filter(|(_, o)| *o == order) {
+                next.string = string;
+            }
+            if voice.order == order {
+                voice.start.string = string;
+            }
+        }
+    }
+
+    /// Fades out a note, faster than its patch lets go of it.
+    pub(crate) fn stop_note(&mut self, order: u64, frame: usize, strip: &Strip, pace: &Pace) {
+        self.drop_next(|_, o| o == order);
+        self.fade(frame, STRING_SECONDS, strip, pace, |v| v.order == order);
+    }
+
+    /// Where the finger on the string takes a note in this block, from the frame on that the
+    /// note is written up to.
+    pub(crate) fn set_course(&mut self, order: u64, course: Course) {
+        for voice in &mut self.voices {
+            if voice.order == order && voice.is_sounding() {
+                voice.set_course(course);
+            }
+        }
+    }
+
     /// Gives a note another level, softly.
     pub(crate) fn set_note_level(
         &mut self,
@@ -541,6 +606,9 @@ impl Part {
     fn carry_on(&mut self, v: usize, to: &NoteStart) {
         self.voices[v].slide(to);
         self.lanes.carry(v, to.note);
+        if to.touch != Touch::NONE {
+            self.lanes.touch(v, to.touch);
+        }
         if self.one_voice {
             self.voices[v].start.velocity = to.velocity;
             self.lanes.velocities_mut()[v] = to.velocity;
@@ -571,11 +639,7 @@ impl Part {
     }
 
     fn drop_waiting(&mut self) {
-        for voice in &mut self.voices {
-            if voice.next.is_some_and(|(next, _)| !next.preview) {
-                voice.next = None;
-            }
-        }
+        self.drop_next(|next, _| !next.preview);
     }
 
     /// Fades out every voice whose note is none of these.
@@ -854,6 +918,7 @@ mod tests {
             name: &info.name,
             playing: manner.playing,
             polyphony: manner.voices(),
+            strings: 0,
             vibrato: manner.vibrato,
             wheel: &manner.wheel,
             pan: 0.0,
@@ -885,6 +950,9 @@ mod tests {
             gate: HELD,
             preview: false,
             live: false,
+            string: 0,
+            touch: Touch::NONE,
+            away: 0.0,
         }
     }
 

@@ -64,6 +64,7 @@ fn play(settings: &str, song: &Song, key: &[usize], frames: usize, block: usize)
             key: None,
             count: 0,
             beat: song.beat(at, n),
+            touch: Default::default(),
         });
         let gates = [ModulationSource {
             buffer: &open[..n],

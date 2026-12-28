@@ -1,4 +1,5 @@
 use crate::beat::Beat;
+use crate::touch::Touch;
 use rustc_hash::FxHashMap;
 use std::any::Any;
 // src/traits/mod.rs
@@ -181,6 +182,8 @@ pub struct Note<'a> {
     /// Where the song's beat is, at the voice's own rate (a patch that is oversampled has
     /// more frames in the same time).
     pub beat: Beat,
+    /// What the hands do to it, if the host says so.
+    pub touch: Touch,
 }
 
 pub trait AudioNode: Any {

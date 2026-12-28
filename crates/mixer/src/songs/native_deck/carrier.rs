@@ -150,6 +150,8 @@ impl Deck {
             end: i64::MAX,
             on: held.is_none(),
             up: false,
+            string: 0,
+            moving: 0,
         });
     }
 

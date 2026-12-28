@@ -1,0 +1,27 @@
+33 96 43,38,33,28
+
+# 16 Struck, slapped, popped
+0 4 4 3
+4 4 4 3 100 {"strike":"slap"}
+8 4 2 5
+12 4 2 5 100 {"strike":"pop"}
+# 16 Open, under the palm, dead
+0 2 3 5
+2 2 3 5
+4 2 3 5 96 {"damp":"palm"}
+6 2 3 5 96 {"damp":"palm"}
+8 2 3 5 96 {"damp":"palm"}
+10 2 3 5 96 {"damp":"palm"}
+12 1 3 5 96 {"damp":"dead"}
+13 1 3 5 96 {"damp":"dead"}
+14 2 3 5 96 {"damp":"dead"}
+# 16 Hammered, pulled off, and slid
+0 2 3 5
+2 2 3 7 96 {"reach":"hammer"}
+4 4 3 5 96 {"reach":"hammer"}
+8 4 3 5
+12 4 3 10 96 {"reach":"slide"}
+# 16 Harmonics
+0 5 1 0 96 {"harmonic":"natural","partial":2}
+5 5 1 0 96 {"harmonic":"natural","partial":3}
+10 6 1 0 96 {"harmonic":"natural","partial":4}

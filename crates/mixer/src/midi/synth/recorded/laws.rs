@@ -43,6 +43,7 @@ fn sounds() -> Vec<Asked> {
             name: bank.patch_name(sound),
             playing,
             polyphony: 1,
+            strings: 0,
             vibrato: Vibrato {
                 rate: 1.0,
                 depth: 0.0,

@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use cubed_dsp::{Beat, BeatClock};
+use cubed_dsp::{Beat, BeatClock, Touch};
 use cubed_midi::sequence::PatchUse;
 use cubed_midi::{Channels, Event, KeyEvent, Message, Receiver, CHANNELS};
 use cubed_tracker::native::Glides;
@@ -315,6 +315,7 @@ impl MidiSynth {
                     name: bank.patch_name(planned.sound),
                     playing: planned.playing,
                     polyphony: planned.polyphony,
+                    strings: 0,
                     vibrato: planned.vibrato,
                     wheel: planned.wheel,
                     pan: planned.pan,
@@ -1012,6 +1013,9 @@ impl Melodic {
             gate: HELD,
             preview: false,
             live: false,
+            string: 0,
+            touch: Touch::NONE,
+            away: 0.0,
         }
     }
 }
@@ -1031,6 +1035,9 @@ impl Hit {
             gate: HELD,
             preview: false,
             live: false,
+            string: 0,
+            touch: Touch::NONE,
+            away: 0.0,
         }
     }
 }

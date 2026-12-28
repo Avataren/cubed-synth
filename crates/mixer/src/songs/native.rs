@@ -111,7 +111,7 @@ use std::sync::Arc;
 use cubed_dsp::{Beat, BeatClock};
 use cubed_tracker::native::{
     read_cmod, unpack, NativeCommand, NativeCtx, NativeObserver, NativePlayer, NativeProgram,
-    NativeSong, Output, PackedCell, RowInfo, SongTimes, VolumeEnd, MAX_TRACKS,
+    NativeSong, Note, Output, PackedCell, RowInfo, SongTimes, VolumeEnd, MAX_TRACKS,
 };
 use cubed_tracker::Loop;
 
@@ -1126,6 +1126,24 @@ impl NativeSongPlayer {
             } => self
                 .deck
                 .key_on(track as usize, slot, pitch, velocity, touch),
+            LiveControl::Pluck {
+                track,
+                slot,
+                pitch,
+                velocity,
+                touch,
+                len,
+                play,
+            } => {
+                let note = Note {
+                    len,
+                    pitch,
+                    vel: velocity,
+                    play,
+                    ..Note::default()
+                };
+                self.deck.pluck(track as usize, slot, touch, note);
+            }
             LiveControl::KeyOff { track, pitch } => self.deck.key_off(track as usize, pitch),
             LiveControl::Bend { track, semitones } => self.deck.set_bend(track as usize, semitones),
             LiveControl::Macro {

@@ -13,7 +13,7 @@ use cubed_tracker::native::{
 
 use super::native_bank::{NativeBuild, SLOTS};
 use super::native_engine::kit_of;
-use super::native_play::{loose_notes, LaneNodes, SongNeeds};
+use super::native_play::{loose_notes, strings_of, LaneNodes, SongNeeds};
 use super::native_strips::{slot_users, StripUse};
 use crate::midi::StripValues;
 
@@ -164,7 +164,19 @@ impl SongReach {
     pub fn takes_clip(&self, song: &NativeSong, track: u8, clip: &NoteClip) -> bool {
         let keys = clip.notes.iter();
         let keys = keys.fold(0u128, |keys, n| keys | 1 << n.pitch.min(127));
-        self.has_keys(song, track, clip.instrument, keys)
+        self.has_keys(song, track, clip.instrument, keys) && self.has_strings(song, track, clip)
+    }
+
+    /// Whether the engine for a clip has a voice for each of its strings.
+    fn has_strings(&self, song: &NativeSong, track: u8, clip: &NoteClip) -> bool {
+        let strings = strings_of(&clip.notes).count_ones() as u8;
+        let slot = clip.instrument;
+        let Some(patch) = song.slot_patch(slot as u32).filter(|_| strings > 1) else {
+            return true;
+        };
+        let wanted = super::EngineNeed::strings_for(patch, strings);
+        let mut engines = self.needs.engines.iter();
+        engines.all(|e| (e.track, e.slot) != (track, slot) || e.strings >= wanted)
     }
 
     pub fn takes_lanes(&mut self, track: u8, lanes: &Lanes) -> bool {

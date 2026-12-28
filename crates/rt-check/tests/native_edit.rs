@@ -195,6 +195,7 @@ fn drag(desk: &mut Desk, seconds: usize, patches: &[String]) -> usize {
                 patch: patches[0].as_str().into(),
                 volume: 1.0,
                 pitches: 0,
+                strings: 0,
             };
             desk.data(SongData::Engine(need.build(RATE, 1).unwrap()));
             sent += 1;

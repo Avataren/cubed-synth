@@ -1,0 +1,32 @@
+24 88 64,59,55,50,45,40
+# 64 Fingers on nylon: everything rings, harmonics at the end
+0 4 5 3 96 {"ring":true}
+2 2 3 0 78 {"ring":true}
+4 2 2 1 84 {"ring":true}
+6 2 1 0 90 {"ring":true}
+8 2 4 2 80 {"ring":true}
+10 2 3 0 76 {"ring":true}
+12 2 2 1 84 {"ring":true}
+14 2 1 0 78 {"ring":true}
+16 4 6 0 96 {"ring":true}
+18 2 3 0 78 {"ring":true}
+20 2 2 0 84 {"ring":true}
+22 2 1 3 90 {"ring":true}
+24 2 4 2 80 {"ring":true}
+26 2 3 0 76 {"ring":true}
+28 2 2 0 84 {"ring":true}
+30 2 1 3 78 {"ring":true}
+32 4 5 0 96 {"ring":true}
+34 2 3 2 78 {"ring":true}
+36 2 2 1 84 {"ring":true}
+38 2 1 0 90 {"ring":true}
+40 2 4 2 80 {"ring":true}
+42 2 3 2 76 {"ring":true}
+44 2 2 1 84 {"ring":true}
+46 2 1 0 78 {"ring":true}
+48 4 6 3 94 {"ring":true}
+50 2 4 0 88 {"harmonic":"natural","partial":2,"ring":true}
+52 2 3 0 88 {"harmonic":"natural","partial":2,"ring":true}
+54 2 2 0 88 {"harmonic":"natural","partial":2,"ring":true}
+56 8 3 0 84 {"harmonic":"natural","partial":3,"ring":true}
+58 6 2 0 84 {"harmonic":"natural","partial":3,"ring":true}

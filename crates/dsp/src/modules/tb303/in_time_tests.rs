@@ -35,6 +35,7 @@ fn play(
             key: None,
             count: 0,
             beat: song.beat(at, n),
+            touch: Default::default(),
         });
         let source = |buffer| {
             [ModulationSource {

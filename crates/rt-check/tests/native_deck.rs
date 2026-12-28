@@ -16,6 +16,9 @@ use cubed_mixer::songs::{
 };
 use cubed_mixer::{SongControl, SongLoop};
 use cubed_rt_check::{allocations_during, trace_allocations, CountingAllocator};
+use cubed_tracker::native::tab::{
+    Bend, BendPoint, Damp, Harmonic, Play, Reach, Shake, SlideIn, SlideOut, Strike, Stroke,
+};
 use cubed_tracker::native::{
     clip::{Lane, Lanes, Note, NoteClip, Point},
     Meter, NativeEntry, NativePattern, NativeProgram, NativeSong, Output, Returns, Strip, Target,
@@ -63,14 +66,19 @@ impl Dice {
     }
 }
 
-/// Four instruments of the bank, two of them with effects of their own, and a drum kit; notes,
-/// lanes and cells on six tracks of three patterns.
-fn song() -> NativeSong {
+/// Four instruments of the bank: two of them with effects of their own.
+const BAND: [u8; 4] = [0, 48, 81, 89];
+/// And four that know what a string is: a nylon guitar, a clean one, a lead that plays one note
+/// at a time, and a bass.
+const GUITARS: [u8; 4] = [24, 27, 29, 33];
+
+/// Four instruments and a drum kit; notes, lanes and cells on six tracks of three patterns.
+fn song(programs: [u8; 4]) -> NativeSong {
     let bank = MidiBank::general_midi();
     let mut song = NativeSong::empty();
     song.patterns.clear();
     song.sequence.clear();
-    let mut patches: Vec<String> = [0, 48, 81, 89]
+    let mut patches: Vec<String> = programs
         .map(|p| bank.song_patch(bank.program(0, 0, p).unwrap()).to_string())
         .into();
     patches.push(bank.kit_patch(&bank.kits()[0]));
@@ -113,6 +121,51 @@ fn slot_of(track: usize) -> u8 {
     [1, 2, 3, 1, 5, 5][track]
 }
 
+fn one<T: Copy>(all: &[(T, &str)], dice: &mut Dice) -> T {
+    all[dice.next(all.len() as u64) as usize].0
+}
+
+/// How a note is played; for every other one, in no way of its own.
+fn play(dice: &mut Dice) -> Play {
+    if dice.next(2) == 0 {
+        return Play::default();
+    }
+    let points: Vec<_> = (0..dice.next(9) as u8)
+        .map(|i| BendPoint {
+            at: i * 30,
+            cents: dice.next(2_401) as i16 - 1_200,
+        })
+        .collect();
+    let harmonic = one(Harmonic::ALL, dice);
+    let trill = [0, 0, 0, 2, -12][dice.next(5) as usize];
+    Play {
+        string: dice.next(7) as u8,
+        reach: one(Reach::ALL, dice),
+        slide_in: one(SlideIn::ALL, dice),
+        slide_out: one(SlideOut::ALL, dice),
+        bend: Bend::new(&points).unwrap(),
+        vibrato: one(Shake::ALL, dice),
+        damp: one(Damp::ALL, dice),
+        harmonic,
+        partial: match harmonic {
+            Harmonic::None => 0,
+            _ => 2 + dice.next(8) as u8,
+        },
+        strike: one(Strike::ALL, dice),
+        stroke: one(Stroke::ALL, dice),
+        ring: dice.next(3) == 0,
+        staccato: dice.next(3) == 0,
+        late: [0, 0, 17, 240][dice.next(4) as usize],
+        tremolo: [0, 0, 0, 20, 120][dice.next(5) as usize],
+        trill,
+        trill_ticks: match trill {
+            0 => 0,
+            _ => 20 + dice.next(200) as u16,
+        },
+        ..Play::default()
+    }
+}
+
 fn some_notes(dice: &mut Dice, count: usize) -> Vec<Note> {
     let note = |i: usize| Note {
         tick: dice.next(3_840) as u16,
@@ -121,7 +174,7 @@ fn some_notes(dice: &mut Dice, count: usize) -> Vec<Note> {
         vel: 1 + dice.next(127) as u8,
         mute: dice.next(20) == 0,
         id: i as u32 + 1,
-        play: cubed_tracker::native::tab::Play::default(),
+        play: play(dice),
     };
     let mut notes: Vec<_> = (0..count).map(note).collect();
     notes.sort_by_key(|n| (n.tick, n.pitch));
@@ -202,7 +255,7 @@ fn quiet(
 
 #[test]
 fn a_song_of_clips_and_every_lane_plays() {
-    let mut player = player(&song(), true);
+    let mut player = player(&song(BAND), true);
     quiet(&mut player, "play", |p| p.control(SongControl::Play));
     let mut loud = 0.0f32;
     for block in 0..10 * BLOCKS_PER_SECOND {
@@ -215,7 +268,7 @@ fn a_song_of_clips_and_every_lane_plays() {
 /// lanes beside them: the first blocks, too, so nothing grows on its first use.
 #[test]
 fn a_drag_of_a_minute_frees_nothing_on_the_audio_thread() {
-    let song = song();
+    let song = song(BAND);
     let mut player = player(&song, true);
     let nodes = LaneNodes::of_song(&song);
     let mut dice = Dice(0xD7A6);
@@ -319,7 +372,7 @@ fn control(dice: &mut Dice, wild: bool) -> LiveControl {
         rows_per_beat: dice.next(if wild { 256 } else { 8 }) as u8,
         rows_per_bar: dice.next(if wild { 65_536 } else { 64 }) as u16,
     };
-    match dice.next(12) {
+    match dice.next(14) {
         0 => LiveControl::Strip {
             track,
             strip: Strip {
@@ -372,6 +425,19 @@ fn control(dice: &mut Dice, wild: bool) -> LiveControl {
             down: dice.next(2) == 0,
         },
         10 => LiveControl::Metronome { level: a },
+        11 | 12 => LiveControl::Pluck {
+            track,
+            slot: if wild {
+                d as i32 as u8
+            } else {
+                1 + dice.next(4) as u8
+            },
+            pitch,
+            velocity: dice.next(256) as u8,
+            touch: a,
+            len: dice.next(if wild { 65_536 } else { 2_000 }) as u16,
+            play: play(dice),
+        },
         _ if dice.next(4) == 0 => LiveControl::CountIn {
             beats: dice.next(if wild { 256 } else { 3 }) as u8,
         },
@@ -415,8 +481,8 @@ fn transport(dice: &mut Dice) -> SongControl {
 }
 
 /// Anything at any time. `seed` and `wild`: whether the numbers are any at all.
-fn storm(seed: u64, wild: bool, rounds: usize) {
-    let song = song();
+fn storm(programs: [u8; 4], seed: u64, wild: bool, rounds: usize) {
+    let song = song(programs);
     let mut other = song.clone();
     other.patterns.remove(1);
     other.sequence = vec!["p2".into(), "p0".into(), "p2".into()];
@@ -473,7 +539,17 @@ fn storm(seed: u64, wild: bool, rounds: usize) {
 fn everything_at_once_allocates_nothing() {
     std::thread::scope(|scope| {
         for seed in 1..=4 {
-            scope.spawn(move || storm(seed * 0x9E37, false, 1_500));
+            scope.spawn(move || storm(BAND, seed * 0x9E37, false, 1_500));
+        }
+    });
+}
+
+/// The same on guitars, where a note reaches into the strings.
+#[test]
+fn a_storm_of_tabs_allocates_nothing() {
+    std::thread::scope(|scope| {
+        for seed in 1..=4 {
+            scope.spawn(move || storm(GUITARS, seed * 0xA11D, seed % 2 == 0, 1_500));
         }
     });
 }
@@ -482,7 +558,7 @@ fn everything_at_once_allocates_nothing() {
 fn wrong_numbers_break_nothing() {
     std::thread::scope(|scope| {
         for seed in 1..=4 {
-            scope.spawn(move || storm(seed * 0xB5C1, true, 1_500));
+            scope.spawn(move || storm(BAND, seed * 0xB5C1, true, 1_500));
         }
     });
 }

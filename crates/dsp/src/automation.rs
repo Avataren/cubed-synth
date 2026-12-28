@@ -1,5 +1,6 @@
 use crate::{
-    audio_engine::WasmModulationType, beat::Beat, graph::ModulationTransformation, traits::PortId,
+    audio_engine::WasmModulationType, beat::Beat, graph::ModulationTransformation, touch::Touch,
+    traits::PortId,
 };
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -35,6 +36,9 @@ pub struct AutomationFrame {
     /// See [`AutomationFrame::struck`].
     struck: Vec<(Option<f32>, u32)>,
     strikes: u32,
+    /// See [`AutomationFrame::touch`].
+    touches: Vec<Touch>,
+    turns: u32,
     /// See [`AutomationFrame::set_beat`].
     beat: Option<Beat>,
     /// Per voice, the gate and the macros the last block ended with.
@@ -65,6 +69,8 @@ impl AutomationFrame {
             gain_lanes: Vec::new(),
             struck: vec![(None, 0); num_voices],
             strikes: 0,
+            touches: vec![Touch::default(); num_voices],
+            turns: 0,
             beat: None,
             #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
             last: vec![0.0; num_voices * (macro_count + 1)],
@@ -136,6 +142,21 @@ impl AutomationFrame {
             *struck = (Some(key), self.strikes);
             self.strikes = self.strikes.wrapping_add(1);
         }
+        if let Some(touch) = self.touches.get_mut(voice_index) {
+            *touch = Touch::default();
+        }
+    }
+
+    /// Says what the hands do to the note a voice has just [begun](Self::strike), or was
+    /// [carried](Self::carry) on to. It holds until the voice begins another.
+    pub fn touch(&mut self, voice_index: usize, touch: Touch) {
+        if let Some(place) = self.touches.get_mut(voice_index) {
+            self.turns = self.turns.wrapping_add(1);
+            *place = Touch {
+                turn: self.turns,
+                ..touch
+            };
+        }
     }
 
     /// Says that a note goes on with another key, without beginning anew: [`strike`]'s count
@@ -164,6 +185,11 @@ impl AutomationFrame {
     /// before it.
     pub fn struck(&self) -> &[(Option<f32>, u32)] {
         &self.struck
+    }
+
+    /// Per voice, what the hands do to its note.
+    pub fn touches(&self) -> &[Touch] {
+        &self.touches
     }
 
     pub fn macro_buffers_mut(&mut self) -> &mut [f32] {

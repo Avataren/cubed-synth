@@ -1,3 +1,5 @@
+use cubed_dsp::Touch;
+
 use super::*;
 use crate::midi::strip::Strip;
 use crate::midi::voice::NoteStart;
@@ -23,6 +25,9 @@ fn note(key: u8, one_shot: bool) -> NoteStart {
         gate: u32::MAX,
         preview: false,
         live: false,
+        string: 0,
+        touch: Touch::NONE,
+        away: 0.0,
     }
 }
 
