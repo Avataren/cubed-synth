@@ -210,6 +210,41 @@ fn what_cannot_be_read_of_a_note_costs_only_that() {
 }
 
 #[test]
+fn a_million_entries_and_deep_ones_cost_no_note() {
+    let v = with(&format!("{CLIP}/play"), json!("HERE"));
+    let plain = to_json(&read(&song()), WriteMode::Lossless).unwrap().len();
+    let with_text = |play: &str| v.to_string().replace("\"HERE\"", play);
+    let many = |entry: &str| format!("[{}{entry}]", format!("{entry},").repeat(999_999));
+    let deep = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+    for play in [
+        many(r#"[0,64,{"string":1}]"#),
+        many("[0,64]"),
+        many("7"),
+        deep(60),
+        deep(100_000),
+        format!("[[0,64,{}]]", deep(100_000)),
+        format!(r#"[[0,64,{{"string":1,"bend":{}}}]]"#, deep(100)),
+    ] {
+        let start = std::time::Instant::now();
+        // (JSON that is too deep for the reader is no song at all.)
+        let Ok(song) = read_cmod(with_text(&play).as_bytes()) else {
+            assert!(play.contains(&deep(1000)));
+            continue;
+        };
+        let clip = song.patterns[0].tracks[0].clip.clone().unwrap();
+        assert_eq!(clip.notes.len(), 3);
+        let said = clip.lost_play.clone().unwrap();
+        assert!(said.len() < 400, "{said}");
+        let written = to_json(&song, WriteMode::Lossless).unwrap().len();
+        assert!(
+            written < plain + 1000,
+            "{written}: and it is not written again"
+        );
+        assert!(start.elapsed().as_secs() < 20);
+    }
+}
+
+#[test]
 fn fretboards_are_read_whole_or_kept_whole() {
     for bad in [
         json!(7),

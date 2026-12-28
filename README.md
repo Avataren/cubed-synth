@@ -1224,6 +1224,17 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   Edits of the order list, and moving, doubling and removing tracks, take the clips along; a pattern made shorter keeps them, silent, until it is longer again.
   All of it is one block behind an `Arc` with a `rev` of its own (`audio_rev`), and an undo step shares the recordings: it counts only the sound that nothing else has.
   `NativeDoc::step(label, group, f)` gives edits by the methods, as a typed `add_recording`, the name and the `group` that operations have.
+* **Tabs in the document.** A note of a clip may say how it is played on a string (`tracker::native::Play`: the string, how it is reached, a bend of up to eight points,
+  slides, vibrato, dampings, harmonics, ringing, ...), and a track may have a fretboard (tuning, capo, frets) in all patterns. The fret is not kept: it is the pitch less the
+  open string's, so a tab is a view of the notes there are and no edit has to keep the two in step. In the file they are the keys `play` of a clip, beside `notes`, and `tab` of the song;
+  nothing puts them there unasked, and a song without them is written byte for byte as before, also after edits. What cannot be read of one note's `play` is left out and
+  named by `validate`; the notes stay. A version from before tabs plays the notes plainly and writes both keys back.
+  - `edit_notes` takes `play` with a note (in `set` only what is named changes, null takes it away), `set_fretboard` tunes a track (`keep`: the pitches of its notes, or their frets),
+    `finger_note` puts a note on another string or fret, and `track_notes`, `fretboard` and `tab_revs` read them. All that moves, copies, splits and joins notes takes
+    `play` along. A note that gets a pitch its string does not have goes to another string, or has none; no edit is refused for it. Two notes of one pitch may sound at once on two strings.
+  - `suggest_strings` finds strings for notes without one: the cheapest way for a hand through the whole clip (`edit/fingering.rs`), around the notes that have theirs. Common chords
+    come out as chord books have them, scales in their box. 4,000 notes take about 0.1 s in a debug build. It knows nothing of the style: a fingering is one of several, and the notes may be moved.
+  - `convert_track` to cells writes hammered and slid notes as `3xx` and vibrato as `4xy`, and counts by name what a cell cannot say.
 * **MIDI files in and out.** `songs::import_midi(bytes, name, &ImportOptions)` makes a native song of a MIDI file: a clip a channel, controllers and bends as lanes, tempo
   changes as `Fxx` cells, and for each program and kit its patch of the General MIDI bank, with its `playing`, as an instrument one can edit. `import_midi_into(song, ..)`
   makes one `batch` for `NativeDoc::apply` that puts it into an open song from a row on, `midi_notes` gives the bare notes, and `midi_song_info` says what is in a file before that.
@@ -2467,6 +2478,7 @@ cargo test -p cubed-tracker --features native-edit --test native_audio --test na
 cargo test -p cubed-dsp --lib flac                  # the FLAC codec; against the `flac` program where it is installed
 cargo run --release -p cubed-dsp --example flac_size -- take.wav ...   # how small and how fast, next to `flac`
 cargo test -p cubed-tracker --test native_bytes     # songs from before clips are written back byte for byte
+cargo test -p cubed-tracker --features native-edit --test native_edited   # songs without tabs through 60 edits each: answers and bytes as before there were tabs
 cargo test --release -p cubed-mixer --features songs --test native_deck --test native_deck_live --test native_deck_clicks --test native_strips  # how they sound,
                                                      # and that no edit of a playing song clicks; --test native_deck_budget: what twelve tracks of notes cost
 cargo test --release -p cubed-mixer --features songs --test native_follow --test native_reach   # an edited song brought to the one that plays
