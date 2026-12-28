@@ -43,7 +43,7 @@ const SHAKE_RISE: f32 = 0.35;
 const SLIGHT: f32 = 0.27;
 const WIDE: f32 = 0.74;
 /// What an upstroke has of a downstroke's force.
-const UP: f32 = 0.92;
+pub(in crate::songs) const UP: f32 = 0.92;
 /// What is left of the force of a note that is hammered or slid to from nowhere.
 const FROM_NOWHERE: f32 = 0.55;
 /// Of a patch without strings: how loud and how hard a note under the palm is and how fast it
@@ -117,7 +117,7 @@ pub(super) struct Waiting {
 
 /// A note that the finger moves, or that is struck again and again.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Moving {
+pub(in crate::songs) struct Moving {
     /// The number the deck's note has it by.
     id: u32,
     play: Play,
@@ -164,9 +164,41 @@ fn slide_seconds(semitones: f32) -> f32 {
 }
 
 impl Moving {
+    /// The finger on a note that starts and ends at these ticks.
+    pub(in crate::songs) fn of(
+        note: &Note,
+        way: &Way,
+        at: i64,
+        end: i64,
+        tick_seconds: f32,
+    ) -> Moving {
+        let whole = (end - at) as f32 * tick_seconds;
+        let far = match note.play.slide_in {
+            SlideIn::None => 0.0,
+            SlideIn::Above => IN.0,
+            _ => -IN.0,
+        };
+        Moving {
+            id: 0,
+            play: note.play,
+            at,
+            end,
+            long: way.long as f32,
+            on: way.on as f32,
+            from: (far, IN.1.min(0.4 * whole).max(0.01)),
+            fades: 0.0,
+            age: 0.0,
+            next: i64::MAX,
+            strokes: 0,
+            hand: (note.id.wrapping_mul(29) ^ (note.pitch as u32 * 7) ^ note.tick as u32) as f32
+                * 0.137
+                % 1.0,
+        }
+    }
+
     /// Where the finger is: semitones from the note's pitch, and how loud the note is. `age`:
     /// seconds since the note started, `clock`: the tick.
-    fn at(&self, age: f32, clock: f64, tick_seconds: f32) -> (f32, f32) {
+    pub(in crate::songs) fn at(&self, age: f32, clock: f64, tick_seconds: f32) -> (f32, f32) {
         let age = age.max(0.0);
         let whole = (self.end - self.at) as f32 * tick_seconds;
         let (mut pitch, mut level) = (0.0, 1.0);
@@ -227,7 +259,7 @@ impl Moving {
     }
 
     /// Whether the finger does anything with it, or it is struck once and left alone.
-    fn moves(&self) -> bool {
+    pub(in crate::songs) fn moves(&self) -> bool {
         let play = &self.play;
         !play.bend.is_none()
             || play.vibrato != Shake::None
@@ -289,8 +321,15 @@ fn touch_of(play: &Play, reached: Reached) -> Touch {
             _ => Node::Light,
         },
         fingered: true,
+        force: 0,
+        louder: 0.0,
         turn: 0,
     }
+}
+
+/// How hard a finger comes down: as the patch would be told of a stroke.
+fn force_of(start: &NoteStart) -> u8 {
+    (127.0 * start.velocity).round().clamp(1.0, 127.0) as u8
 }
 
 impl Deck {
@@ -584,20 +623,8 @@ impl Deck {
             velocity = ((velocity as f32 * UP).round() as u8).max(1);
         }
         let mut m = Moving {
-            id: 0,
-            play: *play,
-            at,
-            end,
-            long: cue.way.long as f32,
-            on: cue.way.on as f32,
-            from: (0.0, 0.0),
-            fades: 0.0,
             age: since.unwrap_or(0.0) as f32 * seconds - frame as f32 / self.rate as f32,
-            next: i64::MAX,
-            strokes: 0,
-            hand: (note.id.wrapping_mul(29) ^ (note.pitch as u32 * 7) ^ note.tick as u32) as f32
-                * 0.137
-                % 1.0,
+            ..Moving::of(note, &cue.way, at, end, seconds)
         };
         let mut manner = Manner {
             string: play.string,
@@ -612,13 +639,7 @@ impl Deck {
         if odd {
             manner = Manner::PLAIN;
             m.play = Play::default();
-            m.on = 0.0;
-        } else if play.slide_in != SlideIn::None {
-            let far = match play.slide_in {
-                SlideIn::Above => IN.0,
-                _ => -IN.0,
-            };
-            m.from = (far, IN.1.min(0.4 * (end - at) as f32 * seconds).max(0.01));
+            (m.on, m.from) = (0.0, (0.0, 0.0));
         }
         if strings {
             manner.touch = touch_of(play, Reached::Struck);
@@ -650,7 +671,10 @@ impl Deck {
                 strike.start.live = live;
                 strike.start.string = play.string;
                 if strings {
-                    strike.start.touch = touch_of(play, reached);
+                    strike.start.touch = Touch {
+                        force: force_of(&strike.start),
+                        ..touch_of(play, reached)
+                    };
                 }
                 engine.strip.fill(frame);
                 engine.last_key = Some(note.pitch);
@@ -784,7 +808,10 @@ impl Deck {
             strike.start.live = s.by == By::Key;
             strike.start.string = s.string;
             if strings {
-                strike.start.touch = touch_of(&play, Reached::Hammered);
+                strike.start.touch = Touch {
+                    force: force_of(&strike.start),
+                    ..touch_of(&play, Reached::Hammered)
+                };
             }
             let part = &mut engine.parts[strike.part].part;
             let (start, strip) = (&strike.start, &engine.strip);

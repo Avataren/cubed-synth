@@ -37,6 +37,7 @@ mod pickup;
 mod string;
 #[cfg(test)]
 mod tests;
+mod touched;
 
 use self::core::Core;
 use self::knobs::Knob;
@@ -47,7 +48,8 @@ use super::kit::Rng;
 use super::kit::{self, Edge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
-use crate::traits::{Inputs, Outputs, PortId};
+use crate::traits::{Inputs, Note, Outputs, PortId};
+use crate::Touch;
 
 const POSITION: usize = 1;
 const HARDNESS: usize = 2;
@@ -101,6 +103,9 @@ pub struct Fretted {
     gain: Lane,
     set: Settings,
     changed: bool,
+    /// What the hands do to this note, and what that makes of the settings.
+    touch: Touch,
+    touched: Settings,
     core: Core,
 }
 
@@ -231,6 +236,8 @@ impl VoiceModule for Fretted {
             gain: Lane::of(&Self::SPEC, GAIN, ctx),
             set: Settings::default(),
             changed: true,
+            touch: Touch::NONE,
+            touched: Settings::default(),
             core: Core::new(ctx),
         }
     }
@@ -285,6 +292,13 @@ impl VoiceModule for Fretted {
         }
     }
 
+    fn note(&mut self, note: &Note<'_>) {
+        if self.touch != note.touch {
+            self.changed |= !(self.touch.is_none() && note.touch.is_none());
+            self.touch = note.touch;
+        }
+    }
+
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
         let [left, right] =
             outputs.get_disjoint_mut([&PortId::AudioOutput0, &PortId::AudioOutput1]);
@@ -294,6 +308,10 @@ impl VoiceModule for Fretted {
         let frames = frames.min(left.len()).min(right.len());
         let (left, right) = (&mut left[..frames], &mut right[..frames]);
         self.pitch.fill(inputs, frames);
+        let touch = Some(&self.touch).filter(|t| !t.is_none());
+        if let Some(touch) = touch.filter(|_| self.changed) {
+            self.touched = touched::settings(&self.set, touch);
+        }
         let (pitch, knobs) = (&self.pitch, &mut self.knobs);
         let mut now = |i: usize, step: bool| {
             let mut of = |k: usize| {
@@ -302,7 +320,7 @@ impl VoiceModule for Fretted {
                 }
                 knobs[k].at(inputs, i)
             };
-            Now {
+            let now = Now {
                 hz: pitch.at(i),
                 position: of(0),
                 hardness: of(1),
@@ -315,9 +333,11 @@ impl VoiceModule for Fretted {
                 peak: of(7),
                 clatter: of(8),
                 near: of(9),
-            }
+            };
+            touch.map_or(now, |touch| touched::now(now, touch))
         };
-        let (core, set) = (&mut self.core, &self.set);
+        let core = &mut self.core;
+        let set = touch.map_or(&self.set, |_| &self.touched);
         core.changed |= std::mem::replace(&mut self.changed, false);
         let (mut done, mut from) = (0, 0);
         let still = steady(inputs, self.gate.is_on(), frames);
