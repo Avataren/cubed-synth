@@ -47,6 +47,7 @@ impl Score {
             quarter: quarter.max(16),
             bar: 0,
             whammy: 0.0,
+            drums: of.kind == Kind::Drums,
         };
         let starts = self.bar_ticks(player.quarter);
         let mut last: Vec<Strings> = Vec::new();
@@ -65,7 +66,7 @@ impl Score {
                 player.voice(beats, &time, &mut last[voice]);
             }
         }
-        for open in last.iter().flatten().flatten() {
+        for open in last.iter().flat_map(|l| l[1..].iter().flatten()) {
             player.leads_nowhere(open);
         }
         for tick in player.out.settle(of.kind) {
@@ -82,6 +83,7 @@ struct Player {
     bar: usize,
     /// Where the whammy bar was left, in semitones.
     whammy: f32,
+    drums: bool,
 }
 
 struct Time {
@@ -254,6 +256,10 @@ impl Player {
     fn note(&mut self, note: &Note, on: u32, end: u32, last: &mut Strings) {
         let string = (note.play.string as usize).min(MAX_STRINGS);
         let before = last[string].filter(|_| string > 0);
+        // (One note goes on from another along a string only. Of a drum it means nothing.)
+        if string == 0 && note.leads != Reach::Struck && !self.drums {
+            self.lose("a slide or slur between notes without strings");
+        }
         let notes = &mut self.out.notes;
         // (Notes without strings are tied by their pitch.)
         let tied = match before {
@@ -432,6 +438,38 @@ mod tests {
         let at: Vec<f32> = [0.0, 0.25, 0.5, 0.75, 1.0].map(|p| bend.at(p)).to_vec();
         assert_eq!(at, [0.0, 2.0, 2.0, 1.0, 0.0]);
         assert_eq!(notes[1].play.reach, Reach::Slide);
+    }
+
+    #[test]
+    fn what_leads_to_no_note_is_told() {
+        let lost = |string: u8, leads: Reach, after: bool| {
+            let mut one = beat(4, &[(2, 7)]);
+            one.notes[0].play.string = string;
+            one.notes[0].leads = leads;
+            let mut two = beat(4, &[(2, 9)]);
+            two.notes[0].play.string = string;
+            let beats = if after { vec![one, two] } else { vec![one] };
+            let sound = score(Feel::Straight, beats).sound(0, 960);
+            let reach = sound.notes.last().unwrap().play.reach;
+            (
+                sound
+                    .lost
+                    .0
+                    .iter()
+                    .map(|l| l.0.to_owned())
+                    .collect::<Vec<_>>(),
+                reach,
+            )
+        };
+        assert_eq!(lost(2, Reach::Slide, true), (vec![], Reach::Slide));
+        let nowhere = "a slide with no note after it".to_owned();
+        assert_eq!(lost(2, Reach::Slide, false), (vec![nowhere], Reach::Struck));
+        let bare = "a slide or slur between notes without strings".to_owned();
+        assert_eq!(
+            lost(0, Reach::Slide, true),
+            (vec![bare.clone()], Reach::Struck)
+        );
+        assert_eq!(lost(0, Reach::Hammer, false), (vec![bare], Reach::Struck));
     }
 
     #[test]
