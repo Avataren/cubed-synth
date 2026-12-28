@@ -11,13 +11,13 @@ use crate::stretch::{Frame, TabNote, VELOCITY};
 const WIDTH: usize = 96;
 
 /// The notes that begin at one place.
-struct Beat {
+pub(super) struct Beat {
     /// Its place, from the bar's start.
-    at: u32,
+    pub at: u32,
     /// The notes, each with how far it is off the place.
-    notes: Vec<(TabNote, i32)>,
+    pub notes: Vec<(TabNote, i32)>,
     /// Grace notes that lead to it.
-    graces: Vec<TabNote>,
+    pub graces: Vec<TabNote>,
 }
 
 pub(super) fn write(notes: &[TabNote], frame: &Frame) -> String {
@@ -66,7 +66,7 @@ pub(super) fn write(notes: &[TabNote], frame: &Frame) -> String {
 }
 
 /// The beats of every bar.
-fn lay(notes: &[TabNote], frame: &Frame) -> Vec<Vec<Beat>> {
+pub(super) fn lay(notes: &[TabNote], frame: &Frame) -> Vec<Vec<Beat>> {
     let mut leads = leads(notes, frame.quarter);
     'again: loop {
         let mut out = Vec::with_capacity(frame.bars.len());

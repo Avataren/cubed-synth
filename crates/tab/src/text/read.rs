@@ -19,6 +19,8 @@ const MOST_BARS: usize = 4096;
 const MOST_NOTES: usize = 262_144;
 /// (4096 patterns of 256 rows.)
 const MOST_TICKS: u32 = 4096 * 256 * 240;
+/// The letters of a title.
+const MOST_NAME: usize = 200;
 /// Mistakes that are told at once.
 const MOST_MISTAKES: usize = 12;
 
@@ -87,6 +89,9 @@ struct Reader<'a> {
     open: bool,
     mistakes: Vec<Mistake>,
     warnings: Vec<String>,
+    tempo: Option<f64>,
+    title: String,
+    artist: String,
 }
 
 pub(super) fn read(text: &str, frame: &Frame) -> Result<Reading, TextError> {
@@ -99,12 +104,17 @@ pub(super) fn read(text: &str, frame: &Frame) -> Result<Reading, TextError> {
         open: false,
         mistakes: Vec::new(),
         warnings: Vec::new(),
+        tempo: None,
+        title: String::new(),
+        artist: String::new(),
     };
     if text.len() > MOST_TEXT {
         return Err(TextError::one("the text is too long for a tab"));
     }
     for (i, line) in text.lines().enumerate() {
-        r.line(i + 1, without_comment(line).trim());
+        if !r.of_song(i + 1, line.trim()) {
+            r.line(i + 1, without_comment(line).trim());
+        }
         if r.mistakes.len() >= MOST_MISTAKES {
             break;
         }
@@ -220,6 +230,27 @@ impl Reader<'_> {
         let bar = self.bars.last().and_then(|b| b.number);
         let text = text.into();
         self.mistakes.push(Mistake { bar, line, text });
+    }
+
+    /// What a line says of the whole song: `title`, `artist`, `tempo`. (A name may have a `#`.)
+    fn of_song(&mut self, at: usize, line: &str) -> bool {
+        let first = line.split([' ', '\t', '=', ':']).next().unwrap_or("");
+        let rest = line[first.len()..].trim_start_matches([' ', '\t', '=', ':']);
+        if is_word(first, "title") {
+            self.title = rest.trim().chars().take(MOST_NAME).collect();
+        } else if is_word(first, "artist") {
+            self.artist = rest.trim().chars().take(MOST_NAME).collect();
+        } else if is_word(first, "tempo") {
+            let bpm = without_comment(rest).trim().trim_end_matches("bpm").trim();
+            let bpm = bpm.parse::<f64>().ok();
+            self.tempo = bpm.filter(|b| (10.0..=1000.0).contains(b));
+            if self.tempo.is_none() {
+                self.wrong(at, "tempo is a number, 10 to 1000 quarters a minute");
+            }
+        } else {
+            return false;
+        }
+        true
     }
 
     fn line(&mut self, at: usize, line: &str) {
@@ -596,6 +627,10 @@ impl Reader<'_> {
             sure: 1.0,
             guessed: Vec::new(),
             warnings: std::mem::take(&mut self.warnings),
+            tempo: self.tempo,
+            title: std::mem::take(&mut self.title),
+            artist: std::mem::take(&mut self.artist),
+            drawn: Vec::new(),
         }
     }
 

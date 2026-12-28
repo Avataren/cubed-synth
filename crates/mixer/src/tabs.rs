@@ -15,7 +15,7 @@ mod new;
 mod plan;
 
 use cubed_tab::score::{Kind, Score};
-use cubed_tab::{Frame, Reading};
+use cubed_tab::{DrawnBar, Frame, Reading};
 use cubed_tracker::native::{NativeSong, MAX_TRACKS};
 use serde_json::{json, Value};
 
@@ -81,6 +81,14 @@ pub struct TabInfo {
     /// A text as it was read, in the exact form: with this in its place the import makes the
     /// same, and a length that was guessed wrong can be put right in it.
     pub text: Option<String>,
+    /// Where the bars of `text` stand in a tab that is drawn, one for each, and nothing for
+    /// anything else.
+    pub drawn: Vec<DrawnBar>,
+    /// What an import will not keep: what, how often, and the number of the first bar it is in.
+    /// (What a song has no room for is only known when it is made.)
+    pub lost: Vec<(String, usize, usize)>,
+    /// As in [`TabReport`].
+    pub louder: f32,
 }
 
 /// One track of a file.
@@ -170,10 +178,13 @@ const QUARTER_ROWS: u8 = 4;
 pub fn tab_info(bytes: &[u8]) -> Result<TabInfo, String> {
     let quarter = QUARTER_ROWS as u32 * 240;
     let source = Source::read(bytes, quarter)?;
-    let (mut album, mut text) = (String::new(), None);
+    let (mut album, mut text, mut drawn) = (String::new(), None, Vec::new());
     match &source {
         Source::Score(score) => album.clone_from(&score.album),
-        Source::Text(r) => text = Some(cubed_tab::exact_text(&r.notes, &r.frame)),
+        Source::Text(r) => {
+            text = Some(r.exact_text());
+            drawn.clone_from(&r.drawn);
+        }
     }
     let music = source.music(quarter);
     let tracks = music.parts.iter().map(|part| {
@@ -195,8 +206,14 @@ pub fn tab_info(bytes: &[u8]) -> Result<TabInfo, String> {
             highest: keys().max().unwrap_or(0),
         }
     });
+    let lost = music
+        .lost
+        .iter()
+        .map(|(what, n, bar)| (what.clone(), *n, bar + 1));
     Ok(TabInfo {
         format: music.format,
+        lost: lost.collect(),
+        louder: music.louder,
         album,
         tempo: music.tempo,
         bars: music.bars.len(),
@@ -206,6 +223,7 @@ pub fn tab_info(bytes: &[u8]) -> Result<TabInfo, String> {
         guessed: music.guessed.clone(),
         sure: music.sure,
         text,
+        drawn,
         title: music.title,
         artist: music.artist,
     })
@@ -508,8 +526,11 @@ fn report(
 }
 
 impl TabInfo {
-    /// `{format, title, artist, album, tempo, bars, played, tracks, warnings, guessed, sure}`, and
-    /// `text` of a text.
+    /// `{format, title, artist, album, tempo, bars, played, tracks, warnings, guessed, sure, louder,
+    /// lost}` with `lost`: `[{what, count, bar}]`, bars from 1,
+    /// for a text also `text`, and for one that is drawn `drawn`: `[{bar, line, columns, sure}]`,
+    /// the line of the bar's first string from 1, and where in it its notes stand, in letters from
+    /// 0. There is a column for each beat with notes of that bar in `text`.
     pub fn to_json(&self) -> Value {
         let mut v = json!({
             "format": self.format,
@@ -523,9 +544,24 @@ impl TabInfo {
             "warnings": self.warnings,
             "guessed": self.guessed,
             "sure": hundredths(self.sure),
+            "louder": hundredths(self.louder),
         });
+        let lost = self.lost.iter();
+        let lost = lost.map(|(what, n, bar)| json!({"what": what, "count": n, "bar": bar}));
+        v["lost"] = lost.collect();
         if let Some(text) = &self.text {
             v["text"] = json!(text);
+        }
+        if !self.drawn.is_empty() {
+            let bar = |b: &DrawnBar| {
+                json!({
+                    "bar": b.bar,
+                    "line": b.line,
+                    "columns": b.columns,
+                    "sure": hundredths(b.sure),
+                })
+            };
+            v["drawn"] = self.drawn.iter().map(bar).collect();
         }
         v
     }

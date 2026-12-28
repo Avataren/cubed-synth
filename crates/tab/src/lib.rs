@@ -21,4 +21,7 @@ pub use frac::Frac;
 pub use score::Score;
 pub use sound::Sound;
 pub use stretch::{Bar, Frame, TabNote, QUARTER, VELOCITY};
-pub use text::{exact_text, read_exact, read_text, Mistake, OpenTie, Reading, TextError};
+pub use text::{
+    drawn_text, exact_text, read_exact, read_text, tab_text, Drawing, DrawnBar, Mistake, OpenTie,
+    Reading, TextError,
+};
