@@ -234,7 +234,8 @@ fn a_long_open_group_holds_a_clip_once() {
     }
     ok(&mut d, json!({"op": "end_group"}));
     let more = d.info()["history_bytes"].as_u64().unwrap() - bytes;
-    assert!(more < 100_000, "{more} bytes");
+    // (One clip of 2,000 notes, not 300 of them.)
+    assert!(more < 200_000, "{more} bytes");
     d.undo();
     assert!(same_song(&d.song(), &before));
 }

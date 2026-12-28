@@ -8,7 +8,8 @@
 //! ```jsonc
 //! // a track, after "interpolations"
 //! "clip":  {"instrument":3,"notes":[[0,240,60,100],[240,120,64,90,1]]},   // [tick, len, pitch, vel, mute?]
-//!          // and "touch":0 before the notes where the patch is not to hear the velocities: see NoteClip
+//!          // and "touch":0 before the notes where the patch is not to hear the velocities: see NoteClip;
+//!          // and "play":[..] after them where some are played on a string: see `tab`
 //! "lanes": [{"target":"volume","points":[[0,1],[960,0.5,"hold"],[1920,0.8,-0.4]]},   // [tick, value, "hold" | curve?]
 //!           {"target":"3/2/cutoff","off":true,"points":[[0,800]]}],
 //! // a pattern, after "tracks": only where it differs from the song's
@@ -41,7 +42,7 @@ use serde_json::{Number, Value};
 
 use super::model::{Extras, NativeSong, SharedExtras, SLOT_COUNT};
 use super::program::MAX_TRACKS;
-use super::tab::Play;
+use super::tab::{Fretboard, Play};
 
 /// Ticks of a row, whatever the speed: 960 a quarter note at 4 rows a beat.
 pub const TICKS_PER_ROW: u32 = 240;
@@ -99,8 +100,16 @@ impl Note {
         self.tick as u32 + self.len as u32
     }
 
-    fn key(&self) -> (u16, u8) {
+    /// What the file's `play` names it by.
+    fn place(&self) -> (u16, u8) {
         (self.tick, self.pitch)
+    }
+
+    /// Whether the two may sound the same pitch at one time: on two strings (a unison bend).
+    /// Without a string a pitch sounds once.
+    pub fn apart(&self, o: &Note) -> bool {
+        let (a, b) = (self.play.string, o.play.string);
+        a != b && a != 0 && b != 0
     }
 }
 
@@ -143,8 +152,11 @@ pub struct NoteClip {
     /// is told what the cells of a patch without a `playing` of its own tell it, nothing, and the
     /// velocity is only how loud the note is: so a track sounds the same as cells and as notes.
     pub touch: f32,
-    /// By tick, then pitch.
+    /// By tick, then pitch, then string.
     pub notes: Vec<Note>,
+    /// What was wrong with the file's `play`: how some notes are played is lost. Said by the
+    /// edit layer's `validate()`, never written.
+    pub lost_play: Option<Arc<str>>,
     /// Which content this is (0 only before the song has numbered it).
     pub rev: u64,
     /// Keys of the clip's object this program does not know.
@@ -157,6 +169,7 @@ impl Default for NoteClip {
             instrument: 0,
             touch: 1.0,
             notes: Vec::new(),
+            lost_play: None,
             rev: 0,
             extras: Extras::default(),
         }
@@ -717,6 +730,115 @@ impl Item<'_> for Note {
     const WHAT: &'static str = "note";
 }
 
+/// What a clip's `play` holds: entries, those that are none left out, and what was wrong.
+#[derive(Default)]
+struct PlaysIn {
+    entries: Vec<(u16, u8, Play)>,
+    wrong: Wrong,
+}
+
+/// Mistakes that are counted and of which the first is said.
+#[derive(Default)]
+struct Wrong {
+    count: usize,
+    first: Option<String>,
+}
+
+impl Wrong {
+    fn add(&mut self, what: impl FnOnce() -> String) {
+        self.count += 1;
+        self.first.get_or_insert_with(what);
+    }
+
+    fn said(self) -> Option<Arc<str>> {
+        let first = self.first?;
+        Some(match self.count {
+            1 => Arc::from(first),
+            n => Arc::from(format!("{first}, and {} more", n - 1)),
+        })
+    }
+}
+
+impl PlaysIn {
+    /// It never fails: a clip keeps its notes whatever stands here.
+    fn read(text: &str) -> PlaysIn {
+        struct List(PlaysIn);
+        impl<'de> Deserialize<'de> for List {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<List, D::Error> {
+                struct V;
+                impl<'de> Visitor<'de> for V {
+                    type Value = List;
+                    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                        f.write_str("a list of [tick, pitch, how]")
+                    }
+                    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<List, A::Error> {
+                        let mut out = PlaysIn::default();
+                        let mut i = 0;
+                        while out.entries.len() < MAX_CLIP_NOTES {
+                            let Some(raw) = seq.next_element::<&'de RawValue>()? else {
+                                return Ok(List(out));
+                            };
+                            out.entry(i, raw.get());
+                            i += 1;
+                        }
+                        while seq.next_element::<de::IgnoredAny>()?.is_some() {
+                            (out.wrong).add(|| format!("more than {MAX_CLIP_NOTES} entries"));
+                        }
+                        Ok(List(out))
+                    }
+                }
+                d.deserialize_seq(V)
+            }
+        }
+        if text == "null" {
+            return PlaysIn::default();
+        }
+        read::<List>(text).map_or_else(
+            |why| {
+                let mut out = PlaysIn::default();
+                out.wrong.add(|| why);
+                out
+            },
+            |list| list.0,
+        )
+    }
+
+    fn entry(&mut self, i: usize, text: &str) {
+        let read = read::<(Num, Num, Value)>(text).and_then(|(tick, pitch, how)| {
+            let tick = tick.whole("tick", 0, MAX_TICK)? as u16;
+            Ok((tick, pitch.whole("pitch", 0, 127)? as u8, how))
+        });
+        match read {
+            Ok((tick, pitch, how)) => {
+                let (play, wrong) = Play::from_what_is_right(&how);
+                self.entries.push((tick, pitch, play));
+                if let Some(why) = wrong {
+                    self.wrong
+                        .add(|| format!("of pitch {pitch} on tick {tick}: {why}"));
+                }
+            }
+            Err(why) => self.wrong.add(|| format!("entry {i}: {why}")),
+        }
+    }
+
+    /// Gives `notes` (sorted by tick and pitch) what is there for them.
+    fn give(mut self, notes: &mut [Note]) -> Option<Arc<str>> {
+        let mut seen: HashMap<(u16, u8), usize> = HashMap::new();
+        for (tick, pitch, play) in std::mem::take(&mut self.entries) {
+            let nth = seen.entry((tick, pitch)).or_default();
+            let at = notes.partition_point(|n| n.place() < (tick, pitch)) + *nth;
+            *nth += 1;
+            match notes.get_mut(at).filter(|n| n.place() == (tick, pitch)) {
+                Some(n) => n.play = play,
+                None => {
+                    (self.wrong).add(|| format!("there is no note of pitch {pitch} on tick {tick}"))
+                }
+            }
+        }
+        self.wrong.said()
+    }
+}
+
 /// An id a snapshot carries.
 struct IdIn(u32);
 
@@ -830,6 +952,7 @@ pub(crate) fn read_clip(text: &str) -> Result<NoteClip, String> {
                     let mut instrument = None;
                     let mut touch = 1.0;
                     let mut notes: Option<Vec<Note>> = None;
+                    let mut plays = PlaysIn::default();
                     let mut ids: Vec<IdIn> = Vec::new();
                     let mut extras = Extras::new();
                     while let Some(key) = map.next_key::<String>()? {
@@ -844,6 +967,7 @@ pub(crate) fn read_clip(text: &str) -> Result<NoteClip, String> {
                                 touch = v.float("touch", 0.0, 1.0).map_err(custom)?;
                             }
                             "notes" => notes = Some(map.next_value::<Bounded<Note>>()?.0),
+                            "play" => plays = PlaysIn::read(map.next_value::<&RawValue>()?.get()),
                             // Only a snapshot has them: see `write_cmod_snapshot`.
                             "ids" => ids = map.next_value::<Bounded<IdIn>>()?.0,
                             _ => {
@@ -857,11 +981,14 @@ pub(crate) fn read_clip(text: &str) -> Result<NoteClip, String> {
                             n.id = id.0;
                         }
                     }
-                    notes.sort_by_key(Note::key);
+                    notes.sort_by_key(Note::place);
+                    let lost_play = plays.give(&mut notes);
+                    notes.sort_by(note_order);
                     Ok(ClipIn(NoteClip {
                         instrument: instrument.ok_or_else(|| custom("it has no instrument"))? as u8,
                         touch,
                         notes,
+                        lost_play,
                         rev: 0,
                         extras,
                     }))
@@ -895,6 +1022,16 @@ impl NoteClip {
         self.notes.len() - self.notes.partition_point(|n| (n.tick as u32) < ticks)
     }
 
+    /// The entries of `play`: where a note is, and how it is played. A plain one is there only to
+    /// be counted, before another of its tick and pitch that is not.
+    fn plays(&self) -> impl Iterator<Item = &Note> {
+        let here = |n: &Note, o: &Note| n.place() == o.place();
+        self.notes.iter().enumerate().filter_map(move |(i, n)| {
+            let mut from_here = self.notes[i..].iter().take_while(|o| here(n, o));
+            from_here.any(|o| !o.play.is_plain()).then_some(n)
+        })
+    }
+
     /// The clip as JSON on one line; with `ids`, the notes' ids beside them.
     pub(crate) fn text(&self, ids: bool) -> String {
         let mut out = String::with_capacity(40 + self.notes.len() * 18);
@@ -913,6 +1050,13 @@ impl NoteClip {
             );
         }
         out.push(']');
+        if self.notes.iter().any(|n| !n.play.is_plain()) {
+            for (i, n) in self.plays().enumerate() {
+                let start = if i == 0 { ",\"play\":[" } else { "," };
+                let _ = write!(out, "{start}[{},{},{}]", n.tick, n.pitch, n.play.to_json());
+            }
+            out.push(']');
+        }
         if ids {
             out.push_str(",\"ids\":[");
             for (i, n) in self.notes.iter().enumerate() {
@@ -923,7 +1067,7 @@ impl NoteClip {
         push_extras(
             &mut out,
             &self.extras,
-            &["instrument", "touch", "notes", "ids"],
+            &["instrument", "touch", "notes", "play", "ids"],
         );
         out.push('}');
         out
@@ -1447,6 +1591,11 @@ impl NativeSong {
             .unwrap_or_default()
     }
 
+    /// The fretboard a track's notes are fingered on, if it has one.
+    pub fn fretboard(&self, track: usize) -> Option<&Fretboard> {
+        Some(&self.tab.as_ref()?.track(track)?.board)
+    }
+
     /// The strip of a track.
     pub fn strip(&self, track: usize) -> Strip {
         self.studio
@@ -1550,7 +1699,7 @@ impl NativeSong {
     }
 
     /// Gives every note, point and clip of sound that has none an id, and every clip of notes,
-    /// every set of lanes and the recorded sound a `rev`. What
+    /// every set of lanes, every fretboard and the recorded sound a `rev`. What
     /// has one keeps it, unless two share one or it leaves no room for more: then all are
     /// given anew. Returns the next free ones.
     pub(crate) fn number_notes(&mut self) -> Counters {
@@ -1570,6 +1719,7 @@ impl NativeSong {
             revs.push(audio.rev);
             ids.extend(audio.clips.iter().map(|c| c.id));
         }
+        revs.extend(self.tab.iter().flat_map(|t| &t.tracks).map(|t| t.rev));
         /// Whether some are missing, and the first one after those there are; `None` for that
         /// if they cannot stay.
         fn left<T: Ord + Copy>(all: &mut Vec<T>, zero: T, most: T) -> (bool, Option<Option<T>>) {
@@ -1629,6 +1779,15 @@ impl NativeSong {
                 audio.rev = next.rev();
             }
         }
+        if let Some(tab) = &mut self.tab {
+            if all_revs || tab.tracks.iter().any(|t| t.rev == 0) {
+                for t in &mut Arc::make_mut(tab).tracks {
+                    if all_revs || t.rev == 0 {
+                        t.rev = next.rev();
+                    }
+                }
+            }
+        }
         next
     }
 }
@@ -1661,9 +1820,9 @@ impl Lanes {
 }
 
 /// Notes in the order a clip has them.
-#[cfg(feature = "native-edit")]
 pub(crate) fn note_order(a: &Note, b: &Note) -> std::cmp::Ordering {
-    a.key().cmp(&b.key())
+    let key = |n: &Note| (n.tick, n.pitch, n.play.string);
+    key(a).cmp(&key(b))
 }
 
 // What only an edit needs.

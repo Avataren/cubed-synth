@@ -62,6 +62,8 @@ fn is_no_edit(name: &str, op: &Value) -> bool {
             | "ui"
             | "overview"
             | "audio"
+            | "fretboard"
+            | "tab_revs"
             | "begin_group"
             | "end_group"
             | "cancel_group"
@@ -145,6 +147,9 @@ fn default_label(name: &str, op: &Value) -> Option<&'static str> {
         "move_audio" if op.get("copy") == Some(&Value::Bool(true)) => "Copy recorded clip",
         "move_audio" => "Move recorded clip",
         "trim_audio" => "Trim recorded clip",
+        "set_fretboard" => "Change tuning",
+        "suggest_strings" => "Find strings",
+        "finger_note" => "Change string or fret",
         "split_audio" => "Split recorded clip",
         "join_audio" => "Join recorded clips",
         _ => "Edit",
@@ -362,6 +367,19 @@ impl NativeDoc {
     /// `set_returns`, `set_output`, `set_meter`. How an instrument is played: `set_playing`.
     /// `set_ui` (`key`, `value`) stores a view's state in the song: no undo
     /// step, no revision.
+    ///
+    /// Tabs: how a note is played goes with it, `play: {string, reach, bend, ..}` in `edit_notes`
+    /// (see [`Play`](crate::native::Play)): in `set` only what is named there changes, null takes
+    /// it away. `set_fretboard` (`channel`, `tuning`: the keys of the open strings, the thinnest
+    /// first, `capo`, `frets`: what is left out stays, or is an ordinary guitar's; `keep`: the
+    /// `pitches` of the notes that have strings, or their `frets`; `tuning: null` takes it away)
+    /// -> `{"fretboard", "notes": how many changed}`. `suggest_strings` (`pattern`, `channel`,
+    /// `ids`, `all`: also for notes that have one) -> `{"set", "out": the ids no string can
+    /// play}`. `finger_note` (`pattern`, `channel`, `id`, `string`: at the same pitch, `fret`:
+    /// another one) -> `{"id", "pitch", "string", "fret"}`. Reads: `fretboard` (`channel`) ->
+    /// `{"tuning", "capo", "frets", "strings"}` or null, `tab_revs` -> a `rev` for each track, 0
+    /// where there is none. The `split` of `transform_notes` takes `reach`: how the second half is
+    /// reached (`hammer` ..; it is struck).
     ///
     /// Recorded sound (these check their fields too; places are `order` and `tick`, clips are
     /// named by their ids, and a clip is `{channel, order, tick, seconds, recording, from |
@@ -698,6 +716,12 @@ impl NativeDoc {
             "set_meter" => self.op_set_meter(op),
             "set_playing" => self.op_set_playing(op),
             "set_ui" => self.op_set_ui(op),
+            // ---- tabs
+            "fretboard" => self.fretboard_view(fields::index(op, "channel")?),
+            "tab_revs" => Ok(json!(self.tab_revs())),
+            "set_fretboard" => self.op_set_fretboard(op),
+            "suggest_strings" => self.op_suggest_strings(op),
+            "finger_note" => self.op_finger_note(op),
             // ---- recorded sound
             "audio" => Ok(self.audio_view()),
             "set_audio_track" => self.op_set_audio_track(op),

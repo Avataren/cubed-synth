@@ -1,6 +1,8 @@
 //! Long random sessions: after every step the clips keep their rules, and undoing and doing
 //! again gives equal songs with equal ids and revs.
 
+use cubed_tracker::native::Play;
+
 use super::*;
 
 /// The rules every clip and lane keeps after edits.
@@ -17,25 +19,23 @@ pub fn check(d: &NativeDoc, what: &str) {
                     c.notes.len() <= 4096 && (1..=130).contains(&c.instrument),
                     "{at}"
                 );
+                let place = |n: &Note| (n.tick, n.pitch, n.play.string);
                 assert!(
-                    c.notes
-                        .windows(2)
-                        .all(|w| (w[0].tick, w[0].pitch) < (w[1].tick, w[1].pitch)),
-                    "{at}: in order, one of a pitch on a tick"
+                    c.notes.windows(2).all(|w| place(&w[0]) < place(&w[1])),
+                    "{at}: in order, one of a pitch and a string on a tick"
                 );
-                let mut last = [0u32; 128];
                 for n in &c.notes {
                     assert!(n.id > 0 && ids.insert(n.id), "{at}: id {}", n.id);
                     assert!(
                         (1..=61440).contains(&n.len) && n.pitch < 128 && (1..128).contains(&n.vel),
                         "{at}: {n:?}"
                     );
-                    assert!(
-                        n.tick as u32 >= last[n.pitch as usize],
-                        "{at}: {n:?} overlaps"
-                    );
-                    last[n.pitch as usize] = n.end();
                 }
+                assert!(no_overlap(&c.notes), "{at}: overlapping notes");
+                assert!(c.notes.iter().all(|n| {
+                    // (What an object can say: it is read back from the file.)
+                    Play::from_json(&n.play.to_json()).is_ok()
+                }));
             }
             if let Some(l) = &t.lanes {
                 assert!(revs.insert(l.rev) && l.rev > 0, "{at}: rev {}", l.rev);
@@ -65,6 +65,21 @@ pub fn check(d: &NativeDoc, what: &str) {
     }
 }
 
+/// No two notes of a pitch overlap, but on two strings.
+pub fn no_overlap(notes: &[Note]) -> bool {
+    let mut held: Vec<Vec<&Note>> = vec![Vec::new(); 128];
+    notes.iter().all(|n| {
+        let held = &mut held[n.pitch as usize];
+        held.retain(|o| o.end() > n.tick as u32);
+        let alone = held.iter().all(|o| {
+            let (a, b) = (o.play.string, n.play.string);
+            a != b && a != 0 && b != 0
+        });
+        held.push(n);
+        alone
+    })
+}
+
 /// Asks everything a view can.
 pub fn ask(d: &NativeDoc) {
     d.info();
@@ -81,6 +96,9 @@ pub fn ask(d: &NativeDoc) {
                 l.to_json();
             }
         }
+    }
+    for t in 0..d.tracks() {
+        assert_eq!(d.fretboard(t).is_some(), d.tab_revs()[t] > 0);
     }
     let _ = d.targets(0, None);
     for n in 1..4 {
@@ -104,6 +122,10 @@ fn some_ids(d: &NativeDoc, p: usize, t: usize, rng: &mut Rng) -> Vec<u32> {
 }
 
 fn note(rng: &mut Rng, ticks: usize) -> Value {
+    if rng.one(3) {
+        return json!({"tick": rng.below(ticks), "len": 1 + rng.below(900), "pitch": 55 + rng.below(12),
+            "play": {"string": rng.below(7), "bend": [[0, 0], [0.5, rng.below(3)]], "ring": rng.one(2)}});
+    }
     json!([
         rng.below(ticks),
         1 + rng.below(900),
@@ -125,7 +147,7 @@ fn op(d: &NativeDoc, rng: &mut Rng, targets: &[(String, f32, f32)], patches: &[S
             .round()
             .clamp(min, max)
     };
-    let mut o = match rng.below(30) {
+    let mut o = match rng.below(33) {
         0..=4 => {
             json!({"op": "edit_notes", "instrument": 1 + rng.below(2), "add": (0..1 + rng.below(8)).map(|_| note(rng, ticks)).collect::<Vec<_>>()})
         }
@@ -215,6 +237,13 @@ fn op(d: &NativeDoc, rng: &mut Rng, targets: &[(String, f32, f32)], patches: &[S
             _ if d.tracks() > 2 => json!({"op": "remove_track", "force": rng.below(4) > 0}),
             _ => json!({"op": "move_track", "to": 0}),
         },
+        30 => {
+            return json!({"op": "set_fretboard", "channel": t, "tuning": ([json!([64, 59, 55, 50, 45, 40]), json!([62, 57, 53]), json!(null)][rng.below(3)]), "keep": (["pitches", "frets"][rng.below(2)])})
+        }
+        31 => json!({"op": "suggest_strings", "all": rng.one(2)}),
+        32 => {
+            json!({"op": "finger_note", "id": some_ids(d, p, t, rng).first(), "string": 1 + rng.below(6)})
+        }
         _ => json!({"op": "set_meter", "rows_per_beat": 1 + rng.below(8), "rows_per_bar": 16}),
     };
     let name = o["op"].as_str().unwrap().to_owned();

@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::edit::json::{field, Res};
 use crate::native::clip::{brief, Note, Target, MAX_NOTE_LEN, MAX_TICK, MAX_VOLUME};
-use crate::native::SLOT_COUNT;
+use crate::native::{Play, SLOT_COUNT};
 
 /// The most characters of a label.
 const MAX_LABEL: usize = 80;
@@ -165,8 +165,35 @@ pub(super) fn target(op: &Value) -> Res<Target> {
     })
 }
 
+/// What an edit does to how a note is played.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlaySet {
+    /// It is played so, however it was.
+    To(Play),
+    /// What an object names changes, the rest stays: see [`Play::change`].
+    Part(Value),
+}
+
+impl PlaySet {
+    /// Whether it says which string, or that there is none.
+    pub(super) fn names_string(&self) -> bool {
+        match self {
+            PlaySet::To(_) => true,
+            PlaySet::Part(with) => with.get("string").is_some(),
+        }
+    }
+
+    pub(super) fn put(&self, play: &mut Play) -> Res<()> {
+        match self {
+            PlaySet::To(p) => *play = *p,
+            PlaySet::Part(with) => play.change(with)?,
+        }
+        Ok(())
+    }
+}
+
 /// The changes of one note: a field that is none stays as it is.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NoteSet {
     pub id: u32,
     pub tick: Option<u16>,
@@ -174,6 +201,7 @@ pub struct NoteSet {
     pub pitch: Option<u8>,
     pub vel: Option<u8>,
     pub mute: Option<bool>,
+    pub play: Option<PlaySet>,
 }
 
 /// The places of a note's fields when it is a list.
@@ -186,10 +214,17 @@ fn note_field(set: &mut NoteSet, key: &str, v: &Value) -> Res<()> {
         "pitch" => set.pitch = Some(whole_of(key, v, 0, 127)? as u8),
         "vel" => set.vel = Some(whole_of(key, v, 1, 127)? as u8),
         "mute" => set.mute = Some(switch_of(key, v)?),
+        "play" => {
+            // (Nothing takes all of it away.)
+            set.play = Some(match v {
+                Value::Null | Value::Bool(false) => PlaySet::To(Play::default()),
+                v => PlaySet::Part(v.clone()),
+            });
+        }
         "id" => set.id = whole_of(key, v, 0, u32::MAX as i64)? as u32,
         other => {
             return Err(format!(
-                "a note has no field '{other}' (id, {})",
+                "a note has no field '{other}' (id, {}, play)",
                 NOTE_FIELDS.join(", ")
             ))
         }
@@ -197,7 +232,8 @@ fn note_field(set: &mut NoteSet, key: &str, v: &Value) -> Res<()> {
     Ok(())
 }
 
-/// A note to add: `{tick, len, pitch, vel, mute}` by name or in this order as a list.
+/// A note to add: `{tick, len, pitch, vel, mute, play}` by name, or in this order without
+/// `play` as a list.
 pub(super) fn note_to_add(v: &Value) -> Res<Note> {
     let mut set = NoteSet::default();
     match v {
@@ -216,12 +252,16 @@ pub(super) fn note_to_add(v: &Value) -> Res<Note> {
         }
         v => {
             return Err(format!(
-                "{} is no note ({{tick, len, pitch, vel, mute}})",
+                "{} is no note ({{tick, len, pitch, vel, mute, play}})",
                 brief(v)
             ))
         }
     }
     let missing = |key: &str| format!("it has no {key}");
+    let mut play = Play::default();
+    if let Some(set) = &set.play {
+        set.put(&mut play)?;
+    }
     Ok(Note {
         tick: set.tick.ok_or_else(|| missing("tick"))?,
         len: set.len.ok_or_else(|| missing("len"))?,
@@ -229,7 +269,7 @@ pub(super) fn note_to_add(v: &Value) -> Res<Note> {
         vel: set.vel.unwrap_or(100),
         mute: set.mute.unwrap_or(false),
         id: 0,
-        play: crate::native::tab::Play::default(),
+        play,
     })
 }
 

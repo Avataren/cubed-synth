@@ -12,7 +12,7 @@ use cubed_dsp::catalog::{automation, node_spec, Automation, ParamKind};
 use cubed_dsp::patch_edit::PatchDoc;
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::convert::lane_number;
 use super::lanes::{base_of, parts, Moved, Part};
@@ -104,7 +104,7 @@ pub struct TrackNotes {
     pub rev: u64,
     /// The pattern's length.
     pub ticks: u32,
-    /// By tick, then pitch.
+    /// By tick, then pitch, then string.
     pub notes: Vec<Note>,
     /// Notes that start at or past the pattern's end.
     pub beyond: usize,
@@ -113,6 +113,12 @@ pub struct TrackNotes {
 }
 
 impl TrackNotes {
+    /// How the notes are played that say so, by their ids: what is not in the flat list.
+    pub fn plays(&self) -> impl Iterator<Item = (u32, Value)> + '_ {
+        let with = self.notes.iter().filter(|n| !n.play.is_plain());
+        with.map(|n| (n.id, n.play.to_json()))
+    }
+
     /// Numbers a note has in [`flat`](Self::flat): id, tick, length, pitch, velocity, mute.
     pub const STRIDE: usize = 6;
 
@@ -141,6 +147,7 @@ impl TrackNotes {
             "beyond": self.beyond,
             "cell_notes": self.cell_notes,
             "notes": self.flat().flatten().map(Value::from).collect::<Vec<_>>(),
+            "play": self.plays().map(|(id, play)| (id.to_string(), play)).collect::<Map<_, _>>(),
         })
     }
 }

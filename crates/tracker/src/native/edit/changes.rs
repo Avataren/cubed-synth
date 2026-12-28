@@ -70,6 +70,8 @@ pub struct Changes {
     /// The recorded sound: a recording, a clip of one, or which tracks play them. All of it is
     /// one block with a `rev` of its own ([`NativeDoc::audio`](super::NativeDoc::audio)).
     pub audio: bool,
+    /// The fretboard of a track ([`NativeDoc::tab_revs`](super::NativeDoc::tab_revs) says which).
+    pub tab: bool,
     /// Tracks were moved, put between others or taken out: for each track there is now, which
     /// one it was before (`None`: it is new). What a host keeps by track (a mute, a selection)
     /// goes with them.
@@ -256,6 +258,7 @@ impl Changes {
         }
         self.mix |= other.mix;
         self.audio |= other.audio;
+        self.tab |= other.tab;
         if let Some(tracks) = &other.tracks {
             self.rearrange(|t| tracks.get(t).copied().flatten());
         }
@@ -265,7 +268,7 @@ impl Changes {
     /// "header", "timing", "channels", "names", "instruments": [n],
     /// "instrument_list", "patches": [n], "volumes": [n], "interpolations":
     /// [{"pattern", "channel"}], "params": count, "clips": [{"pattern", "channel",
-    /// "rev"}], "lanes": [..] likewise, "strips": [channel], "mix", "audio", "tracks": [for each track
+    /// "rev"}], "lanes": [..] likewise, "strips": [channel], "mix", "audio", "tab", "tracks": [for each track
     /// now, the one it was before; -1 for a new one]}`; only what changed is present. The cells are not here (the host lists them with its own
     /// numbering).
     pub fn to_json(&self) -> Value {
@@ -288,6 +291,7 @@ impl Changes {
             ("instrument_list", self.instrument_list),
             ("mix", self.mix),
             ("audio", self.audio),
+            ("tab", self.tab),
         ] {
             if on {
                 v[key] = json!(true);

@@ -1,0 +1,16 @@
+[package]
+name = "cubed-tab"
+description = "Guitar tabs: Guitar Pro files and text tabs read into a score, and a text form that says every note exactly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+# How a note is played (`native::tab`), and the reader of ZIP archives.
+cubed-tracker = { path = "../tracker", default-features = false, features = ["native"] }
+
+[lints]
+workspace = true

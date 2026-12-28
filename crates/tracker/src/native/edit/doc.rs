@@ -195,7 +195,7 @@ pub struct WouldCut {
 }
 
 /// A clip's notes with overlapping ones of a pitch parted, the later one winning.
-fn parted(notes: Vec<Note>) -> Vec<Note> {
+pub(super) fn parted(notes: Vec<Note>) -> Vec<Note> {
     if !overlaps(&notes) {
         return notes;
     }
@@ -1271,6 +1271,7 @@ impl NativeDoc {
             }
             d.drop_strips(count);
             d.move_audio_tracks(|t| (t < count).then_some(t));
+            d.move_fretboards(|t| (t < count).then_some(t));
             Ok(())
         })?;
         Ok(changes)

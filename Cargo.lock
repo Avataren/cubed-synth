@@ -228,6 +228,13 @@ name = "cubed-simd"
 version = "0.1.0"
 
 [[package]]
+name = "cubed-tab"
+version = "0.1.0"
+dependencies = [
+ "cubed-tracker",
+]
+
+[[package]]
 name = "cubed-tracker"
 version = "0.1.0"
 dependencies = [

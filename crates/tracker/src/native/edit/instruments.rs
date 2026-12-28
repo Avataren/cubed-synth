@@ -666,6 +666,12 @@ impl NativeDoc {
                 format!("the song's studio (faders, output) cannot be read ({why}) and is kept but not used"),
             );
         }
+        if let Some(why) = song.kept_tab().and_then(|k| k.why()) {
+            add(
+                &mut kept,
+                format!("the fretboards of the song's tracks cannot be read ({why}) and are kept but not used"),
+            );
+        }
         let mut audio = 0;
         for problem in self.audio_problems() {
             add(&mut audio, problem);
@@ -707,6 +713,12 @@ impl NativeDoc {
                         add(
                             &mut cells,
                             format!("{place}: its clip plays instrument {n}, an empty slot (it plays nothing)"),
+                        );
+                    }
+                    if let Some(why) = &clip.lost_play {
+                        add(
+                            &mut kept,
+                            format!("{place}: how some of its notes are played cannot be read ({why}): they are played plainly"),
                         );
                     }
                     let beyond = clip.beyond(ticks);
