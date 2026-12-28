@@ -17,9 +17,18 @@
 //! "tab": {"tracks":[{"track":3,"tuning":[64,59,55,50,45,40],"capo":2,"frets":24}]}
 //! ```
 //!
-//! Only what differs from nothing is written.
+//! Only what differs from nothing is written (a `{}` in `play` only counts, before a second note
+//! of its tick and pitch). `play` never costs the clip: what cannot be read of one note is left
+//! out, with a word about it from `validate()`, and the rest is read. `tab` is read whole or kept
+//! as text, as the other keys of the song are.
 
+use std::fmt::Write as _;
+
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
+
+use super::clip::{read, Bounded, Item, Num};
+use super::program::MAX_TRACKS;
 
 /// The most strings of a fretboard.
 pub const MAX_STRINGS: usize = 12;
@@ -166,6 +175,77 @@ impl Bend {
         self.count == 0
     }
 
+    /// The bends of the two notes that a cut at a part of the length makes of one (0-1, neither):
+    /// the pitch goes on where it was, so the second may start bent.
+    pub fn cut(&self, part: f32) -> (Bend, Bend) {
+        let points = self.points();
+        let cut = (part * BEND_PARTS as f32).clamp(0.5, BEND_PARTS as f32 - 0.5);
+        let next = points.partition_point(|p| p.at as f32 <= cut);
+        let here = |before: bool| {
+            // (On a jump the first ends below it and the second starts above it.)
+            let on = points.partition_point(|p| (p.at as f32) < cut);
+            let cents = match points.get(on).filter(|p| p.at as f32 == cut) {
+                Some(p) if before => p.cents,
+                _ => (self.at(cut / BEND_PARTS as f32) * 100.0).round() as i16,
+            };
+            (cut, cents)
+        };
+        let as_is = |p: &BendPoint| (p.at as f32, p.cents);
+        let end = points.partition_point(|p| (p.at as f32) < cut);
+        let first = points[..end].iter().map(as_is).chain([here(true)]);
+        let second = [here(false)]
+            .into_iter()
+            .chain(points[next..].iter().map(as_is));
+        (
+            Bend::through(first.map(|(at, c)| (at / cut, c))),
+            Bend::through(second.map(|(at, c)| ((at - cut) / (BEND_PARTS as f32 - cut), c))),
+        )
+    }
+
+    /// The bend through places (a part 0-1, cents) in order. Those that lie on the line between
+    /// their neighbours are left out, and where there are still too many, those next to it.
+    pub fn through(places: impl IntoIterator<Item = (f32, i16)>) -> Bend {
+        let far = (MAX_NOTE_BEND * 100.0) as i16;
+        let mut points: Vec<BendPoint> = Vec::new();
+        for (at, cents) in places {
+            let at = (at.clamp(0.0, 1.0) * BEND_PARTS as f32).round() as u8;
+            points.push(BendPoint {
+                at: at.max(points.last().map_or(0, |p| p.at)),
+                cents: cents.clamp(-far, far),
+            });
+        }
+        // How far the line leads past a point if it is left out.
+        let off = |points: &[BendPoint], i: usize| -> f32 {
+            let p = points[i];
+            let line = match (i.checked_sub(1).map(|i| points[i]), points.get(i + 1)) {
+                (None, None) => return f32::MAX,
+                (None, Some(b)) => b.cents as f32,
+                (Some(a), None) => a.cents as f32,
+                (Some(a), Some(b)) if a.at == b.at => {
+                    // (Only the middle of a jump.)
+                    return 0.0;
+                }
+                (Some(a), Some(b)) => {
+                    let along = (p.at - a.at) as f32 / (b.at - a.at) as f32;
+                    a.cents as f32 + (b.cents - a.cents) as f32 * along
+                }
+            };
+            (p.cents as f32 - line).abs()
+        };
+        while points.len() > 1 {
+            let least = (0..points.len())
+                .map(|i| (off(&points, i), i))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            match least {
+                Some((off, i)) if off < 0.75 || points.len() > MAX_BEND_POINTS => {
+                    points.remove(i);
+                }
+                _ => break,
+            }
+        }
+        Bend::new(&points).unwrap_or_default()
+    }
+
     /// Semitones from the note's pitch at a part of its length, 0-1 (after it as at its end).
     pub fn at(&self, part: f32) -> f32 {
         let points = self.points();
@@ -218,9 +298,52 @@ pub struct Play {
     pub trill_ticks: u16,
 }
 
+/// Semitones from a string to its `partial`th overtone, as the nearest key: 2 is the octave.
+pub fn overtone(partial: u8) -> u8 {
+    (12.0 * (partial.max(1) as f64).log2()).round() as u8
+}
+
+/// The overtone (2-6) that a finger over a fret of an open string leaves sounding, if it is one
+/// that a guitarist looks for there.
+pub fn overtone_at(fret: u8) -> Option<u8> {
+    Some(match fret {
+        12 => 2,
+        7 | 19 => 3,
+        5 | 24 => 4,
+        4 | 9 | 16 | 28 => 5,
+        3 | 31 => 6,
+        _ => return None,
+    })
+}
+
 impl Play {
     pub fn is_plain(&self) -> bool {
         *self == Play::default()
+    }
+
+    /// What the string below a harmonic sounds, for a note of `pitch`; any other note's own
+    /// pitch. None below the MIDI keys.
+    pub fn stopped(&self, pitch: u8) -> Option<u8> {
+        match self.harmonic {
+            Harmonic::None => Some(pitch),
+            _ => pitch.checked_sub(overtone(self.partial)),
+        }
+    }
+
+    /// Whether every number is within its limits (a [`Bend`] always is): what an object can say.
+    #[cfg(feature = "native-edit")]
+    pub(crate) fn is_right(&self) -> bool {
+        let every = |n: u16| n == 0 || (20..=960).contains(&n);
+        self.string as usize <= MAX_STRINGS
+            && match self.harmonic {
+                Harmonic::None => self.partial == 0,
+                _ => (2..=16).contains(&self.partial),
+            }
+            && self.late <= MAX_LATE
+            && every(self.tremolo)
+            && every(self.trill_ticks)
+            && (self.trill == 0) == (self.trill_ticks == 0)
+            && (-12..=12).contains(&self.trill)
     }
 
     /// `{}` for a plain one.
@@ -260,10 +383,13 @@ impl Play {
         Value::Object(v)
     }
 
-    /// Changes what an object names: a `null` takes it away. An edit and a file are read by this.
+    /// Changes what an object names: a `null` (or `false`) takes it away. An edit and a file are
+    /// read by this. (A script's whole numbers may be floats, and its empty table a list.)
     pub fn change(&mut self, with: &Value) -> Result<(), String> {
-        let Value::Object(with) = with else {
-            return Err("how a note is played is an object".to_owned());
+        let with = match with {
+            Value::Object(with) => with,
+            Value::Array(list) if list.is_empty() => return Ok(()),
+            _ => return Err("how a note is played is an object".to_owned()),
         };
         // (Nothing is changed by an object with a mistake in it.)
         let mut next = *self;
@@ -288,7 +414,25 @@ impl Play {
         Ok(play)
     }
 
+    /// The same, but what cannot be read of it is left out: what is right, and what was wrong.
+    pub(crate) fn from_what_is_right(value: &Value) -> (Play, Option<String>) {
+        let wrong = match Play::from_json(value) {
+            Ok(play) => return (play, None),
+            Err(wrong) => wrong,
+        };
+        let mut right = value.clone();
+        if let Value::Object(map) = &mut right {
+            map.retain(|key, v| Play::default().set(key, v).is_ok());
+        }
+        (Play::from_json(&right).unwrap_or_default(), Some(wrong))
+    }
+
     fn set(&mut self, key: &str, v: &Value) -> Result<(), String> {
+        let v = if *v == Value::Bool(false) {
+            &Value::Null
+        } else {
+            v
+        };
         macro_rules! named {
             ($kind:ident) => {
                 match v {
@@ -302,14 +446,16 @@ impl Play {
         }
         let whole = |least: i64, most: i64| match v {
             Value::Null => Ok(0),
-            _ => v
-                .as_i64()
+            _ => whole_number(v)
                 .filter(|n| *n == 0 || (least..=most).contains(n))
                 .ok_or_else(|| format!("is a whole number, {least} to {most}")),
         };
         let yes = || match v {
             Value::Null => Ok(false),
-            _ => v.as_bool().ok_or("is true or false"),
+            _ => match whole_number(v) {
+                Some(n @ 0..=1) => Ok(n == 1),
+                _ => v.as_bool().ok_or("is true or false"),
+            },
         };
         match key {
             "string" => self.string = whole(1, MAX_STRINGS as i64)? as u8,
@@ -336,8 +482,13 @@ impl Play {
     }
 }
 
+fn whole_number(v: &Value) -> Option<i64> {
+    let x = v.as_f64()?;
+    (x.fract() == 0.0 && x.abs() < 1e9).then_some(x as i64)
+}
+
 fn read_bend(v: &Value) -> Result<Bend, String> {
-    if v.is_null() {
+    if v.is_null() || v.as_object().is_some_and(Map::is_empty) {
         return Ok(Bend::default());
     }
     let wrong =
@@ -370,7 +521,7 @@ fn read_trill(v: &Value) -> Result<(i8, u16), String> {
     let list = v.as_array().map(Vec::as_slice);
     let Some([Some(to), Some(ticks)]) = list.and_then(|l| {
         let [to, ticks] = l else { return None };
-        Some([to.as_i64(), ticks.as_i64()])
+        Some([whole_number(to), whole_number(ticks)])
     }) else {
         return Err("is [semitones, ticks of each note]".to_owned());
     };
@@ -438,6 +589,12 @@ impl Fretboard {
         (fret + self.capo <= self.frets && pitch < 128).then_some(pitch)
     }
 
+    /// The fret a note is stopped at on its string (of a harmonic that of the string below it),
+    /// if there is one: a note without a string has none.
+    pub fn stopped(&self, pitch: u8, play: &Play) -> Option<u8> {
+        self.fret(play.string, play.stopped(pitch)?)
+    }
+
     /// The fret a pitch has on a string, if it has one there.
     pub fn fret(&self, string: u8, pitch: u8) -> Option<u8> {
         let fret = pitch.checked_sub(self.open(string)?)?;
@@ -445,9 +602,187 @@ impl Fretboard {
     }
 }
 
+/// The fretboard of a track of the song, in all its patterns.
+#[derive(Clone, Debug)]
+pub struct TabTrack {
+    pub track: u8,
+    pub board: Fretboard,
+    /// Which content this is, as of a clip: equal `rev`, equal fretboard (0 only before the song
+    /// has numbered it).
+    pub rev: u64,
+}
+
+/// Equal without the `rev`.
+impl PartialEq for TabTrack {
+    fn eq(&self, o: &TabTrack) -> bool {
+        self.track == o.track && self.board == o.board
+    }
+}
+
+/// `data.tab`: which tracks have a fretboard, and which.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongTab {
+    /// By track, one a track.
+    pub tracks: Vec<TabTrack>,
+}
+
+impl SongTab {
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty()
+    }
+
+    pub fn track(&self, track: usize) -> Option<&TabTrack> {
+        self.tracks.iter().find(|t| t.track as usize == track)
+    }
+
+    /// One line a track, as JSON.
+    pub(crate) fn lines(&self) -> impl Iterator<Item = String> + '_ {
+        self.tracks.iter().map(|t| {
+            let mut line = format!(
+                r#"{{"track":{},"tuning":{}"#,
+                t.track,
+                json!(t.board.tuning)
+            );
+            if t.board.capo != 0 {
+                let _ = write!(line, r#","capo":{}"#, t.board.capo);
+            }
+            let _ = write!(line, r#","frets":{}}}"#, t.board.frets);
+            line
+        })
+    }
+}
+
+/// The song's fretboards from their JSON text.
+pub(crate) fn read_tab(text: &str) -> Result<SongTab, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct TabIn {
+        #[serde(default = "none")]
+        tracks: Bounded<TrackIn>,
+    }
+    fn none() -> Bounded<TrackIn> {
+        Bounded(Vec::new())
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct TrackIn {
+        track: Num,
+        tuning: Bounded<KeyIn>,
+        capo: Option<Num>,
+        frets: Option<Num>,
+    }
+    impl Item<'_> for TrackIn {
+        const MAX: usize = MAX_TRACKS;
+        const WHAT: &'static str = "track";
+    }
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct KeyIn(Num);
+    impl Item<'_> for KeyIn {
+        const MAX: usize = MAX_STRINGS;
+        const WHAT: &'static str = "string";
+    }
+    if !text.starts_with('{') {
+        return Err("it is no object".to_owned());
+    }
+    let mut tab = SongTab::default();
+    for t in read::<TabIn>(text)?.tracks.0 {
+        let track = t.track.whole("track", 0, MAX_TRACKS as u32 - 1)? as u8;
+        if tab.track(track as usize).is_some() {
+            return Err(format!("track {track} is there twice"));
+        }
+        let of = |n: Option<Num>, what, usual: u8| match n {
+            Some(n) => Ok(n.whole(what, 0, 127)? as u8),
+            None => Ok::<u8, String>(usual),
+        };
+        let usual = Fretboard::default();
+        let keys = t.tuning.0.iter().map(|k| k.0.whole("tuning", 0, 127));
+        let tuning: Result<Vec<u8>, String> = keys.map(|k| Ok(k? as u8)).collect();
+        let board = Fretboard::new(
+            tuning?,
+            of(t.capo, "capo", usual.capo)?,
+            of(t.frets, "frets", usual.frets)?,
+        );
+        let board = board.map_err(|e| format!("track {track}: {e}"))?;
+        tab.tracks.push(TabTrack {
+            track,
+            board,
+            rev: 0,
+        });
+    }
+    tab.tracks.sort_by_key(|t| t.track);
+    Ok(tab)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bend_is_cut_where_it_is() {
+        let of = |points: &[(u8, i16)]| {
+            let points: Vec<BendPoint> = points
+                .iter()
+                .map(|&(at, cents)| BendPoint { at, cents })
+                .collect();
+            Bend::new(&points).unwrap()
+        };
+        let up = of(&[(0, 0), (120, 200)]);
+        assert_eq!(
+            up.cut(0.25),
+            (of(&[(0, 0), (240, 100)]), of(&[(0, 100), (80, 200)]))
+        );
+        assert_eq!(up.cut(0.5), (of(&[(0, 0), (240, 200)]), of(&[(0, 200)])));
+        assert_eq!(up.cut(0.75), (of(&[(0, 0), (160, 200)]), of(&[(0, 200)])));
+        // On a jump each has its side of it.
+        let jump = of(&[(0, 0), (120, 0), (120, 300)]);
+        assert_eq!(jump.cut(0.5), (Bend::default(), of(&[(0, 300)])));
+        // Eight points and a cut between them.
+        let full: Vec<(u8, i16)> = (0..8).map(|i| (i * 30, (i as i16 % 2) * 100)).collect();
+        let full = of(&full);
+        let (a, b) = full.cut(0.4);
+        for i in 0..=40 {
+            let part = i as f32 / 40.0;
+            assert!((a.at(part) - full.at(part * 0.4)).abs() < 0.05, "{part}");
+            assert!(
+                (b.at(part) - full.at(0.4 + part * 0.6)).abs() < 0.05,
+                "{part}"
+            );
+        }
+        assert_eq!(Bend::default().cut(0.3), Default::default());
+        // Too many places: what is left is near them.
+        let wave = Bend::through((0..=30).map(|i| {
+            let part = i as f32 / 30.0;
+            let up = (part * std::f32::consts::PI).sin();
+            (part, (up * 200.0) as i16)
+        }));
+        assert_eq!(wave.points().len(), MAX_BEND_POINTS);
+        assert!((wave.at(0.5) - 2.0).abs() < 0.2 && wave.at(1.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn a_harmonic_is_stopped_below_what_it_sounds() {
+        let board = Fretboard::default();
+        let mut play = Play {
+            string: 1,
+            harmonic: Harmonic::Natural,
+            partial: 3,
+            ..Play::default()
+        };
+        assert_eq!(board.stopped(83, &play), Some(0));
+        play.harmonic = Harmonic::Artificial;
+        play.partial = 2;
+        assert_eq!(board.stopped(81, &play), Some(5));
+        assert_eq!(board.stopped(75, &play), None);
+        assert_eq!(
+            board.stopped(75, &Play::default()),
+            None,
+            "without a string"
+        );
+        assert_eq!([12, 7, 5, 4].map(overtone_at), [2, 3, 4, 5].map(Some));
+        assert_eq!([2, 3, 4, 5].map(overtone), [12, 19, 24, 28]);
+        assert_eq!(overtone_at(1), None);
+    }
 
     #[test]
     fn a_play_is_written_as_it_is_read() {

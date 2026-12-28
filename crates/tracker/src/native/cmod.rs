@@ -44,12 +44,13 @@ use serde_json::value::RawValue;
 use serde_json::{Number, Value};
 
 use super::audio::SongAudio;
-use super::audio_file::{self, AudioOut, KeptAudio};
-use super::clip::{self, Kept, Studio};
+use super::audio_file::{self, AudioOut, KeptAudio, Lines};
+use super::clip::{self, Kept, Raw, Studio};
 use super::model::{
     clamp_pattern_rows, read_or_keep, Extras, LenientList, NativePattern, NativeSlot, NativeSong,
     SlotElement, DEFAULT_PATTERN_ROWS, DEFAULT_SPEED, FILE_VERSION, MAX_INITIAL_SPEED, SLOT_COUNT,
 };
+use super::tab::{self, SongTab};
 use super::zip::{self, Archive};
 use crate::effects::js_round;
 
@@ -60,7 +61,7 @@ pub enum WriteMode {
     #[default]
     Lossless,
     /// What the DAW writes back: no unknown keys at the file, `data`,
-    /// `currentSong` or slot level, nor a studio or recorded sound (it keeps what it does not know in patterns,
+    /// `currentSong` or slot level, nor a studio, recorded sound or fretboards (it keeps what it does not know in patterns,
     /// tracks, entries and patches: clips, lanes, playing settings and kits), no patch that
     /// no slot names.
     DawCanonical,
@@ -276,6 +277,8 @@ struct RawData {
     studio_kept: Option<Kept>,
     audio: Option<SongAudio>,
     audio_kept: Option<Kept>,
+    tab: Option<SongTab>,
+    tab_kept: Option<Kept>,
     extras: Extras,
 }
 
@@ -369,6 +372,10 @@ impl<'de> Deserialize<'de> for MaybeData {
                             let raw = map.next_value::<Box<RawValue>>()?;
                             (data.audio, data.audio_kept) =
                                 read_or_keep(&raw, audio_file::read_audio)
+                        }
+                        "tab" => {
+                            let raw = map.next_value::<Box<RawValue>>()?;
+                            (data.tab, data.tab_kept) = read_or_keep(&raw, tab::read_tab)
                         }
                         _ => {
                             data.extras.insert(key, map.next_value::<Value>()?);
@@ -547,6 +554,8 @@ fn finish(file: RawFile) -> Result<NativeSong, String> {
         json,
         sounds: Vec::new(),
     });
+    song.tab = data.tab.filter(|t| !t.is_empty()).map(Arc::new);
+    song.tab_kept = data.tab_kept;
     song.data_extras = data.extras.into();
 
     song.normalize();
@@ -747,8 +756,13 @@ impl Serialize for DataOut<'_, '_> {
                     map.serialize_entry("audio", &out)?;
                 }
             }
+            if let Some(kept) = &song.tab_kept {
+                map.serialize_entry("tab", kept)?;
+            } else if let Some(tab) = song.tab.as_deref().filter(|t| !t.is_empty()) {
+                map.serialize_entry("tab", &TabOut(tab))?;
+            }
         }
-        const OWNED: [&str; 15] = [
+        const OWNED: [&str; 16] = [
             "currentSong",
             "moduleFormat",
             "initialSpeed",
@@ -764,6 +778,7 @@ impl Serialize for DataOut<'_, '_> {
             "songPatches",
             "studio",
             "audio",
+            "tab",
         ];
         match mode {
             WriteMode::Lossless => {
@@ -780,6 +795,18 @@ impl Serialize for DataOut<'_, '_> {
                 }
             }
         }
+        map.end()
+    }
+}
+
+/// `data.tab`, each track on a line.
+struct TabOut<'a>(&'a SongTab);
+
+impl Serialize for TabOut<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let lines = || self.0.lines().map(Raw);
+        let mut map = s.serialize_map(Some(1))?;
+        map.serialize_entry("tracks", &Lines(lines))?;
         map.end()
     }
 }

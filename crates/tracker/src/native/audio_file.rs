@@ -351,7 +351,7 @@ impl AudioOut<'_> {
 }
 
 /// A list of what is each on a line of its own.
-struct Lines<F>(F);
+pub(crate) struct Lines<F>(pub F);
 
 impl<I: Iterator<Item = Raw>, F: Fn() -> I> Serialize for Lines<F> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {

@@ -32,7 +32,7 @@ use crate::native::clip::KeptKeys;
 use crate::native::{
     parse_instrument, AudioClip, Interpolation, Kept, Lanes, Meter, NativeEntry, NativePattern,
     NativeSlot, NativeSong, NativeTrack, Note, NoteClip, Number, Output, Point, Recording, Returns,
-    SongAudio, Strip, Studio, Take,
+    SongAudio, SongTab, Strip, Studio, TabTrack, Take,
 };
 
 /// The song-wide fields.
@@ -225,6 +225,11 @@ pub(crate) enum Change {
         kept: Option<KeptAudio>,
         alone: usize,
     },
+    /// The fretboards of all tracks, and the file's text in their place when that cannot be read.
+    Tab {
+        tab: Option<Arc<SongTab>>,
+        kept: Option<Kept>,
+    },
     /// Slot `index` (its position in the slot list) and the text of its
     /// patch: `text` is `(position in songPatches, text)` for the slot's
     /// `patchId`, to put there when it is not there already or differs.
@@ -299,6 +304,7 @@ enum Place {
     Header,
     Mix,
     Audio,
+    Tab,
 }
 
 impl Change {
@@ -313,6 +319,7 @@ impl Change {
             Change::Header(_) => Place::Header,
             Change::Mix(_) => Place::Mix,
             Change::Audio { .. } => Place::Audio,
+            Change::Tab { .. } => Place::Tab,
             _ => return None,
         })
     }
@@ -336,8 +343,9 @@ fn covered(held: &[Change], c: &Change) -> bool {
     let Some(place) = c.place() else {
         return false;
     };
-    // (The recorded sound is the song's: it is the same block whatever tracks are numbered.)
-    let anywhere = place == Place::Audio;
+    // (The recorded sound and the fretboards are the song's: each is the same block whatever
+    // tracks are numbered.)
+    let anywhere = matches!(place, Place::Audio | Place::Tab);
     held.iter()
         .rev()
         .take_while(|k| anywhere || !k.renumbers())
@@ -509,6 +517,11 @@ impl Change {
                 let alone = sound_only_in(audio.as_deref(), doc.song.audio.as_deref());
                 Change::Audio { audio, kept, alone }
             }
+            Change::Tab { mut tab, mut kept } => {
+                std::mem::swap(&mut doc.song.tab, &mut tab);
+                std::mem::swap(&mut doc.song.tab_kept, &mut kept);
+                Change::Tab { tab, kept }
+            }
             Change::PatternRows { index, mut rows } => {
                 std::mem::swap(&mut doc.pattern_mut(index).rows, &mut rows);
                 Change::PatternRows { index, rows }
@@ -670,6 +683,11 @@ impl Change {
             Change::Audio { audio, alone, .. } => {
                 BASE + alone + audio.as_ref().map_or(0, |a| audio_bytes(a))
             }
+            Change::Tab { tab, kept } => {
+                let tracks = tab.as_ref().map_or(0, |t| t.tracks.len());
+                BASE + tracks * (size_of::<TabTrack>() + 16)
+                    + kept.as_ref().map_or(0, |k| k.text().len())
+            }
             Change::PatternName { name, .. } => BASE + name.len(),
             Change::TrackMeta { items } => BASE + items.len() * 64,
             Change::Pattern { pattern, .. } | Change::PatternInsert { pattern, .. } => {
@@ -791,6 +809,7 @@ impl Change {
                     out.uses(Some(t.slot as u16));
                 }
             }
+            Change::Tab { .. } => out.tab = true,
             Change::PatternRows { index, .. } => {
                 out.layout = true;
                 let rows = song.patterns.get(*index).map_or(1, |p| p.rows as usize);

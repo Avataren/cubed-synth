@@ -41,6 +41,7 @@ pub use serde_json::{Number, Value};
 use super::audio::SongAudio;
 use super::audio_file::KeptAudio;
 use super::clip::{self, Kept, KeptKeys, Lanes, Meter, NoteClip, Raw, Studio};
+use super::tab::SongTab;
 use crate::effects::js_round;
 
 /// Instrument slots in a song (`1..=130`).
@@ -165,6 +166,10 @@ pub struct NativeSong {
     pub audio: Option<Arc<SongAudio>>,
     /// The file's audio when it cannot be read, as with the studio.
     pub(crate) audio_kept: Option<KeptAudio>,
+    /// `data.tab`: the tracks that have a fretboard. See [`tab`](super::tab).
+    pub tab: Option<Arc<SongTab>>,
+    /// The file's fretboards when they cannot be read, likewise.
+    pub(crate) tab_kept: Option<Kept>,
     /// Unknown keys of the file object (beside `version` and `data`).
     pub file_extras: SharedExtras,
     /// Unknown keys of `data` (the DAW drops these on re-save).
@@ -1242,6 +1247,8 @@ impl NativeSong {
             studio_kept: None,
             audio: None,
             audio_kept: None,
+            tab: None,
+            tab_kept: None,
             file_extras: SharedExtras::new(),
             data_extras: SharedExtras::new(),
             song_extras: SharedExtras::new(),
@@ -1327,7 +1334,7 @@ impl NativeSong {
     /// * a slot without `instrumentType`/`instrumentFormat` gets them inferred
     ///   (the DAW's `inferSlotTags`: a slot with a patch is `synth`/`native`);
     /// * clips and lanes over the limits of a whole song become text that is kept and not
-    ///   played, and every note, point, clip and set of lanes gets its id and `rev`.
+    ///   played, and every note, point, clip, set of lanes and fretboard gets its id or `rev`.
     pub fn normalize(&mut self) {
         self.initial_speed = self.initial_speed.clamp(1, MAX_INITIAL_SPEED);
         self.pattern_rows = self.pattern_rows.clamp(MIN_PATTERN_ROWS, MAX_PATTERN_ROWS);
@@ -1380,6 +1387,11 @@ impl NativeSong {
     /// The JSON the file has for `data.studio` when it cannot be read.
     pub fn kept_studio(&self) -> Option<&Kept> {
         self.studio_kept.as_ref()
+    }
+
+    /// The JSON the file has for `data.tab` when it cannot be read.
+    pub fn kept_tab(&self) -> Option<&Kept> {
+        self.tab_kept.as_ref()
     }
 
     /// The JSON the file has for `data.audio` when it cannot be read.

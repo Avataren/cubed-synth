@@ -13,7 +13,7 @@ use super::notes::{edited, Amount, Transform};
 use super::{Changes, NativeDoc};
 use crate::edit::json::Res;
 use crate::native::clip::{MAX_CLIP_NOTES, MAX_SONG_NOTES};
-use crate::native::{NoteClip, MAX_PATTERN_ROWS, SLOT_COUNT, TICKS_PER_ROW};
+use crate::native::{NoteClip, Play, Reach, MAX_PATTERN_ROWS, SLOT_COUNT, TICKS_PER_ROW};
 
 pub use super::notes::NotesEdit;
 
@@ -101,7 +101,9 @@ impl NativeDoc {
 
     /// Adds, changes and removes notes of a track's clip in one go, with the overlap rule
     /// (two notes of one pitch never overlap: those named here win). Without a clip there
-    /// one is made with `edit.instrument`.
+    /// one is made with `edit.instrument`. A note with a string that is given another pitch
+    /// stays there if the fretboard has it there, else it gets another string or none: no
+    /// edit is refused for its string.
     pub fn edit_notes(
         &mut self,
         pattern: usize,
@@ -128,7 +130,8 @@ impl NativeDoc {
             }
         };
         let mut counters = self.counters;
-        let after = edited(&clip.notes, edit, ticks, &mut counters)?;
+        let board = self.fretboard(channel);
+        let after = edited(&clip.notes, edit, board, ticks, &mut counters)?;
         self.room_for_notes(after.notes.len().saturating_sub(clip.notes.len()))?;
         // The same notes with the same ids are no edit.
         let same = held.is_some()
@@ -334,7 +337,7 @@ impl NativeDoc {
             "legato" | "join" => &[],
             "duplicate" => &["ticks", "copies"],
             "stretch" => &["factor", "origin"],
-            "split" => &["tick"],
+            "split" => &["tick", "reach"],
             "mute" => &["on"],
             other => {
                 return Err(format!(
@@ -442,6 +445,15 @@ impl NativeDoc {
             }
             "split" => Transform::Split {
                 tick: fields::req_whole(op, "tick", 0, most)? as u32,
+                reach: match op.get("reach") {
+                    None => Reach::Struck,
+                    // (By the words of a note's `play`.)
+                    Some(v) => {
+                        let mut play = Play::default();
+                        play.change(&json!({ "reach": v }))?;
+                        play.reach
+                    }
+                },
             },
             _ => Transform::Mute {
                 on: fields::opt_switch(op, "on")?,

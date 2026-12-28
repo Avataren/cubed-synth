@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 use super::convert::lane_number;
 use super::fields::{list, number_of, only_of, opt_number, switch_of, whole_of};
+use super::fingering::refit;
 use super::lanes::LaneEdit;
 use super::notes::{edited, NotesEdit};
 use super::view::TextCols;
@@ -19,7 +20,9 @@ use crate::edit::json::{field, Res};
 use crate::native::clip::{
     Counters, Note, MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS, MAX_NOTE_LEN, MAX_TICK,
 };
-use crate::native::{NativeEntry, NoteClip, Point, Target, MAX_TRACKS, SLOT_COUNT, TICKS_PER_ROW};
+use crate::native::{
+    NativeEntry, NoteClip, Play, Point, Target, MAX_TRACKS, SLOT_COUNT, TICKS_PER_ROW,
+};
 
 /// A copied rectangle.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,8 +84,9 @@ fn flat<'a>(v: &'a Value, key: &str, stride: usize, most: usize) -> Res<Vec<&'a 
 
 impl Block {
     /// As [`Clip::to_json`], with `"notes": [{"channel", "instrument", "touch"?, "stride": 5,
-    /// "notes": [tick, len, pitch, vel, mute, ..]}]` and `"lanes": [{"channel", "target", "off"?,
-    /// "stride": 4, "points": [tick, value, hold, curve, ..]}]` when there are any.
+    /// "notes": [tick, len, pitch, vel, mute, ..], "play"?: [[which of them, how it is played],
+    /// ..]}]` and `"lanes": [{"channel", "target", "off"?, "stride": 4, "points": [tick, value,
+    /// hold, curve, ..]}]` when there are any.
     pub fn to_json(&self) -> Value {
         let mut v = self.cells.to_json();
         if !self.notes.is_empty() {
@@ -112,6 +116,13 @@ impl Block {
                     });
                     if b.touch != 1.0 {
                         v["touch"] = lane_number(b.touch);
+                    }
+                    let played = b.notes.iter().enumerate();
+                    let played = played.filter(|(_, n)| !n.play.is_plain());
+                    let play: Vec<Value> =
+                        played.map(|(i, n)| json!([i, n.play.to_json()])).collect();
+                    if !play.is_empty() {
+                        v["play"] = json!(play);
                     }
                     v
                 })
@@ -167,7 +178,7 @@ impl Block {
             only_of(
                 "copied notes",
                 map,
-                &["channel", "instrument", "touch", "stride", "notes"],
+                &["channel", "instrument", "touch", "stride", "notes", "play"],
             )?;
             if i >= MAX_TRACKS {
                 return Err(format!("more than {MAX_TRACKS} tracks of notes"));
@@ -182,8 +193,20 @@ impl Block {
                     vel: whole_of("vel", &n[3], 1, 127)? as u8,
                     mute: switch_of("mute", &n[4])?,
                     id: 0,
-                    play: crate::native::tab::Play::default(),
+                    play: Play::default(),
                 });
+            }
+            let play = list(b, "play")?;
+            if play.len() > notes.len() {
+                return Err("'play' says more than there are notes".to_owned());
+            }
+            for p in play {
+                let Some([which, how]) = p.as_array().map(Vec::as_slice) else {
+                    return Err("'play' is a list of [which note, how it is played]".to_owned());
+                };
+                let last = notes.len() as i64 - 1;
+                let which = whole_of("a note in 'play'", which, 0, last)? as usize;
+                notes[which].play = Play::from_json(how)?;
             }
             block.notes.push(BlockNotes {
                 channel: channel(b)?,
@@ -240,7 +263,7 @@ fn merged(
         add: strong.to_vec(),
         ..NotesEdit::default()
     };
-    let mut after = edited(&weak, &edit, ticks, counters)?;
+    let mut after = edited(&weak, &edit, None, ticks, counters)?;
     for (new, old) in after.ids.iter().zip(strong) {
         if old.id > 0 {
             if let Some(n) = after.notes.iter_mut().find(|n| n.id == *new) {
@@ -390,6 +413,11 @@ impl NativeDoc {
                     })
                     .collect();
                 done.clipped |= coming.len() < come;
+                let mut coming = coming;
+                if let Some(board) = d.fretboard(t) {
+                    // (Copied from another guitar.)
+                    refit(board, &mut coming, |_| true);
+                }
                 let instrument = own.map(|b| b.instrument);
                 match (kind, instrument) {
                     (Kind::Clip(_), _) | (Kind::Empty, Some(_)) => {
