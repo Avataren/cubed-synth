@@ -23,6 +23,8 @@ songs = [
     "dep:cubed-sid",
     "dep:cubed-tab",
     "dep:cubed-tracker",
+    # (A tab that is moved an octave gets its strings from the edit layer.)
+    "cubed-tracker/native-edit",
     "dep:serde_json",
 ]
 

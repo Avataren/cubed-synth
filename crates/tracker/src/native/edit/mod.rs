@@ -122,7 +122,7 @@ pub use clips::{NotesEdit, NotesEdited};
 pub use convert::{Chords, ConvertReport, Lost};
 pub use doc::WouldCut;
 pub use fields::{NoteSet, PlaySet, PointSet};
-pub use fingering::Fingered;
+pub use fingering::{finger_notes, Fingered};
 pub use instruments::{InstrumentEdit, InstrumentResult};
 pub use lanes::{LaneEdit, LaneEdited, Remap};
 pub use overview::Overview;

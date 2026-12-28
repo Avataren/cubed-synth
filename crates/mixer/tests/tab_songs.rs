@@ -311,6 +311,115 @@ fn a_file_mixed_low_is_as_loud_as_others() {
     }
 }
 
+/// A song of a guitar and a bass; the bass plays `frets` of its strings, a quarter each.
+fn band(bass: &[(u8, u8)]) -> Score {
+    let mut s = score(bass.len().div_ceil(4));
+    let mut track = s.tracks[0].clone();
+    track.name = "Low".to_owned();
+    track.tuning = vec![43, 38, 33, 28];
+    track.program = 33;
+    let one = |&(string, fret): &(u8, u8)| {
+        let mut n = note(1, fret);
+        n.pitch = track.tuning[string as usize - 1] + fret;
+        n.play.string = string;
+        beat(4, &[n])
+    };
+    let beats: Vec<Beat> = bass.iter().map(one).collect();
+    track.bars = beats.chunks(4).map(|b| vec![b.to_vec()]).collect();
+    s.tracks.push(track);
+    s
+}
+
+/// What a track plays as `(string, pitch)`.
+fn strings(song: &NativeSong, track: usize) -> Vec<(u8, u8)> {
+    let clips = song.patterns.iter().map(|p| p.tracks[track].clip.clone());
+    let notes = clips.flatten().flat_map(|c| c.notes.clone());
+    notes.map(|n| (n.play.string, n.pitch)).collect()
+}
+
+#[test]
+fn a_bass_far_over_the_guitars_comes_down_to_them() {
+    let mut s = band(&[(4, 0); 16]);
+    s.tracks[1].bars[2][0][0].changes = vec![Change::Volume(0.5)];
+    let volume =
+        |song: &NativeSong, t: usize| song.studio.as_ref().unwrap().tracks[t].unwrap().volume;
+    (s.tracks[0].volume, s.tracks[1].volume) = (0.5, 1.0);
+    let Imported { song, report } = made(&s);
+    let [(name, by)] = &report.softer[..] else {
+        panic!("{:?}", report.softer);
+    };
+    assert_eq!(name, "Low");
+    // Only the bass, by what is said, and its later volume by the same.
+    assert!((5.0..=12.0).contains(by), "{by}");
+    assert_eq!(volume(&song, 0), 0.25);
+    let factor = 10f32.powf(-by / 20.0);
+    assert!((volume(&song, 1) - factor).abs() < 1e-3);
+    let lanes = song.patterns.iter().flat_map(|p| p.tracks[1].lanes.clone());
+    let lanes = lanes.flat_map(|l| l.list.clone());
+    let values = lanes
+        .filter(|l| l.target.to_string() == "volume")
+        .flat_map(|l| l.points);
+    let least = values.map(|p| p.value).fold(1.0, f32::min);
+    assert!((least - 0.25 * factor).abs() < 1e-3, "{least} {factor}");
+    // As loud as the guitars, or alone, or silent, it is left as it is.
+    for (guitar, bass, mute) in [(1.0, 0.5, false), (0.0, 1.0, false), (0.5, 1.0, true)] {
+        (s.tracks[0].volume, s.tracks[1].volume, s.tracks[1].mute) = (guitar, bass, mute);
+        assert_eq!(made(&s).report.softer, []);
+    }
+    (s.tracks[0].volume, s.tracks[1].volume, s.tracks[1].mute) = (0.5, 1.0, false);
+    let alone = ImportOptions {
+        tracks: Some(vec![1]),
+        ..ImportOptions::default()
+    };
+    assert_eq!(song_from_score(&s, &alone).unwrap().report.softer, []);
+}
+
+#[test]
+fn a_bass_goes_an_octave_down_where_it_has_the_notes() {
+    // E2 and D3 high on the neck; A1 and E1 have nothing under them.
+    let high = [
+        (3, 7),
+        (1, 7),
+        (1, 6),
+        (3, 0),
+        (3, 7),
+        (4, 0),
+        (1, 4),
+        (2, 6),
+    ];
+    let s = band(&high);
+    let as_written = made(&s).song;
+    let before: Vec<u8> = strings(&as_written, 1).iter().map(|n| n.1).collect();
+    assert_eq!(before, [40, 50, 49, 33, 40, 28, 47, 44]);
+    let options = ImportOptions {
+        octave_down: vec![1],
+        ..ImportOptions::default()
+    };
+    let Imported { song, .. } = song_from_score(&s, &options).unwrap();
+    let after = strings(&song, 1);
+    let pitches: Vec<u8> = after.iter().map(|n| n.1).collect();
+    assert_eq!(pitches, [28, 38, 37, 33, 28, 28, 35, 32]);
+    let open = [43, 38, 33, 28];
+    for (string, pitch) in after {
+        let fret = pitch as i32 - open[string as usize - 1];
+        assert!((0..=5).contains(&fret), "string {string} fret {fret}");
+    }
+    assert_eq!(strings(&song, 0), strings(&as_written, 0));
+    // An octave that is played as two notes is not doubled on one of them.
+    let mut pair = s.clone();
+    let low = pair.tracks[1].bars[1][0][1].notes[0].clone();
+    pair.tracks[1].bars[0][0][0].notes.push(low);
+    let song = song_from_score(&pair, &options).unwrap().song;
+    let mut first = strings(&song, 1)[..2].to_vec();
+    first.sort();
+    assert_eq!(first, [(3, 40), (4, 28)]);
+    let none = ImportOptions {
+        octave_down: vec![2],
+        ..ImportOptions::default()
+    };
+    assert!(song_from_score(&s, &none).is_err());
+}
+
 #[test]
 fn drums_are_a_kit_and_a_piano_has_no_strings() {
     let mut s = score(2);

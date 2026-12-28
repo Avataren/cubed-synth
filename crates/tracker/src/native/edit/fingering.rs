@@ -597,6 +597,16 @@ fn keep_apart(notes: &[Note], strings: &mut [u8]) {
     }
 }
 
+/// Finds strings on `board` for those of `notes` (by tick) that are `free`, around the strings
+/// the others have; 0 for one that none can play.
+pub fn finger_notes(board: &Fretboard, notes: &mut [Note], free: &[bool]) {
+    let mut strings = finger(board, notes, free);
+    keep_apart(notes, &mut strings);
+    for (n, string) in notes.iter_mut().zip(strings) {
+        n.play.string = string;
+    }
+}
+
 /// What [`NativeDoc::suggest_strings`] did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fingered {

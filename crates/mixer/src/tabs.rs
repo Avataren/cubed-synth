@@ -8,10 +8,12 @@
 //! The reading is [`cubed_tab`]'s. What a song needs around the notes (rows, tempo, sounds of the
 //! General MIDI bank) is made as [`import_midi`](crate::songs::import_midi) makes it.
 
+mod balance;
 mod into;
 mod lay;
 mod music;
 mod new;
+mod octave;
 mod plan;
 
 use cubed_tab::score::{Kind, Score};
@@ -45,6 +47,9 @@ pub struct ImportOptions {
     pub name: String,
     /// The General MIDI program for a text, which names none.
     pub program: Option<u8>,
+    /// Tracks to play an octave lower wherever their strings have the note, by
+    /// [`TabTrackInfo::index`]; see [`TabTrackInfo::high`].
+    pub octave_down: Vec<usize>,
 }
 
 impl Default for ImportOptions {
@@ -57,6 +62,7 @@ impl Default for ImportOptions {
             channel: None,
             name: String::new(),
             program: None,
+            octave_down: Vec::new(),
         }
     }
 }
@@ -108,6 +114,12 @@ pub struct TabTrackInfo {
     /// The keys it goes from and to.
     pub lowest: u8,
     pub highest: u8,
+    /// A bass that hardly ever plays in its lowest octave: many files have it an octave higher
+    /// than it sounds in the song, and [`ImportOptions::octave_down`] puts that right.
+    pub high: bool,
+    /// By how many decibels an import of all tracks makes it softer: a bass that is mixed far
+    /// over the guitars.
+    pub softer: f32,
 }
 
 /// What an import made, and what it could not keep.
@@ -127,6 +139,9 @@ pub struct TabReport {
     pub sure: f32,
     /// A file that was mixed very low is louder by so many decibels, all its tracks alike.
     pub louder: f32,
+    /// The basses that were mixed far over the guitars, and by how many decibels they are softer
+    /// than that.
+    pub softer: Vec<(String, f32)>,
 }
 
 /// A tab as a new song.
@@ -187,7 +202,8 @@ pub fn tab_info(bytes: &[u8]) -> Result<TabInfo, String> {
         }
     }
     let music = source.music(quarter);
-    let tracks = music.parts.iter().map(|part| {
+    let softer = balance::too_loud(&music.parts.iter().collect::<Vec<_>>());
+    let tracks = music.parts.iter().enumerate().map(|(at, part)| {
         let keys = || part.notes.iter().map(|n| n.pitch);
         TabTrackInfo {
             index: part.index,
@@ -204,6 +220,8 @@ pub fn tab_info(bytes: &[u8]) -> Result<TabInfo, String> {
             notes: part.notes.len(),
             lowest: keys().min().unwrap_or(0),
             highest: keys().max().unwrap_or(0),
+            high: octave::is_high(part),
+            softer: softer.iter().find(|s| s.0 == at).map_or(0.0, |s| s.1),
         }
     });
     let lost = music
@@ -248,8 +266,10 @@ pub fn song_from_score(score: &Score, options: &ImportOptions) -> Result<Importe
 
 fn new_song(mut music: Music, options: &ImportOptions) -> Result<Imported, String> {
     let (parts, warnings) = chosen(&mut music, options)?;
+    let softer = balance(&mut music, &parts);
     let mut made = new::song(&music, &parts, options, MidiBank::general_midi())?;
     made.report.warnings.extend(warnings);
+    made.report.softer = softer;
     Ok(made)
 }
 
@@ -288,9 +308,14 @@ fn into_song(
     options: &ImportOptions,
 ) -> Result<(Value, TabReport), String> {
     let (parts, warnings) = chosen(&mut music, options)?;
+    let softer = match options.channel {
+        Some(_) => Vec::new(), // (A track that is there keeps its level.)
+        None => balance(&mut music, &parts),
+    };
     let bank = MidiBank::general_midi();
     let (batch, mut report) = into::batch(song, &music, &parts, at, options, bank)?;
     report.warnings.extend(warnings);
+    report.softer = softer;
     Ok((batch, report))
 }
 
@@ -317,8 +342,14 @@ fn chosen(music: &mut Music, options: &ImportOptions) -> Result<(Vec<usize>, Vec
     if let Some(program) = options.program.filter(|_| music.is_text) {
         music.parts.iter_mut().for_each(|p| p.program = program);
     }
-    if let Some(i) = options.tracks.iter().flatten().find(|i| **i >= count) {
+    let named = options.tracks.iter().flatten().chain(&options.octave_down);
+    if let Some(i) = named.into_iter().find(|i| **i >= count) {
         return Err(format!("the tab has no track {i} ({count}, from 0)"));
+    }
+    for (_, part) in
+        (music.parts.iter_mut().enumerate()).filter(|(i, _)| options.octave_down.contains(i))
+    {
+        octave::down(part);
     }
     let wanted = |i: &usize| options.tracks.as_ref().is_none_or(|t| t.contains(i));
     let with_notes = (0..count).filter(|i| !music.parts[*i].notes.is_empty());
@@ -340,6 +371,18 @@ fn chosen(music: &mut Music, options: &ImportOptions) -> Result<(Vec<usize>, Vec
         ));
     }
     Ok((parts, warnings))
+}
+
+/// Brings the basses among `parts` down to the guitars; what was done, by name.
+fn balance(music: &mut Music, parts: &[usize]) -> Vec<(String, f32)> {
+    let taken: Vec<_> = parts.iter().map(|i| &music.parts[*i]).collect();
+    let softer = balance::too_loud(&taken);
+    let one = |(at, by): (usize, f32)| {
+        let part = &mut music.parts[parts[at]];
+        balance::soften(part, by);
+        (part.called(), by)
+    };
+    softer.into_iter().map(one).collect()
 }
 
 /// The sounds the tracks play, each once.
@@ -568,7 +611,8 @@ impl TabInfo {
 }
 
 impl TabTrackInfo {
-    /// `{index, name, kind, strings, tuning, capo, frets, program, notes, lowest, highest}`.
+    /// `{index, name, kind, strings, tuning, capo, frets, program, notes, lowest, highest, high,
+    /// softer}`.
     pub fn to_json(&self) -> Value {
         json!({
             "index": self.index,
@@ -582,14 +626,16 @@ impl TabTrackInfo {
             "notes": self.notes,
             "lowest": self.lowest,
             "highest": self.highest,
+            "high": self.high,
+            "softer": hundredths(self.softer),
         })
     }
 }
 
 impl TabReport {
     /// The keys of [`ImportReport::to_json`], and `format`, `channels` (the tracks that were
-    /// written), `names`, `fretboards`, `warnings`, `guessed`, `sure`
-    /// and `louder`.
+    /// written), `names`, `fretboards`, `warnings`, `guessed`, `sure`, `louder` and `softer`:
+    /// `[{name, db}]`.
     pub fn to_json(&self) -> Value {
         let mut v = self.import.to_json();
         v["format"] = json!(self.format);
@@ -600,6 +646,9 @@ impl TabReport {
         v["guessed"] = json!(self.guessed);
         v["sure"] = json!(hundredths(self.sure));
         v["louder"] = json!(hundredths(self.louder));
+        let softer = self.softer.iter();
+        let softer = softer.map(|(name, by)| json!({ "name": name, "db": hundredths(*by) }));
+        v["softer"] = softer.collect();
         v
     }
 }

@@ -1257,6 +1257,9 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   - A drawn tab rarely says its lengths. A rhythm line or a count is taken where there is one; else they are guessed from the spaces, with a figure for each bar of how sure
     that is. `crates/tab/FORMAT.md` says how often the guess is right, measured on Guitar Pro files typed as tabs by a program, not on tabs of the web.
   - Files are taken for damaged until read: every reader is fuzzed, and what a small archive may unpack to is bounded.
+  - A bass that is mixed more than 3 dB over the guitars comes down to that (`TabReport::softer`; many files have it at full volume), judged by the notes and by a table of
+    how loud programs 24 to 39 are, which a test holds to the bank. A bass that hardly ever plays in its lowest octave is `TabTrackInfo::high`, and
+    `ImportOptions::octave_down` puts a track an octave lower wherever its strings have the note.
 * **DAW compatibility.** The `.cmod` the DAW writes is read, and what this writes loads in the DAW. The sequencer reproduces the DAW's event
   streams to the bit and the bank its voice pool and automation (`tests/native_bank.rs`, 86 songs). Pitch is equal temperament: the DAW played
   MIDI 59 (B-3) and every higher note at 245.22 Hz (its Amiga period model clamped them; fixed in the DAW since), and `NativeBuild::daw_pitch`
