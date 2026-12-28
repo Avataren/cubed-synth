@@ -64,6 +64,9 @@ const STRETCH: f32 = 1.0;
 /// Of an open string in a chord (it costs no finger), and of one while the hand is up the neck.
 const OPEN: f32 = 0.1;
 const OPEN_FAR_OFF: f32 = 0.35;
+/// Of an open string in a quick line of a bass: a closed shape goes to every other root, and the
+/// hand can damp it.
+const OPEN_BASS: f32 = 0.27;
 /// Of moving the hand at all, and of each fret; and for a chord, for which it is lifted anyway.
 const MOVE: f32 = 0.9;
 const MOVE_FRET: f32 = 0.35;
@@ -178,6 +181,11 @@ fn finger(board: &Fretboard, notes: &[Note], free: &[bool]) -> Vec<u8> {
     out
 }
 
+/// Whether it is a bass: four to six strings, and none as high as a guitar's.
+fn is_bass(board: &Fretboard) -> bool {
+    (4..=6).contains(&board.strings()) && board.tuning.iter().all(|key| *key <= 48)
+}
+
 /// The paths one event further, the best first.
 fn step(
     board: &Fretboard,
@@ -199,6 +207,11 @@ fn step(
     // (There is always time to move the hand over a rest.)
     let hurry = (BEAT / (since.max(1) as f32)).clamp(0.4, 1.0);
     let single = notes.len() == 1;
+    let bass = if is_bass(board) {
+        OPEN_BASS * hurry
+    } else {
+        0.0
+    };
     let mut found: Vec<(f32, usize, u8, usize)> = Vec::new();
     for (w, way) in event.ways.iter().enumerate() {
         let hands = |now: u8| match way.span {
@@ -233,7 +246,7 @@ fn step(
                 for spot in way.spots.iter().filter(|s| s.string != 0) {
                     cost += match spot.fret {
                         None => 0.0,
-                        Some(0) if single => up * OPEN_FAR_OFF,
+                        Some(0) if single => bass + up * OPEN_FAR_OFF,
                         Some(0) => OPEN + up * OPEN_FAR_OFF,
                         Some(f) => match f.saturating_sub(hand) {
                             0..=2 => 0.0,

@@ -60,10 +60,15 @@ fn shapes(tuning: &[u8], chords: &[&[u32]]) -> Vec<String> {
 
 /// A line of single notes an eighth each, as `string:fret`.
 fn line(tuning: &[u8], pitches: &[u32]) -> Vec<String> {
+    line_of(tuning, pitches, 480)
+}
+
+/// The same with notes of so many ticks.
+fn line_of(tuning: &[u8], pitches: &[u32], len: u32) -> Vec<String> {
     let notes: Vec<[u32; 3]> = pitches
         .iter()
         .enumerate()
-        .map(|(i, p)| [i as u32 * 480, 480, *p])
+        .map(|(i, p)| [i as u32 * len, len, *p])
         .collect();
     let mut d = song(tuning, 0, &notes);
     suggest(&mut d);
@@ -155,10 +160,22 @@ fn a_bass_line_lies_under_the_hand() {
         line(&BASS, &[28, 31, 33, 35, 38, 40]),
         ["4:0", "4:3", "3:0", "3:2", "2:0", "2:2"]
     );
-    // Over a chord of G with its octave: one place, no open string in between.
+    // Over a chord of G with its octave: the closed shape, which moves to other roots.
+    let chord = [31, 35, 38, 43, 38, 35];
+    let closed = ["4:3", "3:2", "3:5", "2:5", "3:5", "3:2"];
+    assert_eq!(line(&BASS, &chord), closed);
+    // From A there are two such shapes; the lower one is nearer.
+    let from_a: Vec<u32> = chord.iter().map(|p| p + 2).collect();
     assert_eq!(
-        line(&BASS, &[31, 35, 38, 43, 38, 35]),
-        ["4:3", "3:2", "2:0", "1:0", "2:0", "3:2"]
+        line(&BASS, &from_a),
+        ["4:5", "3:4", "2:2", "1:2", "2:2", "3:4"]
+    );
+    // With five strings the same, and in whole notes the open ones may ring.
+    let five = [43, 38, 33, 28, 23];
+    assert_eq!(line(&five, &chord), closed);
+    assert_eq!(
+        line_of(&BASS, &chord[..4], 3840),
+        ["4:3", "3:2", "2:0", "1:0"]
     );
     // Root and octave, two frets and two strings on.
     assert_eq!(
