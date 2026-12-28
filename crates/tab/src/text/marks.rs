@@ -135,6 +135,11 @@ impl Marks {
                         last.push_str(one);
                     }
                     Some(last) if last.ends_with('=') || one.starts_with('=') => last.push_str(one),
+                    // `bend=1 1/2`
+                    Some(last) if number && one.contains('/') && last.contains('=') => {
+                        last.push(' ');
+                        last.push_str(one);
+                    }
                     _ if one.is_empty() => {}
                     _ => words.push(one.to_owned()),
                 }
@@ -192,7 +197,7 @@ impl Marks {
                     let given = if given.is_empty() { "2" } else { given };
                     let bend = read_bend(shape, given).ok_or_else(|| {
                         wrong(
-                            "semitones to 12 (2, 1, 0.5; or full, half, quarter), or up to 8 \
+                            "semitones to 12 (2, 1, 0.5), or full, half, 1/2, 1 1/2, or up to 8 \
                              points in order as 0:0,0.5:2,1:0 (where in the note 0-1 : semitones)",
                         )
                     })?;
@@ -328,16 +333,70 @@ impl Marks {
                 ))
             }
             _ => {
+                let near = NAMES.iter().map(|n| (distance(name, n), n)).min();
+                let near = near.filter(|(far, n)| *far <= 1 + n.len() / 3);
+                let meant = near.map_or(String::new(), |(_, n)| format!(" (is it {n}?)"));
                 return Err(format!(
-                    "'{word}' is no mark; there are hammer slide shift in= out= bend= release= \
-                     prebend= prebend-release= vibrato palm dead harmonic= tap slap pop down up \
-                     strum= ghost accent heavy ring staccato grace late= tremolo= trill= tie vel= \
-                     len= at= silent"
-                ))
+                    "'{word}' is no mark{meant}; there are {}",
+                    NAMES.join(" ")
+                ));
             }
         }
         Ok(())
     }
+}
+
+/// The marks as the writer spells them.
+const NAMES: [&str; 33] = [
+    "hammer",
+    "slide",
+    "shift",
+    "in=",
+    "out=",
+    "bend=",
+    "release=",
+    "prebend=",
+    "prebend-release=",
+    "vibrato",
+    "palm",
+    "dead",
+    "harmonic=",
+    "tap",
+    "slap",
+    "pop",
+    "down",
+    "up",
+    "strum=",
+    "ghost",
+    "accent",
+    "heavy",
+    "ring",
+    "staccato",
+    "grace",
+    "late=",
+    "tremolo=",
+    "trill=",
+    "tie",
+    "vel=",
+    "len=",
+    "at=",
+    "silent",
+];
+
+/// How many letters are to be changed to make one word of another.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.trim_end_matches('=').chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, c) in a.chars().take(64).enumerate() {
+        let mut before = row[0];
+        row[0] = i + 1;
+        for (j, d) in b.iter().enumerate() {
+            let other = before + usize::from(c != *d);
+            before = row[j + 1];
+            row[j + 1] = other.min(before + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
 }
 
 /// The shapes of a bend that have a name, of so many cents.
@@ -363,6 +422,7 @@ fn read_bend(name: &str, text: &str) -> Option<Bend> {
             "full" => 2.0,
             "half" => 1.0,
             "quarter" => 0.5,
+            _ if text.contains('/') => 2.0 * steps(text)?,
             _ => text.parse::<f64>().ok()?,
         };
         (-far..=far)
@@ -385,6 +445,19 @@ fn read_bend(name: &str, text: &str) -> Option<Bend> {
         })
         .collect();
     Bend::new(&points?)
+}
+
+/// `1/2`, `1 1/2`, `-1/4`: the whole tones that tab books write over an arrow.
+fn steps(text: &str) -> Option<f64> {
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(text) => (-1.0, text),
+        None => (1.0, text),
+    };
+    let (whole, part) = text.split_once(' ').unwrap_or(("0", text));
+    let whole: u8 = whole.parse().ok()?;
+    let (n, d) = part.split_once('/')?;
+    let (n, d): (u8, u8) = (n.parse().ok()?, d.parse().ok()?);
+    (n < d && whole < 7).then(|| sign * (whole as f64 + n as f64 / d as f64))
 }
 
 /// A number with so many places at most.

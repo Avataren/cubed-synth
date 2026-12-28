@@ -494,7 +494,10 @@ impl Reader<'_> {
                 // (That one may be like another: it has its beats by now.)
                 match measures[..i].iter().find(|b| b.number == Some(like)) {
                     Some(of) => measures[i].beats = of.beats.clone(),
-                    None => wrong(format!("bar {like} is not in the text")),
+                    None => wrong(format!(
+                        "it is to be the same as bar {like}, and that bar is not in this text: \
+                         write its beats out"
+                    )),
                 }
             }
             if last.is_some() && number < next {

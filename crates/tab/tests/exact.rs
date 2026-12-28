@@ -263,6 +263,8 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
         ("bar 1: 6:3", "has no length"),
         ("bar 1: q r 6:3", "has no length"),
         ("bar 1: q 6:3(wobble)", "'wobble' is no mark; there are hammer slide"),
+        ("bar 1: q 6:3(vibratto)", "is no mark (is it vibrato?)"),
+        ("bar 1: q 6:3(hamer)", "is it hammer?"),
         ("bar 1: q 6:3(mute)", "is it palm"),
         ("bar 1: q 6:3(bend=13)", "bend= is semitones to 12"),
         ("bar 1: q 6:3(hammer=2)", "hammer has no ="),
@@ -272,7 +274,10 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
         ("bar 1: q 6:3(palm", "a ( without its )"),
         ("bar 1: r q 6:3", "nothing comes after it"),
         ("bar 2: r\nbar 1: r", "bar 1 is there already or out of order"),
-        ("bar 2: = bar 1", "bar 1 is not in the text"),
+        (
+            "bar 5: r\nbar 6: = bar 3",
+            "bar 6 (line 2): it is to be the same as bar 3, and that bar is not in this text",
+        ),
         ("bar 1: = bar 1", "one before it"),
         ("bar one: r", "a bar begins as"),
         ("bar 1: q 6:0\nstrings 1=E4", "before the first bar"),
@@ -301,27 +306,44 @@ fn a_mistake_says_where_it_is_and_what_was_meant() {
     );
 }
 
-/// Every example of `FORMAT.md` that begins with a bar or a head.
+/// Every example of `FORMAT.md` (they are marked as `tab`): each of their bars is full.
 #[test]
 fn the_examples_of_the_format_are_read() {
     let format = include_str!("../FORMAT.md");
-    let blocks = format.split("```").skip(1).step_by(2);
     let mut read = 0;
-    for block in blocks {
-        let block = block.trim();
-        let whole = block.lines().next().is_some_and(|l| {
-            (l.starts_with("bar 1 4/4") || l.starts_with("strings 1") && block.contains("\nbar 1"))
-                || l.starts_with("tuning half step down")
-        });
-        if !whole {
+    for block in format.split("```").skip(1).step_by(2) {
+        let Some(block) = block.strip_prefix("tab\n") else {
+            // The head's lines, the errors and the grammar.
+            assert!(
+                !block.contains("\nbar 1"),
+                "an example without its mark: {block}"
+            );
             continue;
-        }
+        };
         let found = read_exact(block, &Frame::default()).unwrap_or_else(|e| panic!("{e}\n{block}"));
         assert_eq!(found.warnings, Vec::<String>::new(), "{block}");
         comes_back(&found.notes, &found.frame);
         read += 1;
     }
-    assert_eq!(read, 4);
+    assert_eq!(read, 6);
+    // Every mark of the table, with the values it names.
+    let marks = format
+        .split("## Marks")
+        .nth(1)
+        .unwrap()
+        .split("## Three")
+        .next()
+        .unwrap();
+    let mut read = 0;
+    for row in marks.lines().filter(|l| l.starts_with("| `")) {
+        let names = row.split('|').nth(1).unwrap();
+        for mark in names.split('`').skip(1).step_by(2) {
+            let text = format!("q 1:3 q(strum) 1:3({mark}) r");
+            read_exact(&text, &Frame::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+            read += 1;
+        }
+    }
+    assert!(read > 35, "{read}");
 }
 
 /// Letters by chance, and a good text with letters changed: no panic, and no end of time.
