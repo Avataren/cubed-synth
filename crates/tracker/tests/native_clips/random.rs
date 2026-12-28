@@ -17,25 +17,19 @@ pub fn check(d: &NativeDoc, what: &str) {
                     c.notes.len() <= 4096 && (1..=130).contains(&c.instrument),
                     "{at}"
                 );
+                let place = |n: &Note| (n.tick, n.pitch, n.play.string);
                 assert!(
-                    c.notes
-                        .windows(2)
-                        .all(|w| (w[0].tick, w[0].pitch) < (w[1].tick, w[1].pitch)),
-                    "{at}: in order, one of a pitch on a tick"
+                    c.notes.windows(2).all(|w| place(&w[0]) < place(&w[1])),
+                    "{at}: in order, one of a pitch and a string on a tick"
                 );
-                let mut last = [0u32; 128];
                 for n in &c.notes {
                     assert!(n.id > 0 && ids.insert(n.id), "{at}: id {}", n.id);
                     assert!(
                         (1..=61440).contains(&n.len) && n.pitch < 128 && (1..128).contains(&n.vel),
                         "{at}: {n:?}"
                     );
-                    assert!(
-                        n.tick as u32 >= last[n.pitch as usize],
-                        "{at}: {n:?} overlaps"
-                    );
-                    last[n.pitch as usize] = n.end();
                 }
+                assert!(no_overlap(&c.notes), "{at}: overlapping notes");
             }
             if let Some(l) = &t.lanes {
                 assert!(revs.insert(l.rev) && l.rev > 0, "{at}: rev {}", l.rev);
@@ -65,6 +59,21 @@ pub fn check(d: &NativeDoc, what: &str) {
     }
 }
 
+/// No two notes of a pitch overlap, but on two strings.
+pub fn no_overlap(notes: &[Note]) -> bool {
+    let mut held: Vec<Vec<&Note>> = vec![Vec::new(); 128];
+    notes.iter().all(|n| {
+        let held = &mut held[n.pitch as usize];
+        held.retain(|o| o.end() > n.tick as u32);
+        let alone = held.iter().all(|o| {
+            let (a, b) = (o.play.string, n.play.string);
+            a != b && a != 0 && b != 0
+        });
+        held.push(n);
+        alone
+    })
+}
+
 /// Asks everything a view can.
 pub fn ask(d: &NativeDoc) {
     d.info();
@@ -81,6 +90,9 @@ pub fn ask(d: &NativeDoc) {
                 l.to_json();
             }
         }
+    }
+    for t in 0..d.tracks() {
+        assert_eq!(d.fretboard(t).is_some(), d.tab_revs()[t] > 0);
     }
     let _ = d.targets(0, None);
     for n in 1..4 {

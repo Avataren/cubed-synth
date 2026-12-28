@@ -17,9 +17,18 @@
 //! "tab": {"tracks":[{"track":3,"tuning":[64,59,55,50,45,40],"capo":2,"frets":24}]}
 //! ```
 //!
-//! Only what differs from nothing is written.
+//! Only what differs from nothing is written (a `{}` in `play` only counts, before a second note
+//! of its tick and pitch). `play` never costs the clip: what cannot be read of one note is left
+//! out, with a word about it from `validate()`, and the rest is read. `tab` is read whole or kept
+//! as text, as the other keys of the song are.
 
+use std::fmt::Write as _;
+
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
+
+use super::clip::{read, Bounded, Item, Num};
+use super::program::MAX_TRACKS;
 
 /// The most strings of a fretboard.
 pub const MAX_STRINGS: usize = 12;
@@ -223,6 +232,22 @@ impl Play {
         *self == Play::default()
     }
 
+    /// Whether every number is within its limits (a [`Bend`] always is): what an object can say.
+    #[cfg(feature = "native-edit")]
+    pub(crate) fn is_right(&self) -> bool {
+        let every = |n: u16| n == 0 || (20..=960).contains(&n);
+        self.string as usize <= MAX_STRINGS
+            && match self.harmonic {
+                Harmonic::None => self.partial == 0,
+                _ => (2..=16).contains(&self.partial),
+            }
+            && self.late <= MAX_LATE
+            && every(self.tremolo)
+            && every(self.trill_ticks)
+            && (self.trill == 0) == (self.trill_ticks == 0)
+            && (-12..=12).contains(&self.trill)
+    }
+
     /// `{}` for a plain one.
     pub fn to_json(&self) -> Value {
         let mut v = Map::new();
@@ -260,10 +285,13 @@ impl Play {
         Value::Object(v)
     }
 
-    /// Changes what an object names: a `null` takes it away. An edit and a file are read by this.
+    /// Changes what an object names: a `null` (or `false`) takes it away. An edit and a file are
+    /// read by this. (A script's whole numbers may be floats, and its empty table a list.)
     pub fn change(&mut self, with: &Value) -> Result<(), String> {
-        let Value::Object(with) = with else {
-            return Err("how a note is played is an object".to_owned());
+        let with = match with {
+            Value::Object(with) => with,
+            Value::Array(list) if list.is_empty() => return Ok(()),
+            _ => return Err("how a note is played is an object".to_owned()),
         };
         // (Nothing is changed by an object with a mistake in it.)
         let mut next = *self;
@@ -288,7 +316,25 @@ impl Play {
         Ok(play)
     }
 
+    /// The same, but what cannot be read of it is left out: what is right, and what was wrong.
+    pub(crate) fn from_what_is_right(value: &Value) -> (Play, Option<String>) {
+        let wrong = match Play::from_json(value) {
+            Ok(play) => return (play, None),
+            Err(wrong) => wrong,
+        };
+        let mut right = value.clone();
+        if let Value::Object(map) = &mut right {
+            map.retain(|key, v| Play::default().set(key, v).is_ok());
+        }
+        (Play::from_json(&right).unwrap_or_default(), Some(wrong))
+    }
+
     fn set(&mut self, key: &str, v: &Value) -> Result<(), String> {
+        let v = if *v == Value::Bool(false) {
+            &Value::Null
+        } else {
+            v
+        };
         macro_rules! named {
             ($kind:ident) => {
                 match v {
@@ -302,14 +348,16 @@ impl Play {
         }
         let whole = |least: i64, most: i64| match v {
             Value::Null => Ok(0),
-            _ => v
-                .as_i64()
+            _ => whole_number(v)
                 .filter(|n| *n == 0 || (least..=most).contains(n))
                 .ok_or_else(|| format!("is a whole number, {least} to {most}")),
         };
         let yes = || match v {
             Value::Null => Ok(false),
-            _ => v.as_bool().ok_or("is true or false"),
+            _ => match whole_number(v) {
+                Some(n @ 0..=1) => Ok(n == 1),
+                _ => v.as_bool().ok_or("is true or false"),
+            },
         };
         match key {
             "string" => self.string = whole(1, MAX_STRINGS as i64)? as u8,
@@ -336,8 +384,13 @@ impl Play {
     }
 }
 
+fn whole_number(v: &Value) -> Option<i64> {
+    let x = v.as_f64()?;
+    (x.fract() == 0.0 && x.abs() < 1e9).then_some(x as i64)
+}
+
 fn read_bend(v: &Value) -> Result<Bend, String> {
-    if v.is_null() {
+    if v.is_null() || v.as_object().is_some_and(Map::is_empty) {
         return Ok(Bend::default());
     }
     let wrong =
@@ -370,7 +423,7 @@ fn read_trill(v: &Value) -> Result<(i8, u16), String> {
     let list = v.as_array().map(Vec::as_slice);
     let Some([Some(to), Some(ticks)]) = list.and_then(|l| {
         let [to, ticks] = l else { return None };
-        Some([to.as_i64(), ticks.as_i64()])
+        Some([whole_number(to), whole_number(ticks)])
     }) else {
         return Err("is [semitones, ticks of each note]".to_owned());
     };
@@ -443,6 +496,118 @@ impl Fretboard {
         let fret = pitch.checked_sub(self.open(string)?)?;
         (fret + self.capo <= self.frets).then_some(fret)
     }
+}
+
+/// The fretboard of a track of the song, in all its patterns.
+#[derive(Clone, Debug)]
+pub struct TabTrack {
+    pub track: u8,
+    pub board: Fretboard,
+    /// Which content this is, as of a clip: equal `rev`, equal fretboard (0 only before the song
+    /// has numbered it).
+    pub rev: u64,
+}
+
+/// Equal without the `rev`.
+impl PartialEq for TabTrack {
+    fn eq(&self, o: &TabTrack) -> bool {
+        self.track == o.track && self.board == o.board
+    }
+}
+
+/// `data.tab`: which tracks have a fretboard, and which.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongTab {
+    /// By track, one a track.
+    pub tracks: Vec<TabTrack>,
+}
+
+impl SongTab {
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty()
+    }
+
+    pub fn track(&self, track: usize) -> Option<&TabTrack> {
+        self.tracks.iter().find(|t| t.track as usize == track)
+    }
+
+    /// One line a track, as JSON.
+    pub(crate) fn lines(&self) -> impl Iterator<Item = String> + '_ {
+        self.tracks.iter().map(|t| {
+            let mut line = format!(
+                r#"{{"track":{},"tuning":{}"#,
+                t.track,
+                json!(t.board.tuning)
+            );
+            if t.board.capo != 0 {
+                let _ = write!(line, r#","capo":{}"#, t.board.capo);
+            }
+            let _ = write!(line, r#","frets":{}}}"#, t.board.frets);
+            line
+        })
+    }
+}
+
+/// The song's fretboards from their JSON text.
+pub(crate) fn read_tab(text: &str) -> Result<SongTab, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct TabIn {
+        #[serde(default = "none")]
+        tracks: Bounded<TrackIn>,
+    }
+    fn none() -> Bounded<TrackIn> {
+        Bounded(Vec::new())
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct TrackIn {
+        track: Num,
+        tuning: Bounded<KeyIn>,
+        capo: Option<Num>,
+        frets: Option<Num>,
+    }
+    impl Item<'_> for TrackIn {
+        const MAX: usize = MAX_TRACKS;
+        const WHAT: &'static str = "track";
+    }
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct KeyIn(Num);
+    impl Item<'_> for KeyIn {
+        const MAX: usize = MAX_STRINGS;
+        const WHAT: &'static str = "string";
+    }
+    if !text.starts_with('{') {
+        return Err("it is no object".to_owned());
+    }
+    let mut tab = SongTab::default();
+    for t in read::<TabIn>(text)?.tracks.0 {
+        let track = t.track.whole("track", 0, MAX_TRACKS as u32 - 1)? as u8;
+        if tab.track(track as usize).is_some() {
+            return Err(format!("track {track} is there twice"));
+        }
+        let of = |n: Option<Num>, what, usual: u8| match n {
+            Some(n) => Ok(n.whole(what, 0, 127)? as u8),
+            None => Ok::<u8, String>(usual),
+        };
+        let usual = Fretboard::default();
+        let keys = t.tuning.0.iter().map(|k| k.0.whole("tuning", 0, 127));
+        let tuning: Result<Vec<u8>, String> = keys.map(|k| Ok(k? as u8)).collect();
+        let board = Fretboard::new(
+            tuning?,
+            of(t.capo, "capo", usual.capo)?,
+            of(t.frets, "frets", usual.frets)?,
+        );
+        let board = board.map_err(|e| format!("track {track}: {e}"))?;
+        tab.tracks.push(TabTrack {
+            track,
+            board,
+            rev: 0,
+        });
+    }
+    tab.tracks.sort_by_key(|t| t.track);
+    Ok(tab)
 }
 
 #[cfg(test)]
