@@ -31,6 +31,9 @@ struct Instrument {
     middle: f32,
     /// Its air, its corpus and the first of its plates, in Hz.
     modes: [f32; FIRST],
+    /// Below this many Hz it sends as much to every side: the wave is longer than its body.
+    /// (0 for the bass: none of its notes comes out hollow.)
+    around: f32,
 }
 
 /// From the basses up. The modes are where measurements of good instruments have them: the
@@ -50,6 +53,7 @@ const INSTRUMENTS: [Instrument; 4] = [
         past: 0.006,
         middle: 36.0,
         modes: [62.0, 104.0, 138.0, 172.0, 224.0, 300.0],
+        around: 0.0,
     },
     Instrument {
         low: [154.0, 1.0],
@@ -61,6 +65,7 @@ const INSTRUMENTS: [Instrument; 4] = [
         past: 0.094,
         middle: 50.0,
         modes: [102.0, 146.0, 184.0, 219.0, 302.0, 410.0],
+        around: 460.0,
     },
     Instrument {
         low: [152.0, 1.0],
@@ -72,6 +77,7 @@ const INSTRUMENTS: [Instrument; 4] = [
         past: 0.159,
         middle: 62.0,
         modes: [226.0, 325.0, 372.0, 445.0, 590.0, 760.0],
+        around: 700.0,
     },
     Instrument {
         low: [221.0, 1.0],
@@ -83,6 +89,7 @@ const INSTRUMENTS: [Instrument; 4] = [
         past: 0.085,
         middle: 74.0,
         modes: [275.0, 405.0, 468.0, 545.0, 710.0, 880.0],
+        around: 800.0,
     },
 ];
 
@@ -184,6 +191,8 @@ pub struct Voice {
     /// imaginary part).
     pub power: [f32; DESKS],
     pub first: [[f32x4; 2]; FIRSTS],
+    /// Below this many Hz both ears hear the same echoes; 0 is nowhere.
+    pub around: f32,
 }
 
 impl Default for Voice {
@@ -192,6 +201,7 @@ impl Default for Voice {
             level: [1.0; DESKS],
             power: [1.0; DESKS],
             first: [[f32x4::splat(0.0); 2]; FIRSTS],
+            around: 0.0,
         }
     }
 }
@@ -331,6 +341,8 @@ impl Body {
             let scale = build / stand.size * exp2(under * (-0.8 / 12.0));
             let bell =
                 |[hz, q, db]: [f32; 3]| design(Shape::Bell(db * stand.depth), hz * scale, q, rate);
+            // (Several bodies in a room are heard from all over it.)
+            self.voice.around = if stand.alone { it.around * scale } else { 0.0 };
             // High on a violin most of the partials lie beyond the hill, and the note itself on
             // it would be all one hears: there the hill moves on with the note.
             let along = exp2((key - 80.0).max(0.0) * (1.1 / 12.0));

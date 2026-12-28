@@ -389,3 +389,25 @@ fn a_long_note_only_dips_where_the_bow_turns() {
         }
     }
 }
+
+/// The walls do not send a deep note of one player back upside down at one ear: on one speaker
+/// it would be gone. (These keys were the worst.)
+#[test]
+fn one_player_is_not_hollow() {
+    for (kind, keys) in [
+        (1.0, [75.0, 76.0, 77.0]),
+        (2.0, [58.0, 66.0, 74.0]),
+        (3.0, [38.0, 57.0, 58.0]),
+    ] {
+        let set = [(COUNT, 1.0), (KIND, kind), (ROOM, 0.45), (WIDTH, 0.5)];
+        for key in keys {
+            let [left, right] = Rig::new(RATE, 1, &set).note(key, 0.7, 2.0, 0.0);
+            let from = (0.5 * RATE) as usize;
+            let both = |a: &[f32], b: &[f32]| -> f32 {
+                a[from..].iter().zip(&b[from..]).map(|(a, b)| a * b).sum()
+            };
+            let alike = both(&left, &right) / (both(&left, &left) * both(&right, &right)).sqrt();
+            assert!(alike > 0.6, "{kind} {key}: {alike}");
+        }
+    }
+}
