@@ -365,7 +365,9 @@ impl EngineVoice {
         voice.scrub.bandpass(450.0, 1.2, rate);
         voice.road.lowpass(220.0, 0.8, rate);
         voice.tread.bandpass(780.0, 3.0, rate);
-        voice.wind.highpass(600.0, 0.6, rate);
+        // Wind is a broad rush about a car's edges that falls off on both sides. (Noise that
+        // is only cut below is a hiss, and the louder the faster it goes.)
+        voice.wind.bandpass(520.0, 0.45, rate);
         voice
     }
 
@@ -618,7 +620,7 @@ impl EngineVoice {
             };
             let wind = if sound.wind > 0.0 && self.speed > 1.0 {
                 let n = self.noise();
-                self.wind.process(n) * (pace * pace).min(6.0) * sound.wind * 0.05
+                self.wind.process(n) * (pace * pace).min(6.0) * sound.wind * 0.09
             } else {
                 0.0
             };
@@ -694,6 +696,37 @@ mod tests {
         let envelope: Vec<f32> = out.iter().map(|s| s.abs()).collect();
         let found = period(&envelope, 0.006, 0.016);
         assert!((found - 0.010).abs() < 0.0006, "period {found} s");
+    }
+
+    /// Wind rushes, it does not hiss: a car at speed has little more over 6 kHz than one that
+    /// stands and turns as fast.
+    #[test]
+    fn the_wind_of_a_fast_car_is_no_hiss() {
+        let hiss = |speed: f32| {
+            let mut voice = EngineVoice::new(EngineSound::default(), RATE);
+            voice.set_controls(EngineControls {
+                rpm: 2_500.0,
+                throttle: 0.3,
+                load: 0.3,
+                speed,
+                skid: 0.0,
+            });
+            render(&mut voice, 0.5);
+            let all = render(&mut voice, 1.0);
+            let mut over = [Biquad::default(); 2];
+            let highs: Vec<f32> = all
+                .iter()
+                .map(|x| {
+                    over.iter_mut().fold(*x, |x, stage| {
+                        stage.highpass(6_000.0, 0.7, RATE);
+                        stage.process(x)
+                    })
+                })
+                .collect();
+            20.0 * (rms(&highs) / rms(&all)).log10()
+        };
+        let (stands, drives) = (hiss(0.0), hiss(30.0));
+        assert!(stands < -25.0 && drives < -18.0, "{stands}, {drives}");
     }
 
     #[test]
