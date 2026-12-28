@@ -4,7 +4,8 @@
 //! harmonic (3 bits) and its partial; what strikes it (3 bits) and the stroke; the mark (3 bits),
 //! ring and staccato (a bit each); grace (a bit) and the number of points. `u16`: late; tremolo;
 //! the trill's semitones and 16 (5 bits), and its ticks. A point: its place, 0 (`u8`), its cents
-//! (`i16`). A choice is its place in the type's `ALL`, from 1 on, and 0 for nothing.
+//! (`i16`). A choice is its place in the type's `ALL`, from 1 on, and 0 for nothing. What only a
+//! tab shows (`over`) is not sent.
 
 use cubed_tracker::native::tab::{
     Bend, BendPoint, Damp, Harmonic, Mark, Play, Reach, Shake, SlideIn, SlideOut, Strike, Stroke,
@@ -77,6 +78,7 @@ pub(super) fn decode(r: &mut Reader) -> Result<Play, WireError> {
         damp: choice(Damp::ALL, b[5])?,
         harmonic: choice(Harmonic::ALL, b[6] & 7)?,
         partial: b[6] >> 3,
+        over: 0,
         strike: choice(Strike::ALL, b[7] & 7)?,
         stroke: choice(Stroke::ALL, b[7] >> 3)?,
         mark: choice(Mark::ALL, b[8] & 7)?,
