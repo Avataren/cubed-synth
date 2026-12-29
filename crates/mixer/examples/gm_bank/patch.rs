@@ -231,6 +231,12 @@ impl Patch {
         self.route(index, to, port, by, amount, 1);
     }
 
+    /// [`knob`](Patch::knob) cubed: an eighth of the amount with the macro in the middle, which is
+    /// where some of them rest.
+    pub fn knob_cubed(&mut self, index: usize, to: &Node, port: PortId, by: By, amount: f32) {
+        self.route(index, to, port, by, amount, 3);
+    }
+
     fn route(&mut self, index: usize, to: &Node, port: PortId, by: By, amount: f32, bend: i32) {
         // An amount below 0 is no route to a patch: it would go without a word.
         assert!(amount > 0.0, "{}: macro {index} to {port:?}", self.name);
@@ -260,6 +266,11 @@ impl Patch {
         let [from, end] = [from, end].map(|x| spec.position(x as f32));
         let value = spec.value_at(from + (end - from) * at);
         self.set(to, json!({ key: value }));
+    }
+
+    /// The voices run at twice the rate: half as much of what folds back, for twice the cost.
+    pub fn at_twice_the_rate(&mut self) {
+        self.doc.set_oversampling(2.0).expect("a rate there is");
     }
 
     /// The document as a bank keeps it: only the effects that were added, no

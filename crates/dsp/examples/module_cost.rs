@@ -3,6 +3,8 @@
 //! moving, and what that is of one core at 48 kHz.
 //!
 //! cargo run --release -p cubed-dsp --example module_cost [-- name ...]
+//!
+//! A name may have settings: `sid:w1_wave=33,osc2=1`.
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -16,9 +18,15 @@ use cubed_dsp::{Inputs, Outputs, PortId};
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
 
-fn cost(spec: &'static NodeSpec, amount: f32) -> f64 {
+fn cost(spec: &'static NodeSpec, settings: &str, amount: f32) -> f64 {
     let mut node =
         with_deterministic(1, || modules::build(spec.type_name, RATE, BLOCK)).expect("a module");
+    for setting in settings.split(',').filter(|s| !s.is_empty()) {
+        let (key, value) = setting.split_once('=').expect("a setting is key=value");
+        let index = spec.param_index(key).expect("a setting of the node");
+        let node = node.as_module().expect("a module");
+        node.set_param(index, value.parse().expect("a number"));
+    }
     node.prepare();
     let wave = |hz: f32| -> Vec<f32> {
         let at = |i| ((i as f32 * hz / RATE).fract() * 2.0 - 1.0) * 0.3;
@@ -82,14 +90,20 @@ fn main() {
     println!("| module | ns/frame | modulated | % of a core |\n|---|---|---|---|");
     for module in VOICE_MODULES.iter().chain(EFFECT_MODULES) {
         let spec = &module.spec;
-        if !names.is_empty() && !names.iter().any(|n| n == spec.type_name) {
-            continue;
+        let asked = names.iter().map(|n| n.split_once(':').unwrap_or((n, "")));
+        let mut settings: Vec<&str> = (asked.filter(|(name, _)| *name == spec.type_name))
+            .map(|(_, settings)| settings)
+            .collect();
+        if names.is_empty() {
+            settings.push("");
         }
-        let (plain, moving) = (cost(spec, 0.0), cost(spec, 0.3));
-        println!(
-            "| {} | {plain:.1} | {moving:.1} | {:.2} |",
-            spec.type_name,
-            plain.max(moving) * RATE as f64 * 1e-7
-        );
+        for settings in settings {
+            let (plain, moving) = (cost(spec, settings, 0.0), cost(spec, settings, 0.3));
+            println!(
+                "| {} {settings} | {plain:.1} | {moving:.1} | {:.2} |",
+                spec.type_name,
+                plain.max(moving) * RATE as f64 * 1e-7
+            );
+        }
     }
 }

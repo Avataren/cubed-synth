@@ -101,6 +101,9 @@ use super::voice::Voice;
 use super::waveform::SYNC;
 use super::{SidError, SidModel, DEFAULT_SAMPLE_RATE, PAL_CLOCK_HZ};
 
+mod events;
+pub use events::FILTER_OUTSIDE;
+
 /// Headroom constant: three full-scale voices at volume 15 peak at 3.0; the
 /// resonant filter can add ~+8 dB on top. INFERRED tuning (carried from S0).
 pub const CHIP_GAIN: f64 = 0.28;
@@ -180,6 +183,8 @@ pub struct Chip {
     pending: Vec<(u64, u8, u8)>,
     /// The last byte written to each register (`written`).
     written: [u8; 32],
+    /// The 6581's lag over several cycles (`events.rs`).
+    lag: super::voice::stretch::Lag,
 }
 
 /// Scheduled writes a chip has room for before its queue grows: more than a
@@ -233,6 +238,7 @@ impl Chip {
             // Room for a frame's writes, so the audio thread never grows it.
             pending: Vec::with_capacity(PENDING_WRITES),
             written: [0; 32],
+            lag: events::lag(),
             trim: match model {
                 SidModel::Sid8580 => GAIN_TRIM_8580,
                 SidModel::Sid6581 => profile.gain_trim,

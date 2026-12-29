@@ -26,7 +26,9 @@
 
 mod cz101;
 mod juno106;
+mod opl;
 mod prophet5;
+mod sid;
 mod tb303;
 #[cfg(test)]
 mod tests;
@@ -87,13 +89,15 @@ pub(super) struct SoundRow {
 }
 
 /// All of them, in the order of [`PresetSource::ALL`].
-pub(super) const ALL: [&Classic; 6] = [
+pub(super) const ALL: [&Classic; 8] = [
     &juno106::JUNO106,
     &tr808::TR808,
     &tb303::TB303,
     &cz101::CZ101,
     &prophet5::PROPHET5,
     &tx81z::TX81Z,
+    &sid::SID,
+    &opl::OPL,
 ];
 
 /// The one whose sounds these are.
@@ -172,8 +176,10 @@ impl Classic {
     fn bank_of(&self, name: &str, sounds: &[Value], kits: Vec<Value>) -> Result<MidiBank, String> {
         let program = |(i, sound): (usize, &Value)| {
             let mut entry = self.entry(sound, &OF_A_SOUND)?;
-            entry.insert("program".into(), json!(i % 128));
-            entry.insert("bank".into(), json!(i / 128));
+            if !entry.contains_key("program") {
+                entry.insert("program".into(), json!(i % 128));
+                entry.insert("bank".into(), json!(i / 128));
+            }
             Ok(Value::Object(entry))
         };
         let programs: Result<Vec<Value>, String> = sounds.iter().enumerate().map(program).collect();
@@ -194,10 +200,27 @@ impl Classic {
         self.bank_of(self.source.title(), &sounds, kits)
     }
 
+    /// A voice whose file says where a bank of General MIDI has it (its `place`) is that program,
+    /// or a drum of the first kit; the others are programs in their order.
     fn bank_of_voices(&self, name: &str, voices: &[Voice]) -> Result<MidiBank, String> {
-        let sound = |v: &Voice| json!({ "name": v.name, "voice": v.voice });
-        let sounds: Vec<Value> = voices.iter().map(sound).collect();
-        self.bank_of(name, &sounds, Vec::new())
+        let (mut sounds, mut drums) = (Vec::new(), Vec::new());
+        for Voice { name, voice } in voices {
+            let place = voice.get("place").unwrap_or(&Value::Null);
+            let mut sound = json!({ "name": name, "voice": voice });
+            for key in ["key", "program", "bank"] {
+                if let Some(at) = place.get(key) {
+                    sound[key] = at.clone();
+                }
+            }
+            if sound.get("key").is_some() {
+                drums.push(sound);
+            } else {
+                sounds.push(sound);
+            }
+        }
+        let kit = json!({ "program": 0, "name": name, "keys": drums });
+        let kits = if drums.is_empty() { vec![] } else { vec![kit] };
+        self.bank_of(name, &sounds, kits)
     }
 
     /// The patch of `<id>`, `kit/<program>` or `kit/<program>/<key>`, for an editor or a slot

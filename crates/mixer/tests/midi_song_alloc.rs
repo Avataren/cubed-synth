@@ -436,14 +436,18 @@ fn an_acid_line_allocates_nothing() {
 /// more of them than there are voices.
 #[test]
 fn the_classic_synths_allocate_nothing() {
-    for name in ["juno106", "tr808", "tb303", "cz101", "prophet5", "tx81z"] {
+    for name in [
+        "juno106", "tr808", "tb303", "cz101", "prophet5", "tx81z", "sid", "opl",
+    ] {
         let bank = cubed_mixer::midi::classic_bank(name).unwrap().unwrap();
         let programs = bank.programs().len() as u8;
         // Eight sounds at a time, and a kit whole beside them if there is one left.
         for first in (0..programs).step_by(8) {
             let count = 8.min(programs - first);
             let mut sounds = (0..count).fold(LiveSounds::new(), |sounds, i| {
-                sounds.program(i, (0, 0), first + i)
+                // (Those past the 128th are in the bank after.)
+                let at = first + i;
+                sounds.program(i, (at / 128, 0), at % 128)
             });
             let kit = bank.kits().get(first as usize / 8);
             if let Some(kit) = kit {

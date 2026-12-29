@@ -24,6 +24,9 @@ nightly-simd = ["cubed-simd/nightly"]
 
 [dependencies]
 cubed-simd.workspace = true
+# The chips of the nodes `sid` and `opl`.
+cubed-opl = { path = "../opl", default-features = false }
+cubed-sid = { path = "../sid", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true

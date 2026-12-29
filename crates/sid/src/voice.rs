@@ -69,6 +69,8 @@ use super::revision::R4AR;
 use super::waveform::{waveform_output, GATE, NOISE, TEST};
 use super::{SidModel, ACC_MASK, PAL_CLOCK_HZ};
 
+pub(crate) mod stretch;
+
 const MSB: u32 = 0x80_0000;
 const NOISE_CLOCK_BIT: u32 = 0x08_0000; // accumulator bit 19
 
@@ -87,6 +89,11 @@ pub const WAVE0_FADE_CYCLES_6581: u32 = 65_536;
 /// ATTACK_FLOOR_6581_S / ln 9 * PAL clock.
 pub fn attack_lag_tau_cycles() -> f64 {
     ATTACK_FLOOR_6581_S / 9f64.ln() * PAL_CLOCK_HZ
+}
+
+/// The part of the way to the envelope's level that the 6581's lag makes in a cycle.
+pub(crate) fn attack_lag_alpha() -> f64 {
+    1.0 - (-1.0 / attack_lag_tau_cycles()).exp()
 }
 
 /// `level as f64 / 255.0` for every envelope level: the per-cycle amplitude
@@ -154,7 +161,7 @@ impl Voice {
             prev_acc: 0,
             msb_rising: false,
             amp: 0.0,
-            lag_alpha: 1.0 - (-1.0 / attack_lag_tau_cycles()).exp(),
+            lag_alpha: attack_lag_alpha(),
             wave0_age: 0,
             dc,
         }
@@ -220,6 +227,12 @@ impl Voice {
     #[inline]
     pub fn envelope_rate_counter(&self) -> u16 {
         self.env.rate_counter()
+    }
+
+    /// The envelope, its counters included.
+    #[cfg(test)]
+    pub(crate) fn envelope(&self) -> &Envelope {
+        &self.env
     }
 
     /// 23-bit noise LFSR.

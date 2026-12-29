@@ -739,6 +739,48 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ("resonance", 60.0),
             ],
         )],
+        "opl" => vec![
+            set(
+                "two voices",
+                &[
+                    ("mode", 2.0),
+                    ("second_semi", 7.0),
+                    ("feedback", 3.0),
+                    ("feedback2", 3.0),
+                    ("vibrato", 40.0),
+                    ("vibrato_delay", 0.0),
+                    ("pan", 1.0),
+                    ("pan2", 2.0),
+                ],
+            ),
+            set(
+                "four operators",
+                &[("mode", 1.0), ("connection2", 1.0), ("feedback", 5.0)],
+            ),
+            set(
+                "arpeggio",
+                &[
+                    ("rows", 3.0),
+                    ("loop", 1.0),
+                    ("a2_note", 4.0),
+                    ("a3_note", 7.0),
+                    ("a3_mod", -20.0),
+                    ("step_rate", 20.0),
+                ],
+            ),
+            // (The split of the keyboard is heard in envelopes that get faster up the keys.)
+            set(
+                "keyboard split",
+                &[
+                    ("note_select", 1.0),
+                    ("op1_ksr", 1.0),
+                    ("op2_ksr", 1.0),
+                    ("op1_decay", 5.0),
+                    ("op2_hold", 0.0),
+                    ("op2_release", 3.0),
+                ],
+            ),
+        ],
         // prophet5
         "polymod" => vec![
             set(
@@ -754,6 +796,35 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("wheel", &[("wheel", 8.0), ("noise", 5.0)]),
             set("hand on the wheel", &[("hand", 0.7)]),
             set("stack", &[("unison", 5.0), ("detune", 15.0)]),
+        ],
+        "sid" => vec![
+            set(
+                "filtered",
+                &[
+                    ("filter", 1.0),
+                    ("cutoff", 900.0),
+                    ("resonance", 12.0),
+                    ("vibrato", 40.0),
+                    ("vibrato_delay", 0.0),
+                    ("pitch_steps", 0.0),
+                    ("osc2", 1.0),
+                    ("osc2_steps", 9.0),
+                ],
+            ),
+            set(
+                "arpeggio",
+                &[
+                    ("wave_rows", 3.0),
+                    ("wave_loop", 1.0),
+                    ("w2_note", 4.0),
+                    ("w3_note", 7.0),
+                    ("pulse_rows", 2.0),
+                    ("pulse_loop", 1.0),
+                    ("p1_to", 900.0),
+                    ("p1_frames", 20.0),
+                    ("p2_frames", 20.0),
+                ],
+            ),
         ],
         // tb303
         "acid" => vec![
@@ -1105,6 +1176,8 @@ fn tolerance(type_name: &str, key: &str) -> f32 {
         ("percussion", "attack") => 2.2,
         // A tine that swings as wide as a low one does and is tuned up: it barks higher.
         ("tines", "detune_semi") => 3.0,
+        // A chip whose level goes with the pitch: both turn in the same step.
+        ("opl", "detune_semi") => 4.0,
         _ => 2.0,
     }
 }

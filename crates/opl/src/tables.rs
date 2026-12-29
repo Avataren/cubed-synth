@@ -30,7 +30,7 @@ const SIN_TABLE: [u16; 256] = [
 ];
 
 /// 10-bit mantissas of 2^-x, in the reversed order ymfm stores them (index
-/// 0 is the largest). The implicit 0x400 bit is added in `attenuation_to_volume`.
+/// 0 is the largest). The implicit 0x400 bit is added in [`POWER`].
 const POWER_MANTISSA: [u16; 256] = [
     0x3fa, 0x3f5, 0x3ef, 0x3ea, 0x3e4, 0x3df, 0x3da, 0x3d4, 0x3cf, 0x3c9, 0x3c4, 0x3bf, 0x3b9,
     0x3b4, 0x3ae, 0x3a9, 0x3a4, 0x39f, 0x399, 0x394, 0x38f, 0x38a, 0x384, 0x37f, 0x37a, 0x375,
@@ -53,6 +53,17 @@ const POWER_MANTISSA: [u16; 256] = [
     0x03c, 0x039, 0x036, 0x033, 0x030, 0x02d, 0x02a, 0x028, 0x025, 0x022, 0x01f, 0x01c, 0x019,
     0x016, 0x014, 0x011, 0x00e, 0x00b, 0x008, 0x006, 0x003, 0x000,
 ];
+
+/// The mantissas with their implicit bit, as the 13-bit volumes of the loudest octave.
+static POWER: [u16; 256] = {
+    let mut power = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        power[i] = (POWER_MANTISSA[i] | 0x400) << 2;
+        i += 1;
+    }
+    power
+};
 
 /// Envelope increments: 8 nibbles per 6-bit rate, one per step of the cycle.
 const INCREMENT_TABLE: [u32; 64] = [
@@ -79,8 +90,7 @@ fn abs_sin_attenuation(input: u32) -> u16 {
 /// 5.8 fixed-point attenuation to a 13-bit linear volume.
 #[inline]
 pub fn attenuation_to_volume(input: u32) -> i32 {
-    let mantissa = ((POWER_MANTISSA[(input & 0xff) as usize] as u32) | 0x400) << 2;
-    (mantissa >> (input >> 8)) as i32
+    (POWER[(input & 0xff) as usize] as u32 >> (input >> 8)) as i32
 }
 
 /// The 4-bit envelope increment for a 6-bit rate at step `index` (0..7).
