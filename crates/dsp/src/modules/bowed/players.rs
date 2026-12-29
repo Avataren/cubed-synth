@@ -1,9 +1,11 @@
 //! The players: what each one's bow and left hand do, and when.
 
+use super::arm::{Arm, Breath, Way};
 use super::body::{times, FIRSTS};
 use super::room::Lean;
 use super::strings::{self, Bow, Four, Scratch, FOUR, SHORTEST};
 use crate::modules::kit::{exp2, one_pole, sin_cycle, time_coef, Rng};
+use crate::phrase::Phrase;
 use cubed_simd::f32x4;
 
 /// The most players, and the desks they sit at: a desk shares a body and a place.
@@ -39,6 +41,13 @@ const SCRAPE_HZ: [f32; 3] = [700.0, 600.0, 2_000.0];
 /// A bow that has the string in so many seconds or less starts at its full speed.
 const AT_ONCE: f32 = 0.012;
 
+/// How soon a note has died away, as `release` has it, that a breath and another note follow.
+const PASSED_SECONDS: f32 = 0.03;
+/// How much less a stroke scrapes that begins softly after another.
+const SMOOTHER: f32 = 0.7;
+/// How long into a note it may turn out that it follows another.
+const LATE_SECONDS: f32 = 0.03;
+
 /// What the settings ask of the players.
 #[derive(Clone, Copy, Debug)]
 pub struct Manner {
@@ -57,6 +66,10 @@ pub struct Manner {
     /// How the bow is set on the string: 0 on the wave it is to settle on, 1 on a string at
     /// rest.
     pub bite: f32,
+    /// How much the arm of somebody alone lives, and how much of a breath it takes between two
+    /// strokes, 0 to 1.
+    pub alive: f32,
+    pub breath: f32,
 }
 
 /// What may change from tick to tick.
@@ -72,6 +85,8 @@ pub struct Moment {
     pub place: f32,
     /// How far a stroke swells as it begins, before it eases to what the note is held at.
     pub accent: f32,
+    /// What the instrument played before the note, and whether another one follows.
+    pub phrase: Phrase,
 }
 
 type All = [f32; PLAYERS];
@@ -102,6 +117,10 @@ pub struct Players {
     place: [f32; ROWS],
     /// The bow arm, two steps of it.
     arm: [All; 2],
+    /// What it does if there is only one.
+    alone: Arm,
+    /// How much further a note is let go that another one follows, against its release.
+    hurry: f32,
     /// The hand: where in the vibrato, how fast and how wide against the others.
     hand: All,
     hand_rate: All,
@@ -189,6 +208,8 @@ impl Players {
             miss: [0.0; PLAYERS],
             place: [0.12; ROWS],
             arm: [[0.0; PLAYERS]; 2],
+            alone: Arm::new(tick as f32 / sample_rate),
+            hurry: 0.0,
             hand: [0.0; PLAYERS],
             hand_rate: [1.0; PLAYERS],
             hand_width: [1.0; PLAYERS],
@@ -243,8 +264,12 @@ impl Players {
         self.damped = 1.0;
         self.age = 0.0;
         self.since = 0.0;
-        self.catch = 1.0;
+        self.hurry = 0.0;
         let n = self.playing;
+        let breath = if n == 1 { manner.breath } else { 0.0 };
+        let breath = Breath::of(breath, now.phrase.before);
+        let wave = self.alone.begin(breath);
+        self.catch = 1.0 - SMOOTHER * breath.soft;
         let hop = if n.is_multiple_of(7) { 5 } else { 7 };
         // (Not the same one the highest every time: some bodies are louder than others at a note,
         // which would then always be too high or too low.)
@@ -276,7 +301,7 @@ impl Players {
             // A bow that is to swell slowly begins slowly.
             let begins = (AT_ONCE / now.attack).min(1.0);
             let less = 0.9 * manner.bite * exp2(-0.5 * octaves_deep(now.hz));
-            let going = begins * (1.0 - less);
+            let going = begins * (1.0 - less) * wave;
             let rows = self.rows();
             for row in 0..rows {
                 // Four who play side by side have their bows at one place, and every four at
@@ -286,7 +311,8 @@ impl Players {
                 let place = (now.place * exp2(0.35 * (2.0 * seat - 1.0))).min(0.19);
                 self.place[row] = place;
                 let begin = std::array::from_fn(|k| begin[row * FOUR + k]);
-                self.rows[row].string(now.hz, place, going, begin);
+                let moves = n == 1 && manner.alive > 0.0;
+                self.rows[row].string(now.hz, place, going, begin, moves);
             }
             self.arm = [[begins; PLAYERS]; 2];
         }
@@ -430,8 +456,24 @@ impl Players {
         // so, and over after three.)
         let swell = (age / ACCENT_SECONDS).min(8.0);
         let swell = swell * exp2((1.0 - swell) * std::f32::consts::LOG2_E);
+        let alone = self.playing == 1;
+        if alone && age < LATE_SECONDS && self.alone.breath == Breath::default() {
+            // (The last note ran into this one a little, and has ended only now.)
+            self.alone.breath = Breath::of(manner.breath, now.phrase.before);
+            self.catch *= 1.0 - SMOOTHER * self.alone.breath.soft;
+        }
+        let life = if alone && (manner.alive > 0.0 || manner.breath > 0.0) {
+            let left = self.left[0];
+            (self.alone).look(&mut self.rng, dt, age, left, manner.alive)
+        } else {
+            Way::PLAIN
+        };
         let falls = push * manner.bite * exp2(-age / ACCENT_SECONDS);
-        self.accent = (falls + now.accent * swell * swell) * (1.0 - now.tremolo);
+        // (After a breath it does neither, but a heavy string still wants its push.)
+        let soft = self.alone.breath.soft;
+        let falls = falls * (1.0 - soft / push);
+        let swells = now.accent * swell * swell * (1.0 - soft);
+        self.accent = (falls + swells) * (1.0 - now.tremolo);
         // A player is heard as fast as the bow takes hold.
         let lift = 1.0 / (0.7 * now.attack).min(0.05).max(0.002);
         let goal = self.gate as u32 as f32;
@@ -444,7 +486,7 @@ impl Players {
         let hard = now.force * (1.0 / 1.2);
         let bend = 0.76 * ((0.11 * hard + 1.13) * hard - 0.24);
         let creak = 7e-4 * (now.force - 0.9).max(0.0) * sample_rate / now.hz;
-        self.sag = self.place.map(|place| bend * place + creak);
+        self.sag = self.place.map(|place| bend * (place * life.place) + creak);
         let turned = dt / TURN_SECONDS.min(0.45 / manner.strokes.max(1.0)).max(dt);
         let turned = if now.tremolo > 0.01 {
             turned
@@ -455,7 +497,11 @@ impl Players {
         self.damped = if self.gate {
             1.0
         } else {
-            exp2(-2.7 * (since / release).powi(2).min(20.0))
+            // (The finger of the next note stops the string, or its bow.)
+            let amount = if alone { manner.breath } else { 0.0 };
+            let turned = Breath::of(amount, now.phrase.passed).turn;
+            self.hurry += turned * dt * (1.0 / PASSED_SECONDS - 1.0 / release).max(0.0);
+            exp2(-2.7 * (since / release + self.hurry).powi(2).min(20.0))
         };
         let even = 1.0 + (self.even - 1.0) * exp2(-age / 0.25);
         let loud = self.damped * even / (playing as f32).sqrt();
@@ -501,16 +547,18 @@ impl Players {
                 let least = SLOWEST - (SLOWEST - 0.05) * now.tremolo;
                 let speed = (least + (1.0 - least) * way) * self.strength[k];
                 let arm = self.arm[1][k] * (1.0 + 0.1 * self.sway[k]).max(0.3);
-                let arm = arm * (1.0 + self.accent);
+                let arm = arm * (1.0 + self.accent) * life.speed;
                 let on = (k < playing) as u32 as f32;
 
                 let bow = &mut self.bows[row];
                 bow.hz[lane] = (now.hz * exp2(cents * (1.0 / 1200.0))).min(highest);
-                bow.pace[lane] = arm;
+                // (What warms the rosin is the work of both.)
+                bow.pace[lane] = arm * life.press.sqrt();
                 bow.speed[lane] = arm * speed * on;
                 // The hair is pressed as hard as the bow is quick: a string takes neither
                 // without the other. As it turns it is lifted, so that the string rings on.
-                bow.force[lane] = now.force * arm * on * (LIGHTEST + (1.0 - LIGHTEST) * way);
+                bow.force[lane] =
+                    now.force * arm * life.press * on * (LIGHTEST + (1.0 - LIGHTEST) * way);
                 bow.hair[lane] = (now.hair + 0.15 * manner.bite * self.catch).min(0.95);
                 // A bow near the bridge moves the string more.
                 let come = ((since - self.wait[k]) * lift + 0.1).max(0.0).min(1.0);
@@ -518,8 +566,13 @@ impl Players {
                 // The string goes on while a tremolo's bow turns: the ear gets less of it, as the
                 // hair damps it.
                 let held = 1.0 - 0.8 * now.tremolo * (1.0 - way);
-                bow.level[lane] = loud * on * self.come[k] * self.place[row] * held;
+                bow.level[lane] = loud * on * self.come[k] * self.place[row] * life.level * held;
             }
+            self.bows[row].place = if alone && manner.alive > 0.0 {
+                (self.place[row] * life.place).min(0.19)
+            } else {
+                0.0
+            };
         }
         if !self.gate && self.silent() {
             self.arm = [[0.0; PLAYERS]; 2];
@@ -592,6 +645,13 @@ impl Players {
             *x += soft * loud;
         }
         self.low = [low, lower, soft];
+    }
+
+    /// How fast the first player's string has moved under the bow in the last frames, against the
+    /// bow's speed.
+    #[cfg(test)]
+    pub fn under_the_bow(&self, frames: usize) -> Vec<f32> {
+        self.rows[0].under_the_bow(frames)
     }
 
     /// Cleans what has died away out of the strings, and says how much of them is

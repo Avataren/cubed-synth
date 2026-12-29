@@ -547,10 +547,11 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ],
             ),
         ],
-        "tines" => vec![set(
-            "reed",
-            &[("model", 1.0), ("swing", 0.6), ("bell", 0.8)],
-        )],
+        "tines" => vec![
+            set("reed", &[("model", 1.0), ("swing", 0.6), ("bell", 0.8)]),
+            // (How far the deep ones swing.)
+            set("deep", &[("detune_oct", -3.0)]),
+        ],
         "harmonic" => vec![
             set("pipes", &[("mode", 2.0), ("drawbar_4", 6.0), ("tilt", 4.0)]),
             set("tilted", &[("tilted", 1.0), ("drawbar_4", 6.0)]),

@@ -48,6 +48,7 @@ impl MidiSynth {
 
     /// How fast the song goes, and whether it goes round.
     pub(crate) fn follow_song(&mut self, speed: f64, looped: bool) {
+        self.pace.speed = speed as f32;
         if let Some(library) = &mut self.library {
             library.set_speed(speed as f32);
             library.set_looped(looped);

@@ -423,6 +423,7 @@ struct Keys {
     legato: bool,
     glide: f32,
     glides: Glides,
+    line: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -550,6 +551,10 @@ impl TrackEngine {
                     legato: manner.legato || listens,
                     glide: manner.glide,
                     glides: manner.glides,
+                    line: match manner.mono || listens {
+                        true => 0.0,
+                        false => manner.line,
+                    },
                 })
             }
         };
@@ -630,6 +635,14 @@ impl TrackEngine {
     /// Whether a note glides by itself, struck while another is held or not.
     pub(super) fn glides(&self, held: bool) -> bool {
         matches!(&self.sounds, Sounds::Keys(k) if k.glides.now(k.mono, held))
+    }
+
+    /// How far the breath gives way between two notes of a line, in dB, if somebody blows it.
+    pub(super) fn line(&self) -> Option<f32> {
+        match &self.sounds {
+            Sounds::Keys(k) if k.line > 0.0 => Some(k.line),
+            _ => None,
+        }
     }
 
     pub(super) fn is_legato(&self) -> bool {

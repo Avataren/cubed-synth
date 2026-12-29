@@ -38,6 +38,8 @@ fn suitcase(p: &mut Patch) -> Node {
 fn tine_piano() -> Patch {
     let mut p = Patch::new("tine_piano");
     let tines = tines(&mut p, "Tines");
+    // The low tines swing as far past the pickup as the others do: they growl.
+    p.set(&tines, json!({"swing": 0.5, "bass_swing": 0.0}));
     p.out_mono(&tines, 1.0);
     suitcase(&mut p);
     p

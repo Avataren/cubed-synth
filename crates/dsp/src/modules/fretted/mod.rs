@@ -8,6 +8,9 @@
 //! string that all but lies along the board. All these are one contact, at four places ([`frets`]).
 //! `clatter` sets the stiffness of that contact. `impact` damps the incoming motion, so a fast
 //! stroke can excite the winding even when the spring is too soft to shift the sustained pitch.
+//! With `frets` on "each" all twenty are there ([`under`]), as high as on a neck, and a stroke
+//! throws the string on them once: `impact` 1 makes that the crack of a popped bass. What such
+//! hits put into the string near the end of hearing dies as on a wound string with `top`.
 //!
 //! The right hand ([`hand`]) pulls the string aside with a fingertip or a plectrum or slaps it
 //! with the thumb, and may lay its palm on it by the bridge. A wound string that a slap throws
@@ -38,6 +41,7 @@ mod string;
 #[cfg(test)]
 mod tests;
 mod touched;
+mod under;
 
 use self::core::Core;
 use self::knobs::Knob;
@@ -93,6 +97,9 @@ const PROMPT: usize = 39;
 const DRIVE: usize = 40;
 const TOUCH: usize = 41;
 const IMPACT: usize = 42;
+const SCRATCH_SPEED: usize = 43;
+const FRETS: usize = 44;
+const TOP: usize = 45;
 
 pub struct Fretted {
     pitch: Pitch,
@@ -222,6 +229,14 @@ impl VoiceModule for Fretted {
             ParamSpec::float("drive", "Drive of its own", 0.0, 1.0, 0.0),
             ParamSpec::float("touch", "Finger on the node", 0.0, 1.0, 1.0),
             ParamSpec::float("impact", "Fret impact damping", 0.0, 1.0, 0.0),
+            ParamSpec::boolean("scratch_speed", "Scratch follows speed", false),
+            ParamSpec::enumeration(
+                "frets",
+                "Frets it hits",
+                &["A few", "Each, once a stroke"],
+                0,
+            ),
+            ParamSpec::float("top", "Loss at the top", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -272,6 +287,9 @@ impl VoiceModule for Fretted {
             DRIVE => set.drive = value,
             TOUCH => set.touch = value,
             IMPACT => set.impact = value,
+            SCRATCH_SPEED => set.scratch_speed = value > 0.0,
+            FRETS => set.each = value > 0.0,
+            TOP => set.top = value,
             LOW => set.low = value,
             RASP => set.rasp = value,
             RASP_TIME => set.rasp_time = value,
@@ -313,6 +331,7 @@ impl VoiceModule for Fretted {
             self.touched = touched::settings(&self.set, touch);
         }
         let (pitch, knobs) = (&self.pitch, &mut self.knobs);
+        let each = self.set.each;
         let mut now = |i: usize, step: bool| {
             let mut of = |k: usize| {
                 if step {
@@ -334,7 +353,7 @@ impl VoiceModule for Fretted {
                 clatter: of(8),
                 near: of(9),
             };
-            touch.map_or(now, |touch| touched::now(now, touch))
+            touch.map_or(now, |touch| touched::now(now, touch, each))
         };
         let core = &mut self.core;
         let set = touch.map_or(&self.set, |_| &self.touched);

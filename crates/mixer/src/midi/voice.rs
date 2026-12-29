@@ -6,13 +6,15 @@
 //! voice that is at rest: a voice taken from another note is faded out and reset
 //! first (see [`part`](super::part)), so nothing of the old note is heard in the
 //! new one, and the velocity, which the engine takes once a block, never changes
-//! under a note. (But for an instrument whose one voice remembers the last note:
-//! [`Voice::again`].)
+//! under a note. (But for an instrument whose one voice remembers the last note,
+//! [`Voice::again`], and for one that is blown, whose notes go on from one another:
+//! [`Voice::go_on`].)
 
 use cubed_dsp::{AutomationFrame, Beat, Touch};
 
 use super::bank::Vibrato;
 use super::ending::Presence;
+use super::lines::Breathing;
 use super::recordings::{Head, Key};
 use super::strip::{Strip, MACROS};
 use super::BLOCK;
@@ -43,6 +45,8 @@ pub(crate) struct Pace {
     pub shortest_gate: u32,
     /// Where the song's beat is in the block that is rendered next.
     pub beat: Beat,
+    /// How much faster than written the song goes.
+    pub speed: f32,
 }
 
 impl Pace {
@@ -54,6 +58,7 @@ impl Pace {
             block_keep: (-(BLOCK as f32) / (LEVEL_SECONDS * rate)).exp(),
             shortest_gate: (SHORTEST_GATE_SECONDS * rate).ceil() as u32,
             beat: Beat::default(),
+            speed: 1.0,
         }
     }
 
@@ -201,6 +206,10 @@ pub(crate) struct Voice {
     written: [f32; MACROS],
     /// What the finger on its string does; most notes have none.
     course: Option<Course>,
+    /// How far the breath gives way between notes that are joined.
+    pub breath: Breathing,
+    /// Frames until the pitch leaves the note before, which the breath gives way to first.
+    lingers: u32,
 }
 
 const AT_REST: NoteStart = NoteStart {
@@ -253,6 +262,8 @@ impl Voice {
             pressure_target: 0.0,
             written: [f32::NAN; MACROS],
             course: None,
+            breath: Breathing::default(),
+            lingers: 0,
         }
     }
 
@@ -402,6 +413,31 @@ impl Voice {
         self.pressure_target = 0.0;
         self.pedalled = false;
         self.course = None;
+    }
+
+    /// As [`slide`](Self::slide), for a note that is as good as a new one but for its beginning:
+    /// it has its own velocity, and its vibrato begins anew.
+    pub(crate) fn go_on(
+        &mut self,
+        to: &NoteStart,
+        dip: Option<(f32, f32)>,
+        order: u64,
+        pace: &Pace,
+    ) {
+        let away = self.start.note + self.glide - to.note;
+        self.slide(to);
+        self.start.velocity = to.velocity;
+        (self.order, self.age, self.fresh) = (order, 0, false);
+        self.gate_left = HELD;
+        self.lingers = self.breath.arrive(self.filled, dip, pace.rate);
+        if self.lingers > 0 && to.glide_frames <= 1.0 {
+            (self.glide, self.glide_step) = (away, away.abs());
+        }
+    }
+
+    /// Closes the gate so many frames from now, if nothing else is said until then.
+    pub(crate) fn close_after(&mut self, frames: u32) {
+        self.gate_left = frames.max(1);
     }
 
     /// Where the finger takes the note, from the frame on that it is written up to.
@@ -611,7 +647,11 @@ impl Voice {
         } else {
             for (x, target) in away.iter_mut().zip(bends) {
                 self.bend = target + (self.bend - target) * pace.pitch_keep;
-                self.glide -= self.glide.clamp(-self.glide_step, self.glide_step);
+                if self.lingers > 0 {
+                    self.lingers -= 1;
+                } else {
+                    self.glide -= self.glide.clamp(-self.glide_step, self.glide_step);
+                }
                 *x = self.bend + self.glide;
             }
             // Within a hundredth of a cent.
@@ -670,6 +710,13 @@ impl Voice {
             *x += depth * sine(phase + step * i as f32);
         }
         true
+    }
+
+    /// Writes how far the breath is down over the block.
+    pub(crate) fn fill_breath(&mut self, v: usize, pace: &Pace, lanes: &mut AutomationFrame) {
+        let open = self.stage == Stage::Open;
+        let (from, to) = self.breath.block(open, pace);
+        lanes.breathe(v, from, to);
     }
 
     /// Writes the macros of the whole block, once the strip's lanes are.

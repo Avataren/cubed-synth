@@ -298,6 +298,12 @@ so the contact stays soft and the sustained note stays in tune. Raise `impact` t
 `rasp_time` to shape the crack of the winding. The two General MIDI basses use `impact` of 0.055 for a thumb stroke
 (`strike` 0.75) and 0.016 for a finger pop (`strike` 0). At zero, `impact` leaves the original contact unchanged.
 
+With `frets` on "Each, once a stroke" all twenty frets are under the string, as high as on a measured bass, and count for
+one round of hits after a stroke. With `impact` 1 that is a crack over the whole neck, and the note starts in tune: the
+frets do not go on shortening the string. Set `top` to 1 with it, or what the hits put in above 5 kHz rings too long, and
+the height with `action` (0.11 for a thumb, 0.09 for a pop). The hits bring much more treble than the few places do, so
+the tone after it wants another setting.
+
 ### Keeping time with the song
 
 What has a speed of its own can take the song's in its place. The parameter is called `tempo_sync` wherever there is one, and `division` is
@@ -1447,6 +1453,7 @@ One JSON document. A misspelt key, a node that is not there or a value out of ra
 | `transpose` | program | 0 | semitones; a fraction tunes |
 | `mono`, `legato`, `glide` | program | false, true, 0 | one note at a time; a note struck while one is held takes it over without a new attack; seconds to glide there |
 | `glides` | program | `"mono"` | which notes glide, if there is a time for it: `"mono"` those of a sound with one note at a time, `"held"` of those only the ones struck while another is held, `"all"` every note, from the key before it |
+| `line` | program | 0 | for what is blown: notes that follow each other go on from one another on one voice, and the breath gives way by so many dB between them (0: every note has a voice of its own). A file is looked through before it plays, so that the breath can give way before the next note; live, keys that overlap are joined once the hands play a line. Chords, second voices, detached notes and what a pedal holds stay as they are. Such a program is always played by its model, not from recordings of its notes. A song's own patch says it in its `playing`: there the notes of a clip are joined, over the border of a pattern too, and keys by hand |
 | `bend` | program | the channel's, 2 | how many semitones the pitch wheel bends it by, 0 to 48, until a song sets the channel's own range |
 | `vibrato` | program | rate 5.5, depth 0, delay 0.3, wheel 1 | Hz, cents, seconds, and how much of the modulation wheel's vibrato is made |
 | `note` | drum | the key | the note the patch plays; a fraction tunes |

@@ -2,6 +2,8 @@ use super::*;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
 use crate::touch::Reached;
 
+mod each;
+
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
 /// A bass of four strings, picked over its pickup.
@@ -592,6 +594,29 @@ fn a_vibrato_does_not_scrape_but_a_slide_does() {
     assert!(slid > still + 12.0, "{still} {slid}");
 }
 
+/// The windings go by faster under a faster finger: what a slide adds to the note lies higher.
+/// Without the setting every slide sounds the same.
+#[test]
+fn a_faster_slide_scrapes_higher() {
+    let added = |follows: f32, seconds: f32| {
+        let play = |scratch: f32| {
+            let set = [(SCRATCH, scratch), (TENSION, 0.0), (SCRATCH_SPEED, follows)];
+            Rig::new(RATE, 1, &set).play(1.4, |t| {
+                let way = ((t - 0.4) / seconds).clamp(0.0, 1.0) * 7.0;
+                (45.0 + way, true, 0.7)
+            })
+        };
+        let (with, without) = (play(1.0), play(0.0));
+        let own: Vec<f32> = with.iter().zip(&without).map(|(a, b)| a - b).collect();
+        let to = 0.4 + seconds;
+        [above(&own, 2_500.0, 0.42, to), level(&own, RATE, 0.42, to)]
+    };
+    let (slow, fast) = (added(1.0, 0.7), added(1.0, 0.12));
+    let (as_ever, too) = (added(0.0, 0.7), added(0.0, 0.12));
+    let (more, less) = (fast[0] - slow[0], too[0] - as_ever[0]);
+    assert!(more > less + 5.0, "{slow:?} {fast:?}, {as_ever:?} {too:?}");
+}
+
 #[test]
 fn settings_change_the_tone_and_not_the_level() {
     let loud = |set: &[(usize, f32)], key: f32| {
@@ -707,6 +732,7 @@ fn finger(rig: &mut Rig, turn: u32, force: u8) {
         count: turn,
         beat: Default::default(),
         touch,
+        phrase: Default::default(),
     });
 }
 

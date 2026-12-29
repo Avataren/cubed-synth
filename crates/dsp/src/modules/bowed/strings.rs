@@ -65,6 +65,9 @@ pub struct Bow {
     pub hair: [f32; FOUR],
     /// How loud it is heard.
     pub level: [f32; FOUR],
+    /// Where the bow of the first string is drawn to, as a part of the string from the bridge; 0
+    /// if the bows stay where they are. (All four go along.)
+    pub place: f32,
 }
 
 pub struct Four {
@@ -83,6 +86,8 @@ pub struct Four {
     warm: f32x4,
     /// Samples to the bridge and back, which is as far for all four, and to the finger and back.
     near: usize,
+    /// The first of these to the part of a sample, for a bow that moves; else 0.
+    reach: f32,
     far: [f32; FOUR],
     /// Where the bows were at the end of what has been played.
     speed: [f32; FOUR],
@@ -130,6 +135,8 @@ impl Line {
 #[derive(Clone, Copy)]
 struct Run {
     cubic: [Line; 4],
+    /// The same on the way to the bridge, under a bow that moves.
+    bridge: [Line; 4],
     speed: Line,
     force: Line,
     level: Line,
@@ -153,6 +160,13 @@ fn cubic(t: f32x4) -> [f32x4; 4] {
     ]
 }
 
+/// How far it is to the fingers and, for a bow that moves, to the bridge at the end of what is
+/// played next.
+struct Plan {
+    far: [f32; FOUR],
+    reach: f32,
+}
+
 /// What the ends of the strings leave of a wave, and what the hair keeps of its heat.
 #[derive(Clone, Copy)]
 struct Keep {
@@ -163,14 +177,26 @@ struct Keep {
 impl Run {
     /// One frame of the string and the bow: the force on the bridge.
     #[inline(always)]
-    fn frame(&mut self, i: usize, keep: &Keep, grain: f32x4, desk: &mut Scratch) -> f32x4 {
+    fn frame<const MOVES: bool>(
+        &mut self,
+        i: usize,
+        keep: &Keep,
+        grain: f32x4,
+        desk: &mut Scratch,
+    ) -> f32x4 {
         let v = f32x4::splat;
         let coming = &desk.coming;
         // The wave from the finger, between the samples.
         let [a, b, c, d] = self.cubic.map(|line| line.now);
         let from_finger =
             (coming[i] * a + coming[i + 1] * b) + (coming[i + 2] * c + coming[i + 3] * d);
-        let from_bridge = desk.back[i];
+        let from_bridge = if MOVES {
+            let back = |after: usize| desk.back[(i + after) & (2 * PIECE - 1)];
+            let [a, b, c, d] = self.bridge.map(|line| line.now);
+            (back(2 * PIECE - 2) * a + back(2 * PIECE - 1) * b) + (back(0) * c + back(1) * d)
+        } else {
+            desk.back[i]
+        };
         let [round_a, round_b] = &mut self.rounded;
         *round_a += keep.round[0] * (from_finger - *round_a);
         *round_b += keep.round[1] * (from_bridge - *round_b);
@@ -191,15 +217,39 @@ impl Run {
         (from_bridge - up) * self.level.now
     }
 
+    /// A piece of a row by itself.
+    fn piece<const MOVES: bool>(
+        &mut self,
+        keep: &Keep,
+        grains: &[f32x4],
+        desk: &mut Scratch,
+        out: &mut [f32x4],
+    ) {
+        let mut a = *self;
+        let grains = grains.as_chunks::<4>().0;
+        for ((four, out), x) in (out.as_chunks_mut::<4>().0.iter_mut().enumerate()).zip(grains) {
+            for i in 0..4 {
+                out[i] += a.frame::<MOVES>(4 * four + i, keep, x[i], desk);
+            }
+            a.step::<MOVES>();
+        }
+        *self = a;
+    }
+
     /// On to the next four frames.
     #[inline(always)]
-    fn step(&mut self) {
+    fn step<const MOVES: bool>(&mut self) {
         // (Not as a loop: it would not be taken apart.)
         let [a, b, c, d] = &mut self.cubic;
         a.now += a.step;
         b.now += b.step;
         c.now += c.step;
         d.now += d.step;
+        if MOVES {
+            for line in &mut self.bridge {
+                line.now += line.step;
+            }
+        }
         self.speed.now += self.speed.step;
         self.force.now += self.force.step;
         self.level.now += self.level.step;
@@ -258,31 +308,17 @@ pub fn play<const ROWS: usize>(
                     .zip(grains)
                 {
                     for i in 0..4 {
-                        let force = a.frame(4 * four + i, &keep, x[i], desk);
-                        out[i] = (out[i] + force) + b.frame(4 * four + i, &keep, y[i], other);
+                        let force = a.frame::<false>(4 * four + i, &keep, x[i], desk);
+                        let other = b.frame::<false>(4 * four + i, &keep, y[i], other);
+                        out[i] = (out[i] + force) + other;
                     }
-                    a.step();
-                    b.step();
+                    a.step::<false>();
+                    b.step::<false>();
                 }
                 (*one, *two) = (a, b);
             }
-            [one] => {
-                let mut a = *one;
-                let grains = own(0).as_chunks::<4>().0;
-                for ((four, out), x) in out[..n]
-                    .as_chunks_mut::<4>()
-                    .0
-                    .iter_mut()
-                    .enumerate()
-                    .zip(grains)
-                {
-                    for i in 0..4 {
-                        out[i] += a.frame(4 * four + i, &keep, x[i], desk);
-                    }
-                    a.step();
-                }
-                *one = a;
-            }
+            [one] if bows[0].place > 0.0 => one.piece::<true>(&keep, own(0), desk, &mut out[..n]),
+            [one] => one.piece::<false>(&keep, own(0), desk, &mut out[..n]),
             _ => {}
         }
         for (r, run) in runs.iter().enumerate() {
@@ -290,7 +326,8 @@ pub fn play<const ROWS: usize>(
         }
     }
     for (r, row) in rows.iter_mut().enumerate() {
-        row.far = plans[r].0;
+        row.far = plans[r].0.far;
+        row.reach = plans[r].0.reach;
         (row.speed, row.force, row.level) = (bows[r].speed, bows[r].force, bows[r].level);
     }
 }
@@ -321,6 +358,7 @@ impl Four {
             rounded: [zero; 2],
             warm: zero,
             near: 8,
+            reach: 0.0,
             far: [100.0; FOUR],
             speed: [0.0; FOUR],
             force: [0.0; FOUR],
@@ -362,13 +400,17 @@ impl Four {
     /// Strings are laid under the bows: `hz` of the note, `place` of the bows as a part of the
     /// string from the bridge. `going`: how much of Helmholtz's motion is in them already, as
     /// a part of what a bow of speed 1 would settle on, for each string where in its turn it is.
-    pub fn string(&mut self, hz: f32, place: f32, going: f32, begin: [f32; FOUR]) {
+    /// `moves`: the bow will not stay at its place.
+    pub fn string(&mut self, hz: f32, place: f32, going: f32, begin: [f32; FOUR], moves: bool) {
         let turn = (self.sample_rate / hz).max(SHORTEST);
         self.near = ((turn * place).round() as usize).clamp(1, self.bridge.len() - 2);
         self.stop();
+        self.reach = 0.0;
         let line = ((1.25 * turn) as usize + PIECE + 8).next_power_of_two();
         let line = line.min(self.finger[0].len() - AGAIN);
-        let first = (self.near + PIECE).next_power_of_two();
+        // (A bow that moves goes farther out, and reads between the samples.)
+        let far = self.near + moves as usize * (self.near / 2 + 4);
+        let first = (far + PIECE).next_power_of_two();
         self.span = [line, first.min(self.bridge.len())];
         self.known = (turn as usize + 8).min(line);
         // Both waves are one sawtooth, seen from either side of the bow. (The lines begin
@@ -384,7 +426,7 @@ impl Four {
         let (high, step) = (f32x4::splat(high), 1.0 / turn);
         let begin = f32x4::from_array(begin) + f32x4::splat(0.5 * near - 0.5);
         let end = self.span[1];
-        let last = &mut self.bridge[end - self.near..end];
+        let last = &mut self.bridge[end - far.min(end)..end];
         for (i, wave) in last.iter_mut().rev().enumerate() {
             let at = begin - f32x4::splat((i + 1) as f32 * step);
             *wave = high * (at - ((at + round) - round));
@@ -409,25 +451,30 @@ impl Four {
     /// The lengths the strings are to have after the next `n` frames, for a middle pitch `hz`,
     /// and in how short pieces they get there. `sag`: by how many samples friction makes a turn
     /// longer. A `fresh` string begins at its length, others glide there.
-    fn plan(
-        &mut self,
-        hz: f32,
-        sag: f32,
-        bow: &Bow,
-        fresh: bool,
-        n: usize,
-    ) -> ([f32; FOUR], usize) {
+    fn plan(&mut self, hz: f32, sag: f32, bow: &Bow, fresh: bool, n: usize) -> (Plan, usize) {
         let late = self.ends(hz) + sag;
         self.widen(bow.hz.iter().fold(f32::MAX, |low, hz| low.min(*hz)));
         // (A bow stands where it is, but on a string that is stopped far higher it would soon
         // stand at the finger.)
         let shortest = self.sample_rate / bow.hz.iter().fold(1.0, |high: f32, hz| high.max(*hz));
         self.near = self.near.min((0.3 * shortest) as usize).max(1);
+        let reach = if bow.place > 0.0 {
+            // (Two samples at least: one more is read than the bow has got to.)
+            let most = (0.3 * shortest).min(self.span[1] as f32 - PIECE as f32 - 4.0);
+            (bow.place * shortest).min(most).max(2.0)
+        } else {
+            0.0
+        };
+        // (A leap here as well, if the note is another one.)
+        if fresh || self.reach == 0.0 || (reach - self.reach).abs() > 0.125 * n as f32 {
+            self.reach = reach;
+        }
+        let near = if reach > 0.0 { reach } else { self.near as f32 };
         let long = (self.span[0] - PIECE).min(self.known) as f32 - 4.0;
         self.known += n;
         let goal: [f32; FOUR] = std::array::from_fn(|k| {
             let turn = self.sample_rate / bow.hz[k];
-            (turn - late - self.near as f32).max(5.0).min(long)
+            (turn - late - near).max(5.0).min(long)
         });
         for (far, goal) in self.far.iter_mut().zip(goal) {
             // (A leap is another place for the finger, and no slide there.)
@@ -436,28 +483,24 @@ impl Four {
             }
         }
         // The waves from the fingers are fetched a piece at a time: one short enough that its
-        // end is on the way already, and that no string's length moves by more than half a
-        // sample during it.
+        // end is on the way already, and that neither a string's length nor the bow
+        // moves by more than half a sample during it.
         let way = (0..FOUR).map(|k| (goal[k] - self.far[k]).abs());
-        let pieces = (way.fold(0.0, f32::max) * 2.0) as usize + 1;
+        let way = way.fold((reach - self.reach).abs(), f32::max);
+        let pieces = (way * 2.0) as usize + 1;
         let short = (0..FOUR).map(|k| goal[k].min(self.far[k]));
         let short = (short.fold(f32::MAX, f32::min) as usize).saturating_sub(1) & !3;
         // (A string that was at rest has nothing on its way yet: a piece misses only silence.)
         let short = if short == 0 { PIECE } else { short };
         let size = n.div_ceil(pieces).max(1);
-        (goal, size.next_multiple_of(4).min(short).min(PIECE))
+        let most = if reach > 0.0 { PIECE - 8 } else { PIECE };
+        let size = size.next_multiple_of(4).min(short).min(most);
+        (Plan { far: goal, reach }, size)
     }
 
     /// Gets a piece ready: `part` of the way, at its first frame and after its last, from where
     /// strings and bow were to where they will be.
-    fn fetch(
-        &self,
-        goal: &[f32; FOUR],
-        bow: &Bow,
-        part: [f32; 2],
-        n: usize,
-        desk: &mut Scratch,
-    ) -> Run {
+    fn fetch(&self, goal: &Plan, bow: &Bow, part: [f32; 2], n: usize, desk: &mut Scratch) -> Run {
         let between = |a: &[f32; FOUR], b: &[f32; FOUR], t: f32| -> [f32; FOUR] {
             std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
         };
@@ -465,7 +508,7 @@ impl Four {
             let [from, to] = part.map(|t| f32x4::from_array(between(a, b, t)));
             Line::new(from, to, n)
         };
-        let far = part.map(|t| between(&self.far, goal, t));
+        let far = part.map(|t| between(&self.far, &goal.far, t));
         // The four samples are the ones around the shorter length's.
         let whole: [usize; FOUR] = std::array::from_fn(|k| far[0][k].min(far[1][k]) as usize);
         let rest = far.map(|far| std::array::from_fn(|k| far[k] - whole[k] as f32));
@@ -476,19 +519,29 @@ impl Four {
         });
         weave(lanes, &mut desk.coming, n + 3);
         // What comes from the bridge: some of it is not yet played.
-        fetch(
-            &self.bridge[..self.span[1]],
-            self.at.wrapping_sub(self.near),
-            &mut desk.back[..n.min(self.near)],
-        );
+        let bridge = &self.bridge[..self.span[1]];
+        let reach = part.map(|t| self.reach + (goal.reach - self.reach) * t);
+        let near = if goal.reach > 0.0 {
+            // (And from the two samples before.)
+            let near = reach[0].min(reach[1]) as usize;
+            let last = &mut desk.back[2 * PIECE - 2..];
+            fetch(bridge, self.at.wrapping_sub(near + 2), last);
+            near
+        } else {
+            self.near
+        };
+        let old = (n + (goal.reach > 0.0) as usize).min(near);
+        fetch(bridge, self.at.wrapping_sub(near), &mut desk.back[..old]);
         let heat = bow
             .pace
             .map(|pace| HEAT * self.cool / pace.max(0.01).powi(2));
         // (As even steps from the first cubic to the last they are late by what they should be all
         // the way, for that is a sum of theirs.)
         let [from, to] = rest.map(|rest| cubic(f32x4::from_array(rest)));
+        let [nearer, later] = reach.map(|reach| cubic(f32x4::splat(reach - near as f32)));
         Run {
             cubic: std::array::from_fn(|i| Line::new(from[i], to[i], n)),
+            bridge: std::array::from_fn(|i| Line::new(nearer[i], later[i], n)),
             speed: line(&self.speed, &bow.speed),
             force: line(&self.force, &bow.force),
             level: line(&self.level, &bow.level),
@@ -496,7 +549,7 @@ impl Four {
             heat: f32x4::from_array(heat),
             rounded: self.rounded,
             warm: self.warm,
-            near: self.near.min(PIECE),
+            near: near.min(PIECE),
         }
     }
 
@@ -520,6 +573,15 @@ impl Four {
         self.at = self.at.wrapping_add(n);
         self.rounded = run.rounded;
         self.warm = run.warm;
+    }
+
+    #[cfg(test)]
+    pub fn under_the_bow(&self, frames: usize) -> Vec<f32> {
+        let back = |i: usize| self.at.wrapping_sub(frames - i);
+        let line = |i: usize| self.finger[0][back(i) & (self.span[0] - 1)];
+        let bridge = |i: usize| self.bridge[back(i) & (self.span[1] - 1)].to_array()[0];
+        let speed = self.speed[0].max(1e-3);
+        (0..frames).map(|i| (line(i) + bridge(i)) / speed).collect()
     }
 
     /// Whether the strings have come to rest, and their state cleaned of what is none.

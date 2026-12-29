@@ -19,17 +19,24 @@ pub fn add(bank: &mut Bank) {
     let bottle = bank.patch(blown("flute_bottle"));
     let mut program = |number: u8, (gain, dynamics): (f64, f64), settings: Value| {
         let settings = settings.as_object().expect("settings of the flute");
-        let set: Vec<Value> = settings
+        let mut set: Vec<Value> = settings
             .iter()
             .map(|(key, v)| json!(["Flute", key, v]))
             .collect();
+        let mut entry = json!({"program": number, "gain": gain, "dynamics": dynamics,
+            "polyphony": 8, "reverb": 1.2, "vibrato": {"wheel": 0}});
         // (A bottle has a name of its own, as no two of its puffs are alike: what plays notes from
         // memory keeps more of them.)
         let patch = if number == 76 { &bottle } else { &flute };
-        bank.program(
-            json!({"program": number, "patch": patch, "gain": gain, "dynamics": dynamics,
-            "polyphony": 8, "reverb": 1.2, "vibrato": {"wheel": 0}, "set": set}),
-        );
+        entry["patch"] = json!(patch);
+        // A line of notes is played in one breath, and its colour goes with it. (Each note of
+        // pan pipes has a pipe of its own, and the others are seldom played so.)
+        if matches!(number, 72 | 73) {
+            entry["line"] = json!(13);
+            set.push(json!(["Flute", "follow", 1]));
+        }
+        entry["set"] = json!(set);
+        bank.program(entry);
     };
     // Small and high, and tongued: hardly any air goes before it.
     program(
@@ -129,7 +136,7 @@ fn recorder(bank: &mut Bank) {
     let pipe = bank.patch(pipe());
     bank.program(
         json!({"program": 74, "patch": pipe, "gain": 0.3353, "dynamics": 0.6, "polyphony": 8,
-        "reverb": 1.2, "vibrato": {"wheel": 0}, "set": [
+        "line": 9, "reverb": 1.2, "vibrato": {"wheel": 0}, "set": [
             ["Jet", "position", 0.055],
             ["Jet", "attack", 0.035],
             ["Jet", "release", 0.02],

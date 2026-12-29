@@ -277,6 +277,106 @@ fn a_live_synth_takes_every_message_without_an_allocation() {
     assert_eq!(calls, 0);
 }
 
+/// Lines of a violin, a viola, a cello and a bass whose notes touch, overlap or leave a rest.
+#[test]
+fn a_line_of_solo_strings_allocates_nothing() {
+    let bank = MidiBank::general_midi();
+    let sounds = (0..4).fold(LiveSounds::new(), |sounds, i| {
+        sounds.program(i, (0, 0), 40 + i)
+    });
+    let options = SynthOptions::default();
+    let mut synth = MidiSynth::new(bank, sounds.uses(), RATE, &options).unwrap();
+    let ((), calls) = calls_in(|| {
+        for block in 0..4_000usize {
+            let (count, at) = (block / 300, block % 300);
+            for channel in 0..4 {
+                let base = [67, 60, 48, 36][channel as usize];
+                let key = |count: usize| base + (count * 5 % 7) as u8;
+                let velocity = 80;
+                // How many blocks of overlap (or rest) there are.
+                let late = [0, 3, 40, 290][channel as usize];
+                if at == 0 {
+                    let key = key(count);
+                    synth.message(
+                        7,
+                        Message::NoteOn {
+                            channel,
+                            key,
+                            velocity,
+                        },
+                    );
+                }
+                if at == late && (count > 0 || late == 290) {
+                    let key = key(count - (late < 290) as usize);
+                    synth.message(
+                        3,
+                        Message::NoteOff {
+                            channel,
+                            key,
+                            velocity,
+                        },
+                    );
+                }
+            }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            synth.render(&mut left, &mut right);
+            assert!(left.iter().all(|x| x.abs() < 1.0));
+        }
+    });
+    assert_eq!(calls, 0);
+}
+
+/// Pianos under a pedal, slapped and popped basses, a guitar that slides, winds in a line, toms.
+#[test]
+fn a_band_of_physical_models_allocates_nothing() {
+    let bank = MidiBank::general_midi();
+    const PROGRAMS: [u8; 8] = [0, 4, 36, 37, 29, 73, 71, 57];
+    const TOMS: [u8; 6] = [41, 43, 45, 47, 48, 50];
+    let sounds = (0..8).fold(LiveSounds::new(), |sounds, i| {
+        sounds.program(i, (0, 0), PROGRAMS[i as usize])
+    });
+    let toms = TOMS.iter().fold(0u128, |keys, key| keys | 1 << key);
+    let sounds = sounds.kit(9, 0, toms);
+    let options = SynthOptions::default();
+    let mut synth = MidiSynth::new(bank, sounds.uses(), RATE, &options).unwrap();
+    let ((), calls) = calls_in(|| {
+        let mut loudest = 0.0f32;
+        for block in 0..3_000usize {
+            let (count, at) = (block / 90, block % 90);
+            for channel in 0..8u8 {
+                let base = [60, 55, 31, 40, 52, 72, 65, 50][channel as usize];
+                let key = |count: usize| base + (count * 5 % 7) as u8;
+                let velocity = 60 + (count * 17 % 60) as u8;
+                if at == 0 {
+                    let (controller, value) = (64, if count % 4 < 3 { 127 } else { 0 });
+                    if channel == 0 {
+                        synth.message(1, midi_songs::cc(channel, controller, value));
+                    }
+                    synth.message(5, midi_songs::on(channel, key(count), velocity));
+                }
+                if at == 4 && count > 0 {
+                    let key = key(count - 1);
+                    let off = Message::NoteOff {
+                        channel,
+                        key,
+                        velocity,
+                    };
+                    synth.message(9, off);
+                }
+            }
+            if at % 15 == 0 {
+                let tom = TOMS[(count + at / 15) % TOMS.len()];
+                synth.message(2, midi_songs::on(9, tom, 120));
+            }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            synth.render(&mut left, &mut right);
+            loudest = left.iter().fold(loudest, |most, x| most.max(x.abs()));
+        }
+        assert!(loudest > 0.05 && loudest <= 1.0, "{loudest}");
+    });
+    assert_eq!(calls, 0);
+}
+
 /// The TB-303: one voice that goes from note to note, slides, accents and patterns.
 #[test]
 fn an_acid_line_allocates_nothing() {

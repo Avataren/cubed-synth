@@ -1,11 +1,14 @@
 //! Whoever blows, or squeezes: breath that rises and sinks, a tongue on the reed, lips that
 //! give way, a hand that is never quite steady. Looked at some 750 times a second.
 
-use super::super::kit::{exp2, sin_cycle, Rng};
+use super::super::kit::{db_gain, exp2, sin_cycle, Rng};
 use super::bore::log2;
 
 /// Doublings per neper.
 const PER_E: f32 = std::f32::consts::LOG2_E;
+
+/// The power of the breath that the level follows.
+const LOUDER: f32 = 1.25;
 
 /// How somebody plays: the settings no input moves.
 #[derive(Clone, Copy)]
@@ -27,6 +30,8 @@ pub struct Asked {
     pub lip: f32,
     pub air: f32,
     pub growl: f32,
+    /// How far the breath gives way between two notes of a line, in dB of the sound.
+    pub down: f32,
 }
 
 /// What becomes of it.
@@ -69,6 +74,17 @@ pub fn part(dt: f32, time: f32) -> f32 {
     1.0 - exp2(-PER_E * dt / time.max(1e-5))
 }
 
+/// What is left of a breath that is `down` dB under the note, for an instrument whose level
+/// follows the breath as [`Level`](super::level::Level) has it.
+#[inline]
+pub fn gives_way(down: f32) -> f32 {
+    if down > 0.0 {
+        db_gain(-down * (1.0 / LOUDER))
+    } else {
+        1.0
+    }
+}
+
 impl Player {
     pub fn new(seed: u64) -> Player {
         Player {
@@ -99,6 +115,11 @@ impl Player {
             (self.env, self.open) = (0.0, 0.0);
             self.mean = 0.0;
         }
+    }
+
+    /// Another note under the same breath: the fingers move, the tongue does not.
+    pub fn join(&mut self, velocity: f32) {
+        self.velocity = velocity;
     }
 
     pub fn stop(&mut self) {
@@ -165,7 +186,7 @@ impl Player {
         let lean = 0.7 * self.lean;
 
         let soft = 1.0 - m.velocity * (1.0 - self.velocity);
-        let steady = (a.breath * soft).max(0.0).min(1.0);
+        let steady = (a.breath * soft * gives_way(a.down)).max(0.0).min(1.0);
         let breath =
             steady * self.env * (1.0 + 0.35 * accent) * (1.0 + sway) * (1.0 - 0.85 * rough);
         let late = m.scoop * exp2(-PER_E * self.age / (0.05 + 0.6 * m.attack));

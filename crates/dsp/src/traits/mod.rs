@@ -1,4 +1,6 @@
 use crate::beat::Beat;
+use crate::breath::Breath;
+use crate::phrase::Phrase;
 use crate::touch::Touch;
 use rustc_hash::FxHashMap;
 use std::any::Any;
@@ -184,6 +186,8 @@ pub struct Note<'a> {
     pub beat: Beat,
     /// What the hands do to it, if the host says so.
     pub touch: Touch,
+    /// Which note its instrument played just before it.
+    pub phrase: Phrase,
 }
 
 pub trait AudioNode: Any {
@@ -218,6 +222,10 @@ pub trait AudioNode: Any {
 
     /// The note of the block that is about to be processed.
     fn note(&mut self, _note: &Note<'_>) {}
+
+    /// How far the breath is down in the block that is about to be processed, for a node that is
+    /// blown. Told only when it is not what it was.
+    fn breathe(&mut self, _breath: &Breath) {}
 
     /// The sound that came in from outside, for a node that plays it: what the next call of
     /// [`process`](Self::process) plays, or the next few, where the voice is oversampled.

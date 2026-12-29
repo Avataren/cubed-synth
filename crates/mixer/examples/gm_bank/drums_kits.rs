@@ -95,7 +95,7 @@ AGOGO metal
     strike_rush=0.528 width=0.6 vel_tone=0.55 attack=0.000532
 TOM skins
   Skins keytrack=1 pitch=220 other_head=1.4 air=0.28 uneven=0.42 overtones=0.4 position=0.14
-    decay=1.6 damping=0.55 punch=0.1 bend=2 bend_time=0.02 hardness=0.55 slap=0.45
+    decay=1.6 damping=0.55 punch=0.1 bend=3.5 bend_time=0.07 hardness=0.55 slap=0.45
     slap_color=3000 slap_decay=0.12 click=0.1 click_color=2500 click_decay=0.006 wires=0
     drive=0.2 vel_tone=0.8
 41 TOM gain=0.48 note=38.8 pan=-0.3

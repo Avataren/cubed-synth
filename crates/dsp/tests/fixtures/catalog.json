@@ -1778,6 +1778,17 @@
           "macro": true,
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "stray",
+          "kind": "float",
+          "label": "None in tune",
+          "macro": true,
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -14278,6 +14289,16 @@
           "max": 2,
           "min": 0,
           "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "bass_swing",
+          "kind": "float",
+          "label": "Bass swing",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -16915,6 +16936,32 @@
           "label": "Fret impact damping",
           "max": 1,
           "min": 0
+        },
+        {
+          "default": false,
+          "key": "scratch_speed",
+          "kind": "bool",
+          "label": "Scratch follows speed"
+        },
+        {
+          "default": 0,
+          "key": "frets",
+          "kind": "enum",
+          "label": "Frets it hits",
+          "options": [
+            "A few",
+            "Each, once a stroke"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "top",
+          "kind": "float",
+          "label": "Loss at the top",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -18381,6 +18428,25 @@
           "label": "Accent",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "alive",
+          "kind": "float",
+          "label": "Living arm",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "breath",
+          "kind": "float",
+          "label": "Breath between strokes",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -18911,6 +18977,16 @@
           "max": 1,
           "min": 0.01,
           "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "follow",
+          "kind": "float",
+          "label": "Colour by breath",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,

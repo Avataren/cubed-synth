@@ -29,6 +29,7 @@ use self::pipe::{Blow, Pipe, Tube};
 use self::player::{Asked, Manner, Player};
 use super::kit::{self, exp2, Edge, Gate, Lane, Oversample2, Pitch};
 use super::{Context, VoiceModule};
+use crate::breath::{Breath, Line};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
 
@@ -99,6 +100,8 @@ pub struct Reed {
     fresh: bool,
     hz: f32,
     player: Player,
+    /// The line the note is in, if it is in one.
+    line: Line,
     pipe: Pipe,
     free: Free,
     level: Level,
@@ -260,6 +263,7 @@ impl VoiceModule for Reed {
             fresh: false,
             hz: 440.0,
             player: Player::new(ctx.seed ^ 0x91a7),
+            line: Line::default(),
             free: Free::new(rate, tick << halvings, ctx.seed),
             level: Level::new(),
             work: std::array::from_fn(|_| vec![0.0; tick << halvings]),
@@ -321,6 +325,9 @@ impl VoiceModule for Reed {
         self.growl.fill(inputs, frames);
         self.attack.fill(inputs, frames);
         self.gain.fill(inputs, frames);
+        if self.line.joins() {
+            self.player.join(kit::velocity(inputs, 0));
+        }
         let mut edge = self.gate.next(inputs, PortId::CombinedGate, 0, frames);
         let mut at = 0;
         while at < frames {
@@ -336,7 +343,7 @@ impl VoiceModule for Reed {
             }
             if self.done >= self.tick {
                 self.done = 0;
-                self.next_tick(at);
+                self.next_tick(at, frames);
             }
             let next = edge.map_or(frames, |(i, _)| i);
             let n = (self.tick - self.done).min(next - at);
@@ -361,6 +368,10 @@ impl VoiceModule for Reed {
         }
         self.pipe.flush();
         self.free.flush();
+    }
+
+    fn breathe(&mut self, breath: &Breath) {
+        self.line.breath = *breath;
     }
 
     fn reset(&mut self) {
@@ -394,8 +405,8 @@ impl Reed {
         self.pipe.knock(self.keys * (0.4 + 0.6 * velocity));
     }
 
-    /// Works out the next tick, from what is asked for at `frame`.
-    fn next_tick(&mut self, frame: usize) {
+    /// Works out the next tick, from what is asked for at `frame` of a block of `frames`.
+    fn next_tick(&mut self, frame: usize, frames: usize) {
         for side in &mut self.work {
             side.fill(0.0);
         }
@@ -410,6 +421,7 @@ impl Reed {
             lip: self.lip.at(frame),
             air: self.air.at(frame),
             growl: self.growl.at(frame),
+            down: self.line.breath.at(frame, frames),
         };
         let now = self.player.look(&self.manner, &asked, dt);
         if self.player.done() {

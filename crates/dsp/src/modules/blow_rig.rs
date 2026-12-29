@@ -2,6 +2,7 @@
 //! what it gave.
 
 use super::{Context, ModuleNode, VoiceModule, VoiceNode};
+use crate::breath::Breath;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
 use crate::traits::{AudioNode, Inputs, Outputs, PortId};
 
@@ -11,6 +12,7 @@ pub struct Rig<M: VoiceModule> {
     node: VoiceNode<M>,
     rate: f32,
     velocity: f32,
+    breath: Breath,
     /// The note that is played.
     pub hz: f32,
 }
@@ -26,6 +28,7 @@ impl<M: VoiceModule> Rig<M> {
             node: VoiceNode::new(&ctx),
             rate,
             velocity: 1.0,
+            breath: Breath::default(),
             hz: 220.0,
         };
         for (key, value) in settings {
@@ -76,6 +79,19 @@ impl<M: VoiceModule> Rig<M> {
     /// The next `seconds` with the key still down.
     pub fn hold(&mut self, seconds: f32) -> Vec<f32> {
         self.play(1.0, seconds)
+    }
+
+    /// How far the breath is down from now on, in dB.
+    pub fn breathe(&mut self, down: f32) {
+        (self.breath.from, self.breath.to) = (down, down);
+        self.node.breathe(&self.breath);
+    }
+
+    /// Goes on to a note of this velocity under the same breath.
+    pub fn join(&mut self, velocity: f32) {
+        self.velocity = velocity;
+        self.breath.joined += 1;
+        self.node.breathe(&self.breath);
     }
 
     /// What is still heard with the key up.

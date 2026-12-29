@@ -21,6 +21,8 @@ use super::strip::{Strip, MACROS};
 use super::voice::{Course, NoteStart, Pace, Source, Stage, Voice, HELD};
 use super::BLOCK;
 
+mod lines;
+
 mod tape;
 
 /// Voices past the polyphony, for notes that start while a taken voice fades.
@@ -714,6 +716,7 @@ impl Part {
                 self.write(v, BLOCK, strip, pace);
                 if !self.voices[v].is_played() {
                     self.voices[v].fill_macros(v, strip, &mut self.lanes);
+                    self.voices[v].fill_breath(v, pace, &mut self.lanes);
                 }
             }
         }

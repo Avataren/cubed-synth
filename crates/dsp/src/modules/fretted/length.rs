@@ -79,7 +79,7 @@ impl Line {
             let n = TICK.min(at - from).min(self.whole.max(5) - 4);
             let mut rows = [[0.0; 2]; TICK];
             rows[..n].copy_from_slice(&self.wave[from..from + n]);
-            self.travel::<false, false>(n, None);
+            self.travel::<0, false>(n, None);
             self.wave[from..from + n].copy_from_slice(&rows[..n]);
         }
         self.feed = feed;
@@ -113,6 +113,15 @@ impl Line {
             im -= lost * (c * di / size);
         }
         let lost = -im.atan2(re) / w;
+        let mut top = 0.0;
+        if way.top[0] > 0.0 {
+            // (Alike in both directions.)
+            let (much, c) = (way.top[0] as f64, way.top[1] as f64);
+            let (dr, di) = (1.0 - (1.0 - c) * cos, (1.0 - c) * sin);
+            let size = dr * dr + di * di;
+            let (re, im) = (1.0 - much * (1.0 - c * dr / size), -much * c * di / size);
+            top = -im.atan2(re) / w;
+        }
         self.period = period;
         let less = 1.0 - way.lost[0][1] / way.lost[0][0].max(1e-9);
         let more = (less * lost as f32 + way.apart) / self.stages.max(1) as f32;
@@ -121,7 +130,7 @@ impl Line {
         let tan = (0.5 * w).tan();
         let stage = 2.0 * (self.stage_delay as f64 * tan).atan() / w;
         // (Every all-pass reads the one before it a frame late.)
-        (lost + self.stages as f64 * (1.0 + stage)) as f32
+        (lost + top + self.stages as f64 * (1.0 + stage)) as f32
     }
 
     /// Where the string goes in the next `n` frames.

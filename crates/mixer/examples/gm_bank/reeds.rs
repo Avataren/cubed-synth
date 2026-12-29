@@ -67,9 +67,14 @@ pub fn add(bank: &mut Bank) {
 }
 
 fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
+    // One breath for a line of notes, which gives way so many dB between them.
+    let line = |mut entry: Value| {
+        entry["line"] = json!(11);
+        entry
+    };
     let sings = |mut entry: Value, cents: f64| {
         entry["vibrato"] = json!({"depth": cents, "delay": 0.35});
-        entry
+        line(entry)
     };
     program(
         bank,
@@ -93,11 +98,11 @@ fn woodwinds(bank: &mut Bank, double: &str, single: &str) {
             "attack": 0.02, "tongue": 0.03, "release": 0.038, "air": 0.002, "chamber": 0.57}),
     );
     let clarinet = json!({"bore": 0.0, "throat": 0.14, "holes": 2270, "bell": 0.56,
-        "facing": 0.08, "strength": 0.43, "lip": 1.0, "breath": 0.88, "velocity": 0.3,
+        "facing": 0.08, "strength": 0.43, "lip": 1.0, "breath": 0.88, "velocity": 0.6,
         "lowest": 50, "register": 70, "attack": 0.024, "tongue": 0.98, "release": 0.11,
         "air": 0.004, "chamber": 0.43});
-    program(bank, entry_of(71, single, (0.550, 0.84)), clarinet);
-    let mut bass = entry_of(71, single, (0.669, 0.92));
+    program(bank, line(entry_of(71, single, (0.550, 0.66))), clarinet);
+    let mut bass = line(entry_of(71, single, (0.669, 0.92)));
     bass["bank"] = json!(8);
     bass["also"] = json!([[121, 1]]);
     bass["name"] = json!("Bass Clarinet");
@@ -114,6 +119,7 @@ fn saxophones(bank: &mut Bank, patch: &str) {
     let sax = |number: u8, loud: Loud, cents: f64| {
         let mut entry = entry_of(number, patch, loud);
         entry["vibrato"] = json!({"depth": cents, "delay": 0.35, "rate": 5.2, "wheel": 0.5});
+        entry["line"] = json!(10);
         entry
     };
     program(

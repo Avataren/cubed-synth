@@ -31,8 +31,12 @@ fn plain(bank: &mut Bank, name: &str, edge: f32, settings: Value) {
     bank.patch(horn(name, edge, settings).0);
 }
 
-/// Adds a program, with the settings it changes in its patch's horn.
-fn program(bank: &mut Bank, mut entry: Value, changes: Value) {
+/// Adds a program, with the settings it changes in its patch's horn. In one that joins its notes
+/// (`line`) the lips are quick from one to the next.
+fn program(bank: &mut Bank, mut entry: Value, mut changes: Value) {
+    if entry.get("line").is_some() {
+        changes["slur"] = json!(0.018);
+    }
     let changes = changes.as_object().expect("settings and their values");
     entry["set"] = changes.iter().map(|(k, v)| json!(["Horn", k, v])).collect();
     bank.program(entry);
@@ -96,13 +100,13 @@ fn patches(bank: &mut Bank) {
 fn programs(bank: &mut Bank) {
     program(
         bank,
-        json!({"program": 56, "patch": "brass_trumpet", "gain": 0.536, "dynamics": 0.39,
+        json!({"program": 56, "patch": "brass_trumpet", "gain": 0.536, "dynamics": 0.39, "line": 13,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 7, "delay": 0.5}}),
         json!({"accent": 0.11, "settle": 0.085, "release": 0.07, "brightness": 0.455, "attack": 0.033}),
     );
     program(
         bank,
-        json!({"program": 57, "patch": "brass_trombone", "gain": 0.45, "dynamics": 0.24,
+        json!({"program": 57, "patch": "brass_trombone", "gain": 0.45, "dynamics": 0.24, "line": 13,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 5, "delay": 0.6}}),
         json!({"brightness": 0.47, "attack": 0.026, "accent": 0.08, "settle": 0.085, "release": 0.13}),
     );
@@ -115,13 +119,13 @@ fn programs(bank: &mut Bank) {
     );
     program(
         bank,
-        json!({"program": 59, "patch": "brass_muted", "gain": 0.745, "dynamics": 0.55,
+        json!({"program": 59, "patch": "brass_muted", "gain": 0.745, "dynamics": 0.55, "line": 13,
             "polyphony": 8, "chorus": 0.5, "vibrato": {"depth": 8, "delay": 0.4}}),
         json!({}),
     );
     program(
         bank,
-        json!({"program": 60, "patch": "brass_horn", "gain": 0.475, "dynamics": 0.44,
+        json!({"program": 60, "patch": "brass_horn", "gain": 0.475, "dynamics": 0.44, "line": 11,
             "polyphony": 8, "chorus": 0.5, "reverb": 1.2}),
         json!({"brightness": 0.115, "cup": 0.54, "bore": 0.33, "attack": 0.044,
             "accent": 0.08, "settle": 0.15, "release": 0.255}),
@@ -146,15 +150,24 @@ fn variations(bank: &mut Bank) {
             "gain": gain, "dynamics": 0.5, "polyphony": 8, "chorus": 0.5,
             "vibrato": {"depth": cents, "delay": 0.5}})
     };
+    // Somebody blows a line of notes in one breath, which gives way so many dB between them.
+    let blown = |mut entry: Value, line: f64| {
+        entry["line"] = json!(line);
+        entry
+    };
     program(
         bank,
-        other(56, 8, 1, "Flugelhorn", "brass_trumpet", 0.61, 6.0),
+        blown(
+            other(56, 8, 1, "Flugelhorn", "brass_trumpet", 0.61, 6.0),
+            13.0,
+        ),
         // The tube of a trumpet, but nearly all of it a cone, and a deep cup.
         json!({"bore": 0.12, "bell": 1.4, "cup": 0.85, "lips": 0.25, "brightness": 0.42,
             "attack": 0.045, "tongue": 0.5}),
     );
     let mut bright = other(57, 8, 2, "Bright Trombone", "brass_trombone", 0.51, 5.0);
     bright["dynamics"] = json!(0.8);
+    bright["line"] = json!(13.0);
     program(
         bank,
         bright,
@@ -162,7 +175,10 @@ fn variations(bank: &mut Bank) {
     );
     program(
         bank,
-        other(60, 8, 1, "Warm French Horn", "brass_horn", 0.53, 0.0),
+        blown(
+            other(60, 8, 1, "Warm French Horn", "brass_horn", 0.53, 0.0),
+            11.0,
+        ),
         json!({"bore": 0.25, "bell": 2.1, "cup": 0.8, "brightness": 0.14, "attack": 0.07,
             "tongue": 0.35}),
     );
@@ -175,13 +191,16 @@ fn variations(bank: &mut Bank) {
     };
     program(
         bank,
-        own(
-            56,
-            64,
-            "Cornet",
-            "brass_trumpet",
-            0.65,
-            json!({"depth": 11, "delay": 0.3, "rate": 5.9}),
+        blown(
+            own(
+                56,
+                64,
+                "Cornet",
+                "brass_trumpet",
+                0.65,
+                json!({"depth": 11, "delay": 0.3, "rate": 5.9}),
+            ),
+            13.0,
         ),
         json!({"tube": 1.4, "bore": 0.3, "bell": 1.0, "cup": 0.75, "brightness": 0.36, "tongue": 0.7}),
     );
@@ -276,7 +295,8 @@ fn slides_and_mutes(bank: &mut Bank) {
     program(
         bank,
         json!({"program": 60, "bank": 64, "name": "Stopped Horn", "patch": "brass_stopped",
-            "gain": 0.5, "dynamics": 0.5, "polyphony": 8, "chorus": 0.4, "vibrato": {"wheel": 0.0}}),
+            "gain": 0.5, "dynamics": 0.5, "polyphony": 8, "chorus": 0.4, "line": 11,
+            "vibrato": {"wheel": 0.0}}),
         json!({}),
     );
 }

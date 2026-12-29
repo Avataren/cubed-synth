@@ -96,6 +96,7 @@ impl Rig {
                 count: 0,
                 beat: Default::default(),
                 touch: self.touch,
+                phrase: Default::default(),
             };
             AudioNode::note(&mut self.node, &note);
             outputs.insert(PortId::AudioOutput0, &mut left);

@@ -47,6 +47,10 @@ pub struct Room {
     heard: [f32; 2],
     /// How much of an ear's echoes it hears, and of the other's.
     across: [f32; 2],
+    /// How much of the deepest in which the echoes of the two ears differ is let go in a frame
+    /// (0: they may differ in all), and what the filter for that holds.
+    around: f32,
+    apart_low: [f32; 2],
     /// How loud each desk is at each side, straight and in each echo.
     sides: [[f32; DESKS]; 2],
     echoes: [[f32; DESKS]; ECHOES],
@@ -87,6 +91,22 @@ fn echo(out: &mut [f32], from: [&[f32]; ECHOES / 2], strong: [f32; ECHOES / 2]) 
         let first = (a[i] * p + b[i] * q) + (c[i] * r + d[i] * s);
         out[i] += first + (e[i] * t + f[i] * u);
     }
+}
+
+/// Makes the echoes of the two ears alike in the deep: a high-pass of the second order, of which
+/// each pole takes the part `around` a frame, on what they differ in. An echo that comes back out
+/// of step at one ear only takes a deep note away on that side, and with one player there is
+/// nobody else to fill the hole.
+fn alike([left, right]: [&mut [f32]; 2], around: f32, held: &mut [f32; 2]) {
+    let [mut one, mut two] = *held;
+    for (left, right) in left.iter_mut().zip(right) {
+        let (both, apart) = (0.5 * (*left + *right), 0.5 * (*left - *right));
+        one += around * (apart - one);
+        two += around * (one - two);
+        let apart = apart - 2.0 * one + two;
+        (*left, *right) = (both + apart, both - apart);
+    }
+    *held = [one, two];
 }
 
 /// Adds the echoes to `out`, of which there is one for every two frames: between two of them
@@ -135,6 +155,8 @@ impl Room {
             wall: one_pole(WALLS, 0.5 * sample_rate),
             heard: [0.0; 2],
             across: [1.0, 0.0],
+            around: 0.0,
+            apart_low: [0.0; 2],
             sides: [[0.0; DESKS]; 2],
             echoes: [[0.0; DESKS]; ECHOES],
             ring: 0.0,
@@ -148,6 +170,7 @@ impl Room {
     pub fn stop(&mut self) {
         self.walls = [f32x4::splat(0.0); 2];
         self.heard = [0.0; 2];
+        self.apart_low = [0.0; 2];
         (self.at, self.known) = (0, 0);
         self.empty();
     }
@@ -187,6 +210,7 @@ impl Room {
         }
         let turn = 0.125 * std::f32::consts::PI * (1.0 - stand.width);
         self.across = [turn.cos(), turn.sin()];
+        self.around = one_pole(voice.around, 0.5 * self.sample_rate);
         self.hear_first(stand, voice, 1.0 + 0.5 * far);
         self.ring = if stand.room > 0.0 {
             0.5 * LONGEST * stand.room_size
@@ -227,12 +251,25 @@ impl Room {
                     *turned = sin_cycle(more - hz * turns);
                 }
             }
+            // What an echo gives the ear it is for, and the other: of what they differ in, the
+            // high-pass of [`alike`] leaves so much, real and imaginary part.
+            let x = hz / voice.around.max(1e-3);
+            let left = (x / (1.0 + x * x)).powi(2);
+            let left = [left * (x * x - 1.0), left * 2.0 * x];
+            let [near, far] = self.across;
+            let (same, apart) = (0.5 * (near + far), 0.5 * (near - far));
+            let parts = if voice.around > 0.0 {
+                [1.0, -1.0].map(|side| [same + side * apart * left[0], side * apart * left[1]])
+            } else {
+                [[near, 0.0], [far, 0.0]]
+            };
             for (e, strong) in self.echoes.iter().enumerate() {
-                let wave = [turned[0][e], turned[1][e]];
+                let (re, im) = (turned[0][e], turned[1][e]);
                 let strong = f32x4::from_array(*strong) * v(swallowed);
-                for (ear, across) in [(e % 2, self.across[0]), (1 - e % 2, self.across[1])] {
+                for (ear, part) in [(e % 2, parts[0]), (1 - e % 2, parts[1])] {
+                    let wave = [re * part[0] - im * part[1], re * part[1] + im * part[0]];
                     for (to, wave) in ears[ear].iter_mut().zip(wave) {
-                        *to += strong * v(across * wave);
+                        *to += strong * v(wave);
                     }
                 }
             }
@@ -284,6 +321,10 @@ impl Room {
             }
         }
         self.at = self.at.wrapping_add(n / 2);
+        if self.around > 0.0 {
+            let far = self.far.each_mut().map(|far| &mut far[..n / 2]);
+            alike(far, self.around, &mut self.apart_low);
+        }
         let desks = self.apart.each_ref().map(Vec::as_slice);
         let [far_l, far_r] = &*self.far;
         let [last_l, last_r] = &mut self.heard;
@@ -325,5 +366,6 @@ impl Room {
             crate::modules::kit::flush(lane.as_mut_array());
         }
         crate::modules::kit::flush(&mut self.heard);
+        crate::modules::kit::flush(&mut self.apart_low);
     }
 }

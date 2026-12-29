@@ -46,6 +46,9 @@ pub struct Playing {
     pub glide: f32,
     /// Which notes glide (`mono`).
     pub glides: Glides,
+    /// Somebody blows it: notes of a line go on from one another on one voice, and the breath gives
+    /// way so many dB between them, 0-40 (0: each note has a voice of its own). Not with `mono`.
+    pub line: f32,
     /// Semitones, -48 to 48 (0).
     pub transpose: f32,
     pub vibrato: Vibrato,
@@ -176,6 +179,7 @@ impl Playing {
             legato: true,
             glide: 0.0,
             glides: Glides::Mono,
+            line: 0.0,
             transpose: 0.0,
             vibrato: Vibrato {
                 rate: 5.5,
@@ -200,6 +204,7 @@ impl Playing {
             p.glides = Glides::from_name(name)
                 .ok_or_else(|| format!("glides '{name}' is not mono, held or all"))?;
         }
+        entry.number("line", &mut p.line, 0.0, 40.0)?;
         entry.number("transpose", &mut p.transpose, -48.0, 48.0)?;
         if let Some(value) = entry.get("vibrato") {
             let v = Entry::of(value, "vibrato")?;
