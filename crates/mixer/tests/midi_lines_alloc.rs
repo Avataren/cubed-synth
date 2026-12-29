@@ -12,9 +12,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use cubed_midi::{MidiFile, Sequence, Track};
-use cubed_mixer::midi::{
-    ideas_by_name, use_ideas, LiveSounds, MidiBank, MidiSongPlayer, MidiSynth, SynthOptions, BLOCK,
-};
+use cubed_mixer::midi::{LiveSounds, MidiBank, MidiSongPlayer, MidiSynth, SynthOptions, BLOCK};
 use cubed_mixer::songs::SongPlayer;
 use cubed_mixer::SongControl;
 use midi_songs::{off, on, program};
@@ -61,7 +59,6 @@ const RATE: f32 = 48_000.0;
 const WINDS: [u8; 6] = [73, 74, 71, 65, 56, 57];
 
 fn bank() -> &'static MidiBank {
-    use_ideas(ideas_by_name("lines").unwrap());
     MidiBank::general_midi()
 }
 

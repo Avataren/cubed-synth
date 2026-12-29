@@ -23,15 +23,17 @@ fn piano(name: &str) -> Patch {
 
 pub fn add(bank: &mut Bank) {
     let direct = bank.patch(piano("piano_direct"));
-    // A chromatic octave of low strings answers through the bridge. The
-    // sustain pedal lifts their dampers even while a key is held.
+    // The strings of an octave at the bottom answer through the bridge, with the partials that
+    // all the others share. The sustain pedal lifts their dampers even while a key is held. (Found
+    // against notes of a real piano with the pedal down and up; `stray` keeps those that a key
+    // happens to be in tune with from ringing on alone.)
     let mut grand = piano("piano");
     grand.add(
         "sympathetic",
         "Free strings",
-        json!({"tuning": "All keys", "root": 48,
-        "strings": 12, "coupling": 0.58, "damper": 0.48, "decay": 4.8,
-        "damping": 0.28, "width": 0.94, "level": 2.0}),
+        json!({"tuning": "All keys", "root": 24, "strings": 12, "coupling": 0.643, "damper": 1.0,
+            "decay": 10.8, "damping": 0.126, "detune": 49.7, "stray": 0.5, "width": 0.94,
+            "level": 17.8}),
     );
     let piano = bank.patch(grand);
     let table = json!([

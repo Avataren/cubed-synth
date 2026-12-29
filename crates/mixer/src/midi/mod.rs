@@ -42,7 +42,6 @@ mod classics;
 mod desk;
 mod dx7;
 mod ending;
-mod ideas;
 mod lines;
 mod live;
 pub(crate) mod master;
@@ -62,7 +61,6 @@ pub use bank::{
 };
 pub use classics::{classic_bank, voice_bank, FileSound, VoiceFile};
 pub use dx7::{dx7_bank, Dx7Voice};
-pub use ideas::{ideas_by_name, ideas_in_use, use_ideas, Idea, IDEAS};
 pub use live::{LiveSounds, MidiLivePlayer, MidiSynthSource};
 pub use player::MidiSongPlayer;
 pub use presets::{preset_json, presets, Preset, PresetKind, PresetSource};

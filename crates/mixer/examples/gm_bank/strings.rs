@@ -39,6 +39,8 @@ struct Solo {
     depth: f32,
     /// How long a bow lasts, in seconds.
     stroke: f32,
+    /// How far the bow lifts between two strokes. (The slow one gives way there by itself.)
+    breath: f32,
     /// How much of the velocity goes into the level; the bow's force follows it too.
     dynamics: f32,
 }
@@ -52,7 +54,8 @@ fn solo(bank: &mut Bank) {
         "bowed",
         "Bow",
         json!({"players": 1, "spread": 0.0, "drift": 3.0, "stagger": 0.0,
-            "vibrato_delay": 0.22, "velocity": 0.0, "vel_brightness": 1.0, "room": 0.45, "width": 0.5}),
+            "vibrato_delay": 0.22, "velocity": 0.0, "vel_brightness": 1.0, "room": 0.45, "width": 0.5,
+            "alive": 1.0}),
     );
     p.knob(knob::WHEEL, &bow, PortId::ParamMod2, By::Add, 0.25);
     p.knob(knob::BRIGHTNESS, &bow, PortId::ParamMod1, By::Add, 0.4);
@@ -61,10 +64,10 @@ fn solo(bank: &mut Bank) {
 
     #[rustfmt::skip]
     let solos = [
-        Solo { program: 40, gain: 0.455, instrument: "Violin", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.035, accent: 0.5, release: 0.14, rate: 5.5, depth: 17.0, stroke: 3.0, dynamics: 1.0 },
-        Solo { program: 41, gain: 0.337, instrument: "Viola", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.038, accent: 0.6, release: 0.14, rate: 5.2, depth: 15.0, stroke: 3.0, dynamics: 0.95 },
-        Solo { program: 42, gain: 0.277, instrument: "Cello", size: 1.0, brightness: 0.36, hair: 0.35, bite: 0.3, attack: 0.03, accent: 0.25, release: 0.16, rate: 5.3, depth: 15.0, stroke: 3.2, dynamics: 0.78 },
-        Solo { program: 43, gain: 0.353, instrument: "Bass", size: 0.8, brightness: 0.5, hair: 0.45, bite: 0.3, attack: 0.028, accent: 0.2, release: 0.16, rate: 4.8, depth: 12.0, stroke: 2.8, dynamics: 0.68 },
+        Solo { program: 40, gain: 0.455, instrument: "Violin", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.035, accent: 0.5, release: 0.14, rate: 5.5, depth: 17.0, stroke: 3.0, breath: 1.0, dynamics: 1.0 },
+        Solo { program: 41, gain: 0.337, instrument: "Viola", size: 1.0, brightness: 0.36, hair: 0.33, bite: 0.4, attack: 0.038, accent: 0.6, release: 0.14, rate: 5.2, depth: 15.0, stroke: 3.0, breath: 1.0, dynamics: 0.95 },
+        Solo { program: 42, gain: 0.277, instrument: "Cello", size: 1.0, brightness: 0.36, hair: 0.35, bite: 0.3, attack: 0.03, accent: 0.25, release: 0.16, rate: 5.3, depth: 15.0, stroke: 3.2, breath: 1.0, dynamics: 0.78 },
+        Solo { program: 43, gain: 0.353, instrument: "Bass", size: 0.8, brightness: 0.5, hair: 0.45, bite: 0.3, attack: 0.028, accent: 0.2, release: 0.16, rate: 4.8, depth: 12.0, stroke: 2.8, breath: 1.0, dynamics: 0.68 },
     ];
     for s in &solos {
         bank.program(solo_program(s, &patch));
@@ -76,6 +79,7 @@ fn solo(bank: &mut Bank) {
         accent: 0.15,
         release: 0.25,
         stroke: 4.5,
+        breath: 0.0,
         ..solos[0]
     };
     bank.program(variation(solo_program(&slow, &patch), "Slow Violin", 8, 1));
@@ -87,7 +91,7 @@ fn solo_program(s: &Solo, patch: &str) -> Value {
         ["Bow", "instrument", s.instrument], ["Bow", "size", s.size],
         ["Bow", "brightness", s.brightness], ["Bow", "hair", s.hair], ["Bow", "bite", s.bite], ["Bow", "attack", s.attack], ["Bow", "accent", s.accent],
         ["Bow", "release", s.release], ["Bow", "vibrato_rate", s.rate], ["Bow", "vibrato", s.depth],
-        ["Bow", "stroke", s.stroke]]})
+        ["Bow", "stroke", s.stroke], ["Bow", "breath", s.breath]]})
 }
 
 /// The same program under another name, in the banks of the GS and the GM2 variations.

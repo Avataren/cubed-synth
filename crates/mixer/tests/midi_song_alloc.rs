@@ -17,8 +17,7 @@ use std::cell::Cell;
 
 use cubed_midi::{Event, Message, MidiFile};
 use cubed_mixer::midi::{
-    ideas_by_name, use_ideas, LiveSounds, MidiBank, MidiSynth, MidiSynthSource, Recordings,
-    SynthOptions, BLOCK,
+    LiveSounds, MidiBank, MidiSynth, MidiSynthSource, Recordings, SynthOptions, BLOCK,
 };
 use cubed_mixer::songs::{open_midi, SongOptions};
 use cubed_mixer::{wire, Command, SongControl, SongLoop, Source, SourceEvent, VoiceId};
@@ -278,67 +277,59 @@ fn a_live_synth_takes_every_message_without_an_allocation() {
     assert_eq!(calls, 0);
 }
 
-/// Lines of a violin, a viola, a cello and a bass whose notes touch, overlap or leave a rest, as
-/// they are and with every idea there is.
+/// Lines of a violin, a viola, a cello and a bass whose notes touch, overlap or leave a rest.
 #[test]
 fn a_line_of_solo_strings_allocates_nothing() {
-    for ideas in ["", "all"] {
-        use_ideas(ideas_by_name(ideas).unwrap());
-        let bank = MidiBank::general_midi();
-        use_ideas(0);
-        let sounds = (0..4).fold(LiveSounds::new(), |sounds, i| {
-            sounds.program(i, (0, 0), 40 + i)
-        });
-        let options = SynthOptions::default();
-        let mut synth = MidiSynth::new(bank, sounds.uses(), RATE, &options).unwrap();
-        let ((), calls) = calls_in(|| {
-            for block in 0..4_000usize {
-                let (count, at) = (block / 300, block % 300);
-                for channel in 0..4 {
-                    let base = [67, 60, 48, 36][channel as usize];
-                    let key = |count: usize| base + (count * 5 % 7) as u8;
-                    let velocity = 80;
-                    // How many blocks of overlap (or rest) there are.
-                    let late = [0, 3, 40, 290][channel as usize];
-                    if at == 0 {
-                        let key = key(count);
-                        synth.message(
-                            7,
-                            Message::NoteOn {
-                                channel,
-                                key,
-                                velocity,
-                            },
-                        );
-                    }
-                    if at == late && (count > 0 || late == 290) {
-                        let key = key(count - (late < 290) as usize);
-                        synth.message(
-                            3,
-                            Message::NoteOff {
-                                channel,
-                                key,
-                                velocity,
-                            },
-                        );
-                    }
+    let bank = MidiBank::general_midi();
+    let sounds = (0..4).fold(LiveSounds::new(), |sounds, i| {
+        sounds.program(i, (0, 0), 40 + i)
+    });
+    let options = SynthOptions::default();
+    let mut synth = MidiSynth::new(bank, sounds.uses(), RATE, &options).unwrap();
+    let ((), calls) = calls_in(|| {
+        for block in 0..4_000usize {
+            let (count, at) = (block / 300, block % 300);
+            for channel in 0..4 {
+                let base = [67, 60, 48, 36][channel as usize];
+                let key = |count: usize| base + (count * 5 % 7) as u8;
+                let velocity = 80;
+                // How many blocks of overlap (or rest) there are.
+                let late = [0, 3, 40, 290][channel as usize];
+                if at == 0 {
+                    let key = key(count);
+                    synth.message(
+                        7,
+                        Message::NoteOn {
+                            channel,
+                            key,
+                            velocity,
+                        },
+                    );
                 }
-                let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
-                synth.render(&mut left, &mut right);
-                assert!(left.iter().all(|x| x.abs() < 1.0));
+                if at == late && (count > 0 || late == 290) {
+                    let key = key(count - (late < 290) as usize);
+                    synth.message(
+                        3,
+                        Message::NoteOff {
+                            channel,
+                            key,
+                            velocity,
+                        },
+                    );
+                }
             }
-        });
-        assert_eq!(calls, 0, "ideas: {ideas}");
-    }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            synth.render(&mut left, &mut right);
+            assert!(left.iter().all(|x| x.abs() < 1.0));
+        }
+    });
+    assert_eq!(calls, 0);
 }
 
-/// Sounds that the ideas change, all ideas at once: pianos under a pedal, slapped and popped
-/// basses, a guitar that slides, winds in a line, and toms.
+/// Pianos under a pedal, slapped and popped basses, a guitar that slides, winds in a line, toms.
 #[test]
-fn what_the_ideas_change_allocates_nothing() {
-    use_ideas(ideas_by_name("all").unwrap());
+fn a_band_of_physical_models_allocates_nothing() {
     let bank = MidiBank::general_midi();
-    use_ideas(0);
     const PROGRAMS: [u8; 8] = [0, 4, 36, 37, 29, 73, 71, 57];
     const TOMS: [u8; 6] = [41, 43, 45, 47, 48, 50];
     let sounds = (0..8).fold(LiveSounds::new(), |sounds, i| {

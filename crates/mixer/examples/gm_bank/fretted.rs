@@ -44,7 +44,7 @@ fn string(p: &mut Patch, settings: Value) -> Node {
     let base = json!({
         "velocity": 1.0, "vel_hardness": 0.7, "decay": 9.0, "damping": 0.5, "turn": 0.4,
         "tension": 0.25, "action": 0.75, "clatter": 0.5, "release": 0.07, "near": 0.35,
-        "gain": 0.5,
+        "gain": 0.5, "scratch_speed": true,
     });
     let string = p.add("fretted", "String", with(base, settings));
     let velocity = p.velocity();
@@ -264,19 +264,21 @@ fn basses(bank: &mut Bank) {
     entry["chorus"] = json!(1.0);
     bank.program(entry);
 
-    // A broad thumb stroke near the end of the neck. The impact excites the winding on
-    // the way down. Keep the spring soft so the frets let the note ring in tune.
+    // A broad thumb stroke near the end of the neck: the string comes down on every fret,
+    // each once a stroke, so that it cracks and is in tune from the start.
     let thumb = json!({
         "strike": 0.75, "position": 0.353, "hardness": 0, "angle": 0.95, "scratch": 0.029,
-        "action": 0.048, "clatter": 0.005, "impact": 0.055, "rasp": 0.32, "rasp_time": 0.02,
+        "frets": "Each, once a stroke", "top": 1,
+        "action": 0.111, "clatter": 0.005, "impact": 1, "rasp": 0.32, "rasp_time": 0.02,
         "pickup": 0.163, "second": 0.055, "blend": 0.522, "humbucker": 0, "near": 0.24,
         "tone": 1286, "peak": 0.477, "damping": 0.229, "decay": 18.5, "tension": 0.16,
         "turn": 0.3, "stiffness": 0.432, "velocity": 0.8, "vel_hardness": 0.32,
         "detune_cents": -2.5,
     });
     let hollow = json!({
-        "low_freq": 400, "low_gain": -2.85, "mid1_freq": 1780, "mid1_gain": 4.87,
-        "mid1_q": 0.616, "high_freq": 3470, "high_gain": 3.2, "high_cut": 11000,
+        "low_freq": 230, "low_gain": 8.53, "mid1_freq": 111, "mid1_gain": -6.76, "mid1_q": 1.99,
+        "mid2_freq": 1630, "mid2_gain": -12, "mid2_q": 0.465,
+        "high_freq": 5500, "high_gain": 3.47, "high_cut": 11000,
     });
     let thumb = bank.patch(slapped(
         "bass_thumb",
@@ -284,24 +286,29 @@ fn basses(bank: &mut Bank) {
         thumb,
         hollow,
     ));
-    bank.program(bass_entry(36, &thumb, 1.24, json!({})));
+    let mut entry = bass_entry(36, &thumb, 0.7614, json!({}));
+    entry["dynamics"] = json!(0.19);
+    bank.program(entry);
 
     // A finger pulls the string away from the frets near the bridge. It strikes them
     // on the return trip, after the first sound of the release.
     let torn = json!({
         "strike": 0, "position": 0.105, "hardness": 0.826, "angle": 0.6, "scratch": 0.02,
-        "action": 0.005, "clatter": 0.048, "impact": 0.016, "rasp": 0.3, "rasp_time": 0.017,
+        "frets": "Each, once a stroke", "top": 1,
+        "action": 0.087, "clatter": 0.048, "impact": 1, "rasp": 0, "rasp_time": 0.017,
         "pickup": 0.138, "humbucker": 0, "near": 0.372, "tone": 1812, "peak": 0.131,
         "damping": 0.28, "decay": 7.5, "turn": 0.2, "tension": 0.236, "stiffness": 0.337,
         "velocity": 0.93, "vel_hardness": 0.34, "detune_cents": -1,
     });
     let hollow = json!({
-        "low_freq": 120, "low_gain": 1.3, "mid1_freq": 815, "mid1_gain": -6, "mid1_q": 1,
-        "mid2_freq": 1903, "mid2_gain": 6.2, "mid2_q": 0.44,
-        "high_freq": 4130, "high_gain": -4.8, "high_cut": 8000,
+        "low_freq": 78.2, "low_gain": -9.1, "mid1_freq": 513, "mid1_gain": -13.2, "mid1_q": 0.904,
+        "mid2_freq": 2660, "mid2_gain": -16.2, "mid2_q": 0.3,
+        "high_freq": 3290, "high_gain": -16.3, "high_cut": 8000,
     });
     let torn = bank.patch(slapped("bass_torn", None, torn, hollow));
-    bank.program(bass_entry(37, &torn, 0.95, json!({})));
+    let mut entry = bass_entry(37, &torn, 4.2045, json!({}));
+    entry["dynamics"] = json!(0.41);
+    bank.program(entry);
 }
 
 // ---------------------------------------------------------------------------

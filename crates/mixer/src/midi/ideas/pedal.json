@@ -1,8 +1,0 @@
-{
-  "programs": [
-    {
-      "where": {"patch": "piano"},
-      "set": [["sympathetic", "root", 24], ["sympathetic", "level", 17.8], ["sympathetic", "decay", 10.8], ["sympathetic", "damping", 0.126], ["sympathetic", "coupling", 0.643], ["sympathetic", "detune", 49.7], ["sympathetic", "stray", 0.5], ["sympathetic", "damper", 1.0]]
-    }
-  ]
-}

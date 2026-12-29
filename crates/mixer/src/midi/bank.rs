@@ -13,6 +13,7 @@
 //! [`MidiBank::kit`] fall back the way a sound module does.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use cubed_dsp::catalog::{self, NodeSpec, ParamKind, ParamSpec};
 use cubed_dsp::live;
@@ -21,7 +22,6 @@ use cubed_midi::gm;
 use cubed_tracker::native::{self, Glides, PatchInfo};
 use serde_json::{json, Map, Value};
 
-use super::ideas;
 use super::sends::SendSpec;
 use crate::synth::NoteLaw;
 
@@ -283,10 +283,12 @@ impl MidiBank {
 
     /// The bank songs play on unless told otherwise. Read once, then shared.
     ///
-    /// It is the file `general_midi.json` beside this one, with the ideas that are in use
-    /// ([`use_ideas`](super::use_ideas); none, unless somebody asks for them).
+    /// It is the file `general_midi.json` beside this one.
     pub fn general_midi() -> &'static MidiBank {
-        ideas::bank_with(ideas::ideas_in_use())
+        static BANK: OnceLock<MidiBank> = OnceLock::new();
+        BANK.get_or_init(|| {
+            MidiBank::parse(Self::GENERAL_MIDI).expect("the bank in this crate is tested")
+        })
     }
 
     /// Reads a bank. The error says which entry is wrong, and how.

@@ -2,7 +2,7 @@
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_render --
 //!     (song.mid | --dense) [out.wav] [--bank bank.json] [--rate 48000] [--seconds N]
-//!     [--voices 64] [--unheard 72] [--ideas toms,..]
+//!     [--voices 64] [--unheard 72]
 //!
 //! cargo run --release -p cubed-mixer --features songs --example midi_render --
 //!     --levels [--bank bank.json]
@@ -14,8 +14,6 @@
 //!
 //! `--unheard` gives up what is so many dB under the mix (`SynthOptions::unheard_db`), which a
 //! player does only if it is told to.
-//!
-//! `--ideas` plays the General MIDI sounds with ideas for them (`midi::IDEAS`; `all` is every one).
 //!
 //! A bank may be a file of an instrument's voices too, as a DX7's `.syx`: program 0 is the first.
 //! Or it is the name of a classic synth (`juno106`, `tr808`, ..): its own sounds, a program each,
@@ -30,8 +28,7 @@ use std::time::{Duration, Instant};
 
 use cubed_midi::{Message, MidiFile, Sequence};
 use cubed_mixer::midi::{
-    classic_bank, ideas_by_name, use_ideas, voice_bank, LiveSounds, MidiBank, MidiSongPlayer,
-    MidiSynth, SynthOptions, BLOCK,
+    classic_bank, voice_bank, LiveSounds, MidiBank, MidiSongPlayer, MidiSynth, SynthOptions, BLOCK,
 };
 use cubed_mixer::songs::SongPlayer;
 use cubed_mixer::SongControl;
@@ -72,7 +69,6 @@ fn options() -> Result<Options, String> {
             "--bank" => options.bank = Some(value()?),
             "--rate" => options.rate = number(value()?)? as f32,
             "--seconds" => options.seconds = Some(number(value()?)?),
-            "--ideas" => use_ideas(ideas_by_name(&value()?)?),
             "--voices" => options.voices = number(value()?)? as usize,
             "--unheard" => options.unheard = Some(number(value()?)? as f32),
             _ if !dense && options.song.is_none() => options.song = Some(arg),

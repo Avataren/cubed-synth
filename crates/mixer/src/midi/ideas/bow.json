@@ -1,6 +1,0 @@
-{
-  "programs": [
-    {"where": {"program": [40, 41, 42, 43], "patch": "strings_solo"}, "set": [["Bow", "alive", 1.0]]},
-    {"where": {"program": [40, 41, 42, 43], "patch": "strings_solo", "bank": 0}, "set": [["Bow", "breath", 1.0]]}
-  ]
-}
