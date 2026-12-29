@@ -144,5 +144,5 @@ pub(super) fn s3m(file: &[u8]) -> Read {
 fn softer(register: u8, volume: u8) -> u8 {
     let level = 63 - (register & 63) as u32;
     let volume = if volume > 0 { volume as u32 + 1 } else { 0 };
-    register & 0xc0 | (63 - (level * volume >> 6)) as u8
+    register & 0xc0 | (63 - ((level * volume) >> 6)) as u8
 }

@@ -318,7 +318,7 @@ fn bank_with_tables(file: &[u8]) -> Result<Vec<Voice>, String> {
 }
 
 fn registers_table(r: &[u8]) -> FmMacro {
-    let step = |s: &[u8]| FmMacroStep {
+    let step = |s: &[u8; 15]| FmMacroStep {
         fm: at(s, 0).unwrap_or_default(),
         freq_slide: i16::from_le_bytes([s[11], s[12]]),
         panning: s[13],
@@ -331,7 +331,7 @@ fn registers_table(r: &[u8]) -> FmMacro {
         keyoff_pos: r[3],
         arpeggio_table: r[4],
         vibrato_table: r[5],
-        steps: r[6..].chunks_exact(15).map(step).collect(),
+        steps: r[6..].as_chunks::<15>().0.iter().map(step).collect(),
     }
 }
 

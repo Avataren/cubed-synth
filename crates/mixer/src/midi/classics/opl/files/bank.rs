@@ -58,7 +58,8 @@ pub(super) fn ibk(file: &[u8]) -> Read {
     let Some((instruments, names)) = rest.split_at_checked(128 * 16) else {
         return Some(Err("the bank of instruments in it ends early".into()));
     };
-    let voices = instruments.chunks_exact(16).enumerate().map(|(i, one)| {
+    let instruments = instruments.as_chunks::<16>().0;
+    let voices = instruments.iter().enumerate().map(|(i, one)| {
         let mut own = voice(&one[..11]);
         of_a_drum(&mut own, &one[11..14]);
         place(&mut own, json!({ "program": i }));
@@ -75,7 +76,7 @@ pub(super) fn op2(file: &[u8]) -> Read {
     let Some((instruments, names)) = rest.split_at_checked(36 * COUNT) else {
         return Some(Err("the bank of instruments in it ends early".into()));
     };
-    let one = |(i, r): (usize, &[u8])| {
+    let one = |(i, r): (usize, &[u8; 36])| {
         let (flags, tune, key) = (r[0], r[2], r[3]);
         let half = |from: usize| -> (Registers, i32) {
             let v = &r[from..from + 16];
@@ -132,7 +133,8 @@ pub(super) fn op2(file: &[u8]) -> Read {
         let heard = sounds(&first) || double && sounds(&other);
         (heard, named(text(name), own))
     };
-    let voices = instruments.chunks_exact(36).enumerate().map(one);
+    let instruments = instruments.as_chunks::<36>().0;
+    let voices = instruments.iter().enumerate().map(one);
     Some(Ok(voices.filter(|v| v.0).map(|v| v.1).collect()))
 }
 
