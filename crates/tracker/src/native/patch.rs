@@ -269,6 +269,11 @@ fn module_ring(node_type: &str, state: &Value) -> f64 {
             0.0
         };
     }
+    match node_type {
+        "sid" => return sid_ring(state),
+        "opl" => return opl_ring(state),
+        _ => {}
+    }
     let undamped = settings.get("damper").is_some_and(|d| !truthy(d));
     match settings.get("release").and_then(Value::as_f64) {
         Some(release) if !undamped => release,
@@ -278,6 +283,47 @@ fn module_ring(node_type: &str, state: &Value) -> f64 {
             .filter_map(|(_, value)| value.as_f64())
             .fold(0.0, f64::max),
     }
+}
+
+/// The C64 chip's release is a register, 0 to 15: these times from the full level to nothing, in
+/// its data sheet.
+fn sid_ring(state: &Value) -> f64 {
+    const MS: [u32; 16] = [
+        6, 24, 48, 72, 114, 168, 204, 240, 300, 750, 1500, 2400, 3000, 9000, 15_000, 24_000,
+    ];
+    // (A patch says what is not as the node has it, or all of it.)
+    let release = state.get("release").and_then(Value::as_f64).unwrap_or(5.0);
+    f64::from(MS[release.clamp(0.0, 15.0) as usize]) / 1000.0
+}
+
+/// The AdLib chip's is one too, with half the time for every step up: the longest of the operators
+/// that are heard.
+fn opl_ring(state: &Value) -> f64 {
+    let is = |key: &str| field(state, key) as i64;
+    let both = |key: &str| is(key) != 0;
+    let heard = match (is("drum"), is("mode")) {
+        (0, 1) => match (both("connection"), both("connection2")) {
+            (false, false) => [false, false, false, true],
+            (true, false) => [true, false, false, true],
+            (false, true) => [false, true, false, true],
+            (true, true) => [true, false, true, true],
+        },
+        (0, 2) => [both("connection"), true, both("connection2"), true],
+        (0 | 1, _) => [is("drum") == 0 && both("connection"), true, false, false],
+        _ => [true, false, false, false],
+    };
+    (1..=4)
+        .filter(|op| heard[op - 1])
+        .map(
+            |op| match state.get(format!("op{op}_release")).and_then(Value::as_f64) {
+                // (The node lets go of one that has none, which would sound for ever.)
+                Some(release) if release < 1.0 => 8.0,
+                Some(release) => release.min(15.0),
+                None => 7.0,
+            },
+        )
+        .map(|release| 39.3 / (release - 1.0).exp2())
+        .fold(0.0, f64::max)
 }
 
 /// How long a voice is heard after its gate through what rings in it, in seconds
