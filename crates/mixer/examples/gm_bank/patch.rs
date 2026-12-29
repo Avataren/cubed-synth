@@ -231,6 +231,12 @@ impl Patch {
         self.route(index, to, port, by, amount, 1);
     }
 
+    /// [`knob`](Patch::knob) cubed: an eighth of the amount with the macro in the middle, which is
+    /// where some of them rest.
+    pub fn knob_cubed(&mut self, index: usize, to: &Node, port: PortId, by: By, amount: f32) {
+        self.route(index, to, port, by, amount, 3);
+    }
+
     fn route(&mut self, index: usize, to: &Node, port: PortId, by: By, amount: f32, bend: i32) {
         // An amount below 0 is no route to a patch: it would go without a word.
         assert!(amount > 0.0, "{}: macro {index} to {port:?}", self.name);

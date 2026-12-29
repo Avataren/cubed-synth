@@ -66,25 +66,11 @@ const REACH: f64 = 12.0;
 /// A voice as a program of the patch that has the node.
 fn program(voice: &Value) -> Result<Map<String, Value>, String> {
     let mut settings = voice::settings(voice)?;
-    let is = |key: &str, options: &[Value]| settings.get(key).is_some_and(|v| options.contains(v));
-    let drum = settings
-        .get("drum")
-        .is_some_and(|d| *d != json!(0) && *d != json!("None"));
-    let cymbal = is(
-        "drum",
-        &[json!(4), json!("Cymbal"), json!(5), json!("Hi-hat")],
-    );
-    let two = is("mode", &[json!(2), json!("Two voices of 2")]);
+    let patch = patch(&settings);
     let modulation = settings.get("modulation").map_or(Some(0.0), Value::as_f64);
     let modulation = modulation.ok_or("'modulation' is a number")? - REACH;
     settings.insert("modulation".into(), json!(modulation.max(-63.0)));
 
-    let patch = match (drum, two) {
-        _ if cymbal => "opl-cymbal",
-        (true, _) => "opl-drum",
-        (_, true) => "opl-two",
-        _ => "opl",
-    };
     let set = settings
         .iter()
         .map(|(key, value)| json!(["OPL", key, value]));
@@ -96,4 +82,41 @@ fn program(voice: &Value) -> Result<Map<String, Value>, String> {
     // The chip does it, in its own steps.
     program.insert("dynamics".into(), json!(0));
     Ok(program)
+}
+
+/// The patch whose knobs find something to move in a voice (the example `classics` describes
+/// them).
+fn patch(settings: &Map<String, Value>) -> String {
+    // A choice is a number, or the name of an option.
+    let choice = |key: &str, options: &[&str]| match settings.get(key) {
+        Some(Value::String(name)) => options.iter().position(|o| o == name).unwrap_or(0),
+        Some(Value::Bool(on)) => *on as usize,
+        Some(number) => number.as_f64().unwrap_or(0.0) as usize,
+        None => 0,
+    };
+    let drums = ["", "Bass drum", "Snare drum", "Tom", "Cymbal", "Hi-hat"];
+    match choice("drum", &drums) {
+        0 => (),
+        4 | 5 => return "opl-cymbal".into(),
+        _ => return "opl-drum".into(),
+    }
+    let both = |key: &str| choice(key, &["", "Both are heard"]) == 1;
+    let side = match choice("mode", &["2 operators", "4 operators", "Two voices of 2"]) {
+        0 => both("connection"),
+        2 => both("connection") && both("connection2"),
+        _ => false,
+    };
+    let two = choice("mode", &["", "", "Two voices of 2"]) == 2;
+    let kind = match (side, two) {
+        (true, _) => "opl-side",
+        (_, true) => "opl-two",
+        _ => "opl",
+    };
+    let feedback = settings.get("feedback").and_then(Value::as_f64);
+    let calm = if feedback.unwrap_or(0.0) < 3.0 {
+        "-calm"
+    } else {
+        ""
+    };
+    format!("{kind}{calm}")
 }

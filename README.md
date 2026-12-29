@@ -1813,7 +1813,7 @@ A second of a held note takes 7.6 million instructions with two operators, 10 wi
 
 `classics/opl/sounds.json` has the sounds. The first 128 are the programs of General MIDI, in their order, made for this chip, and kit 0 is their percussion (61 keys): `--bank opl` plays a MIDI file as a game of the time would have,
 on a set that is free. Kit 25 is the chip's own five drums, tuned for 27 keys. After them come 93 more sounds: basses with feedback, leads, keys, organs, bells, brass, pads of four operators, plucks, chords in one key, arpeggios (rows of notes in the song's tempo, or as
-fast as a player's clock), drums and effects. The macros do the same on each: the wheel is vibrato, brightness is how far the operators bend each other, resonance the feedback, and breath bends further, or takes two voices side by side apart.
+fast as a player's clock), drums and effects. The macros do much the same on each: the wheel is vibrato, brightness how far the operators bend each other (where all of them are heard, the feedback), resonance the feedback, and breath bends further, takes two voices apart or raises a drum. A drum has one note for all keys, and the wheel does nothing to it.
 
 A voice is written as the registers are, an operator to a line (`{"op1": {"mult": 1, "level": 45, "env": [15, 6, 9, 7]}, "op2": {"env": [15, 3, 12, 8]}, "feedback": 6}`), or as the eleven bytes of the registers in hexadecimal. `classics/opl/mod.rs` has the form.
 
