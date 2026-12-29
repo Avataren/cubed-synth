@@ -242,7 +242,7 @@ pub struct Player {
     slide: u16,
     /// Octaves by which each oscillator is lower than it should be, for a note the chip cannot
     /// reach.
-    folded: [i32; 3],
+    folded: [f64; 3],
     swing: Swing,
     pulse: Sweep,
     cutoff: Sweep,
@@ -269,7 +269,7 @@ impl Player {
             note: Note::Key(0),
             hz: 0.0,
             slide: 0,
-            folded: [0; 3],
+            folded: [0.0; 3],
             swing: Swing::default(),
             pulse: Sweep::default(),
             cutoff: Sweep::default(),
@@ -515,14 +515,19 @@ impl Player {
         };
         let per_hz = 16_777_216.0 / program.clock_hz;
         let meant = hz * (semitones / 12.0).exp2() * per_hz;
-        if self.folded[i] == NOT_YET {
-            self.folded[i] = match note {
-                Note::Key(_) if meant > TOP => (meant / TOP).log2().ceil().min(20.0) as i32,
-                _ => 0,
-            };
+        if let Note::Key(_) = note {
+            // (A bend across the chip's highest note does not leap; a key that is far from the last
+            // one does.)
+            let over = (meant / TOP).log2().clamp(-1.0, 20.0);
+            let folded = self.folded[i];
+            if folded == NOT_YET || !(folded - 1.25..=folded + 0.25).contains(&over) {
+                self.folded[i] = over.ceil().max(0.0);
+            }
+        } else {
+            self.folded[i] = 0.0;
         }
         let (cents, steps) = self.swing.at(&program.vibrato, hands.vibrato, part);
-        let mut octaves = cents / 1200.0 - f64::from(self.folded[i]);
+        let mut octaves = cents / 1200.0 - self.folded[i];
         if i == 2 {
             octaves += hands.third;
         }
@@ -631,4 +636,4 @@ impl Player {
 }
 
 /// Of `folded`: to be worked out with the note's pitch.
-const NOT_YET: i32 = i32::MIN;
+const NOT_YET: f64 = f64::INFINITY;

@@ -268,6 +268,29 @@ fn the_pitch_steps_or_flows() {
     assert!(flows > 300, "{flows}");
 }
 
+/// A key above the chip's highest note sounds an octave lower, and when the pitch comes down from there
+/// it is right again; a bend across that note does not leap.
+#[test]
+fn it_comes_down_from_above_the_chips_highest_note() {
+    let play = |wire: fn(f32) -> f32| {
+        let mut rig = Rig::new(RATE, TRIANGLE);
+        rig.wires = vec![(PortId::DetuneMod, wire)];
+        let mut out = Vec::new();
+        for _ in 0..80 {
+            rig.play(0.01, &[(0.0, 9.0, 4_186.0, 1.0)]);
+            out.push(f64::from(rig.node.core.written(0).0) * 985_248.0 / 16_777_216.0);
+        }
+        out
+    };
+    let far = play(|at| if at < 0.4 { 0.0 } else { -36.0 });
+    assert!(cents(far[20], 2_093.0).abs() < 1.0, "{} Hz", far[20]);
+    assert!(cents(far[70], 523.25).abs() < 1.0, "{} Hz", far[70]);
+    let bent = play(|at| -4.0 * at);
+    assert!(cents(bent[79], 2_093.0) < -250.0, "{} Hz", bent[79]);
+    let most = (bent.windows(2)).fold(0.0f64, |most, x| most.max(cents(x[1], x[0]).abs()));
+    assert!(most < 20.0, "a leap of {most} cents");
+}
+
 /// The registers of a note, as they are told to somebody who compares.
 #[test]
 fn the_registers_are_told() {
