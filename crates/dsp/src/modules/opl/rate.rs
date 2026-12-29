@@ -1,0 +1,279 @@
+//! From the chip's rate, 49 716 Hz, to the host's.
+//!
+//! A windowed sinc of 24 of the chip's samples for one of the host's, in whole numbers: what the
+//! chip makes has sixteen bits, and eight products of two such numbers are one instruction. The
+//! host's rate is taken as so many parts of the chip's, 28 for 29 at 48 kHz, so that there are few
+//! places between two samples, each with a row of weights of its own and nothing to work out. What
+//! that is off by (under 0.2 cents) the pitch makes good: [`Rates::native`].
+//!
+//! At 48 kHz it is flat to 20 kHz within 0.1 dB, and what would come back as a tone below that is
+//! 70 dB down (the tests measure it). Between 20 kHz and the 24.9 that the chip's rate ends at it
+//! falls, and what is there is folded to 19 kHz and above.
+
+use std::sync::Arc;
+
+use cubed_opl::NATIVE_RATE;
+
+use crate::modules::kit::Shared;
+
+/// How many samples count for one of a host whose rate is near the chip's: a multiple of eight.
+const TAPS: usize = 24;
+/// The weights of a place between two samples add up to this.
+const ONE: f64 = 16_384.0;
+/// The most frames of the host that are worked out at once.
+pub const MOST: usize = 64;
+
+/// A host's rate in the chip's samples: `step / places` of them are one of the host's.
+#[derive(Clone)]
+pub struct Rates {
+    weights: Arc<Vec<i16>>,
+    taps: usize,
+    step: usize,
+    places: usize,
+    /// The chip's rate as it is played, in Hz.
+    pub native: f64,
+}
+
+static WEIGHTS: Shared<u32, Vec<i16>> = Shared::new();
+
+impl Rates {
+    /// Not for the audio thread.
+    pub fn new(sample_rate: f32) -> Rates {
+        let host = (sample_rate as f64).round().clamp(4_000.0, 1e6);
+        let (step, places) = parts(NATIVE_RATE / host);
+        // A slower host needs a filter that is as much longer.
+        let slower = (44_100.0 / host).max(1.0);
+        let taps = ((TAPS as f64 * slower / 8.0).ceil() * 8.0) as usize;
+        Rates {
+            weights: WEIGHTS.get(host as u32, || weights(host, taps, places)),
+            taps,
+            step,
+            places,
+            native: host * step as f64 / places as f64,
+        }
+    }
+
+    /// How many of its samples a chip makes in `frames` frames of the host.
+    pub fn chips(&self, frames: u64) -> u64 {
+        frames * self.step as u64 / self.places as u64
+    }
+
+    /// After so many silent samples nothing is left of what came before.
+    pub fn memory(&self) -> usize {
+        self.taps
+    }
+
+    /// The most samples of the chip that [`MOST`] frames of the host need.
+    fn most(&self) -> usize {
+        MOST * self.step / self.places + 2
+    }
+}
+
+/// A ratio as `step / places`, near enough, with few places.
+fn parts(ratio: f64) -> (usize, usize) {
+    let mut best = (1, 1, f64::INFINITY);
+    for places in 1..=512 {
+        let step = (ratio * places as f64).round().max(1.0);
+        let off = (step / places as f64 / ratio - 1.0).abs();
+        if off < best.2 {
+            best = (step as usize, places, off);
+        }
+        if off < 1e-4 {
+            break;
+        }
+    }
+    (best.0, best.1)
+}
+
+/// For each place between two samples the weights of those around it, the oldest first.
+fn weights(host: f64, taps: usize, places: usize) -> Vec<i16> {
+    use std::f64::consts::PI;
+    /// The window's bend.
+    const BETA: f64 = 6.5;
+    let bessel = |x: f64| {
+        let (mut sum, mut term) = (1.0, 1.0);
+        for k in 1..30 {
+            term *= (x / (2.0 * k as f64)).powi(2);
+            sum += term;
+        }
+        sum
+    };
+    // Half of it is gone here, in parts of the chip's rate.
+    let edge = f64::min(24_500.0, 0.533 * host) / NATIVE_RATE;
+    let half = taps as f64 / 2.0;
+    let weight = |x: f64| {
+        let inside = 1.0 - (x / half).powi(2);
+        let at = 2.0 * PI * edge * x;
+        let sinc = if at.abs() < 1e-9 { 1.0 } else { at.sin() / at };
+        if inside > 0.0 {
+            sinc * bessel(BETA * inside.sqrt())
+        } else {
+            0.0
+        }
+    };
+    let mut all = Vec::with_capacity(taps * places);
+    for place in 0..places {
+        let between = place as f64 / places as f64;
+        let row: Vec<f64> = (0..taps)
+            .map(|tap| weight(tap as f64 - (half - 1.0) - between))
+            .collect();
+        let sum: f64 = row.iter().sum();
+        let from = all.len();
+        all.extend(row.iter().map(|w| (w / sum * ONE).round() as i16));
+        // What rounding left over goes to the largest: every place is as loud as the others.
+        let left = ONE as i32 - all[from..].iter().map(|w| *w as i32).sum::<i32>();
+        if let Some(largest) = all[from..].iter_mut().max_by_key(|w| **w) {
+            *largest += left as i16;
+        }
+    }
+    all
+}
+
+/// Where the host is among the chip's samples.
+#[derive(Clone, Copy, Default)]
+pub struct Place(usize);
+
+impl Place {
+    /// How many samples of the chip the next `frames` frames of the host need.
+    #[inline]
+    pub fn needs(&self, rates: &Rates, frames: usize) -> usize {
+        (self.0 + frames * rates.step) / rates.places
+    }
+
+    /// `frames` frames were heard.
+    #[inline]
+    pub fn pass(&mut self, rates: &Rates, frames: usize) {
+        self.0 = (self.0 + frames * rates.step) % rates.places;
+    }
+}
+
+/// One of the chip's outputs on its way to the host.
+pub struct Line {
+    /// The last samples that still count, and room for new ones.
+    past: Vec<i16>,
+}
+
+impl Line {
+    pub fn new(rates: &Rates) -> Line {
+        Line {
+            past: vec![0; rates.taps + rates.most()],
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.past.fill(0);
+    }
+
+    /// Room for `count` new samples of the chip, which have to be written before
+    /// [`hear`](Self::hear).
+    #[inline]
+    pub fn room(&mut self, rates: &Rates, count: usize) -> &mut [i16] {
+        &mut self.past[rates.taps..rates.taps + count]
+    }
+
+    /// The host's next frames, from `place` on, of which the new samples are `count`: 1 is a
+    /// swing of 32768.
+    pub fn hear(&mut self, rates: &Rates, place: Place, count: usize, out: &mut [f32]) {
+        const SCALE: f32 = 1.0 / (ONE as f32 * 32_768.0);
+        let taps = rates.taps;
+        let (mut at, mut between) = (0, place.0);
+        for out in out {
+            between += rates.step;
+            while between >= rates.places {
+                between -= rates.places;
+                at += 1;
+            }
+            let row = &rates.weights[between * taps..][..taps];
+            *out = weighed(row, &self.past[at..][..taps]) as f32 * SCALE;
+        }
+        self.past.copy_within(count..count + taps, 0);
+    }
+}
+
+/// The products of the two, added up. (The weights of a row are no more than 2.5 [`ONE`] together,
+/// so the sum fits for whatever sixteen bits hold.)
+#[inline(always)]
+fn weighed(weights: &[i16], past: &[i16]) -> i32 {
+    let mut sum = [0i32; 4];
+    for (weights, past) in weights.chunks_exact(8).zip(past.chunks_exact(8)) {
+        for (k, sum) in sum.iter_mut().enumerate() {
+            let two = |i: usize| weights[i] as i32 * past[i] as i32;
+            *sum += two(2 * k) + two(2 * k + 1);
+        }
+    }
+    sum.iter().sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How loud a sine of `hz` is at `heard` Hz of the host, in dB.
+    fn left(host: f32, hz: f64, heard: f64) -> f64 {
+        let rates = Rates::new(host);
+        let (mut line, mut place) = (Line::new(&rates), Place::default());
+        let (mut made, mut out) = (0, Vec::new());
+        let mut block = [0.0; MOST];
+        while out.len() < 16_384 {
+            let count = place.needs(&rates, MOST);
+            for x in line.room(&rates, count) {
+                let turns = hz * made as f64 / rates.native;
+                *x = (30_000.0 * (std::f64::consts::TAU * turns).sin()).round() as i16;
+                made += 1;
+            }
+            line.hear(&rates, place, count, &mut block);
+            place.pass(&rates, MOST);
+            out.extend_from_slice(&block);
+        }
+        let n = out.len() as f64;
+        let (mut re, mut im, mut sum) = (0.0, 0.0, 0.0);
+        for (i, x) in out.iter().enumerate() {
+            let at = std::f64::consts::TAU * i as f64 / n;
+            let window = 0.36 - 0.49 * at.cos() + 0.14 * (2.0 * at).cos() - 0.01 * (3.0 * at).cos();
+            let turn = std::f64::consts::TAU * heard * i as f64 / host as f64;
+            re += window * *x as f64 * turn.cos();
+            im += window * *x as f64 * turn.sin();
+            sum += window * 0.5;
+        }
+        20.0 * (re.hypot(im) / sum * 32_768.0 / 30_000.0).max(1e-9).log10()
+    }
+
+    #[test]
+    fn it_neither_dulls_nor_folds() {
+        for (host, at_20) in [(48_000.0, 0.1), (44_100.0, 0.15), (96_000.0, 0.1)] {
+            for hz in [
+                50.0, 1_000.0, 5_000.0, 10_000.0, 15_000.0, 18_000.0, 20_000.0,
+            ] {
+                let off = left(host, hz, hz);
+                println!("{host}: {hz} Hz {off:.3} dB");
+                assert!(
+                    off.abs() < if hz < 19_000.0 { 0.03 } else { at_20 },
+                    "{host} {hz}: {off}"
+                );
+                // The image that the chip's own rate has of it, as the host hears it.
+                let image = NATIVE_RATE - hz;
+                let image = (image - host as f64 * (image / host as f64).round()).abs();
+                let back = left(host, hz, image);
+                println!("{host}: {hz} Hz at {image:.0} Hz {back:.1} dB");
+                assert!(back < -68.0, "{host}: {hz} is heard at {image}: {back}");
+            }
+        }
+    }
+
+    #[test]
+    fn any_rate_will_do() {
+        for host in [
+            8_000.0, 11_025.0, 22_050.0, 32_000.0, 47_999.0, 88_200.0, 192_000.0,
+        ] {
+            let rates = Rates::new(host);
+            assert!((rates.native / NATIVE_RATE - 1.0).abs() < 2e-4, "{host}");
+            let (heard, stop) = (f64::min(0.3 * host as f64, 20_000.0), 0.72 * host as f64);
+            let pass = left(host, heard, heard);
+            assert!(pass.abs() < 0.1, "{host}: {pass}");
+            if stop < 20_000.0 {
+                let folded = left(host, stop, host as f64 - stop);
+                assert!(folded < -50.0, "{host}: {folded}");
+            }
+        }
+    }
+}
