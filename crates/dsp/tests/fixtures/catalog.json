@@ -18911,6 +18911,16 @@
           "max": 1,
           "min": 0.01,
           "unit": "s"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "follow",
+          "kind": "float",
+          "label": "Colour by breath",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,

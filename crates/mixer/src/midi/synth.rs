@@ -18,7 +18,10 @@ use super::strip::Strip;
 use super::voice::{NoteStart, Pace, HELD};
 use super::BLOCK;
 
+mod lines;
 mod recorded;
+
+use lines::Players;
 
 /// Notes one melodic key may have sounding: the one struck and the one before.
 const PER_KEY: usize = 2;
@@ -114,6 +117,9 @@ struct Melodic {
     glide: f32,
     glides: Glides,
     bend: Option<f32>,
+    /// How far the breath gives way between two notes of a line, in dB; 0 for an instrument that
+    /// has a voice for every note.
+    line: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -272,6 +278,7 @@ pub struct MidiSynth {
     event: Option<u32>,
     /// The song is gone through without a sound.
     rehearsal: Option<Box<Rehearsal>>,
+    players: Players,
 }
 
 impl MidiSynth {
@@ -327,7 +334,7 @@ impl MidiSynth {
             let same = |p: &PlannedPart| p.sound == planned.sound && p.vibrato == planned.vibrato;
             let first = plan.parts[..i].iter().position(same);
             let mut patch = *part.recorded();
-            if planned.mono {
+            if planned.mono || planned.line {
                 patch.takes = 0;
             }
             sounds.push(PartSound {
@@ -364,6 +371,7 @@ impl MidiSynth {
             library: None,
             event: None,
             rehearsal: None,
+            players: Players::default(),
         };
         for channel in 0..CHANNELS {
             synth.follow(channel);
@@ -575,6 +583,7 @@ impl MidiSynth {
             }
         }
         self.master.run(left, right);
+        self.breathe_out();
         if let Some(library) = &mut self.library {
             library.next_block();
         }
@@ -728,6 +737,7 @@ impl MidiSynth {
         route.built = best.map(|(_, i)| i);
         route.exact = best.is_some_and(|(distance, _)| distance == 0);
         route.down = KeysDown::default();
+        self.stop_line(channel);
     }
 
     /// Deals with what the last message did to the keys.
@@ -801,6 +811,9 @@ impl MidiSynth {
                 if sound.mono {
                     self.cut_open(sound.part);
                 }
+                if sound.line > 0.0 && !sound.mono {
+                    return self.blow(channel, &sound, start);
+                }
                 self.start(sound.part, start);
             }
             BuiltSound::Drums(hits) => {
@@ -824,7 +837,7 @@ impl MidiSynth {
     }
 
     fn note_off(&mut self, channel: usize, key: u8) {
-        if self.go_back(channel, key) {
+        if self.go_back(channel, key) || self.breathe_on(channel, key) {
             return;
         }
         if let Some(rehearsal) = &mut self.rehearsal {
@@ -887,6 +900,9 @@ impl MidiSynth {
         if glide || (sound.mono && sound.glide > 0.0) {
             self.glide(channel, &sound, from, &mut start);
         }
+        if sound.line > 0.0 && !sound.mono && self.blow_on(channel, &sound, from, &start) {
+            return;
+        }
         if sound.legato && self.slide(sound.part, from, &start) {
             return;
         }
@@ -903,6 +919,7 @@ impl MidiSynth {
 
     fn silence_channel(&mut self, channel: usize) {
         self.routes[channel].down = KeysDown::default();
+        self.stop_line(channel);
         if let Some(rehearsal) = &mut self.rehearsal {
             return rehearsal.silence(channel, STEAL_SECONDS);
         }
@@ -953,14 +970,16 @@ impl MidiSynth {
         self.parts[part].cut_open(strip.filled, strip, &self.pace);
     }
 
-    /// Starts a note where its channel's lanes are written to.
-    fn start(&mut self, part: usize, start: NoteStart) {
+    /// Starts a note where its channel's lanes are written to. Returns the voice, unless it has to
+    /// wait for one.
+    fn start(&mut self, part: usize, start: NoteStart) -> Option<usize> {
         let channel = self.parts[part].channel as usize;
         let frame = self.strips[channel].filled;
         if let Some(rehearsal) = &mut self.rehearsal {
             let of = (part, &self.sounds[part]);
             let strokes = self.parts[part].strokes(&start);
-            return rehearsal.start(of, channel, &start, &self.strips[channel], strokes);
+            rehearsal.start(of, channel, &start, &self.strips[channel], strokes);
+            return None;
         }
         if self.voices() >= self.max_voices {
             self.make_room(frame);
@@ -972,6 +991,7 @@ impl MidiSynth {
         if let Some(voice) = voice {
             self.cue(part, voice, &start);
         }
+        voice
     }
 
     /// Gives up the least missed voice of the whole synth.
@@ -1057,6 +1077,8 @@ struct PlannedPart<'a> {
     playing: Playing,
     polyphony: usize,
     mono: bool,
+    /// Its notes go on from one another.
+    line: bool,
     vibrato: Vibrato,
     wheel: &'a [WheelSetting],
     pan: f32,
@@ -1120,6 +1142,7 @@ impl<'a> Plan<'a> {
                 glide: program.glide,
                 glides: program.glides,
                 bend: program.bend,
+                line: program.line,
             }),
         });
         self.parts.push(PlannedPart {
@@ -1128,6 +1151,7 @@ impl<'a> Plan<'a> {
             playing: program.playing,
             polyphony,
             mono: program.mono,
+            line: program.line > 0.0,
             vibrato: program.vibrato,
             wheel: &program.wheel,
             pan: 0.0,
@@ -1203,6 +1227,7 @@ fn drum_part<'a>(
         playing: drum.playing,
         polyphony: drum.playing.polyphony,
         mono: false,
+        line: false,
         vibrato: Vibrato {
             rate: 1.0,
             depth: 0.0,

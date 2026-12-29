@@ -32,11 +32,18 @@ pub struct Idea {
 }
 
 /// All of them. An idea's bit in [`use_ideas`] is its place here.
-pub const IDEAS: &[Idea] = &[Idea {
-    id: "toms",
-    name: "Toms that fall further",
-    json: include_str!("ideas/toms.json"),
-}];
+pub const IDEAS: &[Idea] = &[
+    Idea {
+        id: "toms",
+        name: "Toms that fall further",
+        json: include_str!("ideas/toms.json"),
+    },
+    Idea {
+        id: "lines",
+        name: "Winds that join their notes",
+        json: include_str!("ideas/lines.json"),
+    },
+];
 
 static IN_USE: AtomicU32 = AtomicU32::new(0);
 

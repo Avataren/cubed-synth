@@ -8,6 +8,7 @@ pub mod audio_engine;
 pub mod automation;
 pub mod beat;
 pub mod biquad;
+pub mod breath;
 pub mod catalog;
 pub mod effect_stack;
 pub mod flac;
@@ -31,6 +32,7 @@ pub mod wavetable_edit;
 
 pub use automation::{AutomationFrame, ConnectionUpdate};
 pub use beat::{Beat, BeatClock};
+pub use breath::Breath;
 pub use graph::AudioGraph;
 pub use graph::{Connection, ConnectionId, NodeId};
 pub use macros::{MacroManager, ModulationTarget};

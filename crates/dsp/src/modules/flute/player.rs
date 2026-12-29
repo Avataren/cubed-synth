@@ -3,7 +3,7 @@
 //! some 750 times a second.
 
 use super::super::kit::{exp2, sin_cycle, tanh, Rng};
-use super::super::reed::player::part;
+use super::super::reed::player::{gives_way, part};
 
 /// Doublings per neper.
 const PER_E: f32 = std::f32::consts::LOG2_E;
@@ -39,6 +39,8 @@ pub struct Asked {
     pub air: f32,
     pub vibrato: f32,
     pub flutter: f32,
+    /// How far the breath gives way between two notes of a line, in dB of the sound.
+    pub down: f32,
 }
 
 /// What becomes of it.
@@ -61,6 +63,8 @@ pub struct Player {
     velocity: f32,
     env: f32,
     age: f32,
+    /// Seconds since the note began, or was joined to the one before it.
+    held: f32,
     /// The note comes out of silence, and has not been looked at.
     fresh: bool,
     /// Seconds for which the tongue still stops the note before.
@@ -81,6 +85,7 @@ impl Player {
             velocity: 1.0,
             env: 0.0,
             age: 0.0,
+            held: 0.0,
             fresh: false,
             hush: 0.0,
             wander: [0.0; 2],
@@ -95,7 +100,7 @@ impl Player {
     pub fn start(&mut self, velocity: f32, sounding: bool) {
         self.velocity = velocity;
         self.gate = true;
-        self.age = 0.0;
+        (self.age, self.held) = (0.0, 0.0);
         self.hush = if sounding { 0.008 } else { 0.0 };
         self.much = 1.0 + 0.3 * self.rng.bipolar();
         self.fresh = !sounding;
@@ -103,9 +108,16 @@ impl Player {
         self.shake = 0.05 * self.rng.bipolar();
     }
 
+    /// Another note under the same breath: no tongue, no air before it. Its vibrato is its own.
+    pub fn join(&mut self, velocity: f32) {
+        self.velocity = velocity;
+        self.held = 0.0;
+        self.shake = 0.05 * self.rng.bipolar();
+    }
+
     pub fn stop(&mut self) {
         self.gate = false;
-        self.age = 0.0;
+        (self.age, self.held) = (0.0, 0.0);
     }
 
     /// The breath is gone.
@@ -120,6 +132,7 @@ impl Player {
 
     pub fn look(&mut self, m: &Manner, a: &Asked, dt: f32) -> Moment {
         self.age += dt;
+        self.held += dt;
         self.hush -= dt;
         // Nobody blows two notes alike: harder is sooner there.
         let quick = 1.3 - 0.6 * self.velocity;
@@ -147,7 +160,7 @@ impl Player {
         let (wander, drift) = (self.wander[1], self.drift[1]);
         let sway = m.waver * (0.07 * wander + 0.06 * drift);
 
-        let ready = ((self.age - m.vibrato_delay) * 3.0).max(0.0).min(1.0);
+        let ready = ((self.held - m.vibrato_delay) * 3.0).max(0.0).min(1.0);
         let ready = if self.gate { ready } else { 1.0 };
         self.shake += dt * m.vibrato_rate * (1.0 + 0.12 * m.waver * wander);
         self.shake -= self.shake.floor();
@@ -158,7 +171,7 @@ impl Player {
         let shut = 0.5 - 0.5 * tanh(3.0 * (sin_cycle(self.trill) + 0.2));
 
         let soft = 1.0 - m.velocity * (1.0 - self.velocity);
-        let force = (a.breath * soft).max(0.0).min(1.0);
+        let force = (a.breath * soft * gives_way(a.down)).max(0.0).min(1.0);
         let begins = if self.gate { 1.0 } else { 0.0 };
         let accent = begins * m.accent * gone(m.settle);
         let breath = self.env

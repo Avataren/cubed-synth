@@ -138,6 +138,8 @@ pub struct Players {
     velocity: f32,
     /// Seconds since the note began, and those for which the tongue still shuts the lips.
     age: f32,
+    /// The same, or since it was joined to the one before it: for the vibrato.
+    held: f32,
     /// Seconds since the tube was silent.
     awake: f32,
     shut: f32,
@@ -212,6 +214,7 @@ impl Players {
             fresh: false,
             velocity: 1.0,
             age: 0.0,
+            held: 0.0,
             awake: 0.0,
             shut: 0.0,
             build: [1.0, 0.5, 0.5, 0.5],
@@ -238,7 +241,7 @@ impl Players {
     pub fn start(&mut self, manner: &Manner, velocity: f32) {
         self.gate = true;
         self.velocity = velocity;
-        self.age = 0.0;
+        (self.age, self.held) = (0.0, 0.0);
         self.quiet = 0.0;
         // The tongue stops what sounds before it lets go again.
         self.shut = if self.sounding { 0.009 } else { 0.0 };
@@ -255,6 +258,12 @@ impl Players {
         }
         // The one who leads does not come in late.
         self.player[0].late *= 0.3;
+    }
+
+    /// Another note under the same breath: the lips go there, the tongue does nothing.
+    pub fn join(&mut self, velocity: f32) {
+        self.velocity = velocity;
+        self.held = 0.0;
     }
 
     pub fn release(&mut self) {
@@ -288,6 +297,7 @@ impl Players {
         }
         let [bell, cup, bore, lips] = self.build;
         self.age += dt;
+        self.held += dt;
         self.awake = if fresh { dt } else { self.awake + dt };
         let decay = |seconds: f32| exp2(-PER_E * dt / seconds.max(1e-5));
 
@@ -366,7 +376,8 @@ impl Players {
                 }
                 p.vibrato += dt * m.vibrato_rate * (1.0 + 0.12 * spread * p.beat);
                 p.vibrato -= p.vibrato.floor();
-                let ready = ((here - m.vibrato_delay) * 3.0).max(0.0).min(1.0);
+                let held = self.held - 0.03 * spread * p.late;
+                let ready = ((held - m.vibrato_delay) * 3.0).max(0.0).min(1.0);
                 let shake = now.vibrato * ready * sin_cycle(p.vibrato);
 
                 let burst = if goes { 0.9 * m.tongue * p.burst } else { 0.0 };
