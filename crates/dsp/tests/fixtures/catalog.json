@@ -28055,6 +28055,12 @@
           "max": 63,
           "min": -63,
           "step": 1
+        },
+        {
+          "default": false,
+          "key": "note_select",
+          "kind": "bool",
+          "label": "Keyboard split as in Adlib Tracker II"
         }
       ],
       "singleton": false,
