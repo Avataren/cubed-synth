@@ -13,6 +13,7 @@
 //! resonances of a violin, a viola, a cello or a bass. The walls near them send all of that back
 //! a few milliseconds later ([`room`]).
 
+mod arm;
 mod body;
 mod players;
 mod room;
@@ -25,7 +26,8 @@ use self::players::{Manner, Moment, Players, MOST_TICK, PLAYERS};
 use super::kit::{self, Edge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
-use crate::traits::{Inputs, Outputs, PortId};
+use crate::phrase::Phrase;
+use crate::traits::{Inputs, Note, Outputs, PortId};
 
 const COUNT: usize = 1;
 const KIND: usize = 2;
@@ -57,6 +59,8 @@ const VELOCITY: usize = 27;
 const TUNE: usize = 28;
 const GAIN: usize = 29;
 const ACCENT: usize = 30;
+const ALIVE: usize = 31;
+const BREATH: usize = 32;
 
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LEVEL: f32 = 0.8;
@@ -69,6 +73,7 @@ pub struct Bowed {
     vel_attack: f32,
     velocity: f32,
     accent: f32,
+    phrase: Phrase,
     force: Lane,
     place: Lane,
     brightness: Lane,
@@ -170,6 +175,8 @@ impl VoiceModule for Bowed {
             ParamSpec::int("tune", "Semitones", -24.0, 24.0, 0.0).unit("st"),
             ParamSpec::float("gain", "Gain", 0.0, 2.0, 0.5).modulated_by(PortId::GainMod),
             ParamSpec::float("accent", "Accent", 0.0, 1.0, 0.0),
+            ParamSpec::float("alive", "Living arm", 0.0, 1.0, 0.0),
+            ParamSpec::float("breath", "Breath between strokes", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -190,6 +197,8 @@ impl VoiceModule for Bowed {
                 stroke: default(STROKE),
                 strokes: default(STROKES),
                 bite: default(BITE),
+                alive: default(ALIVE),
+                breath: default(BREATH),
             },
             stand: Stand {
                 hz: 440.0,
@@ -208,6 +217,7 @@ impl VoiceModule for Bowed {
             vel_attack: default(VEL_ATTACK),
             velocity: default(VELOCITY),
             accent: default(ACCENT),
+            phrase: Phrase::default(),
             force: lane(FORCE),
             place: lane(PLACE),
             brightness: lane(BRIGHTNESS),
@@ -265,8 +275,14 @@ impl VoiceModule for Bowed {
             TUNE => self.pitch.tune(value),
             GAIN => self.gain.set(value),
             ACCENT => self.accent = value,
+            ALIVE => manner.alive = value,
+            BREATH => manner.breath = value,
             _ => {}
         }
+    }
+
+    fn note(&mut self, note: &Note<'_>) {
+        self.phrase = note.phrase;
     }
 
     fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
@@ -366,6 +382,7 @@ impl Bowed {
             place: 0.18 * kit::exp2(-1.4 * self.place.at(frame)),
             // (Who plays softly leans in softly.)
             accent: self.accent * (0.5 + 0.7 * self.struck),
+            phrase: self.phrase,
         }
     }
 

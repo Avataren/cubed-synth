@@ -3,6 +3,7 @@ use crate::{
     graph::{ModulationTransformation, ModulationType},
     modules::kit::flat,
     nodes::{GlobalVelocityNode, Lfo},
+    phrase::Phrase,
     touch::Touch,
     traits::Note,
     AudioGraph, AudioNode, MacroManager, ModulationTarget, NodeId, PortId,
@@ -25,6 +26,8 @@ pub struct Voice {
     pub current_count: u32,
     /// What the hands do to it.
     pub current_touch: Touch,
+    /// Which note its instrument played just before it.
+    pub current_phrase: Phrase,
     /// Where the song's beat is in the next block, at the voice's own rate.
     pub beat: Beat,
     pub active: bool,
@@ -148,6 +151,7 @@ impl Voice {
             current_key: None,
             current_count: 0,
             current_touch: Touch::default(),
+            current_phrase: Phrase::default(),
             beat: Beat::default(),
             active: false,
             macro_manager,
@@ -461,6 +465,7 @@ impl Voice {
             count: self.current_count,
             beat: self.beat,
             touch: self.current_touch,
+            phrase: self.current_phrase,
         };
         for node in self.graph.nodes.values_mut() {
             node.note(&note);

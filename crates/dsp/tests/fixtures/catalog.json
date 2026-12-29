@@ -18381,6 +18381,25 @@
           "label": "Accent",
           "max": 1,
           "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "alive",
+          "kind": "float",
+          "label": "Living arm",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "breath",
+          "kind": "float",
+          "label": "Breath between strokes",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,

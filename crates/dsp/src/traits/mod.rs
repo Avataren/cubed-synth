@@ -1,4 +1,5 @@
 use crate::beat::Beat;
+use crate::phrase::Phrase;
 use crate::touch::Touch;
 use rustc_hash::FxHashMap;
 use std::any::Any;
@@ -184,6 +185,8 @@ pub struct Note<'a> {
     pub beat: Beat,
     /// What the hands do to it, if the host says so.
     pub touch: Touch,
+    /// Which note its instrument played just before it.
+    pub phrase: Phrase,
 }
 
 pub trait AudioNode: Any {

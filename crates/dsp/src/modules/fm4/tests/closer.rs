@@ -15,6 +15,7 @@ fn scaled(key: Option<f32>, note: f32, later: f32) -> f64 {
         count: 0,
         beat: Beat::default(),
         touch: Default::default(),
+        phrase: Default::default(),
     });
     p.on(hz(note), 1.0).play(0.1);
     let at = hz(note + later);
@@ -56,6 +57,7 @@ fn a_note_that_is_carried_on_has_the_levels_of_its_new_key() {
             count,
             beat: Beat::default(),
             touch: Default::default(),
+            phrase: Default::default(),
         })
     };
     let high = hz(84.0);
@@ -193,6 +195,7 @@ fn it_plays_its_keys_and_its_turn() {
             count,
             beat: Beat::default(),
             touch: Default::default(),
+            phrase: Default::default(),
         });
         rms(&p.on(hz(key), 1.0).play(0.2)) > 0.1
     };

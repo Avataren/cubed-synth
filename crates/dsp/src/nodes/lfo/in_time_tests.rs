@@ -32,6 +32,7 @@ fn play(lfo: &mut Lfo, song: &Song, gate: &[usize], span: [usize; 2], block: usi
             count: 0,
             beat: song.beat(at, n),
             touch: Default::default(),
+            phrase: Default::default(),
         });
         let turns = |i: usize| gate.iter().filter(|frame| **frame <= at + i).count();
         let open: Vec<f32> = (0..n).map(|i| (turns(i) % 2) as f32).collect();

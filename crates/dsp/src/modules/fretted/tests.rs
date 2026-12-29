@@ -707,6 +707,7 @@ fn finger(rig: &mut Rig, turn: u32, force: u8) {
         count: turn,
         beat: Default::default(),
         touch,
+        phrase: Default::default(),
     });
 }
 

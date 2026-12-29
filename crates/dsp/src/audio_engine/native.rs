@@ -28,6 +28,7 @@ use crate::nodes::{
     NoiseUpdate, OscillatorTone, SampleData, Sampler, SamplerLoopMode, SamplerTriggerMode,
     Saturation, Waveform, WavetableBank, WavetableOscillator, WavetableOscillatorStateUpdate,
 };
+use crate::phrase::Phrases;
 use crate::traits::{AudioNode, PortId};
 use crate::voice::Voice;
 use crate::NodeId;
@@ -104,6 +105,8 @@ pub struct AudioEngine {
     /// Where the song's beat is, and what the host said of it for the next block.
     clock: BeatClock,
     told: Option<Beat>,
+    /// Which of the voices' notes follow each other.
+    phrases: Phrases,
     /// The sound from outside, in a patch that has a node for it.
     input: Option<input::Input>,
     /// The parameters of effects that macros move.
@@ -362,6 +365,7 @@ impl AudioEngine {
             taps: None,
             clock: BeatClock::new(sample_rate),
             told: None,
+            phrases: Phrases::default(),
             input: None,
             macro_effects: macro_effects::MacroEffects::default(),
         };
@@ -390,6 +394,7 @@ impl AudioEngine {
             .map(|id| Voice::new(id, self.block_size))
             .collect();
         self.resize_voice_taps();
+        self.phrases = Phrases::new(self.voices.len());
         self.find_input();
 
         self.effect_stack = EffectStack::new(self.block_size);
@@ -509,6 +514,7 @@ impl AudioEngine {
             .map(|id| Voice::new_empty(id, self.block_size))
             .collect();
         self.resize_voice_taps();
+        self.phrases = Phrases::new(self.voices.len());
 
         self.effect_stack = EffectStack::new(self.block_size);
         self.ir_generator = ImpulseResponseGenerator::new(self.sample_rate);
@@ -2190,9 +2196,14 @@ impl AudioEngine {
         lanes
     }
 
-    /// Tells the voices which keys their notes were struck with, and after how many others.
+    /// Tells the voices which keys their notes were struck with, after how many others, and which
+    /// of those was just before.
     fn take_keys(&mut self, frame: &AutomationFrame) {
         self.take_beat(frame);
+        self.phrases.watch(frame, self.sample_rate);
+        for (v, voice) in self.voices.iter_mut().enumerate() {
+            voice.current_phrase = self.phrases.of(v);
+        }
         for (voice, struck) in self.voices.iter_mut().zip(frame.struck()) {
             (voice.current_key, voice.current_count) = *struck;
         }
@@ -2487,6 +2498,7 @@ impl AudioEngine {
             .map(|id| Voice::new(id, self.block_size))
             .collect();
         self.resize_voice_taps();
+        self.phrases = Phrases::new(self.voices.len());
         Ok(())
     }
 
