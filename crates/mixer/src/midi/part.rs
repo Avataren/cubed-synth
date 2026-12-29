@@ -43,7 +43,10 @@ const ONE_TO_A_KEY: [&str; 2] = ["piano", "tines"];
 /// Nodes that are an instrument with one voice whose circuits remember the note before: played one
 /// note at a time, the next finds the voice as the last has left it and not another, and a note
 /// that takes over a held one has a velocity of its own.
-const ONE_VOICE: [&str; 1] = ["acid"];
+const ONE_VOICE: [&str; 3] = ["acid", "sid", "opl"];
+/// Those of [`ONE_VOICE`] that are a sound chip: a new note is struck on the chip as the last one has
+/// left it, held or not, and the node says how it begins.
+const CHIPS: [&str; 2] = ["sid", "opl"];
 /// The node that plays what comes in from outside. A patch with it has a single voice, and none in
 /// reserve: a second would add the whole input again.
 const LISTENS: [&str; 1] = [cubed_dsp::modules::HEARS];
@@ -110,6 +113,8 @@ pub(crate) struct Part {
     one_to_a_key: bool,
     /// It plays one note at a time and has a node of [`ONE_VOICE`], or it listens.
     one_voice: bool,
+    /// It plays one note at a time and has a node of [`CHIPS`].
+    one_chip: bool,
     /// The patch has a node of [`LISTENS`].
     listens: bool,
     /// The patch has a node of [`STRINGS`].
@@ -176,6 +181,7 @@ impl Part {
             patch_gain: build.patch_gain,
             one_to_a_key: has_one_of(&doc, &ONE_TO_A_KEY),
             one_voice: listens || one_voice,
+            one_chip: one_voice && has_one_of(&doc, &CHIPS),
             listens,
             strings: has_one_of(&doc, &STRINGS),
             recorded,
@@ -634,9 +640,13 @@ impl Part {
     }
 
     /// Fades out the notes that are held open, for one that takes their place. One
-    /// that still waits for a voice would start beside it, so it is dropped.
+    /// that still waits for a voice would start beside it, so it is dropped. A sound chip's note is
+    /// left to the chip, which the next one takes over.
     pub(crate) fn cut_open(&mut self, frame: usize, strip: &Strip, pace: &Pace) {
         self.drop_waiting();
+        if self.one_chip {
+            return;
+        }
         self.fade(frame, CHOKE_SECONDS, strip, pace, |v| {
             v.is_open() && !v.start.preview
         });

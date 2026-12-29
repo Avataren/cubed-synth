@@ -169,6 +169,46 @@ fn one_voice_goes_from_note_to_note() {
     }
 }
 
+/// One note at a time is one chip: the next note is struck on it as the last has left it, held or
+/// let go, and `restart` says how. From nothing the slow attack begins at zero, as the chip does it
+/// begins where the envelope stands. A hard restart has two frames first in which the old sound goes
+/// (the chip's envelope may wait 33 of the 40 ms before it falls), and then begins at zero.
+#[test]
+fn a_new_note_begins_as_restart_says() {
+    let set = "chip=1 w1_wave=17 attack=9 decay=0 sustain=15 release=9 restart=";
+    for playing in [
+        json!({"mono": true, "legato": false}),
+        json!({"polyphony": 1}),
+    ] {
+        for held in [true, false] {
+            let early = |restart: u8| {
+                let mut synth = chip("sid", &format!("{set}{restart}"), playing.clone());
+                let mut song = vec![(0, on(60)), (at(0.6), on(67))];
+                if !held {
+                    song.insert(1, (at(0.55), off(60)));
+                }
+                let x = play(&mut synth, at(1.0), &song);
+                let from = if restart == 2 { 0.642 } else { 0.615 };
+                (
+                    loudest(part(&x, from, from + 0.012)),
+                    loudest(part(&x, 0.95, 1.0)),
+                )
+            };
+            let what = format!("{playing}, held {held}");
+            let [nothing, chip, hard] = [0, 1, 2].map(early);
+            assert!(chip.0 > 0.4 * chip.1, "{what}: {chip:?} as the chip does");
+            assert!(
+                nothing.0 < 0.3 * nothing.1,
+                "{what}: {nothing:?} from nothing"
+            );
+            assert!(
+                hard.0 < 0.15 * hard.1,
+                "{what}: {hard:?} after a hard restart"
+            );
+        }
+    }
+}
+
 /// Both chips in one patch, and two of a kind. (The patch wires pitch and gate by itself.)
 #[test]
 fn two_chips_play_in_one_patch() {

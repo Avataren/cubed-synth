@@ -1743,7 +1743,7 @@ A note begins with its frame, not with the next one of a clock. Its pitch is the
 reach the pitch once a frame, as they had to, or smoothly (`pitch_steps` off). A key that comes up is heard at once.
 
 What is the chip's and not a fault: a 6581 thumps where a note begins and ends, because its waves are not centred, and the thump dies away in some 50 ms; an envelope may wait up to 33 ms before it falls, when a slow rate was being counted (that is why a hard restart has two silent frames).
-A note on a silent voice begins with an envelope that has nothing left to count, so it never comes late. What is left out: the noise of the rest of the chip that comes through the filter, and the sound of the volume register.
+A note on a silent voice begins with an envelope that has nothing left to count, so it never comes late. In a sound of one voice every note is struck on the same chip, held or let go, and `restart` says how (the AdLib's go on alike). What is left out: the noise of the rest of the chip that comes through the filter, and the sound of the volume register.
 
 Something can be played into the filter (`AudioInput0`), as into the chip's EXT IN: with `osc1` off the node is a SID's filter for any sound.
 
