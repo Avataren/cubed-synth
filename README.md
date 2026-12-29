@@ -1658,7 +1658,7 @@ A held voice, or a drum struck twice a second, with what still rings of the stro
 | Prophet-5 | 46 to 50 | 27 to 34 | 0.8 to 1.0 % |
 | TX81Z, one voice; two together | 26 to 33; 61 | 11 to 17; 33 | 0.5; 0.9 % |
 | AdLib: two operators; four; two voices in the middle; on two sides | 17 to 20; 20 to 23; 20; 27 | 4 to 6; 6; 6; 8 | not measured |
-| AdLib: hat and snare of either kit; crash | 17 to 35; 80 to 91 | 5 to 10; 29 | not measured |
+| AdLib: hat and snare of either kit; crash | 17 to 35; 80 to 104 | 5 to 11; 28 to 33 | not measured |
 | TB-303, its only voice | 51 to 87 | 29 to 42 | 0.8 % |
 | TR-808: closed hat, snare, bass drum | 19, 36, 42 | 11, 20, 30 | 0.4, 0.7, 0.9 % |
 | TR-808: open hat, cymbal | 61, 206 | 39, 98 | 1.0, 3.5 % |
