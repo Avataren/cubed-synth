@@ -1,6 +1,6 @@
 //! A chip and its player, frame by frame in time with the note or with the song.
 
-use cubed_sid::instrument::{Hands, Player, Program, Start, QUIET_FRAMES, REGISTERS};
+use cubed_sid::instrument::{Hands, Player, Program, Start, REGISTERS};
 use cubed_sid::revision::R3;
 use cubed_sid::{Chip, SidModel};
 
@@ -66,9 +66,10 @@ pub struct Core {
     velocity: f32,
     level: f32,
     level_step: f32,
-    /// Samples until the key comes up for the player: later than it did, if the note began later.
-    late: f64,
-    let_go: Option<f64>,
+    /// After a hard restart: by how many samples the note began later than its key went down, so
+    /// far. If the key is up, how many more the note has: it comes up for the player as much later.
+    late: Option<usize>,
+    let_go: Option<usize>,
 
     /// The chip runs; there is a note that is not over.
     awake: bool,
@@ -108,7 +109,7 @@ impl Core {
             velocity: 1.0,
             level: 1.0,
             level_step: 1.0 / fade as f32,
-            late: 0.0,
+            late: None,
             let_go: None,
             awake: false,
             sounds: false,
@@ -125,9 +126,19 @@ impl Core {
         match index {
             CHIP => {
                 let (model, profile) = settings::chip(value);
+                // Under a note one chip fades and the other comes in: a 6581's waves are not
+                // centred as an 8580's are, and the way from one to the other would be a click.
+                let sounds = self.awake && self.chip.model() != model;
+                if sounds {
+                    self.fade_out();
+                }
                 self.chip.set_profile(profile);
                 // (Both chips there are can be built.)
                 let _ = self.chip.set_model(model);
+                if sounds {
+                    self.chip.settle();
+                    self.level = 0.0;
+                }
             }
             FRAMES => self.seconds = settings::frame_seconds(value),
             TEMPO_SYNC | BEAT_FRAMES => {
@@ -198,21 +209,15 @@ impl Core {
         if how == Start::Clean && !beside {
             self.level = self.loudness();
         }
-        self.late = if how == Start::Hard {
-            f64::from(QUIET_FRAMES) * self.length
-        } else {
-            0.0
-        };
-        self.let_go = None;
+        (self.late, self.let_go) = ((how == Start::Hard).then_some(0), None);
         (self.awake, self.sounds, self.quiet) = (true, true, 0);
         self.to_frame = 0.0;
     }
 
     pub fn key_up(&mut self) {
-        if self.sounds && self.late > 0.0 {
-            self.let_go = Some(self.late);
-        } else {
-            self.release();
+        match self.late {
+            Some(late) if self.sounds => self.let_go = Some(late),
+            _ => self.release(),
         }
     }
 
@@ -243,21 +248,24 @@ impl Core {
 
     /// Fills `out`, which begins at `from` in the block.
     pub fn run(&mut self, around: &Around, from: usize, out: &mut [f32]) {
-        if around
-            .outside
-            .is_some_and(|x| x[from..from + out.len()].iter().any(|x| *x != 0.0))
-        {
-            (self.awake, self.quiet) = (true, 0);
-        }
-        if !self.awake {
-            out.fill(0.0);
-            return;
-        }
         let (mut at, end) = (0, out.len());
         while at < end {
             let now = from + at;
+            if !self.awake {
+                // It wakes at the first sample from outside.
+                let mut outside = around.outside.iter().flat_map(|x| &x[now..from + end]);
+                let still = outside.position(|x| *x != 0.0).unwrap_or(end - at);
+                out[at..at + still].fill(0.0);
+                at += still;
+                (self.awake, self.quiet) = (at < end, 0);
+                continue;
+            }
             self.keep_time(now);
             if self.to_frame <= 0.0 {
+                if self.has_settled() {
+                    self.sleep();
+                    continue;
+                }
                 let hands = self.hands(around, now);
                 self.player.frame(&self.program, &hands, &mut self.chip);
                 self.to_frame += self.length;
@@ -270,29 +278,38 @@ impl Core {
                 self.to_bend = self.bend_every;
             }
             let mut n = (self.to_frame.ceil() as usize).clamp(1, end - at);
+            // (Whether it may sleep is looked at when it has been quiet for just long enough, and at
+            // every frame: not at a block's end, or the next note would depend on the blocks.)
+            if self.quiet <= self.settle {
+                n = n.min(self.settle + 1 - self.quiet);
+            }
             if self.program.smooth {
                 n = n.min(self.to_bend.max(1));
             }
             if let Some(turn) = self.in_time.and(self.beat.next_turn(now)) {
                 n = n.min(turn - now);
             }
-            if let Some(left) = self.let_go {
-                n = n.min((left.ceil() as usize).max(1));
+            // (The silence before a note is as long as its frames are, whatever the tempo does
+            // meanwhile; the key comes up after it.)
+            let waits = self.late.is_some() && self.player.waits();
+            if let Some(left) = self.let_go.filter(|_| !waits) {
+                n = n.min(left.max(1));
             }
             let outside = around.outside.map(|x| &x[now..now + n]);
             self.sound(outside, &mut out[at..at + n]);
             self.to_frame -= n as f64;
             self.to_bend = self.to_bend.saturating_sub(n);
-            if let Some(left) = &mut self.let_go {
-                *left -= n as f64;
-                if *left <= 0.0 {
+            if waits {
+                self.late = self.late.map(|late| late + n);
+            } else if let Some(left) = &mut self.let_go {
+                *left = left.saturating_sub(n);
+                if *left == 0 {
                     self.release();
                 }
             }
             at += n;
-            if !self.awake {
-                out[at..].fill(0.0);
-                return;
+            if self.quiet == self.settle + 1 && self.has_settled() {
+                self.sleep();
             }
         }
     }
@@ -350,8 +367,17 @@ impl Core {
     /// The chip's sound, at the level of the touch, with what is left of the note before.
     fn sound(&mut self, outside: Option<&[f32]>, out: &mut [f32]) {
         self.chip.run(out, outside);
-        let over = self.let_go.is_none() && self.player.is_over(&self.program, &self.chip);
-        let heard = !over || self.faded < self.fade.len() || out.iter().any(|x| x.abs() > QUIET);
+        // Up to where something is heard: of the chip, of the note before, from outside.
+        let until = |i: Option<usize>| i.map_or(0, |i| i + 1);
+        let heard = until(out.iter().rposition(|x| x.abs() > QUIET))
+            .max((self.fade.len() - self.faded).min(out.len()))
+            .max(until(
+                outside.and_then(|x| x.iter().rposition(|x| *x != 0.0)),
+            ));
+        self.quiet = match heard {
+            0 => self.quiet + out.len(),
+            _ => out.len() - heard,
+        };
 
         let loudness = self.loudness();
         if self.level == loudness {
@@ -374,17 +400,18 @@ impl Core {
             self.faded = (self.faded + out.len()).min(self.fade.len());
         }
 
-        if over && outside.is_some() {
+        if outside.is_some() && self.is_over() {
             // What is heard from now on is not the note.
             self.sounds = false;
         }
-        if heard {
-            self.quiet = 0;
-            return;
-        }
-        self.quiet += out.len();
-        if self.quiet > self.settle {
-            self.sleep();
-        }
+    }
+
+    fn is_over(&self) -> bool {
+        self.let_go.is_none() && self.player.is_over(&self.program, &self.chip)
+    }
+
+    /// Whether nothing is heard any more, and nothing will be unless a key is struck.
+    fn has_settled(&self) -> bool {
+        self.quiet > self.settle && self.is_over()
     }
 }

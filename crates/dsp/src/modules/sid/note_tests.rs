@@ -135,6 +135,85 @@ fn a_voice_that_sounds_begins_again() {
     }
 }
 
+/// Another chip under a note that sounds is no click.
+#[test]
+fn the_chip_changes_under_a_note() {
+    let keys = [(0.0, 9.0, 110.0, 1.0)];
+    for (from, to) in [(0, 1), (1, 0), (1, 5), (2, 0)] {
+        for more in ["", "filter=1 cutoff=900"] {
+            let mut rig = Rig::new(RATE, &format!("{TRIANGLE} chip={from} {more}"));
+            let mut x = rig.play(0.3, &keys);
+            let plain = jump(&x[9_600..]);
+            let at = x.len();
+            rig.set(&format!("chip={to}"));
+            x.extend(rig.play(0.3, &keys));
+            let is = jump(&x[at - 10..at + 1_000]) / plain;
+            assert!(
+                is < 4.0,
+                "{from} to {to} {more}: {is} times the wave's own step"
+            );
+            assert!(peak(&x[at + 9_600..]) > 0.5, "{from} to {to}: it goes on");
+        }
+    }
+}
+
+/// A key that comes up in the silence of a hard restart leaves a note as long as it was down, and one
+/// that ends, also where the song's tempo changes meanwhile and with it the length of that silence.
+#[test]
+fn a_key_let_go_before_its_note_begins_ends_it_all_the_same() {
+    // (On the chip whose waves are centred, and without a slow decay that would hold up the release.)
+    let set = format!("{TRIANGLE} chip=1 decay=0 restart=2 tempo_sync=1 beat_frames=24");
+    // (Frames of 960 samples, and from 15 000 on, with 360 to go in the first silent one, longer
+    // ones. The second key is down from 14 400 on for 480.)
+    let keys = [(0.0, 0.5, 220.0, 1.0), (0.3, 0.31, 330.0, 1.0)];
+    for (bpm, frame) in [(125.0, 960), (100.0, 1_200), (30.0, 3_840)] {
+        let from = 15_000 + 360 * frame / 960 + frame;
+        let mut rig = Rig::new(RATE, &set);
+        rig.song = Some(Song::new(RATE, 125.0).then(15_000, bpm, None));
+        let x = rig.play(1.0, &keys);
+        assert!(!rig.node.keeps_sounding(), "at {bpm} it hangs");
+        let loud = |x: &f32| x.abs() > 0.05;
+        assert!(
+            !x[from - 100..from].iter().any(loud),
+            "at {bpm}: before {from}"
+        );
+        let ends = x.iter().rposition(loud).unwrap();
+        // (And the 6 ms of its release.)
+        assert!(
+            (400..900).contains(&(ends - from)),
+            "at {bpm}: {from} to {ends}"
+        );
+    }
+}
+
+/// After a silence a voice sleeps and its oscillators stand still: from the same sample on, in
+/// whatever pieces the sound is asked for, or the next note would not be the same.
+#[test]
+fn any_block_is_the_same_after_a_silence() {
+    // (One that fades, and one that ends without a waveform while its envelope is still open.)
+    let sets = [
+        "w1_wave=33 release=2",
+        "w1_wave=33 w1_frames=2 w2_wave=17 w2_frames=2 w3_wave=1 wave_rows=3 decay=3 release=4",
+    ];
+    for set in sets {
+        let keys = [
+            (0.01, 0.1, 220.0, 1.0),
+            (0.4, 0.5, 331.0, 0.8),
+            (0.8, 0.9, 147.0, 1.0),
+        ];
+        let play = |block: usize| Rig::with(RATE, block, 1, set).play(1.0, &keys);
+        let whole = play(128);
+        assert!(
+            whole[36_000..38_000].iter().all(|x| *x == 0.0),
+            "{set}: it slept"
+        );
+        for block in [1, 7, 64, 1_000] {
+            let same = play(block).iter().zip(&whole).position(|(a, b)| a != b);
+            assert_eq!(same, None, "{set}, blocks of {block}");
+        }
+    }
+}
+
 /// It does not matter in what pieces the sound is asked for.
 #[test]
 fn any_block_is_the_same() {

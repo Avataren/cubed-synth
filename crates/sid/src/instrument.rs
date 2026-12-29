@@ -305,18 +305,15 @@ impl Player {
         self.write_gate_down(chip);
     }
 
-    /// Whether the note that was started waits for the end of the silence before it.
+    /// Whether the note that was started has not begun: the silence before it is not over.
     pub fn waits(&self) -> bool {
-        self.quiet > 0
+        self.quiet > 0 || self.fresh
     }
 
     /// Whether nothing more is heard of the note unless a key is struck: the envelopes are closed,
     /// and no row to come opens a gate.
     pub fn is_over(&self, program: &Program, chip: &Chip) -> bool {
-        !self.fresh
-            && self.quiet == 0
-            && chip.is_closed()
-            && !(self.held && self.may_strike(program))
+        !self.waits() && chip.is_closed() && !(self.held && self.may_strike(program))
     }
 
     /// Whether the wave table may still open the gate: it goes on, and there is a row that has it

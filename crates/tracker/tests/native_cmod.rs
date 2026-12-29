@@ -2122,6 +2122,29 @@ mod patch_info {
         assert_eq!(release("string", off, None), 200.0);
         assert_eq!(release("string", json!({"release": "x"}), None), 200.0);
         assert_eq!(release("string", json!(null), None), 200.0);
+
+        // The chips' releases (and decays) are registers of 0 to 15, and no seconds.
+        assert_eq!(
+            release("sid", json!({"release": 9, "decay": 15}), None),
+            850.0
+        );
+        assert_eq!(release("sid", json!({"release": 0}), None), 200.0);
+        assert_eq!(release("sid", json!({"release": 15}), None), 10_100.0);
+        assert_eq!(release("sid", json!({}), None), 268.0, "as the node has it");
+        let opl = |state: Value| release("opl", state, None);
+        assert_eq!(opl(json!({"op2_decay": 4})), 714.0, "as the node has it");
+        assert_eq!(opl(json!({"op1_release": 1, "op2_release": 9})), 254.0);
+        assert_eq!(
+            opl(json!({"connection": 1, "op1_release": 5, "op2_release": 9})),
+            2556.0
+        );
+        assert_eq!(
+            opl(json!({"op2_release": 0})),
+            407.0,
+            "the node lets go of it"
+        );
+        let four = json!({"mode": 1, "op2_release": 1, "op4_release": 6});
+        assert_eq!(opl(four), 1328.0);
     }
 
     #[test]
