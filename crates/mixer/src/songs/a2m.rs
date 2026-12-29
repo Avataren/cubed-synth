@@ -164,6 +164,7 @@ impl SongPlayer for A2mPlayer {
             | SongControl::SeekVoice { .. }
             | SongControl::VoiceLoop { .. }
             | SongControl::SidChip { .. }
+            | SongControl::SendEffects(_)
             | SongControl::SetPatchParam { .. } => {}
         }
     }

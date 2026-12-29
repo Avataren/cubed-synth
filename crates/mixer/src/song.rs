@@ -164,6 +164,10 @@ pub enum SongControl {
         model: u8,
         revision: u8,
     },
+    /// Whether a MIDI file has the reverb and the chorus it asks for (controllers 91 and 93, or
+    /// what General MIDI says where it does not) or is played without: from the next block on, in
+    /// a short fade, and what rings in them rings out. Wire kind 21. Other formats ignore it.
+    SendEffects(bool),
     /// Changes one parameter of the synth patch behind instrument `instrument` (1-based, as a
     /// cell names it) of a native (`.cmod`) song, now: a live edit that allocates nothing.
     /// `edit` is `cubed_dsp::live`'s [`ParamEdit`](cubed_dsp::live::ParamEdit): for the patch

@@ -25,6 +25,7 @@ impl MidiSynth {
         self.pace.beat = old.pace.beat;
         self.pace.speed = old.pace.speed;
         self.levels = old.levels;
+        (self.effects, self.sending) = (old.effects, old.sending);
         self.set_scopes(old.scopes_on);
         for (ours, theirs) in self.strips.iter_mut().zip(&old.strips) {
             ours.audible.clone_from(&theirs.audible);

@@ -891,6 +891,7 @@ enum SongControl {
     SetRestart(u16),                                  // AHX/HVL: where the song starts over
     SetTableRow { table, row, left, right },          // SID: a row of a step table (wire kind 17)
     SidChip { model: u8, revision: u8 },              // SID and PSID: play on another chip now (wire kind 20)
+    SendEffects(bool),                                // MIDI files: with the reverb and the chorus they ask for, or dry (wire kind 21)
     SetPatchParam { instrument: u8, edit: ParamEdit }, // native: a parameter of an instrument's synth patch now (wire tag 33)
 }
 trait SongReader: Send + Sync {                       // natively: the song's probe; on the web: WebSong
@@ -909,7 +910,7 @@ batch): tag 30, 24 bytes, little endian: `u8 tag, u64 voice, u8 kind, u16 a, u16
 u32 frames`. Kinds: 0 Play, 1 Stop, 2 Seek (a order, b row), 3 Loop none, 4 Loop pattern (a order), 5 Loop
 range (a order, b row0, c row1), 6 Mute (a channel, b on), 7 Solo (a, b), 8 MuteMask (frames), 9 SoloMask
 (frames), 10 PreviewOn (a instrument, b note, value velocity, frames duration), 11 PreviewOff, 12 Looped
-(b on), 13 Scopes (b on), 14 Timing (a tempo, b speed), 15 SetOrder (a order, b channel | pattern << 8, c transpose as a byte), 16 SetRestart (a order), 17 SetTableRow (a table | row << 8, b left | right << 8), 18 SeekVoice (a order, b row, c voice), 19 VoiceLoop (a first, b last, c voice | 0x100 when a range is set), 20 SidChip (a model, b revision). Tag 32, 24 bytes, SetInstrument: `u8 tag, u64 voice, u8
+(b on), 13 Scopes (b on), 14 Timing (a tempo, b speed), 15 SetOrder (a order, b channel | pattern << 8, c transpose as a byte), 16 SetRestart (a order), 17 SetTableRow (a table | row << 8, b left | right << 8), 18 SeekVoice (a order, b row, c voice), 19 VoiceLoop (a first, b last, c voice | 0x100 when a range is set), 20 SidChip (a model, b revision), 21 SendEffects (b on). Tag 32, 24 bytes, SetInstrument: `u8 tag, u64 voice, u8
 number, u8 fm[11], u8 panning, i8 finetune, u8 voice_type`. Tag 31, 21 bytes: `u8 tag, u64 voice, u16 pattern, u16 row, u8 channel, u8 note
 (0 none, 255 key off, else MIDI; Adlib: the file's note byte), u16 period (Adlib: `effect2 << 8 | param2`), u8
 instrument, u8 volume, u8 effect, u8 param` (SetCell). Tag 33, 32 bytes, SetPatchParam: `u8 tag, u64 voice, u8 instrument, u128 node, u16 param,
@@ -1656,6 +1657,9 @@ a later `SongData::Nothing`, to be freed. Struck and plucked notes that have sou
 its engines one at a time between two quanta, with a rest after each that is twice as long as it took, or between two chunks of sound if a worker plays it ahead, and nothing breaks off. `begin_on`
 reads no more of a set than the song needs (2 to 8 ms in node; the whole of one took up to 34). Over 99 songs the longest piece of a change, reading or engine, was 15 ms, and a dense song had its new
 sounds after 0.1 to 0.3 s.
+
+A MIDI file asks for a reverb and a chorus channel by channel (controllers 91 and 93; 40 of 127 of the reverb where it says nothing). `SongControl::SendEffects(false)` takes both away while it plays, in a
+fade of 20 ms, and `SongOptions::midi_effects` from the start (`midiEffects` on `'song'`): it is then the song that asks for none, to the sample.
 
 Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes the files. Its patches are written by
 `cargo run --release -p cubed-mixer --features songs --example classics` (a file for each synth), its list by the test `presets_table` with `PRESETS_WRITE=1`.

@@ -172,6 +172,7 @@ impl SongPlayer for AhxSongPlayer {
             | SongControl::SeekVoice { .. }
             | SongControl::VoiceLoop { .. }
             | SongControl::SidChip { .. }
+            | SongControl::SendEffects(_)
             | SongControl::SetPatchParam { .. } => {}
         }
     }

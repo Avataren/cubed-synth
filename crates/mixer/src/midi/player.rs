@@ -333,6 +333,7 @@ impl SongPlayer for MidiSongPlayer {
                 }
             }
             SongControl::PreviewOff => self.desk.synth.preview_off(),
+            SongControl::SendEffects(on) => self.desk.synth.set_effects(on),
             // A tempo for the bar the song is in; the rest of the song keeps its
             // proportions to it. 0 is the song's own.
             SongControl::Timing { tempo, .. } => {
