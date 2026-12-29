@@ -10,6 +10,7 @@
 //! (0x104), rhythm mode (0xBD), LFO AM/PM, both modes. Timers and status
 //! are never needed for playback and are not modelled.
 
+use super::lfo::{self, Noise};
 use super::operator::{EnvState, OpRegs, Operator};
 use super::tables::{build_waveforms, WAVEFORM_LENGTH};
 
@@ -112,6 +113,29 @@ const OPL3_ALGORITHMS: [u16; 4] = [
     algorithm(0, 2, 0, 1, 0, 1), // AM-AM: O1 + (O2 -> O3) + O4
 ];
 
+/// Where the hi-hat and the cymbal are in their round, one bit of it: from the phases of
+/// operators 13 and 17.
+#[inline]
+pub(crate) fn phase_select(p13: u32, p17: u32) -> u32 {
+    (((p13 >> 2) ^ (p13 >> 7)) & 1) | ((p13 >> 3) & 1) | (((p17 >> 5) ^ (p17 >> 3)) & 1)
+}
+
+#[inline]
+pub(crate) fn hihat_phase(select: u32, noise: u32) -> u32 {
+    (select << 9) | (0xd0 >> (2 * (noise ^ select)))
+}
+
+/// From the phase of operator 13, which is the hi-hat's.
+#[inline]
+pub(crate) fn snare_phase(p13: u32, noise: u32) -> u32 {
+    (0x100 << ((p13 >> 8) & 1)) ^ (noise << 8)
+}
+
+#[inline]
+pub(crate) fn cymbal_phase(select: u32) -> u32 {
+    0x100 | (select << 9)
+}
+
 pub struct Chip {
     regs: [u8; 0x200],
     ops: Vec<Operator>,
@@ -129,7 +153,7 @@ pub struct Chip {
     lfo_am_counter: u16,
     lfo_pm_counter: u16,
     lfo_am: u8,
-    noise_lfsr: u32,
+    noise: Noise,
     /// Bit per channel: 1 plays, 0 mutes (the chip still runs).
     channel_mask: u32,
     /// Each channel's output in the last `clock_sample`, after the mask:
@@ -158,7 +182,7 @@ impl Chip {
             lfo_am_counter: 0,
             lfo_pm_counter: 0,
             lfo_am: 0,
-            noise_lfsr: 1,
+            noise: Noise::default(),
             channel_mask: (1 << CHANNELS) - 1,
             taps: [0; CHANNELS],
         }
@@ -180,7 +204,7 @@ impl Chip {
         self.lfo_am_counter = 0;
         self.lfo_pm_counter = 0;
         self.lfo_am = 0;
-        self.noise_lfsr = 1;
+        self.noise = Noise::default();
         self.channel_mask = (1 << CHANNELS) - 1;
         self.taps = [0; CHANNELS];
     }
@@ -290,32 +314,18 @@ impl Chip {
         }
     }
 
-    /// Advance the noise LFSR and both LFOs; returns the raw PM value.
+    /// Advance the noise and both LFOs; returns the raw PM value.
     fn clock_noise_and_lfo(&mut self) -> i32 {
-        let l = self.noise_lfsr << 1;
-        self.noise_lfsr = l | (((l >> 23) ^ (l >> 9) ^ (l >> 8) ^ (l >> 1)) & 1);
-
-        // AM: a 210×64-step triangle, ≈ 3.7 Hz.
+        self.noise.clock();
         let am_counter = self.lfo_am_counter as u32;
         self.lfo_am_counter = self.lfo_am_counter.wrapping_add(1);
-        if am_counter >= 210 * 64 - 1 {
+        if am_counter >= lfo::TREMOLO - 1 {
             self.lfo_am_counter = 0;
         }
-        let am_depth = ((self.regs[0xbd] >> 7) & 1) as u32;
-        let shift = 9 - 2 * am_depth;
-        let tri = if am_counter < 105 * 64 {
-            am_counter
-        } else {
-            210 * 64 + 63 - am_counter
-        };
-        self.lfo_am = (tri >> shift) as u8;
-
-        // PM: 8 steps of 1024 samples, ≈ 6.1 Hz.
+        self.lfo_am = lfo::tremolo(am_counter, self.regs[0xbd] & 0x80 != 0) as u8;
         let pm_counter = self.lfo_pm_counter as u32;
         self.lfo_pm_counter = self.lfo_pm_counter.wrapping_add(1);
-        const PM_SCALE: [i32; 8] = [8, 4, 0, -4, -8, -4, 0, 4];
-        let pm_depth = ((self.regs[0xbd] >> 6) & 1) as u32;
-        PM_SCALE[((pm_counter >> 10) & 7) as usize] >> (pm_depth ^ 1)
+        lfo::vibrato(pm_counter, self.regs[0xbd] & 0x40 != 0)
     }
 
     /// Advance one native-rate sample (ymfm `fm_engine_base::clock`).
@@ -460,12 +470,11 @@ impl Chip {
     /// Hi-hat and snare on channel 7, doubled (ymfm `output_rhythm_ch7`).
     fn output_hihat_snare(&self, phase_select: u32) -> i32 {
         let [hh, sd, ..] = self.op_map[7].ops;
-        let noise = (self.noise_lfsr >> 23) & 1;
+        let noise = self.noise.bit();
         let am = self.lfo_am as u32;
-        let hh_phase = (phase_select << 9) | (0xd0 >> (2 * (noise ^ phase_select)));
+        let hh_phase = hihat_phase(phase_select, noise);
         let mut result = self.ops[hh].compute_volume(hh_phase, am, &self.waveforms);
-        let op13 = self.ops[hh].phase_index();
-        let sd_phase = (0x100 << ((op13 >> 8) & 1)) ^ (noise << 8);
+        let sd_phase = snare_phase(self.ops[hh].phase_index(), noise);
         result += self.ops[sd].compute_volume(sd_phase, am, &self.waveforms);
         result.clamp(-32768, 32767) * 2
     }
@@ -476,7 +485,7 @@ impl Chip {
         let am = self.lfo_am as u32;
         let mut result =
             self.ops[tt].compute_volume(self.ops[tt].phase_index(), am, &self.waveforms);
-        result += self.ops[tc].compute_volume(0x100 | (phase_select << 9), am, &self.waveforms);
+        result += self.ops[tc].compute_volume(cymbal_phase(phase_select), am, &self.waveforms);
         result.clamp(-32768, 32767) * 2
     }
 
@@ -487,8 +496,7 @@ impl Chip {
         let rhythm = self.regs[0xbd] & 0x20 != 0;
         // Operators 13 (hi-hat) and 17 (cymbal) pick the metallic phases.
         let phase_select = if rhythm {
-            let (p13, p17) = (self.ops[13].phase_index(), self.ops[17].phase_index());
-            (((p13 >> 2) ^ (p13 >> 7)) & 1) | ((p13 >> 3) & 1) | (((p17 >> 5) ^ (p17 >> 3)) & 1)
+            phase_select(self.ops[13].phase_index(), self.ops[17].phase_index())
         } else {
             0
         };
