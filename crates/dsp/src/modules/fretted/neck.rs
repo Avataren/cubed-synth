@@ -56,7 +56,15 @@ pub struct Settings {
     pub louder: f32,
     /// How much louder than the patch's own a stroke comes out, in doublings.
     pub blow: f32,
+    /// Each fret is under the string, and counts for one round of hits.
+    pub each: bool,
+    /// How much is lost near the end of hearing, 0 to 1.
+    pub top: f32,
 }
+
+/// The corner of what is lost near the end of hearing ([`Settings::top`]), in Hz. All of it is
+/// about what a wound bass string was measured to lose at 5 kHz (1 to 2 s to -60 dB).
+const TOP: f32 = 12_000.0;
 
 /// How many semitones up the neck a note is: the lowest is an open string, those of the lowest
 /// two octaves are found a few frets up on one string or another, and what is above them goes
@@ -127,6 +135,7 @@ impl Losses {
             corner: self.corner.map(|f| one_pole(f.min(0.45 * rate), rate)),
             turn: [sin_cycle(angle), sin_cycle(angle + 0.25)],
             apart: -(rate / hz * apart).min(0.8),
+            top: [set.top, one_pole(TOP.min(0.45 * rate), rate)],
         }
     }
 }

@@ -2,6 +2,8 @@ use super::*;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
 use crate::touch::Reached;
 
+mod each;
+
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
 /// A bass of four strings, picked over its pickup.

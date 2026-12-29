@@ -4,7 +4,7 @@
 use cubed_simd::f32x4;
 use cubed_simd::num::SimdFloat;
 
-use super::frets::FRETS;
+use super::frets::LANES;
 use super::line::{Line, Place, Two, SHORTEST, SIDE, TICK};
 
 /// What listens: a coil over a place that need not be a whole row, and where it was a tick ago.
@@ -20,10 +20,11 @@ pub struct Coil {
 #[derive(Clone, Copy, Debug)]
 pub struct Late {
     hand: Option<[Two; TICK]>,
-    pub(super) frets: [f32x4; TICK],
+    pub(super) frets: [[f32x4; LANES]; TICK],
     pub(super) touch: [[Two; TICK]; 2],
     pub(super) feed: [f32; TICK],
-    hits: bool,
+    /// How many vectors of frets counted.
+    hits: usize,
     touched: bool,
     feeds: bool,
 }
@@ -32,10 +33,10 @@ impl Default for Late {
     fn default() -> Late {
         Late {
             hand: None,
-            frets: [f32x4::splat(0.0); TICK],
+            frets: [[f32x4::splat(0.0); LANES]; TICK],
             touch: [[[0.0; 2]; TICK]; 2],
             feed: [0.0; TICK],
-            hits: false,
+            hits: 0,
             touched: false,
             feeds: false,
         }
@@ -43,7 +44,7 @@ impl Default for Late {
 }
 
 impl Late {
-    pub(super) fn begin(&mut self, push: Option<&[Two]>, hits: bool, touched: bool, feeds: bool) {
+    pub(super) fn begin(&mut self, push: Option<&[Two]>, hits: usize, touched: bool, feeds: bool) {
         self.hand = push.map(|push| {
             let mut all = [[0.0; 2]; TICK];
             all[..push.len()].copy_from_slice(push);
@@ -52,12 +53,12 @@ impl Late {
         (self.hits, self.touched, self.feeds) = (hits, touched, feeds);
     }
 
-    pub(super) fn hits(&self) -> bool {
+    pub(super) fn hits(&self) -> usize {
         self.hits
     }
 
     pub(super) fn any(&self) -> bool {
-        self.hand.is_some() || self.hits || self.touched || self.feeds
+        self.hand.is_some() || self.hits > 0 || self.touched || self.feeds
     }
 }
 
@@ -88,9 +89,11 @@ impl Line {
         if let Some(hand) = &late.hand {
             undo(self.hand, &|i| hand[i]);
         }
-        if late.hits {
-            for k in 0..FRETS {
-                undo(self.frets.place[k], &|i| [late.frets[i][k], 0.0]);
+        for lane in 0..late.hits.min(LANES) {
+            for k in 0..4 {
+                undo(self.frets.place[4 * lane + k], &|i| {
+                    [late.frets[i][lane][k], 0.0]
+                });
             }
         }
         if late.touched {

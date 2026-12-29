@@ -298,6 +298,12 @@ so the contact stays soft and the sustained note stays in tune. Raise `impact` t
 `rasp_time` to shape the crack of the winding. The two General MIDI basses use `impact` of 0.055 for a thumb stroke
 (`strike` 0.75) and 0.016 for a finger pop (`strike` 0). At zero, `impact` leaves the original contact unchanged.
 
+With `frets` on "Each, once a stroke" all twenty frets are under the string, as high as on a measured bass, and count for
+one round of hits after a stroke. With `impact` 1 that is a crack over the whole neck, and the note starts in tune: the
+frets do not go on shortening the string. Set `top` to 1 with it, or what the hits put in above 5 kHz rings too long, and
+the height with `action` (0.11 for a thumb, 0.09 for a pop). The hits bring much more treble than the few places do, so
+the tone after it wants another setting.
+
 ### Keeping time with the song
 
 What has a speed of its own can take the song's in its place. The parameter is called `tempo_sync` wherever there is one, and `division` is

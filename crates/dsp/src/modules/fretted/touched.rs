@@ -41,10 +41,16 @@ pub fn settings(set: &Settings, touch: &Touch) -> Settings {
         Blow::Slap => {
             (set.strike, set.angle, set.impact) = (0.75, 0.95, 0.055);
             (set.rasp, set.rasp_time) = (0.6, 0.02);
+            if set.each {
+                (set.impact, set.rasp) = (1.0, 0.32);
+            }
         }
         Blow::Pop => {
             (set.strike, set.angle, set.impact) = (0.0, 0.6, 0.016);
             (set.rasp, set.rasp_time, set.blow) = (0.3, 0.017, -0.2 * bass);
+            if set.each {
+                (set.impact, set.rasp) = (1.0, 0.0);
+            }
         }
     }
     if set.dead {
@@ -67,7 +73,7 @@ pub fn settings(set: &Settings, touch: &Touch) -> Settings {
 }
 
 /// Those that move.
-pub fn now(now: Now, touch: &Touch) -> Now {
+pub fn now(now: Now, touch: &Touch, each: bool) -> Now {
     let mut now = now;
     match touch.damped {
         Damped::Open => {}
@@ -87,11 +93,11 @@ pub fn now(now: Now, touch: &Touch) -> Now {
         Blow::Tap => now.hardness = now.hardness.max(0.6),
         Blow::Slap => {
             (now.position, now.hardness) = (0.353, 0.3);
-            (now.action, now.clatter) = (0.048, 0.005);
+            (now.action, now.clatter) = (if each { 0.111 } else { 0.048 }, 0.005);
         }
         Blow::Pop => {
             (now.position, now.hardness) = (0.105, now.hardness.max(0.826));
-            (now.action, now.clatter) = (0.005, 0.048);
+            (now.action, now.clatter) = (if each { 0.087 } else { 0.005 }, 0.048);
         }
     }
     if touch.partial > 1 && touch.node == Node::Pinched {
