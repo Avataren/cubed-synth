@@ -24332,6 +24332,3740 @@
       "state_shape": "map",
       "title": "Audio input",
       "type": "audio_input"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 15,
+          "kind": "control",
+          "label": "Cutoff",
+          "modulatable": true,
+          "port": "CutoffMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 16,
+          "kind": "control",
+          "label": "Resonance",
+          "modulatable": true,
+          "port": "ResonanceMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Pulse width",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Third oscillator's pitch",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Vibrato depth",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 0,
+          "kind": "audio",
+          "label": "Into the filter",
+          "modulatable": false,
+          "port": "AudioInput0",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": 0,
+          "key": "chip",
+          "kind": "enum",
+          "label": "Chip",
+          "options": [
+            "6581",
+            "8580",
+            "6581 R2",
+            "6581 R4",
+            "6581 R4AR",
+            "6581, GoatTracker's"
+          ]
+        },
+        {
+          "default": 0,
+          "key": "frames",
+          "kind": "enum",
+          "label": "Frames a second",
+          "options": [
+            "50 (PAL)",
+            "60 (NTSC)",
+            "100",
+            "150",
+            "200",
+            "300",
+            "400"
+          ]
+        },
+        {
+          "default": false,
+          "key": "tempo_sync",
+          "kind": "bool",
+          "label": "Frames from the song's tempo"
+        },
+        {
+          "curve": "linear",
+          "default": 24,
+          "key": "beat_frames",
+          "kind": "int",
+          "label": "Frames a beat",
+          "max": 192,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "attack",
+          "kind": "int",
+          "label": "Attack",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 9,
+          "key": "decay",
+          "kind": "int",
+          "label": "Decay",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 10,
+          "key": "sustain",
+          "kind": "int",
+          "label": "Sustain",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 5,
+          "key": "release",
+          "kind": "int",
+          "label": "Release",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "first",
+          "kind": "int",
+          "label": "First frame's wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "restart",
+          "kind": "enum",
+          "label": "A new note begins",
+          "options": [
+            "From nothing",
+            "As the chip does",
+            "Hard restart"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 15,
+          "key": "volume",
+          "kind": "int",
+          "label": "Volume",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 2048,
+          "key": "pulse",
+          "kind": "float",
+          "label": "Pulse width",
+          "max": 4095,
+          "min": 0,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "default": 0,
+          "key": "filter",
+          "kind": "enum",
+          "label": "Filter",
+          "options": [
+            "Off",
+            "Low",
+            "Band",
+            "Low and band",
+            "High",
+            "Notch",
+            "Band and high",
+            "All"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1024,
+          "key": "cutoff",
+          "kind": "float",
+          "label": "Cutoff",
+          "max": 2047,
+          "min": 0,
+          "modulated_by": "CutoffMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 8,
+          "key": "resonance",
+          "kind": "float",
+          "label": "Resonance",
+          "max": 15,
+          "min": 0,
+          "modulated_by": "ResonanceMod"
+        },
+        {
+          "default": 0,
+          "key": "filtered",
+          "kind": "enum",
+          "label": "Through the filter",
+          "options": [
+            "All",
+            "The first",
+            "Second and third"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "tracking",
+          "kind": "float",
+          "label": "Cutoff follows the key",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "velocity",
+          "kind": "float",
+          "label": "Velocity to level",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "vel_cutoff",
+          "kind": "float",
+          "label": "Velocity to cutoff",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "vibrato",
+          "kind": "float",
+          "label": "Vibrato depth",
+          "max": 255,
+          "min": 0,
+          "modulated_by": "ParamMod3"
+        },
+        {
+          "default": 0,
+          "key": "vibrato_by",
+          "kind": "enum",
+          "label": "Vibrato in",
+          "options": [
+            "Cents",
+            "The chip's steps"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 4,
+          "key": "vibrato_frames",
+          "kind": "int",
+          "label": "Vibrato frames each way",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 16,
+          "key": "vibrato_delay",
+          "kind": "int",
+          "label": "Vibrato after frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": true,
+          "key": "osc1",
+          "kind": "bool",
+          "label": "First oscillator is heard"
+        },
+        {
+          "default": 0,
+          "key": "osc2",
+          "kind": "enum",
+          "label": "Second oscillator",
+          "options": [
+            "Off",
+            "The first one's steps",
+            "Its own wave",
+            "Only modulates"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "osc2_semi",
+          "kind": "int",
+          "label": "Second semitones",
+          "max": 48,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "osc2_steps",
+          "kind": "int",
+          "label": "Second fine, in the chip's steps",
+          "max": 255,
+          "min": -255,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 65,
+          "key": "osc2_wave",
+          "kind": "int",
+          "label": "Second wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "osc2_pulse",
+          "kind": "int",
+          "label": "Second pulse width beside the first",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "osc3",
+          "kind": "enum",
+          "label": "Third oscillator",
+          "options": [
+            "Off",
+            "The first one's steps",
+            "Its own wave",
+            "Only modulates"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "osc3_semi",
+          "kind": "int",
+          "label": "Third semitones",
+          "max": 48,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "osc3_steps",
+          "kind": "int",
+          "label": "Third fine, in the chip's steps",
+          "max": 255,
+          "min": -255,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 65,
+          "key": "osc3_wave",
+          "kind": "int",
+          "label": "Third wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "osc3_pulse",
+          "kind": "int",
+          "label": "Third pulse width beside the first",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "default": true,
+          "key": "pitch_steps",
+          "kind": "bool",
+          "label": "Pitch moves with the frames"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 1,
+          "key": "input",
+          "kind": "float",
+          "label": "Sound from outside",
+          "max": 2,
+          "min": 0
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Fine tune",
+          "max": 100,
+          "min": -100,
+          "step": 1,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "wave_rows",
+          "kind": "int",
+          "label": "Rows of the wave table",
+          "max": 24,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "wave_loop",
+          "kind": "int",
+          "label": "Wave table goes back to row",
+          "max": 24,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "pulse_rows",
+          "kind": "int",
+          "label": "Rows of the pulse table",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "pulse_loop",
+          "kind": "int",
+          "label": "Pulse table goes back to row",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "filter_rows",
+          "kind": "int",
+          "label": "Rows of the filter table",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "filter_loop",
+          "kind": "int",
+          "label": "Filter table goes back to row",
+          "max": 8,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 65,
+          "key": "w1_wave",
+          "kind": "int",
+          "label": "Row 1 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w1_note",
+          "kind": "int",
+          "label": "Row 1 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w1_as",
+          "kind": "enum",
+          "label": "Row 1 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w1_frames",
+          "kind": "int",
+          "label": "Row 1 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w1_slide",
+          "kind": "int",
+          "label": "Row 1 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w2_wave",
+          "kind": "int",
+          "label": "Row 2 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w2_note",
+          "kind": "int",
+          "label": "Row 2 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w2_as",
+          "kind": "enum",
+          "label": "Row 2 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w2_frames",
+          "kind": "int",
+          "label": "Row 2 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w2_slide",
+          "kind": "int",
+          "label": "Row 2 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w3_wave",
+          "kind": "int",
+          "label": "Row 3 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w3_note",
+          "kind": "int",
+          "label": "Row 3 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w3_as",
+          "kind": "enum",
+          "label": "Row 3 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w3_frames",
+          "kind": "int",
+          "label": "Row 3 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w3_slide",
+          "kind": "int",
+          "label": "Row 3 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w4_wave",
+          "kind": "int",
+          "label": "Row 4 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w4_note",
+          "kind": "int",
+          "label": "Row 4 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w4_as",
+          "kind": "enum",
+          "label": "Row 4 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w4_frames",
+          "kind": "int",
+          "label": "Row 4 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w4_slide",
+          "kind": "int",
+          "label": "Row 4 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w5_wave",
+          "kind": "int",
+          "label": "Row 5 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w5_note",
+          "kind": "int",
+          "label": "Row 5 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w5_as",
+          "kind": "enum",
+          "label": "Row 5 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w5_frames",
+          "kind": "int",
+          "label": "Row 5 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w5_slide",
+          "kind": "int",
+          "label": "Row 5 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w6_wave",
+          "kind": "int",
+          "label": "Row 6 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w6_note",
+          "kind": "int",
+          "label": "Row 6 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w6_as",
+          "kind": "enum",
+          "label": "Row 6 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w6_frames",
+          "kind": "int",
+          "label": "Row 6 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w6_slide",
+          "kind": "int",
+          "label": "Row 6 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w7_wave",
+          "kind": "int",
+          "label": "Row 7 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w7_note",
+          "kind": "int",
+          "label": "Row 7 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w7_as",
+          "kind": "enum",
+          "label": "Row 7 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w7_frames",
+          "kind": "int",
+          "label": "Row 7 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w7_slide",
+          "kind": "int",
+          "label": "Row 7 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w8_wave",
+          "kind": "int",
+          "label": "Row 8 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w8_note",
+          "kind": "int",
+          "label": "Row 8 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w8_as",
+          "kind": "enum",
+          "label": "Row 8 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w8_frames",
+          "kind": "int",
+          "label": "Row 8 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w8_slide",
+          "kind": "int",
+          "label": "Row 8 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w9_wave",
+          "kind": "int",
+          "label": "Row 9 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w9_note",
+          "kind": "int",
+          "label": "Row 9 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w9_as",
+          "kind": "enum",
+          "label": "Row 9 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w9_frames",
+          "kind": "int",
+          "label": "Row 9 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w9_slide",
+          "kind": "int",
+          "label": "Row 9 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w10_wave",
+          "kind": "int",
+          "label": "Row 10 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w10_note",
+          "kind": "int",
+          "label": "Row 10 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w10_as",
+          "kind": "enum",
+          "label": "Row 10 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w10_frames",
+          "kind": "int",
+          "label": "Row 10 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w10_slide",
+          "kind": "int",
+          "label": "Row 10 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w11_wave",
+          "kind": "int",
+          "label": "Row 11 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w11_note",
+          "kind": "int",
+          "label": "Row 11 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w11_as",
+          "kind": "enum",
+          "label": "Row 11 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w11_frames",
+          "kind": "int",
+          "label": "Row 11 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w11_slide",
+          "kind": "int",
+          "label": "Row 11 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w12_wave",
+          "kind": "int",
+          "label": "Row 12 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w12_note",
+          "kind": "int",
+          "label": "Row 12 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w12_as",
+          "kind": "enum",
+          "label": "Row 12 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w12_frames",
+          "kind": "int",
+          "label": "Row 12 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w12_slide",
+          "kind": "int",
+          "label": "Row 12 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w13_wave",
+          "kind": "int",
+          "label": "Row 13 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w13_note",
+          "kind": "int",
+          "label": "Row 13 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w13_as",
+          "kind": "enum",
+          "label": "Row 13 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w13_frames",
+          "kind": "int",
+          "label": "Row 13 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w13_slide",
+          "kind": "int",
+          "label": "Row 13 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w14_wave",
+          "kind": "int",
+          "label": "Row 14 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w14_note",
+          "kind": "int",
+          "label": "Row 14 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w14_as",
+          "kind": "enum",
+          "label": "Row 14 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w14_frames",
+          "kind": "int",
+          "label": "Row 14 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w14_slide",
+          "kind": "int",
+          "label": "Row 14 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w15_wave",
+          "kind": "int",
+          "label": "Row 15 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w15_note",
+          "kind": "int",
+          "label": "Row 15 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w15_as",
+          "kind": "enum",
+          "label": "Row 15 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w15_frames",
+          "kind": "int",
+          "label": "Row 15 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w15_slide",
+          "kind": "int",
+          "label": "Row 15 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w16_wave",
+          "kind": "int",
+          "label": "Row 16 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w16_note",
+          "kind": "int",
+          "label": "Row 16 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w16_as",
+          "kind": "enum",
+          "label": "Row 16 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w16_frames",
+          "kind": "int",
+          "label": "Row 16 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w16_slide",
+          "kind": "int",
+          "label": "Row 16 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w17_wave",
+          "kind": "int",
+          "label": "Row 17 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w17_note",
+          "kind": "int",
+          "label": "Row 17 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w17_as",
+          "kind": "enum",
+          "label": "Row 17 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w17_frames",
+          "kind": "int",
+          "label": "Row 17 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w17_slide",
+          "kind": "int",
+          "label": "Row 17 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w18_wave",
+          "kind": "int",
+          "label": "Row 18 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w18_note",
+          "kind": "int",
+          "label": "Row 18 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w18_as",
+          "kind": "enum",
+          "label": "Row 18 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w18_frames",
+          "kind": "int",
+          "label": "Row 18 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w18_slide",
+          "kind": "int",
+          "label": "Row 18 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w19_wave",
+          "kind": "int",
+          "label": "Row 19 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w19_note",
+          "kind": "int",
+          "label": "Row 19 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w19_as",
+          "kind": "enum",
+          "label": "Row 19 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w19_frames",
+          "kind": "int",
+          "label": "Row 19 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w19_slide",
+          "kind": "int",
+          "label": "Row 19 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w20_wave",
+          "kind": "int",
+          "label": "Row 20 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w20_note",
+          "kind": "int",
+          "label": "Row 20 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w20_as",
+          "kind": "enum",
+          "label": "Row 20 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w20_frames",
+          "kind": "int",
+          "label": "Row 20 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w20_slide",
+          "kind": "int",
+          "label": "Row 20 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w21_wave",
+          "kind": "int",
+          "label": "Row 21 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w21_note",
+          "kind": "int",
+          "label": "Row 21 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w21_as",
+          "kind": "enum",
+          "label": "Row 21 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w21_frames",
+          "kind": "int",
+          "label": "Row 21 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w21_slide",
+          "kind": "int",
+          "label": "Row 21 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w22_wave",
+          "kind": "int",
+          "label": "Row 22 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w22_note",
+          "kind": "int",
+          "label": "Row 22 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w22_as",
+          "kind": "enum",
+          "label": "Row 22 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w22_frames",
+          "kind": "int",
+          "label": "Row 22 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w22_slide",
+          "kind": "int",
+          "label": "Row 22 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w23_wave",
+          "kind": "int",
+          "label": "Row 23 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w23_note",
+          "kind": "int",
+          "label": "Row 23 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w23_as",
+          "kind": "enum",
+          "label": "Row 23 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w23_frames",
+          "kind": "int",
+          "label": "Row 23 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w23_slide",
+          "kind": "int",
+          "label": "Row 23 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w24_wave",
+          "kind": "int",
+          "label": "Row 24 wave",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w24_note",
+          "kind": "int",
+          "label": "Row 24 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "w24_as",
+          "kind": "enum",
+          "label": "Row 24 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "w24_frames",
+          "kind": "int",
+          "label": "Row 24 frames",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "w24_slide",
+          "kind": "int",
+          "label": "Row 24 slide a frame",
+          "max": 32767,
+          "min": -32767,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p1_to",
+          "kind": "int",
+          "label": "Pulse row 1 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p1_frames",
+          "kind": "int",
+          "label": "Pulse row 1 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p2_to",
+          "kind": "int",
+          "label": "Pulse row 2 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p2_frames",
+          "kind": "int",
+          "label": "Pulse row 2 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p3_to",
+          "kind": "int",
+          "label": "Pulse row 3 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p3_frames",
+          "kind": "int",
+          "label": "Pulse row 3 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p4_to",
+          "kind": "int",
+          "label": "Pulse row 4 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p4_frames",
+          "kind": "int",
+          "label": "Pulse row 4 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p5_to",
+          "kind": "int",
+          "label": "Pulse row 5 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p5_frames",
+          "kind": "int",
+          "label": "Pulse row 5 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p6_to",
+          "kind": "int",
+          "label": "Pulse row 6 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p6_frames",
+          "kind": "int",
+          "label": "Pulse row 6 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p7_to",
+          "kind": "int",
+          "label": "Pulse row 7 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p7_frames",
+          "kind": "int",
+          "label": "Pulse row 7 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p8_to",
+          "kind": "int",
+          "label": "Pulse row 8 goes to",
+          "max": 4095,
+          "min": -4095,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "p8_frames",
+          "kind": "int",
+          "label": "Pulse row 8 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f1_to",
+          "kind": "int",
+          "label": "Filter row 1 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f1_frames",
+          "kind": "int",
+          "label": "Filter row 1 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f2_to",
+          "kind": "int",
+          "label": "Filter row 2 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f2_frames",
+          "kind": "int",
+          "label": "Filter row 2 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f3_to",
+          "kind": "int",
+          "label": "Filter row 3 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f3_frames",
+          "kind": "int",
+          "label": "Filter row 3 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f4_to",
+          "kind": "int",
+          "label": "Filter row 4 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f4_frames",
+          "kind": "int",
+          "label": "Filter row 4 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f5_to",
+          "kind": "int",
+          "label": "Filter row 5 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f5_frames",
+          "kind": "int",
+          "label": "Filter row 5 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f6_to",
+          "kind": "int",
+          "label": "Filter row 6 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f6_frames",
+          "kind": "int",
+          "label": "Filter row 6 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f7_to",
+          "kind": "int",
+          "label": "Filter row 7 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f7_frames",
+          "kind": "int",
+          "label": "Filter row 7 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f8_to",
+          "kind": "int",
+          "label": "Filter row 8 goes to",
+          "max": 2047,
+          "min": -2047,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "f8_frames",
+          "kind": "int",
+          "label": "Filter row 8 frames",
+          "max": 255,
+          "min": 0,
+          "step": 1
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "SID chip",
+      "type": "sid"
+    },
+    {
+      "category": "generator",
+      "deletable": true,
+      "inputs": [
+        {
+          "default_modulation": "additive",
+          "id": 9,
+          "kind": "control",
+          "label": "Pitch",
+          "modulatable": false,
+          "port": "GlobalFrequency",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 26,
+          "kind": "control",
+          "label": "Gate",
+          "modulatable": false,
+          "port": "CombinedGate",
+          "system": true
+        },
+        {
+          "default_modulation": "additive",
+          "id": 10,
+          "kind": "control",
+          "label": "Velocity",
+          "modulatable": false,
+          "port": "GlobalVelocity",
+          "system": true
+        },
+        {
+          "default_modulation": "bipolar",
+          "id": 12,
+          "kind": "control",
+          "label": "Frequency",
+          "modulatable": true,
+          "port": "FrequencyMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 21,
+          "kind": "control",
+          "label": "Detune",
+          "modulatable": true,
+          "port": "DetuneMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 17,
+          "kind": "control",
+          "label": "Gain",
+          "modulatable": true,
+          "port": "GainMod",
+          "system": false
+        },
+        {
+          "default_modulation": "vca",
+          "id": 20,
+          "kind": "control",
+          "label": "Feedback",
+          "modulatable": true,
+          "port": "FeedbackMod",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 28,
+          "kind": "control",
+          "label": "Modulation",
+          "modulatable": true,
+          "port": "ParamMod1",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 29,
+          "kind": "control",
+          "label": "Second voice cents",
+          "modulatable": true,
+          "port": "ParamMod2",
+          "system": false
+        },
+        {
+          "default_modulation": "additive",
+          "id": 30,
+          "kind": "control",
+          "label": "Vibrato depth",
+          "modulatable": true,
+          "port": "ParamMod3",
+          "system": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": 4,
+          "kind": "audio",
+          "label": "Left",
+          "port": "AudioOutput0"
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "label": "Right",
+          "port": "AudioOutput1"
+        }
+      ],
+      "params": [
+        {
+          "default": true,
+          "key": "active",
+          "kind": "bool",
+          "label": "Active"
+        },
+        {
+          "default": 0,
+          "key": "chip",
+          "kind": "enum",
+          "label": "Chip",
+          "options": [
+            "OPL3",
+            "OPL2"
+          ]
+        },
+        {
+          "default": 0,
+          "key": "mode",
+          "kind": "enum",
+          "label": "Voice",
+          "options": [
+            "2 operators",
+            "4 operators",
+            "Two voices of 2"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "feedback",
+          "kind": "float",
+          "label": "Feedback",
+          "max": 7,
+          "min": 0,
+          "modulated_by": "FeedbackMod"
+        },
+        {
+          "default": 0,
+          "key": "connection",
+          "kind": "enum",
+          "label": "Operators 1 and 2",
+          "options": [
+            "One bends the other",
+            "Both are heard"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "feedback2",
+          "kind": "float",
+          "label": "Second feedback",
+          "max": 7,
+          "min": 0
+        },
+        {
+          "default": 0,
+          "key": "connection2",
+          "kind": "enum",
+          "label": "Operators 3 and 4",
+          "options": [
+            "One bends the other",
+            "Both are heard"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "second_semi",
+          "kind": "int",
+          "label": "Second voice semitones",
+          "max": 48,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "second_cents",
+          "kind": "float",
+          "label": "Second voice cents",
+          "max": 100,
+          "min": -100,
+          "modulated_by": "ParamMod2",
+          "unit": "cents"
+        },
+        {
+          "default": false,
+          "key": "deep_tremolo",
+          "kind": "bool",
+          "label": "Deep tremolo"
+        },
+        {
+          "default": false,
+          "key": "deep_vibrato",
+          "kind": "bool",
+          "label": "Deep vibrato"
+        },
+        {
+          "default": 0,
+          "key": "drum",
+          "kind": "enum",
+          "label": "The chip's drum",
+          "options": [
+            "None",
+            "Bass drum",
+            "Snare drum",
+            "Tom",
+            "Cymbal",
+            "Hi-hat"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": -1,
+          "key": "fixed_note",
+          "kind": "int",
+          "label": "Same note for every key",
+          "max": 127,
+          "min": -1,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "pan",
+          "kind": "enum",
+          "label": "Side",
+          "options": [
+            "Both sides",
+            "Left",
+            "Right"
+          ]
+        },
+        {
+          "default": 0,
+          "key": "pan2",
+          "kind": "enum",
+          "label": "Second voice's side",
+          "options": [
+            "Both sides",
+            "Left",
+            "Right"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "modulation",
+          "kind": "float",
+          "label": "Modulation",
+          "max": 63,
+          "min": -63,
+          "modulated_by": "ParamMod1"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "velocity",
+          "kind": "float",
+          "label": "Velocity to level",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "vel_mod",
+          "kind": "float",
+          "label": "Velocity to modulation",
+          "max": 1,
+          "min": 0
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "vibrato",
+          "kind": "float",
+          "label": "Vibrato depth",
+          "max": 200,
+          "min": 0,
+          "modulated_by": "ParamMod3",
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 6,
+          "key": "vibrato_rate",
+          "kind": "float",
+          "label": "Vibrato rate",
+          "max": 20,
+          "min": 0.1,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.3,
+          "key": "vibrato_delay",
+          "kind": "float",
+          "label": "Vibrato delay",
+          "max": 5,
+          "min": 0,
+          "unit": "s"
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_oct",
+          "kind": "int",
+          "label": "Octave",
+          "max": 5,
+          "min": -5,
+          "step": 1
+        },
+        {
+          "automation": "step",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_semi",
+          "kind": "int",
+          "label": "Semitones",
+          "max": 12,
+          "min": -12,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "detune_cents",
+          "kind": "float",
+          "label": "Fine tune",
+          "max": 100,
+          "min": -100,
+          "step": 1,
+          "unit": "cents"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0.5,
+          "key": "gain",
+          "kind": "float",
+          "label": "Gain",
+          "max": 2,
+          "min": 0,
+          "modulated_by": "GainMod"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 50,
+          "key": "step_rate",
+          "kind": "float",
+          "label": "Steps a second",
+          "max": 400,
+          "min": 1,
+          "unit": "Hz"
+        },
+        {
+          "default": false,
+          "key": "tempo_sync",
+          "kind": "bool",
+          "label": "Steps from the song's tempo"
+        },
+        {
+          "curve": "linear",
+          "default": 24,
+          "key": "beat_steps",
+          "kind": "int",
+          "label": "Steps a beat",
+          "max": 192,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "rows",
+          "kind": "int",
+          "label": "Rows of the table",
+          "max": 16,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "loop",
+          "kind": "int",
+          "label": "Table goes back to row",
+          "max": 16,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": false,
+          "key": "op1_tremolo",
+          "kind": "bool",
+          "label": "Operator 1 tremolo"
+        },
+        {
+          "default": false,
+          "key": "op1_vibrato",
+          "kind": "bool",
+          "label": "Operator 1 vibrato"
+        },
+        {
+          "default": true,
+          "key": "op1_hold",
+          "kind": "bool",
+          "label": "Operator 1 holds"
+        },
+        {
+          "default": false,
+          "key": "op1_ksr",
+          "kind": "bool",
+          "label": "Operator 1 faster up the keys"
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op1_mult",
+          "kind": "int",
+          "label": "Operator 1 multiple",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op1_ksl",
+          "kind": "enum",
+          "label": "Operator 1 softer up the keys",
+          "options": [
+            "None",
+            "3 dB an octave",
+            "1.5 dB an octave",
+            "6 dB an octave"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 40,
+          "key": "op1_level",
+          "kind": "int",
+          "label": "Operator 1 level",
+          "max": 63,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 15,
+          "key": "op1_attack",
+          "kind": "int",
+          "label": "Operator 1 attack",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 4,
+          "key": "op1_decay",
+          "kind": "int",
+          "label": "Operator 1 decay",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 10,
+          "key": "op1_sustain",
+          "kind": "int",
+          "label": "Operator 1 sustain",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 7,
+          "key": "op1_release",
+          "kind": "int",
+          "label": "Operator 1 release",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op1_wave",
+          "kind": "enum",
+          "label": "Operator 1 wave",
+          "options": [
+            "Sine",
+            "Half sine",
+            "Sine, all up",
+            "Quarter sines",
+            "Sine, every other",
+            "All up, every other",
+            "Square",
+            "Bent saw"
+          ]
+        },
+        {
+          "default": false,
+          "key": "op2_tremolo",
+          "kind": "bool",
+          "label": "Operator 2 tremolo"
+        },
+        {
+          "default": false,
+          "key": "op2_vibrato",
+          "kind": "bool",
+          "label": "Operator 2 vibrato"
+        },
+        {
+          "default": true,
+          "key": "op2_hold",
+          "kind": "bool",
+          "label": "Operator 2 holds"
+        },
+        {
+          "default": false,
+          "key": "op2_ksr",
+          "kind": "bool",
+          "label": "Operator 2 faster up the keys"
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op2_mult",
+          "kind": "int",
+          "label": "Operator 2 multiple",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op2_ksl",
+          "kind": "enum",
+          "label": "Operator 2 softer up the keys",
+          "options": [
+            "None",
+            "3 dB an octave",
+            "1.5 dB an octave",
+            "6 dB an octave"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 63,
+          "key": "op2_level",
+          "kind": "int",
+          "label": "Operator 2 level",
+          "max": 63,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 15,
+          "key": "op2_attack",
+          "kind": "int",
+          "label": "Operator 2 attack",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 4,
+          "key": "op2_decay",
+          "kind": "int",
+          "label": "Operator 2 decay",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 12,
+          "key": "op2_sustain",
+          "kind": "int",
+          "label": "Operator 2 sustain",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 7,
+          "key": "op2_release",
+          "kind": "int",
+          "label": "Operator 2 release",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op2_wave",
+          "kind": "enum",
+          "label": "Operator 2 wave",
+          "options": [
+            "Sine",
+            "Half sine",
+            "Sine, all up",
+            "Quarter sines",
+            "Sine, every other",
+            "All up, every other",
+            "Square",
+            "Bent saw"
+          ]
+        },
+        {
+          "default": false,
+          "key": "op3_tremolo",
+          "kind": "bool",
+          "label": "Operator 3 tremolo"
+        },
+        {
+          "default": false,
+          "key": "op3_vibrato",
+          "kind": "bool",
+          "label": "Operator 3 vibrato"
+        },
+        {
+          "default": true,
+          "key": "op3_hold",
+          "kind": "bool",
+          "label": "Operator 3 holds"
+        },
+        {
+          "default": false,
+          "key": "op3_ksr",
+          "kind": "bool",
+          "label": "Operator 3 faster up the keys"
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op3_mult",
+          "kind": "int",
+          "label": "Operator 3 multiple",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op3_ksl",
+          "kind": "enum",
+          "label": "Operator 3 softer up the keys",
+          "options": [
+            "None",
+            "3 dB an octave",
+            "1.5 dB an octave",
+            "6 dB an octave"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 40,
+          "key": "op3_level",
+          "kind": "int",
+          "label": "Operator 3 level",
+          "max": 63,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 15,
+          "key": "op3_attack",
+          "kind": "int",
+          "label": "Operator 3 attack",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 4,
+          "key": "op3_decay",
+          "kind": "int",
+          "label": "Operator 3 decay",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 10,
+          "key": "op3_sustain",
+          "kind": "int",
+          "label": "Operator 3 sustain",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 7,
+          "key": "op3_release",
+          "kind": "int",
+          "label": "Operator 3 release",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op3_wave",
+          "kind": "enum",
+          "label": "Operator 3 wave",
+          "options": [
+            "Sine",
+            "Half sine",
+            "Sine, all up",
+            "Quarter sines",
+            "Sine, every other",
+            "All up, every other",
+            "Square",
+            "Bent saw"
+          ]
+        },
+        {
+          "default": false,
+          "key": "op4_tremolo",
+          "kind": "bool",
+          "label": "Operator 4 tremolo"
+        },
+        {
+          "default": false,
+          "key": "op4_vibrato",
+          "kind": "bool",
+          "label": "Operator 4 vibrato"
+        },
+        {
+          "default": true,
+          "key": "op4_hold",
+          "kind": "bool",
+          "label": "Operator 4 holds"
+        },
+        {
+          "default": false,
+          "key": "op4_ksr",
+          "kind": "bool",
+          "label": "Operator 4 faster up the keys"
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "op4_mult",
+          "kind": "int",
+          "label": "Operator 4 multiple",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op4_ksl",
+          "kind": "enum",
+          "label": "Operator 4 softer up the keys",
+          "options": [
+            "None",
+            "3 dB an octave",
+            "1.5 dB an octave",
+            "6 dB an octave"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 63,
+          "key": "op4_level",
+          "kind": "int",
+          "label": "Operator 4 level",
+          "max": 63,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 15,
+          "key": "op4_attack",
+          "kind": "int",
+          "label": "Operator 4 attack",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 4,
+          "key": "op4_decay",
+          "kind": "int",
+          "label": "Operator 4 decay",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 12,
+          "key": "op4_sustain",
+          "kind": "int",
+          "label": "Operator 4 sustain",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 7,
+          "key": "op4_release",
+          "kind": "int",
+          "label": "Operator 4 release",
+          "max": 15,
+          "min": 0,
+          "step": 1
+        },
+        {
+          "default": 0,
+          "key": "op4_wave",
+          "kind": "enum",
+          "label": "Operator 4 wave",
+          "options": [
+            "Sine",
+            "Half sine",
+            "Sine, all up",
+            "Quarter sines",
+            "Sine, every other",
+            "All up, every other",
+            "Square",
+            "Bent saw"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a1_note",
+          "kind": "int",
+          "label": "Row 1 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a1_as",
+          "kind": "enum",
+          "label": "Row 1 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a1_steps",
+          "kind": "int",
+          "label": "Row 1 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a1_mod",
+          "kind": "int",
+          "label": "Row 1 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a2_note",
+          "kind": "int",
+          "label": "Row 2 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a2_as",
+          "kind": "enum",
+          "label": "Row 2 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a2_steps",
+          "kind": "int",
+          "label": "Row 2 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a2_mod",
+          "kind": "int",
+          "label": "Row 2 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a3_note",
+          "kind": "int",
+          "label": "Row 3 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a3_as",
+          "kind": "enum",
+          "label": "Row 3 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a3_steps",
+          "kind": "int",
+          "label": "Row 3 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a3_mod",
+          "kind": "int",
+          "label": "Row 3 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a4_note",
+          "kind": "int",
+          "label": "Row 4 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a4_as",
+          "kind": "enum",
+          "label": "Row 4 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a4_steps",
+          "kind": "int",
+          "label": "Row 4 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a4_mod",
+          "kind": "int",
+          "label": "Row 4 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a5_note",
+          "kind": "int",
+          "label": "Row 5 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a5_as",
+          "kind": "enum",
+          "label": "Row 5 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a5_steps",
+          "kind": "int",
+          "label": "Row 5 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a5_mod",
+          "kind": "int",
+          "label": "Row 5 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a6_note",
+          "kind": "int",
+          "label": "Row 6 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a6_as",
+          "kind": "enum",
+          "label": "Row 6 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a6_steps",
+          "kind": "int",
+          "label": "Row 6 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a6_mod",
+          "kind": "int",
+          "label": "Row 6 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a7_note",
+          "kind": "int",
+          "label": "Row 7 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a7_as",
+          "kind": "enum",
+          "label": "Row 7 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a7_steps",
+          "kind": "int",
+          "label": "Row 7 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a7_mod",
+          "kind": "int",
+          "label": "Row 7 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a8_note",
+          "kind": "int",
+          "label": "Row 8 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a8_as",
+          "kind": "enum",
+          "label": "Row 8 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a8_steps",
+          "kind": "int",
+          "label": "Row 8 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a8_mod",
+          "kind": "int",
+          "label": "Row 8 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a9_note",
+          "kind": "int",
+          "label": "Row 9 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a9_as",
+          "kind": "enum",
+          "label": "Row 9 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a9_steps",
+          "kind": "int",
+          "label": "Row 9 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a9_mod",
+          "kind": "int",
+          "label": "Row 9 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a10_note",
+          "kind": "int",
+          "label": "Row 10 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a10_as",
+          "kind": "enum",
+          "label": "Row 10 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a10_steps",
+          "kind": "int",
+          "label": "Row 10 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a10_mod",
+          "kind": "int",
+          "label": "Row 10 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a11_note",
+          "kind": "int",
+          "label": "Row 11 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a11_as",
+          "kind": "enum",
+          "label": "Row 11 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a11_steps",
+          "kind": "int",
+          "label": "Row 11 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a11_mod",
+          "kind": "int",
+          "label": "Row 11 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a12_note",
+          "kind": "int",
+          "label": "Row 12 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a12_as",
+          "kind": "enum",
+          "label": "Row 12 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a12_steps",
+          "kind": "int",
+          "label": "Row 12 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a12_mod",
+          "kind": "int",
+          "label": "Row 12 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a13_note",
+          "kind": "int",
+          "label": "Row 13 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a13_as",
+          "kind": "enum",
+          "label": "Row 13 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a13_steps",
+          "kind": "int",
+          "label": "Row 13 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a13_mod",
+          "kind": "int",
+          "label": "Row 13 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a14_note",
+          "kind": "int",
+          "label": "Row 14 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a14_as",
+          "kind": "enum",
+          "label": "Row 14 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a14_steps",
+          "kind": "int",
+          "label": "Row 14 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a14_mod",
+          "kind": "int",
+          "label": "Row 14 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a15_note",
+          "kind": "int",
+          "label": "Row 15 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a15_as",
+          "kind": "enum",
+          "label": "Row 15 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a15_steps",
+          "kind": "int",
+          "label": "Row 15 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a15_mod",
+          "kind": "int",
+          "label": "Row 15 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a16_note",
+          "kind": "int",
+          "label": "Row 16 note",
+          "max": 95,
+          "min": -48,
+          "step": 1,
+          "unit": "st"
+        },
+        {
+          "default": 0,
+          "key": "a16_as",
+          "kind": "enum",
+          "label": "Row 16 note is",
+          "options": [
+            "From the key",
+            "Fixed",
+            "As before"
+          ]
+        },
+        {
+          "curve": "linear",
+          "default": 1,
+          "key": "a16_steps",
+          "kind": "int",
+          "label": "Row 16 steps",
+          "max": 127,
+          "min": 1,
+          "step": 1
+        },
+        {
+          "curve": "linear",
+          "default": 0,
+          "key": "a16_mod",
+          "kind": "int",
+          "label": "Row 16 modulation",
+          "max": 63,
+          "min": -63,
+          "step": 1
+        }
+      ],
+      "singleton": false,
+      "state_map": "modules",
+      "state_shape": "map",
+      "title": "AdLib FM chip",
+      "type": "opl"
     }
   ],
   "patch": {

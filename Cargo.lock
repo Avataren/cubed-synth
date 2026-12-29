@@ -152,6 +152,8 @@ name = "cubed-dsp"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "cubed-opl",
+ "cubed-sid",
  "cubed-simd",
  "cubed-tracker",
  "getrandom",

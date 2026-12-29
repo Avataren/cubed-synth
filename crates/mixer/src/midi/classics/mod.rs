@@ -26,7 +26,9 @@
 
 mod cz101;
 mod juno106;
+mod opl;
 mod prophet5;
+mod sid;
 mod tb303;
 #[cfg(test)]
 mod tests;
@@ -87,13 +89,15 @@ pub(super) struct SoundRow {
 }
 
 /// All of them, in the order of [`PresetSource::ALL`].
-pub(super) const ALL: [&Classic; 6] = [
+pub(super) const ALL: [&Classic; 8] = [
     &juno106::JUNO106,
     &tr808::TR808,
     &tb303::TB303,
     &cz101::CZ101,
     &prophet5::PROPHET5,
     &tx81z::TX81Z,
+    &sid::SID,
+    &opl::OPL,
 ];
 
 /// The one whose sounds these are.

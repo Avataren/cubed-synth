@@ -42,10 +42,13 @@ pub enum PresetSource {
     Cz101,
     Prophet5,
     Tx81z,
+    /// `"sid"`, `"opl"`: the sound chips of the Commodore 64 and of the AdLib card.
+    Sid,
+    Opl,
 }
 
 impl PresetSource {
-    pub const ALL: [PresetSource; 10] = [
+    pub const ALL: [PresetSource; 12] = [
         PresetSource::GeneralMidi,
         PresetSource::Kits,
         PresetSource::Game,
@@ -56,6 +59,8 @@ impl PresetSource {
         PresetSource::Cz101,
         PresetSource::Prophet5,
         PresetSource::Tx81z,
+        PresetSource::Sid,
+        PresetSource::Opl,
     ];
 
     pub fn name(self) -> &'static str {
@@ -70,6 +75,8 @@ impl PresetSource {
             PresetSource::Cz101 => "cz101",
             PresetSource::Prophet5 => "prophet5",
             PresetSource::Tx81z => "tx81z",
+            PresetSource::Sid => "sid",
+            PresetSource::Opl => "opl",
         }
     }
 
@@ -86,6 +93,8 @@ impl PresetSource {
             PresetSource::Cz101 => "CZ-101",
             PresetSource::Prophet5 => "Prophet-5",
             PresetSource::Tx81z => "TX81Z",
+            PresetSource::Sid => "SID",
+            PresetSource::Opl => "AdLib",
         }
     }
 

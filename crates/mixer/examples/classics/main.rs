@@ -7,11 +7,13 @@
 
 mod cz101;
 mod juno106;
+mod opl;
 // (No synth has to use all of it.)
 #[allow(dead_code)]
 #[path = "../gm_bank/patch.rs"]
 mod patch;
 mod prophet5;
+mod sid;
 mod tb303;
 mod tr808;
 mod tx81z;
@@ -22,13 +24,15 @@ use cubed_dsp::PortId;
 use patch::{By, Patch};
 use serde_json::json;
 
-const SYNTHS: [(&str, fn() -> Vec<Patch>); 6] = [
+const SYNTHS: [(&str, fn() -> Vec<Patch>); 8] = [
     ("juno106", juno106::patches),
     ("tr808", tr808::patches),
     ("tb303", tb303::patches),
     ("cz101", cz101::patches),
     ("prophet5", prophet5::patches),
     ("tx81z", tx81z::patches),
+    ("sid", sid::patches),
+    ("opl", opl::patches),
 ];
 
 /// The patch played by an arpeggiator, which a sound sets (its `arpeggio`), at the song's tempo.

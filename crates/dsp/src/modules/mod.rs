@@ -108,6 +108,10 @@ mod tr808;
 // tx81z
 mod fm4;
 
+// The sound chips of old computers.
+mod opl;
+mod sid;
+
 mod arpeggiator;
 
 use std::any::Any;
@@ -177,6 +181,9 @@ pub const VOICE_MODULES: &[Module] = &[
     Module::voice::<arpeggiator::Arpeggiator>(),
     // What comes in from outside.
     Module::voice::<audio_input::AudioInput>(),
+    // The sound chips of old computers.
+    Module::voice::<sid::SidVoice>(),
+    Module::voice::<opl::OplVoice>(),
 ];
 
 /// The effects that are modules, in the catalogue's order. None is in the
