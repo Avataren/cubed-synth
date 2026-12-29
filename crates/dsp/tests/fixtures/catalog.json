@@ -16915,6 +16915,26 @@
           "label": "Fret impact damping",
           "max": 1,
           "min": 0
+        },
+        {
+          "default": 0,
+          "key": "frets",
+          "kind": "enum",
+          "label": "Frets it hits",
+          "options": [
+            "A few",
+            "Each, once a stroke"
+          ]
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "top",
+          "kind": "float",
+          "label": "Loss at the top",
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,

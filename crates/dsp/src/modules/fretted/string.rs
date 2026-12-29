@@ -1,6 +1,5 @@
 //! One string with the hands on it: how a note starts, goes on in the next one, and ends.
 
-use super::frets::FRETS;
 use super::hand::{Hand, Rasp, Stroke};
 use super::line::{Line, Two, LOWEST, SIDE, TICK};
 use super::neck::{
@@ -92,9 +91,9 @@ pub struct Str {
     pub level: f32,
     pub level_goal: f32,
     /// The pitch it is at, without what the tension adds, and the partial of it that is the note.
-    period: f32,
+    pub(super) period: f32,
     harmonic: usize,
-    fret: f32,
+    pub(super) fret: f32,
     /// Where the pitch was when the note began, in octaves, and the last fret passed since.
     from: f32,
     passed: f32,
@@ -249,6 +248,7 @@ impl Str {
         self.listen(now, set, true);
         (self.line.hand, self.at) = (self.line.hand_at(place), place);
         self.line.pull(self.line.hand, hold, self.period);
+        self.line.frets.stroke(set.each && !set.wood, self.period);
         self.fit(now, set, hz, true);
         self.line.settle_swing();
         self.swing = 0.5 * self.line.swing[0] * self.line.swing[0];
@@ -399,17 +399,7 @@ impl Str {
         // and what the finger's end of a short line takes is out of the way.)
         let node = self.lies.unwrap_or(1.0 / self.harmonic as f32);
         self.line.touch[1] = (self.line.place(node), self.finger);
-        let last = 0.28 * exp2(self.fret / 12.0);
-        for k in 0..FRETS {
-            let x = if set.wood {
-                [0.975, 0.93, 0.85, 0.72][k]
-            } else {
-                // The next frets, one further on, and the last of all.
-                [0.944, 0.84, 0.63, last][k]
-            };
-            let hold = if x > 0.95 && !set.wood { 0.0 } else { hold };
-            self.line.put_fret(k, x, gap, hold, back, set.impact, fresh);
-        }
+        self.frets_under(set, gap, (hold, back), fresh);
     }
 
     /// A hand lies on the string, or does not.
@@ -443,6 +433,8 @@ impl Str {
         self.lay(set, now.hz);
         let hz = self.own(now.hz, set).max(LOWEST);
         let was = std::mem::replace(&mut self.period, rate / hz);
+        // (The finger's own stroke throws the string on the frets as the other hand's does.)
+        self.line.frets.stroke(set.each && !set.wood, self.period);
         let (stages, delay) = stiff(hz, self.fret, set.stiffness, rate, None);
         self.line.restage(stages, delay);
         let losses = Losses::at(set, hz, now.mute, self.letting);

@@ -157,6 +157,14 @@ impl Core {
             .sum()
     }
 
+    #[cfg(test)]
+    pub fn frets_are_over(&self) -> bool {
+        self.strings
+            .iter()
+            .filter(|s| s.sounds)
+            .all(|s| s.line.frets.round == super::frets::Round::Over)
+    }
+
     /// Looks at the controls: where everything goes in the next [`TICK`] frames.
     pub fn tick(&mut self, now: &Now, set: &Settings, velocity: f32) {
         self.left = TICK;

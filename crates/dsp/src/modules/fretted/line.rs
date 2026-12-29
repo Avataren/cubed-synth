@@ -22,7 +22,7 @@ use cubed_simd::cmp::SimdPartialOrd;
 use cubed_simd::f32x4;
 use cubed_simd::num::SimdFloat;
 
-use super::frets::{Frets, FRETS};
+use super::frets::{Frets, LANES};
 use super::pickup::{Coil, Late};
 
 /// Frames between two looks at the controls; what moves goes in straight lines in between.
@@ -59,6 +59,9 @@ pub struct Way {
     pub turn: Two,
     /// How much longer the way of the sideways motion is, in frames.
     pub apart: f32,
+    /// How much of what a low-pass near the end of hearing leaves out is lost too, and its
+    /// coefficient.
+    pub top: Two,
 }
 
 impl Default for Way {
@@ -69,6 +72,7 @@ impl Default for Way {
             corner: [0.1, 0.5],
             turn: [0.0, 1.0],
             apart: 0.0,
+            top: [0.0, 1.0],
         }
     }
 }
@@ -96,6 +100,8 @@ pub struct Line {
     /// neck takes it while a note is young.
     pub kept: f32,
     slow: f32x4,
+    /// The low-pass of [`Way::top`].
+    dull: Two,
 
     pub(super) stages: usize,
     /// What makes the all-passes, for each direction: sideways the losses delay less, and
@@ -173,6 +179,7 @@ impl Line {
             losses_goal: Way::default(),
             kept: 1.0,
             slow: still,
+            dull: [0.0; 2],
             stages: 0,
             bend: [0.0; 2],
             bend_goal: [0.0; 2],
@@ -204,7 +211,8 @@ impl Line {
         self.wave[begin..self.at].fill([0.0; 2]);
         self.chain = [[0.0; 2 * STAGES + 4]; 3];
         self.slow = f32x4::splat(0.0);
-        self.frets.height = f32x4::splat(0.0);
+        self.dull = [0.0; 2];
+        self.frets.height = [f32x4::splat(0.0); LANES];
         self.watch();
         self.swing = [0.0; 2];
         self.feed.s = [0.0; 2];
@@ -265,16 +273,17 @@ impl Line {
             }
         }
         self.slow += f32x4::from_array([low[0], low[1], low[0], low[1]]);
+        self.dull = [self.dull[0] + low[0], self.dull[1] + low[1]];
     }
 
     /// The finger holds its end of the string where it is: what adds up there is let out.
     fn straighten(&mut self, mean: Two) {
         self.shift([-mean[0], -mean[1]]);
-        for k in 0..FRETS {
+        for k in 0..self.frets.in_use() {
             // (A string too short to have a place for a fret has its two ends the wrong way round.)
             let Place { a, b } = self.frets.place[k];
             let span = b as f32 - a as f32;
-            self.lay(k, self.frets.height[k] - span * mean[0], false);
+            self.lay(k, self.frets.height[k / 4][k % 4] - span * mean[0], false);
         }
     }
 
@@ -357,7 +366,7 @@ impl Line {
 
     /// How far back the next frames look.
     fn reach(&self) -> usize {
-        let frets = self.frets.place.iter().map(|p| p.b);
+        let frets = self.frets.place[..self.frets.in_use()].iter().map(|p| p.b);
         let far = frets.chain(self.touch.iter().map(|t| t.0.b)).max();
         let coils = self.coils[0][0].now[1] as usize;
         let far = far.unwrap_or(0).max(self.hand.b).max(coils);
@@ -397,10 +406,16 @@ impl Line {
         let touched = self.touch.iter().any(|t| t.1 > 0.0);
         self.late.begin(push, hits, touched, self.feed.pushes());
         match (hits, touched) {
-            (false, false) => self.travel::<false, false>(n, push),
-            (true, false) => self.travel::<true, false>(n, push),
-            (false, true) => self.travel::<false, true>(n, push),
-            (true, true) => self.travel::<true, true>(n, push),
+            (0, false) => self.travel::<0, false>(n, push),
+            (1, false) => self.travel::<1, false>(n, push),
+            (_, false) => self.travel::<LANES, false>(n, push),
+            (0, true) => self.travel::<0, true>(n, push),
+            (1, true) => self.travel::<1, true>(n, push),
+            (_, true) => self.travel::<LANES, true>(n, push),
+        }
+        if hits == LANES {
+            let hit = self.pressed(n).position(|force| force > 0.0);
+            self.frets.pass(n, hit, self.period);
         }
         self.listen(n, heard);
         let new = &self.wave[self.at - n..self.at];
@@ -424,8 +439,9 @@ impl Line {
         }
     }
 
+    /// `HITS`: how many vectors of frets count.
     #[inline(never)]
-    pub(super) fn travel<const HITS: bool, const TOUCHED: bool>(
+    pub(super) fn travel<const HITS: usize, const TOUCHED: bool>(
         &mut self,
         n: usize,
         push: Option<&[Two]>,
@@ -452,7 +468,21 @@ impl Line {
         let (mut new, mut last, mut before) = (c0, c1, c2);
         let (mut taps, taps_step) = (self.taps, self.taps_step);
         let mut slow = self.slow;
-        let mut frets = self.frets;
+        let frets = &mut self.frets;
+        let count = frets.left(n);
+        let lanes = |all: &[f32x4; LANES]| -> [f32x4; HITS] { std::array::from_fn(|k| all[k]) };
+        let (floor, hold, impact) = (
+            lanes(&frets.floor),
+            lanes(&frets.hold),
+            lanes(&frets.impact),
+        );
+        let (mut height, mut close, gives) = (lanes(&frets.height), frets.close, frets.back);
+        let place: [[Place; 4]; HITS] =
+            std::array::from_fn(|lane| std::array::from_fn(|k| frets.place[4 * lane + k]));
+        let mut dull = self.dull;
+        let mut top = is.top[0];
+        let top_step = (goal.top[0] - top) / TICK as f32;
+        let dulls = top > 0.0 || goal.top[0] > 0.0;
         let mut feed = self.feed;
         let feeds = feed.pushes();
         feed.step = (feed.goal - feed.push) / TICK as f32;
@@ -476,7 +506,14 @@ impl Line {
             let kept = gain * x;
             gain += gain_step;
             lost += lost_step;
-            let (v, h) = (kept[0] - gone[0] - gone[2], kept[1] - gone[1] - gone[3]);
+            let (mut v, mut h) = (kept[0] - gone[0] - gone[2], kept[1] - gone[1] - gone[3]);
+            if dulls {
+                for (x, low) in [&mut v, &mut h].into_iter().zip(&mut dull) {
+                    *low += goal.top[1] * (*x - *low);
+                    *x -= top * (*x - *low);
+                }
+                top += top_step;
+            }
             // Stiffness: high partials go round sooner. Every all-pass reads what the one
             // before it gave a frame ago, so they all run at once.
             new[0] = v;
@@ -505,36 +542,42 @@ impl Line {
                 rows[b][0] -= v;
                 rows[b][1] -= h;
             }
-            if HITS {
-                let place = &frets.place;
-                let a: [usize; FRETS] = std::array::from_fn(|k| here - place[k].a);
-                let b: [usize; FRETS] = std::array::from_fn(|k| here - place[k].b);
-                let out = f32x4::from_array(std::array::from_fn(|k| rows[a[k]][0]));
-                let back = f32x4::from_array(std::array::from_fn(|k| rows[b[k]][0]));
-                let speed = out - back;
-                let none = f32x4::splat(0.0);
-                // How deep the string is in the fret, and would be if it did not push.
-                let deep = frets.floor - frets.height;
-                frets.close = frets.close.simd_max(deep);
-                let free = deep - speed;
-                let force = frets.hold * (deep.simd_max(none) + free);
-                let force = force.simd_min(free.simd_max(none)).simd_max(none);
-                // It gives back less than it takes.
-                let leaving = (speed + force).simd_gt(none);
-                let force = leaving.select(force * f32x4::splat(frets.back), force);
-                // A dashpot in parallel with the spring, only on the way in. Count the
-                // part of the step inside the fret, after the spring's push. Even at full
-                // damping this can only stop the string, never reverse its velocity.
-                let entering = (free.simd_min(-speed) - force).simd_max(none);
-                let force = force + frets.impact * entering;
-                frets.height += speed + force;
-                self.late.frets[i] = force;
-                if force.reduce_sum() > 0.0 {
-                    for k in 0..FRETS {
-                        rows[a[k]][0] += force[k];
-                        rows[b[k]][0] -= force[k];
+            if HITS > 0 && i < count {
+                // (No two frets have a row in common: each is worked out as if it were alone.)
+                for lane in 0..HITS {
+                    let a: [usize; 4] = std::array::from_fn(|k| here - place[lane][k].a);
+                    let b: [usize; 4] = std::array::from_fn(|k| here - place[lane][k].b);
+                    let out = f32x4::from_array(std::array::from_fn(|k| rows[a[k]][0]));
+                    let back = f32x4::from_array(std::array::from_fn(|k| rows[b[k]][0]));
+                    let speed = out - back;
+                    let none = f32x4::splat(0.0);
+                    // How deep the string is in the fret, and would be if it did not push.
+                    let deep = floor[lane] - height[lane];
+                    if HITS == 1 {
+                        close = close.simd_max(deep);
+                    }
+                    let free = deep - speed;
+                    let force = hold[lane] * (deep.simd_max(none) + free);
+                    let force = force.simd_min(free.simd_max(none)).simd_max(none);
+                    // It gives back less than it takes.
+                    let leaving = (speed + force).simd_gt(none);
+                    let force = leaving.select(force * f32x4::splat(gives), force);
+                    // A dashpot in parallel with the spring, only on the way in. Count the
+                    // part of the step inside the fret, after the spring's push. Even at full
+                    // damping this can only stop the string, never reverse its velocity.
+                    let entering = (free.simd_min(-speed) - force).simd_max(none);
+                    let force = force + impact[lane] * entering;
+                    height[lane] += speed + force;
+                    self.late.frets[i][lane] = force;
+                    if force.reduce_sum() > 0.0 {
+                        for k in 0..4 {
+                            rows[a[k]][0] += force[k];
+                            rows[b[k]][0] -= force[k];
+                        }
                     }
                 }
+            } else if HITS > 0 {
+                self.late.frets[i] = [f32x4::splat(0.0); LANES];
             }
             if TOUCHED {
                 for (k, (place, takes)) in self.touch.into_iter().enumerate() {
@@ -568,14 +611,18 @@ impl Line {
         self.at += n;
         self.taps = taps;
         self.slow = slow;
+        self.dull = dull;
         self.bend = [bend[0], bend[1]];
-        self.frets = frets;
+        frets.height[..HITS].copy_from_slice(&height);
+        frets.close = close;
         self.feed = feed;
         self.losses.gain = [gain[0], gain[1]];
         self.losses.lost = [[lost[0], lost[1]], [lost[2], lost[3]]];
         self.losses.corner = goal.corner;
         self.losses.turn = goal.turn;
         self.losses.apart = goal.apart;
+        let there = (top - goal.top[0]).abs() < 1e-6;
+        self.losses.top = if there { goal.top } else { [top, goal.top[1]] };
         // The rows in the order the next call takes them.
         self.chain.rotate_right(n % 3);
     }

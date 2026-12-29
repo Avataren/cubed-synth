@@ -1,0 +1,16 @@
+{
+  "programs": [
+    {
+      "where": {"program": 36, "patch": "bass_thumb"},
+      "gain": 0.49,
+      "dynamics": 0.19,
+      "set": [
+        ["String", "frets", "Each, once a stroke"], ["String", "action", 0.111], ["String", "impact", 1], ["String", "top", 1],
+        ["Equalizer", "low_freq", 361], ["Equalizer", "low_gain", 3.3],
+        ["Equalizer", "mid1_freq", 137], ["Equalizer", "mid1_gain", -6.9], ["Equalizer", "mid1_q", 0.8],
+        ["Equalizer", "mid2_freq", 1800], ["Equalizer", "mid2_gain", -13], ["Equalizer", "mid2_q", 0.3],
+        ["Equalizer", "high_freq", 9000], ["Equalizer", "high_gain", -5.8]
+      ]
+    }
+  ]
+}
