@@ -1,10 +1,9 @@
 //! From the chip's rate, 49 716 Hz, to the host's.
 //!
-//! A windowed sinc of 24 of the chip's samples for one of the host's, in whole numbers: what the
-//! chip makes has sixteen bits, and eight products of two such numbers are one instruction. The
-//! host's rate is taken as so many parts of the chip's, 28 for 29 at 48 kHz, so that there are few
-//! places between two samples, each with a row of weights of its own and nothing to work out. What
-//! that is off by (under 0.2 cents) the pitch makes good: [`Rates::native`].
+//! A windowed sinc of 24 of the chip's samples for one of the host's. The host's rate is taken as
+//! so many parts of the chip's, 28 for 29 at 48 kHz, so that there are few places between two
+//! samples, each with a row of weights of its own and nothing to work out. What that is off by
+//! (under 0.2 cents) the pitch makes good: [`Rates::native`].
 //!
 //! At 48 kHz it is flat to 20 kHz within 0.1 dB, and what would come back as a tone below that is
 //! 70 dB down (the tests measure it). Between 20 kHz and the 24.9 that the chip's rate ends at it
@@ -13,20 +12,19 @@
 use std::sync::Arc;
 
 use cubed_opl::NATIVE_RATE;
+use cubed_simd::f32x4;
 
 use crate::modules::kit::Shared;
 
-/// How many samples count for one of a host whose rate is near the chip's: a multiple of eight.
+/// How many samples count for one of a host whose rate is near the chip's or higher.
 const TAPS: usize = 24;
-/// The weights of a place between two samples add up to this.
-const ONE: f64 = 16_384.0;
 /// The most frames of the host that are worked out at once.
 pub const MOST: usize = 64;
 
 /// A host's rate in the chip's samples: `step / places` of them are one of the host's.
 #[derive(Clone)]
 pub struct Rates {
-    weights: Arc<Vec<i16>>,
+    weights: Arc<Vec<f32>>,
     taps: usize,
     step: usize,
     places: usize,
@@ -34,7 +32,7 @@ pub struct Rates {
     pub native: f64,
 }
 
-static WEIGHTS: Shared<u32, Vec<i16>> = Shared::new();
+static WEIGHTS: Shared<u32, Vec<f32>> = Shared::new();
 
 impl Rates {
     /// Not for the audio thread.
@@ -64,7 +62,7 @@ impl Rates {
     }
 
     /// The most samples of the chip that [`MOST`] frames of the host need.
-    fn most(&self) -> usize {
+    pub fn most(&self) -> usize {
         MOST * self.step / self.places + 2
     }
 }
@@ -86,7 +84,7 @@ fn parts(ratio: f64) -> (usize, usize) {
 }
 
 /// For each place between two samples the weights of those around it, the oldest first.
-fn weights(host: f64, taps: usize, places: usize) -> Vec<i16> {
+fn weights(host: f64, taps: usize, places: usize) -> Vec<f32> {
     use std::f64::consts::PI;
     /// The window's bend.
     const BETA: f64 = 6.5;
@@ -117,14 +115,9 @@ fn weights(host: f64, taps: usize, places: usize) -> Vec<i16> {
         let row: Vec<f64> = (0..taps)
             .map(|tap| weight(tap as f64 - (half - 1.0) - between))
             .collect();
+        // Every place is as loud as the others.
         let sum: f64 = row.iter().sum();
-        let from = all.len();
-        all.extend(row.iter().map(|w| (w / sum * ONE).round() as i16));
-        // What rounding left over goes to the largest: every place is as loud as the others.
-        let left = ONE as i32 - all[from..].iter().map(|w| *w as i32).sum::<i32>();
-        if let Some(largest) = all[from..].iter_mut().max_by_key(|w| **w) {
-            *largest += left as i16;
-        }
+        all.extend(row.iter().map(|w| (w / sum) as f32));
     }
     all
 }
@@ -150,32 +143,45 @@ impl Place {
 /// One of the chip's outputs on its way to the host.
 pub struct Line {
     /// The last samples that still count, and room for new ones.
-    past: Vec<i16>,
+    past: Vec<f32>,
 }
 
 impl Line {
     pub fn new(rates: &Rates) -> Line {
         Line {
-            past: vec![0; rates.taps + rates.most()],
+            past: vec![0.0; rates.taps + rates.most()],
         }
     }
 
     pub fn clear(&mut self) {
-        self.past.fill(0);
+        self.past.fill(0.0);
     }
 
-    /// Room for `count` new samples of the chip, which have to be written before
-    /// [`hear`](Self::hear).
-    #[inline]
-    pub fn room(&mut self, rates: &Rates, count: usize) -> &mut [i16] {
-        &mut self.past[rates.taps..rates.taps + count]
+    /// The host's next frames, from `place` on, for which the chip made `new`: 1 is a swing of 32768.
+    pub fn hear(&mut self, rates: &Rates, place: Place, new: &[i16], out: &mut [f32]) {
+        for (past, new) in self.past[rates.taps..].iter_mut().zip(new) {
+            *past = *new as f32 * (1.0 / 32_768.0);
+        }
+        // (With a length that the compiler knows it is one long sum without a question in it.)
+        if rates.taps == TAPS {
+            self.weigh(rates, place, out, |weights, past, sums| {
+                let weights: &[f32; TAPS] = weights.try_into().expect("a whole row");
+                weighed_by_known(weights, past.try_into().expect("as long"), sums);
+            });
+        } else {
+            self.weigh(rates, place, out, weighed);
+        }
+        self.past.copy_within(new.len()..new.len() + rates.taps, 0);
     }
 
-    /// The host's next frames, from `place` on, of which the new samples are `count`: 1 is a
-    /// swing of 32768.
-    pub fn hear(&mut self, rates: &Rates, place: Place, count: usize, out: &mut [f32]) {
-        const SCALE: f32 = 1.0 / (ONE as f32 * 32_768.0);
-        let taps = rates.taps;
+    #[inline(always)]
+    fn weigh(
+        &self,
+        rates: &Rates,
+        place: Place,
+        out: &mut [f32],
+        weighed: impl Fn(&[f32], &[f32], &mut f32x4),
+    ) {
         let (mut at, mut between) = (0, place.0);
         for out in out {
             between += rates.step;
@@ -183,25 +189,30 @@ impl Line {
                 between -= rates.places;
                 at += 1;
             }
-            let row = &rates.weights[between * taps..][..taps];
-            *out = weighed(row, &self.past[at..][..taps]) as f32 * SCALE;
+            let row = &rates.weights[between * rates.taps..][..rates.taps];
+            let mut sums = f32x4::splat(0.0);
+            weighed(row, &self.past[at..][..rates.taps], &mut sums);
+            let [a, b, c, d] = sums.to_array();
+            *out = (a + c) + (b + d);
         }
-        self.past.copy_within(count..count + taps, 0);
     }
 }
 
-/// The products of the two, added up. (The weights of a row are no more than 2.5 [`ONE`] together,
-/// so the sum fits for whatever sixteen bits hold.)
+/// The products of the two in four sums.
 #[inline(always)]
-fn weighed(weights: &[i16], past: &[i16]) -> i32 {
-    let mut sum = [0i32; 4];
-    for (weights, past) in weights.chunks_exact(8).zip(past.chunks_exact(8)) {
-        for (k, sum) in sum.iter_mut().enumerate() {
-            let two = |i: usize| weights[i] as i32 * past[i] as i32;
-            *sum += two(2 * k) + two(2 * k + 1);
-        }
+fn weighed(weights: &[f32], past: &[f32], sums: &mut f32x4) {
+    let mut sum = f32x4::splat(0.0);
+    for (weights, past) in weights.chunks_exact(4).zip(past.chunks_exact(4)) {
+        sum += f32x4::from_slice(weights) * f32x4::from_slice(past);
     }
-    sum.iter().sum()
+    *sums = sum;
+}
+
+/// Not inlined, so that the sums stay in one register: next to what is done with them the compiler
+/// takes them apart and adds one after another.
+#[inline(never)]
+fn weighed_by_known(weights: &[f32; TAPS], past: &[f32; TAPS], sums: &mut f32x4) {
+    weighed(weights, past, sums);
 }
 
 #[cfg(test)]
@@ -216,12 +227,13 @@ mod tests {
         let mut block = [0.0; MOST];
         while out.len() < 16_384 {
             let count = place.needs(&rates, MOST);
-            for x in line.room(&rates, count) {
+            let mut sine = || {
                 let turns = hz * made as f64 / rates.native;
-                *x = (30_000.0 * (std::f64::consts::TAU * turns).sin()).round() as i16;
                 made += 1;
-            }
-            line.hear(&rates, place, count, &mut block);
+                (30_000.0 * (std::f64::consts::TAU * turns).sin()).round() as i16
+            };
+            let new: Vec<i16> = (0..count).map(|_| sine()).collect();
+            line.hear(&rates, place, &new, &mut block);
             place.pass(&rates, MOST);
             out.extend_from_slice(&block);
         }

@@ -60,7 +60,9 @@ pub struct OplVoice {
     beat: Beat,
     rates: Rates,
     place: Place,
-    /// The chip's output, and the second voice's if it goes to another side.
+    /// The chip's output, and the second voice's if it goes to another side: what it just made, and
+    /// the way from there.
+    made: [Vec<i16>; 2],
     lines: [Line; 2],
     couplings: [DcBlocker; 2],
     wide: bool,
@@ -136,37 +138,48 @@ impl OplVoice {
         }
     }
 
+    /// The next frames of one of the chip's outputs, of which it made `count` samples. Returns how
+    /// far the last one is from nothing.
+    fn hear(&mut self, which: usize, count: usize, out: &mut [f32]) -> f32 {
+        let made = &self.made[which][..count];
+        self.lines[which].hear(&self.rates, self.place, made, out);
+        let mut coupling = self.couplings[which];
+        for x in out.iter_mut() {
+            *x = coupling.next(*x * LEVEL);
+        }
+        self.couplings[which] = coupling;
+        out.last().map_or(0.0, |x| x.abs())
+    }
+
     /// The next frames, no more than [`MOST`], in which the registers stay as they are.
     fn play(&mut self, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len();
         let count = self.place.needs(&self.rates, frames);
-        let [one, two] = &mut self.lines;
-        let one = one.room(&self.rates, count);
-        let two = self.wide.then(|| two.room(&self.rates, count));
+        let [one, two] = &mut self.made;
+        let (one, two) = (&mut one[..count], &mut two[..count]);
         if self.voice.is_silent() {
             one.fill(0);
-            two.into_iter().for_each(|two| two.fill(0));
+            two.fill(0);
             self.quiet += count;
         } else {
-            self.voice.render(one, two);
+            self.voice.render(one, self.wide.then_some(two));
             self.quiet = 0;
         }
-        let sides = self.player.sides();
-        let mut loudest = 0.0;
-        let mut made = [0.0; MOST];
-        let made = &mut made[..frames];
-        left.fill(0.0);
-        right.fill(0.0);
-        for k in 0..1 + self.wide as usize {
-            self.lines[k].hear(&self.rates, self.place, count, made);
-            let coupling = &mut self.couplings[k];
-            for x in made.iter_mut() {
-                *x = coupling.next(*x * LEVEL);
+        let mut loudest = self.hear(0, count, left);
+        let [first, second] = self.player.sides();
+        right.copy_from_slice(left);
+        for (heard, out) in first.into_iter().zip([&mut *left, &mut *right]) {
+            if !heard {
+                out.fill(0.0);
             }
-            loudest = fast::max(loudest, made[frames - 1].abs());
-            for (side, out) in [&mut *left, &mut *right].into_iter().enumerate() {
-                if sides[k][side] {
-                    out.iter_mut().zip(&*made).for_each(|(out, x)| *out += x);
+        }
+        if self.wide {
+            let mut beside = [0.0; MOST];
+            let beside = &mut beside[..frames];
+            loudest = fast::max(loudest, self.hear(1, count, beside));
+            for (heard, out) in second.into_iter().zip([left, right]) {
+                if heard {
+                    out.iter_mut().zip(&*beside).for_each(|(out, x)| *out += x);
                 }
             }
         }
@@ -230,6 +243,7 @@ impl VoiceModule for OplVoice {
             gate: Gate::default(),
             beat: Beat::untold(ctx.sample_rate),
             place: Place::default(),
+            made: [vec![0; rates.most()], vec![0; rates.most()]],
             lines: [Line::new(&rates), Line::new(&rates)],
             couplings: [DcBlocker::new(COUPLING, ctx.sample_rate); 2],
             wide: false,

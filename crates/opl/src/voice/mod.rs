@@ -245,23 +245,6 @@ impl Default for Voice {
     }
 }
 
-/// What is heard of a sample of two operators: the second bent by the first, or both.
-#[inline(always)]
-fn heard<const OPL2: bool>(first: i32, before: i32, second: &mut Run, both: bool) -> i32 {
-    let first = if OPL2 { before } else { first };
-    let half = OPL2 as u32;
-    if both {
-        (first >> half) + (second.next(0) >> half)
-    } else {
-        second.next(first >> 1) >> half
-    }
-}
-
-#[inline(always)]
-fn to_16(x: i32) -> i16 {
-    x.clamp(-32768, 32767) as i16
-}
-
 /// The YM3014's way with a number: ten bits of it, from the first that says something.
 #[inline]
 pub fn converted(x: i16) -> i16 {
@@ -382,8 +365,8 @@ impl Voice {
         self.vibrato = samples as u32;
     }
 
-    /// The next samples at the chip's own rate, one operator's full swing being 8168. With `beside`
-    /// a second voice of two goes there, and else they are one.
+    /// The next samples at the chip's own rate, one operator's full swing being 8168: four of them
+    /// still fit in 16 bits. With `beside` a second voice of two goes there, and else they are one.
     pub fn render(&mut self, out: &mut [i16], mut beside: Option<&mut [i16]>) {
         let shape = self.registers.plays();
         let deep = [0x80, 0x40].map(|bit| self.registers.depth & bit != 0);
@@ -443,7 +426,7 @@ impl Voice {
         }
     }
 
-    #[inline(always)]
+    /// A stretch in which nothing moves but the waves.
     fn stretch<const OPL2: bool>(
         &mut self,
         shape: Shape,
@@ -453,80 +436,30 @@ impl Voice {
     ) {
         let [one, two, three, four] = runs;
         let [channel, other] = self.registers.channels;
-        let [mut past, mut past_other] = self.past;
-        let (back, back_other) = (Feedback::of(channel), Feedback::of(other));
-        let (both, both_other) = (channel & 1 != 0, other & 1 != 0);
-        // The two samples that a voice of two has in each.
-        let mut pair = |one: &mut Run, two: &mut Run| {
-            let first = one.next(past.bend(&back));
-            let before = past.push(first);
-            heard::<OPL2>(first, before, two, both)
-        };
+        let [past, past_other] = &mut self.past;
         match shape {
-            Shape::Two => {
-                for x in out {
-                    *x = to_16(pair(one, two));
-                }
-            }
+            Shape::Two => pair::<OPL2, false>(channel, [one, two], past, out),
             Shape::Twice => {
-                for x in &mut *out {
-                    *x = to_16(pair(one, two));
-                }
-                let mut pair = || {
-                    let first = three.next(past_other.bend(&back_other));
-                    let before = past_other.push(first);
-                    to_16(heard::<OPL2>(first, before, four, both_other))
-                };
+                pair::<OPL2, false>(channel, [one, two], past, out);
+                let second = [three, four];
                 match beside {
-                    Some(beside) => beside.iter_mut().for_each(|x| *x = pair()),
-                    None => out.iter_mut().for_each(|x| *x = x.saturating_add(pair())),
+                    Some(beside) => pair::<OPL2, false>(other, second, past_other, beside),
+                    None => pair::<OPL2, true>(other, second, past_other, out),
                 }
             }
-            Shape::Four => {
-                let mut first = || {
-                    let first = one.next(past.bend(&back));
-                    past.push(first);
-                    first
-                };
-                match self.registers.way() {
-                    0 => {
-                        for x in out {
-                            let bent = two.next(first() >> 1);
-                            *x = four.next(three.next(bent >> 1) >> 1) as i16;
-                        }
-                    }
-                    1 => {
-                        for x in out {
-                            let first = first();
-                            let bent = two.next(0);
-                            *x = to_16(four.next(three.next(bent >> 1) >> 1) + first);
-                        }
-                    }
-                    2 => {
-                        for x in out {
-                            let pair = two.next(first() >> 1);
-                            *x = to_16(four.next(three.next(0) >> 1) + pair);
-                        }
-                    }
-                    _ => {
-                        for x in out {
-                            let first = first();
-                            let pair = three.next(two.next(0) >> 1);
-                            *x = to_16(four.next(0) + first + pair);
-                        }
-                    }
-                }
-            }
+            Shape::Four => four_of_them(self.registers.way(), channel, runs, past, out),
             Shape::Drum(drum) => {
                 // (Half the size, or doubled as every drum is.)
-                let sized = |x: i32| to_16((x >> OPL2 as u32) * 2);
+                let sized = |x: i32| ((x >> OPL2 as u32) * 2) as i16;
                 match drum {
+                    // (It leaves the first one out where a voice would add it.)
                     Drum::Bass => {
+                        let back = Feedback::of(channel);
+                        let bends = -((channel & 1 == 0) as i32);
                         for x in out {
                             let first = one.next(past.bend(&back));
                             past.push(first);
-                            let bent = if both { 0 } else { first >> 1 };
-                            *x = sized(two.next(bent));
+                            *x = sized(two.next((first >> 1) & bends));
                         }
                     }
                     Drum::Tom => {
@@ -558,6 +491,86 @@ impl Voice {
                 }
             }
         }
-        self.past = [past, past_other];
     }
+}
+
+/// A voice of two operators, by its channel's register 0xC0: into `out`, or on top of what is there.
+fn pair<const OPL2: bool, const ADD: bool>(
+    channel: u8,
+    runs: [&mut Run; 2],
+    past: &mut Past,
+    out: &mut [i16],
+) {
+    if channel & 1 != 0 {
+        pair_of::<OPL2, ADD, true>(channel, runs, past, out);
+    } else {
+        pair_of::<OPL2, ADD, false>(channel, runs, past, out);
+    }
+}
+
+/// [`pair`], in which both are heard or one bends the other. (By itself, so that all it needs stays
+/// in registers.)
+#[inline(never)]
+fn pair_of<const OPL2: bool, const ADD: bool, const BOTH: bool>(
+    channel: u8,
+    [first, second]: [&mut Run; 2],
+    past: &mut Past,
+    out: &mut [i16],
+) {
+    let back = Feedback::of(channel);
+    let (mut one, mut two, mut before) = (*first, *second, *past);
+    let half = OPL2 as u32;
+    for x in out {
+        let now = one.next(before.bend(&back));
+        let late = before.push(now);
+        let heard = if OPL2 { late } else { now };
+        let made = if BOTH {
+            (heard >> half) + (two.next(0) >> half)
+        } else {
+            two.next(heard >> 1) >> half
+        };
+        *x = if ADD { *x } else { 0 } + made as i16;
+    }
+    (*first, *second, *past) = (one, two, before);
+}
+
+/// A voice of four, connected in one of the four ways.
+#[inline(never)]
+fn four_of_them(way: usize, channel: u8, runs: &mut [Run; 4], past: &mut Past, out: &mut [i16]) {
+    let back = Feedback::of(channel);
+    let ([mut one, mut two, mut three, mut four], mut before) = (*runs, *past);
+    let mut first = || {
+        let now = one.next(before.bend(&back));
+        before.push(now);
+        now
+    };
+    match way {
+        0 => {
+            for x in out {
+                let bent = two.next(first() >> 1);
+                *x = four.next(three.next(bent >> 1) >> 1) as i16;
+            }
+        }
+        1 => {
+            for x in out {
+                let first = first();
+                let bent = two.next(0);
+                *x = (four.next(three.next(bent >> 1) >> 1) + first) as i16;
+            }
+        }
+        2 => {
+            for x in out {
+                let pair = two.next(first() >> 1);
+                *x = (four.next(three.next(0) >> 1) + pair) as i16;
+            }
+        }
+        _ => {
+            for x in out {
+                let first = first();
+                let pair = three.next(two.next(0) >> 1);
+                *x = (four.next(0) + first + pair) as i16;
+            }
+        }
+    }
+    (*runs, *past) = ([one, two, three, four], before);
 }
