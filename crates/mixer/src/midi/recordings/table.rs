@@ -218,7 +218,13 @@ impl Patch {
                 Ok(value) => value.as_f64().unwrap_or(0.0),
                 Err(_) => 0.0,
             };
+            let trembles = |op: usize| {
+                ["tremolo", "vibrato"]
+                    .iter()
+                    .any(|what| number(&format!("op{op}_{what}")) != 0.0)
+            };
             n.type_name == "lfo"
+                || (n.type_name == "opl" && (1..=4).any(trembles))
                 || (n.type_name == "fm6"
                     && number("lfo_sync") == 0.0
                     && (number("lfo_pitch") > 0.0 || number("lfo_level") > 0.0))

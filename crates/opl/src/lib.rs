@@ -3,7 +3,8 @@
 //!
 //! One chip for every OPL format: S3M AdLib channels, Adlib Tracker II and
 //! whatever follows. Every player only writes registers (`Chip::write`) and
-//! renders (`Chip::clock_sample`) at the native ≈ 49 716 Hz.
+//! renders (`Chip::clock_sample`) at the native ≈ 49 716 Hz. [`voice::Voice`] is
+//! one voice of it by itself, for a synthesizer that gives each note its own.
 //!
 //! The emulation is a port of ymfm's OPL path by Aaron Giles, chosen under
 //! plan decision D1 (permissive sources only). `tables.rs`, `operator.rs` and
@@ -49,9 +50,11 @@ pub mod chip;
 #[cfg(feature = "edit")]
 pub mod edit;
 pub mod fm;
+pub mod lfo;
 pub mod operator;
 pub mod resample;
 pub mod tables;
+pub mod voice;
 pub mod wasm;
 
 pub use chip::{Chip, NATIVE_RATE};
