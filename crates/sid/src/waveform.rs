@@ -246,6 +246,18 @@ const fn fitted_combination(sel: u8) -> Option<usize> {
     None
 }
 
+/// What the AND of the selected waveforms `sel` (bits 4-7 of the control register) goes through
+/// where there are several: `waveform_output`'s table, if it has one for them.
+#[inline]
+pub(crate) fn combined_table(model: SidModel, sel: u8) -> Option<&'static [u16; 4096]> {
+    match (model, fitted_combination(sel)) {
+        (SidModel::Sid8580, Some(c)) => Some(&COMBINED_FITTED_8580[c]),
+        (SidModel::Sid8580, None) => None,
+        (SidModel::Sid6581, Some(c)) => Some(&COMBINED_FITTED_6581[c]),
+        (SidModel::Sid6581, None) => Some(&COMBINED_6581),
+    }
+}
+
 /// The neighbour-pull pass over one ideal wired-AND value (header): bit i
 /// of `and` survives when `pull(i) < threshold`.
 ///

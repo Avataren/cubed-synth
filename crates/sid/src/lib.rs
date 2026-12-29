@@ -38,6 +38,7 @@ pub mod edit;
 pub mod envelope;
 pub mod filter;
 pub mod goattracker;
+pub mod instrument;
 pub mod noise;
 pub mod player;
 pub mod probe;
@@ -51,6 +52,8 @@ pub mod waveform;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_events;
 #[cfg(test)]
 mod tests_s2;
 #[cfg(test)]
