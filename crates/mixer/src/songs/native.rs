@@ -1054,6 +1054,8 @@ impl NativeSongPlayer {
             }
             SongData::Program(program) => self.swap_program(program),
             SongData::Audio(audio) => *audio = self.deck.swap_audio(audio.take(), self.head),
+            // (A MIDI song's.)
+            SongData::Synth(_) => {}
         }
         if matches!(data, SongData::Nothing) {
             if let Some(engine) = self.deck.spent() {

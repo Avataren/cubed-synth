@@ -19,7 +19,7 @@ use cubed_opl::a2::player::A2Player;
 use cubed_sid::{SidSong, SidSongPlayer};
 use cubed_tracker::{Loop, Player, PlayerOptions, Probe};
 
-use crate::midi::{MidiBank, MidiSongPlayer, SynthOptions};
+use crate::midi::{MidiBank, MidiSet, MidiSongPlayer, SynthOptions};
 use crate::song::{SongControl, SongInstrument, SongLoop, SongReader, SongStatus};
 use crate::source::{Source, SourceEvent};
 
@@ -157,6 +157,9 @@ pub struct SongOptions {
     /// SID songs and PSID tunes: which 6581, as `SongControl::SidChip`'s `revision` (an index of
     /// `SID_REVISIONS`; 0, the default, is R3).
     pub sid_revision: u8,
+    /// MIDI files: the sounds they are played on. [`SongData::Synth`] changes them while a
+    /// song plays.
+    pub midi_set: MidiSet,
 }
 
 impl Default for SongOptions {
@@ -168,6 +171,7 @@ impl Default for SongOptions {
             ahx_hifi: true,
             sid_model: crate::song::SID_CHIP_OWN,
             sid_revision: 0,
+            midi_set: MidiSet::Studio,
         }
     }
 }
@@ -212,17 +216,14 @@ pub fn open_song(
         SongFormat::Native => {
             open_native_bytes(bytes, sample_rate, options, false, &NativeBuild::default())?
         }
-        SongFormat::Midi => {
-            let bank = MidiBank::general_midi();
-            open_midi(
-                bytes,
-                bank,
-                sample_rate,
-                options,
-                false,
-                &SynthOptions::default(),
-            )?
-        }
+        SongFormat::Midi => open_midi(
+            bytes,
+            options.midi_set.bank(),
+            sample_rate,
+            options,
+            false,
+            &SynthOptions::default(),
+        )?,
     })
 }
 
@@ -325,7 +326,7 @@ pub fn open_controlled_song_at(
         ),
         SongFormat::Midi => open_midi(
             bytes,
-            MidiBank::general_midi(),
+            options.midi_set.bank(),
             sample_rate,
             options,
             stopped,
@@ -335,7 +336,7 @@ pub fn open_controlled_song_at(
 }
 
 /// A MIDI file as a song under live control (see [`open_controlled_song`]), on the sounds of
-/// `bank`. Not looped, it ends when its last notes have died away; looped, it goes round by
+/// `bank` (whatever set `options` name). Not looped, it ends when its last notes have died away; looped, it goes round by
 /// the file's own loop points if it has any. Builds a synth engine for each sound the song
 /// uses: do it off the audio thread. A host that wants the title or the instruments makes the
 /// [`MidiSongPlayer`] itself and puts it in a [`PlayerSong`].

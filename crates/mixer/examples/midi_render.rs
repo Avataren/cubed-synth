@@ -16,6 +16,8 @@
 //! player does only if it is told to.
 //!
 //! A bank may be a file of an instrument's voices too, as a DX7's `.syx`: program 0 is the first.
+//! `general:dx7` is the set of General MIDI sounds of a synth, and `general:dx7=list.json` the
+//! same from another list.
 //! Or it is the name of a classic synth (`juno106`, `tr808`, ..): its own sounds, a program each,
 //! and its drum kits.
 //!
@@ -28,7 +30,8 @@ use std::time::{Duration, Instant};
 
 use cubed_midi::{Message, MidiFile, Sequence};
 use cubed_mixer::midi::{
-    classic_bank, voice_bank, LiveSounds, MidiBank, MidiSongPlayer, MidiSynth, SynthOptions, BLOCK,
+    classic_bank, voice_bank, LiveSounds, MidiBank, MidiSet, MidiSongPlayer, MidiSynth,
+    SynthOptions, BLOCK,
 };
 use cubed_mixer::songs::SongPlayer;
 use cubed_mixer::SongControl;
@@ -95,7 +98,7 @@ fn run(options: Options) -> Result<(), String> {
     let started = Instant::now();
     let bank = match &options.bank {
         Some(name) => {
-            own = match classic_bank(name) {
+            own = match general(name).or_else(|| classic_bank(name)) {
                 Some(bank) => bank?,
                 None if name.to_lowercase().ends_with(".json") => {
                     let json =
@@ -200,6 +203,23 @@ fn run(options: Options) -> Result<(), String> {
         println!("wrote {path}");
     }
     Ok(())
+}
+
+/// The bank of a set of General MIDI sounds, `general:dx7`, or of a list for one,
+/// `general:dx7=list.json`.
+fn general(name: &str) -> Option<Result<MidiBank, String>> {
+    let (set, list) = match name.strip_prefix("general:")?.split_once('=') {
+        Some((set, list)) => (set, Some(list)),
+        None => (&name["general:".len()..], None),
+    };
+    let Some(set) = MidiSet::from_name(set) else {
+        return Some(Err(format!("there is no set '{set}'")));
+    };
+    Some(match list.map(std::fs::read_to_string) {
+        Some(Ok(list)) => set.read(&list),
+        Some(Err(e)) => Err(e.to_string()),
+        None => Ok(set.bank().clone()),
+    })
 }
 
 /// One note of everything in a bank.

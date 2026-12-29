@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
 
-use super::bank::MidiBank;
+use super::bank::{MidiBank, Settings};
 
 pub(super) type Text = &'static RawValue;
 
@@ -18,6 +18,8 @@ struct Entries {
     /// With the number of each.
     programs: Vec<(u64, Text)>,
     kits: Vec<(u64, Text)>,
+    /// The bank without any of these.
+    around: String,
 }
 
 fn entries() -> Option<&'static Entries> {
@@ -38,10 +40,14 @@ fn find() -> serde_json::Result<Entries> {
         };
         list.into_iter().map(number).collect()
     };
+    let patches = serde_json::from_str(text("patches"))?;
+    let programs = numbered(text("programs"))?;
+    let kits = numbered(text("kits"))?;
     Ok(Entries {
-        patches: serde_json::from_str(text("patches"))?,
-        programs: numbered(text("programs"))?,
-        kits: numbered(text("kits"))?,
+        patches,
+        programs,
+        kits,
+        around: serde_json::to_string(&root)?,
     })
 }
 
@@ -72,6 +78,13 @@ pub(super) fn with_patches(
         }
     }
     MidiBank::read(&json!({"name": name, "patches": patches, "programs": programs, "kits": kits}))
+}
+
+/// How the bank sets up the synth around its patches.
+pub(super) fn settings() -> Option<Settings> {
+    let mut around: Value = serde_json::from_str(&entries()?.around).ok()?;
+    around["patches"] = json!({});
+    Some(MidiBank::read(&around).ok()?.settings().clone())
 }
 
 fn read(text: Text) -> Option<Value> {

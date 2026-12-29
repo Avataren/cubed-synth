@@ -349,6 +349,10 @@ impl MidiBank {
         &self.settings
     }
 
+    pub(super) fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+
     pub fn programs(&self) -> &[Program] {
         &self.programs
     }

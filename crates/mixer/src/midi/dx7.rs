@@ -12,9 +12,9 @@
 
 use std::sync::OnceLock;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-use super::MidiBank;
+use super::{bank_part, MidiBank};
 
 /// How much louder the patch is than its program: a voice ends where it falls below a fixed
 /// level, and a DX7's releases are heard for longer than that.
@@ -23,6 +23,13 @@ const INSIDE: f32 = 8.0;
 /// The patch all voices are played by: an `fm6` node called "DX7". Written by the `gm_bank`
 /// example.
 const PATCH: &str = include_str!("dx7/patch.json");
+/// What a bank calls it.
+pub(super) const PATCH_NAME: &str = "dx7";
+
+/// The patch, for a bank that has others too.
+pub(super) fn patch_text() -> Result<bank_part::Text, String> {
+    serde_json::from_str(PATCH).map_err(|e| e.to_string())
+}
 
 /// An operator of a voice, in the DX7's numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -212,6 +219,21 @@ impl Dx7Voice {
         self
     }
 
+    /// The voice as a program of a bank, but for its number. `gain` is over how loud the DX7
+    /// has it.
+    fn program(&self, gain: f32) -> Map<String, Value> {
+        let set = self.settings().into_iter();
+        let set: Vec<Value> = set.map(|(key, v)| json!(["DX7", key, v])).collect();
+        let mut program = Map::new();
+        program.insert("name".into(), json!(self.name));
+        program.insert("patch".into(), json!(PATCH_NAME));
+        program.insert("gain".into(), json!(gain / INSIDE));
+        program.insert("polyphony".into(), json!(16));
+        program.insert("dynamics".into(), json!(0));
+        program.insert("set".into(), json!(set));
+        program
+    }
+
     /// The settings of the patch's `fm6` node: its parameters' names and values.
     fn settings(&self) -> Vec<(String, Value)> {
         let mut set: Vec<(String, Value)> = Vec::new();
@@ -314,20 +336,12 @@ fn name(b: &[u8]) -> String {
 pub fn dx7_bank(name: &str, voices: &[Dx7Voice], gains: &[f32]) -> Result<MidiBank, String> {
     let patch: Value = serde_json::from_str(PATCH).map_err(|e| e.to_string())?;
     let program = |(i, voice): (usize, &Dx7Voice)| {
-        let set = voice.settings().into_iter();
-        let set: Vec<Value> = set.map(|(key, v)| json!(["DX7", key, v])).collect();
-        json!({
-            "program": i,
-            "name": voice.name,
-            "patch": "dx7",
-            "gain": gains.get(i).copied().unwrap_or(1.0) / INSIDE,
-            "polyphony": 16,
-            "dynamics": 0,
-            "set": set,
-        })
+        let mut program = voice.program(gains.get(i).copied().unwrap_or(1.0));
+        program.insert("program".into(), json!(i));
+        Value::Object(program)
     };
     let programs: Vec<Value> = voices.iter().take(128).enumerate().map(program).collect();
-    MidiBank::read(&json!({ "name": name, "patches": { "dx7": patch }, "programs": programs }))
+    MidiBank::read(&json!({ "name": name, "patches": { PATCH_NAME: patch }, "programs": programs }))
 }
 
 // ----- the factory's cartridges -------------------------------------------------------------
@@ -397,6 +411,19 @@ pub(super) struct FactoryVoice {
     gain: f32,
 }
 
+impl FactoryVoice {
+    /// The voice as a program of a bank, as loud as the others here.
+    pub fn program(&self) -> Map<String, Value> {
+        self.voice.program(self.gain)
+    }
+}
+
+/// A voice of a cartridge by its number there, from 1.
+pub(super) fn factory_voice(cartridge: &str, number: u8) -> Option<&'static FactoryVoice> {
+    let mut voices = factory().iter();
+    voices.find(|v| v.cartridge == cartridge && v.number == number)
+}
+
 /// All 256, in the cartridges' order.
 pub(super) fn factory() -> &'static [FactoryVoice] {
     static VOICES: OnceLock<Vec<FactoryVoice>> = OnceLock::new();
@@ -418,8 +445,7 @@ pub(super) fn factory() -> &'static [FactoryVoice] {
 
 /// The patch of a factory voice, for an editor or a slot of a song.
 pub(super) fn factory_patch(cartridge: &str, number: u8) -> Option<String> {
-    let voices = &mut factory().iter();
-    let found = voices.find(|v| v.cartridge == cartridge && v.number == number)?;
+    let found = factory_voice(cartridge, number)?;
     let bank = dx7_bank("DX7", std::slice::from_ref(&found.voice), &[found.gain]).ok()?;
     let mut patch: Value = serde_json::from_str(&bank.song_patch(&bank.programs()[0])).ok()?;
     patch["metadata"]["id"] = json!(format!("dx7_{cartridge}_{number}"));

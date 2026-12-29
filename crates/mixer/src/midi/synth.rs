@@ -11,16 +11,19 @@ use cubed_tracker::native::Glides;
 use super::bank::{Drum, Kit, MidiBank, Playing, Program, Sound, Vibrato, WheelSetting};
 use super::ending::Mix;
 use super::master::Master;
-use super::part::{Claim, Part, PartBuild, CHOKE_SECONDS, STEAL_SECONDS};
+use super::part::{Claim, Part, CHOKE_SECONDS, STEAL_SECONDS};
 use super::recordings::{Library, PartSound, Recordings, Rehearsal};
 use super::sends::{peak, Send};
 use super::strip::Strip;
 use super::voice::{NoteStart, Pace, HELD};
 use super::BLOCK;
 
+mod build;
 mod lines;
 mod recorded;
+mod take_over;
 
+pub use build::SynthBuild;
 use lines::Players;
 
 /// Notes one melodic key may have sounding: the one struck and the one before.
@@ -286,97 +289,15 @@ impl MidiSynth {
     /// [`Sequence::patches`](cubed_midi::Sequence::patches), or a list made by
     /// hand. A program or drum the bank has nothing for is left out, and so are
     /// those past the 192nd engine. Allocates and takes its time (a few
-    /// milliseconds a sound): off the audio thread.
+    /// milliseconds a sound): off the audio thread. [`SynthBuild`] does the same in
+    /// steps.
     pub fn new(
         bank: &MidiBank,
         sounds: &[PatchUse],
         rate: f32,
         options: &SynthOptions,
     ) -> Result<MidiSynth, String> {
-        if !(rate.is_finite() && rate >= 1000.0) {
-            return Err(format!("a synth cannot run at a sample rate of {rate}"));
-        }
-        let pace = Pace::new(rate);
-        let mut plan = Plan {
-            bank,
-            built: Vec::new(),
-            parts: Vec::new(),
-            room: 0,
-        };
-        let mut channel_parts = [(0, 0); CHANNELS];
-        for channel in 0..CHANNELS as u8 {
-            let from = plan.parts.len();
-            plan.room = MOST_ENGINES - CHANNEL_ENGINES * (CHANNELS - 1 - channel as usize);
-            for sound in sounds.iter().filter(|s| s.channels >> channel & 1 == 1) {
-                plan.add(channel, sound);
-            }
-            channel_parts[channel as usize] = (from, plan.parts.len());
-        }
-        let mut parts = Vec::with_capacity(plan.parts.len());
-        let mut sounds: Vec<PartSound> = Vec::with_capacity(plan.parts.len());
-        for (i, planned) in plan.parts.iter().enumerate() {
-            let part = Part::build(
-                &PartBuild {
-                    channel: planned.channel,
-                    patch: &bank.patch_json(planned.sound),
-                    name: bank.patch_name(planned.sound),
-                    playing: planned.playing,
-                    polyphony: planned.polyphony,
-                    strings: 0,
-                    vibrato: planned.vibrato,
-                    wheel: planned.wheel,
-                    pan: planned.pan,
-                    patch_gain: true,
-                    seed: options.seed.wrapping_add(i as u64),
-                },
-                &pace,
-            )?;
-            let same = |p: &PlannedPart| p.sound == planned.sound && p.vibrato == planned.vibrato;
-            let first = plan.parts[..i].iter().position(same);
-            let mut patch = *part.recorded();
-            if planned.mono || planned.line {
-                patch.takes = 0;
-            }
-            sounds.push(PartSound {
-                sound: first.map_or(i as u16, |first| sounds[first].sound),
-                patch,
-            });
-            parts.push(part);
-        }
-        let settings = bank.settings();
-        let receiver = Receiver::new();
-        let mut synth = MidiSynth {
-            rate,
-            pace,
-            clock: BeatClock::new(rate),
-            receiver,
-            strips: vec![Strip::new(rate); CHANNELS],
-            routes: [Route::NONE; CHANNELS],
-            built: plan.built,
-            parts,
-            channel_parts,
-            max_voices: options.max_voices.max(1),
-            notes_started: 0,
-            key_events: Vec::with_capacity(MOST_KEY_EVENTS),
-            reverb: Send::new(&settings.reverb, rate)?,
-            chorus: Send::new(&settings.chorus, rate)?,
-            mix: Mix::new(options.unheard_db),
-            master: Master::new(settings.level, rate),
-            levels: [0.0; CHANNELS],
-            meter_keep: 10f32.powf(-METER_FALL_DB / 20.0 * BLOCK as f32 / rate),
-            scopes: vec![[0.0; BLOCK]; CHANNELS],
-            scopes_on: false,
-            missing: Arc::default(),
-            sounds,
-            library: None,
-            event: None,
-            rehearsal: None,
-            players: Players::default(),
-        };
-        for channel in 0..CHANNELS {
-            synth.follow(channel);
-        }
-        Ok(synth)
+        SynthBuild::new(bank, sounds, rate, options)?.finish()
     }
 
     pub fn sample_rate(&self) -> f32 {

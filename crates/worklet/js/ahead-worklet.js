@@ -17,6 +17,7 @@
 // The messages to a worker, all with the stream's `id`:
 //   {type: 'song', id, song (the page's message), start (commands), rate, frames, buffers, seedLo, seedHi, songHz}
 //   {type: 'commands', id, epoch, drain, bytes, buffers}  `drain`: throw away what still rings
+//   {type: 'sounds', id, set}  a MIDI song goes on on other sounds
 //   {type: 'empty', id, buffer}  room for one more chunk
 //   {type: 'close', id}
 // and from it:
@@ -134,6 +135,16 @@ class CubedAhead {
       // Without a voice it ends here.
       if (this.mixer.exports.cw_ahead_started(s.id) === 0) this.answer(s, false, 'another song took its slot');
     }
+  }
+
+  /** The page's 'songSounds': whether a worker plays that song. */
+  changeSounds({ source, set }) {
+    const s = this.streams.find((stream) => stream.source === source && stream.followed && !stream.gone);
+    if (!s) return false;
+    // (What its worker has not built yet it is built on; and if it is played here after all, too.)
+    if (s.asked) s.asked.midiSet = set;
+    s.worker.postMessage({ type: 'sounds', id: s.id, set });
+    return true;
   }
 
   takeCommands(s) {

@@ -20,12 +20,14 @@
 //   {type: 'commands', bytes: ArrayBuffer}  cubed_mixer::wire commands
 //   {type: 'clip', id, sampleRate, left: Float32Array, right?: Float32Array}
 //   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native synth song, a .cmod, 7 MIDI file, 8 MIDI synth), bytes: ArrayBuffer,
-//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, extraSlots?, armed?,
+//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, midiSet?, extraSlots?, armed?,
 //    engineLimit?, noteLimit?}  prepares source
 //    slot `source` for a PlaySource command; separation (0-1) is a module's stereo width; sidModel
 //    (0 the song's own, 1 6581, 2 8580) and sidRevision (0 the default 6581, R3; 1 gt, 2 r2, 3 r3, 4 r4,
 //    5 r4ar) the chip a SID song or PSID tune plays on (kept for the songs after, until a message
-//    names them again; a playing song changes chip with SongControl::SidChip). For a module
+//    names them again; a playing song changes chip with SongControl::SidChip); midiSet the sounds a MIDI file
+//    plays on (`MidiSet::code`: 0 our own; kept for the songs after as well, and a playing song changes them
+//    with 'songSounds'). For a module
 //    (3, 4, 5), an Adlib song (1), a SID song (2), an AHX/HVL song (0) or a native synth song (6), `stopped` opens it under live control and stopped (silent until a
 //    SongControl 'Play' command, its voice never ends by itself) and `follow` (also
 //    implied by `stopped`) makes the worklet post its position, levels and channel
@@ -63,6 +65,11 @@
 //   {type: 'songStep', source, all?}  which is to be sent, one at a time, until the answer says none is left.
 //    `all` builds everything at once: for a page that is about to seek to a place the update brings.
 //    (Notes, lanes, strips and keys are 'commands': wire tags 35 and 36.)
+//   {type: 'songSounds', source, voice, set}  the MIDI song in that slot, which plays on `voice`, goes on on other
+//    sounds (`MidiSet::code`): the keys that are down, the pedals, the volumes and the place in the song stay as they
+//    are. Not answered; an 'error' says why it stays as it was. A song that a worker plays has them a moment later, and
+//    nothing breaks off; one that is played here holds this thread up while its synth is built. The songs after it are
+//    played on what their message says.
 //   {type: 'recording', key, rate, channels, gain, samples: Int16Array (transferred), frames?, at?}  a recorded sound
 //    of native songs, as the song's document has it: 1 or 2 channels, interleaved. `key` is its name
 //    (`Recording::key`), a BigInt or a string of hex digits, as in the `song.json` of a snapshot. `rate` and `gain`
@@ -170,7 +177,9 @@ const SONG_HZ = 60;
 const LONG_BUILD_MS = 6;
 // An edited song that took this long to read (ms) has the first engine it needs built by the next message.
 const READ_MS = 2;
-const BUILDS = new Set(['song', 'synth', 'songUpdate', 'songStep']);
+const BUILDS = new Set(['song', 'synth', 'songUpdate', 'songStep', 'songSounds']);
+// So long (seconds of sound) after a MIDI song got other sounds, the synth it was played on before is silent and is freed.
+const SOUNDS_GONE = 0.6;
 const SETTLE_BLOCKS = 12;
 const SETTLE_TRIES = 25;
 // The load is measured over this many quanta (about a quarter of a second at 48 kHz). The clock may count whole
@@ -260,6 +269,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     this.quiet = false;
     this.settling = null;
     this.offline = false;
+    // The song whose synth was replaced here, and when.
+    this.replaced = null;
     this.meter = new LoadMeter();
     this.tapEvery = 1;
     this.songEvery = 1;
@@ -347,6 +358,10 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
   apply(message) {
     const x = this.exports;
     try {
+      if (this.replaced && (this.blocks - this.replaced.blocks) * 128 > SOUNDS_GONE * sampleRate) {
+        x.cw_song_sounds_free(this.replaced.voice);
+        this.replaced = null;
+      }
       if (message.type === 'commands') {
         const bytes = new Uint8Array(message.bytes);
         const at = x.cw_inbox(bytes.length);
@@ -378,6 +393,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         if (x.cw_prepare_chip && (typeof message.sidModel === 'number' || typeof message.sidRevision === 'number')) {
           x.cw_prepare_chip((message.sidModel ?? 0) >>> 0, (message.sidRevision ?? 0) >>> 0);
         }
+        if (typeof message.midiSet === 'number') x.cw_prepare_midi_set?.(message.midiSet >>> 0);
         // A native song also builds an engine for each of these instrument slots (1-based), which no cell
         // of the song names, so a note of that instrument can be previewed (a wasm built before the export
         // has none, and the preview of such an instrument stays silent).
@@ -451,6 +467,11 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           reply.error = String.fromCharCode(...why);
         }
         this.port.postMessage(reply);
+      } else if (message.type === 'songSounds') {
+        if (this.ahead?.changeSounds(message)) return;
+        this.beginSounds(message.source, message.voice, message.set);
+        while (this.stepSounds());
+        this.replaced = { voice: message.voice, blocks: this.blocks };
       } else if (message.type === 'synth') {
         this.ahead?.forget(message.source);
         const bytes = new Uint8Array(message.bytes);
@@ -540,6 +561,27 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     } catch (error) {
       this.port.postMessage({ type: 'error', message: String(error) });
     }
+  }
+
+  // The MIDI song in a slot is to have other sounds; `stepSounds` builds one engine of them at a time, until it says
+  // false. (The worker's songs are changed with these as well: ahead-worker.js.)
+  beginSounds(source, voice, set) {
+    const x = this.exports;
+    if (x.cw_song_sounds && x.cw_song_sounds(source >>> 0, voice, set >>> 0) !== 1) this.soundsFailed();
+  }
+
+  stepSounds() {
+    const x = this.exports;
+    if (!x.cw_song_sounds_step) return false;
+    const more = x.cw_song_sounds_step() === 1;
+    if (!more && x.cw_error_len() > 0) this.soundsFailed();
+    return more;
+  }
+
+  soundsFailed() {
+    const x = this.exports;
+    const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
+    throw new Error(`the sounds of a song: ${String.fromCharCode(...why)}`);
   }
 
   takeRecording(x, { key, channels, samples, frames, at = 0 }) {

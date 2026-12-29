@@ -58,6 +58,8 @@ pub mod ahead;
 mod follow;
 #[cfg(feature = "songs")]
 pub mod recordings;
+#[cfg(feature = "songs")]
+pub mod sounds;
 mod swap;
 
 use cubed_dsp::beat::BEAT_WORDS;
@@ -103,6 +105,9 @@ struct State {
     /// The recorded sounds the page gave, for the songs that name them.
     #[cfg(feature = "songs")]
     recordings: recordings::Recordings,
+    /// What the MIDI songs are played on, and what it takes to change that.
+    #[cfg(feature = "songs")]
+    sounds: sounds::Sounds,
     /// The chip SID songs and PSID tunes are built on (`cw_prepare_chip`): `SongControl::SidChip`'s
     /// model and revision codes. Kept for every song after.
     sid_chip: (u8, u8),
@@ -218,6 +223,8 @@ pub extern "C" fn cw_init(
         followed: (0..sources).map(|_| None).collect(),
         #[cfg(feature = "songs")]
         recordings: recordings::Recordings::default(),
+        #[cfg(feature = "songs")]
+        sounds: sounds::Sounds::new(sources),
         sid_chip: (0, 0),
         held: Vec::new(),
         prepare_monitor: false,
@@ -486,8 +493,11 @@ fn forget_song(s: &mut State, source: u32) {
         *slot = None;
     }
     #[cfg(feature = "songs")]
-    if let Some(slot) = s.followed.get_mut(source as usize) {
-        *slot = None;
+    {
+        if let Some(slot) = s.followed.get_mut(source as usize) {
+            *slot = None;
+        }
+        s.sounds.forget(source);
     }
 }
 
@@ -744,6 +754,7 @@ fn prepare_module(
         ahx_hifi: options.ahx_hifi,
         sid_model: options.sid_chip.0,
         sid_revision: options.sid_chip.1,
+        midi_set: s.sounds.set,
     };
     // A PSID tune is run to where it starts, here and not on the audio thread.
     let start = std::mem::take(&mut s.prepare_start);
@@ -761,6 +772,7 @@ fn prepare_module(
         open_controlled_song_at(format, &s.file, rate, options, stopped, start)?
     };
     let reader = song.song_reader().ok_or("the song has no reader")?;
+    s.sounds.keep(source, song.as_ref());
     s.songs[source as usize] = Some(SongSlot {
         reader,
         last_version: u32::MAX,
@@ -1027,6 +1039,7 @@ fn prepare_song(
         ahx_hifi: options.ahx_hifi,
         sid_model: options.sid_chip.0,
         sid_revision: options.sid_chip.1,
+        midi_set: s.sounds.set,
     };
     let song = if live {
         midi_synth(&s.file, rate)?
@@ -1041,6 +1054,7 @@ fn prepare_song(
     } else {
         open_song(format, &s.file, rate, options)?
     };
+    s.sounds.keep(source, song.as_ref());
     s.mixer
         .apply(Command::PrepareSource(cubed_mixer::SourceId(source), song));
     Ok(())
