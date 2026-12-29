@@ -126,9 +126,19 @@ impl Core {
         match index {
             CHIP => {
                 let (model, profile) = settings::chip(value);
+                // Under a note one chip fades and the other comes in: a 6581's waves are not
+                // centred as an 8580's are, and the way from one to the other would be a click.
+                let sounds = self.awake && self.chip.model() != model;
+                if sounds {
+                    self.fade_out();
+                }
                 self.chip.set_profile(profile);
                 // (Both chips there are can be built.)
                 let _ = self.chip.set_model(model);
+                if sounds {
+                    self.chip.settle();
+                    self.level = 0.0;
+                }
             }
             FRAMES => self.seconds = settings::frame_seconds(value),
             TEMPO_SYNC | BEAT_FRAMES => {

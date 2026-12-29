@@ -135,6 +135,28 @@ fn a_voice_that_sounds_begins_again() {
     }
 }
 
+/// Another chip under a note that sounds is no click.
+#[test]
+fn the_chip_changes_under_a_note() {
+    let keys = [(0.0, 9.0, 110.0, 1.0)];
+    for (from, to) in [(0, 1), (1, 0), (1, 5), (2, 0)] {
+        for more in ["", "filter=1 cutoff=900"] {
+            let mut rig = Rig::new(RATE, &format!("{TRIANGLE} chip={from} {more}"));
+            let mut x = rig.play(0.3, &keys);
+            let plain = jump(&x[9_600..]);
+            let at = x.len();
+            rig.set(&format!("chip={to}"));
+            x.extend(rig.play(0.3, &keys));
+            let is = jump(&x[at - 10..at + 1_000]) / plain;
+            assert!(
+                is < 4.0,
+                "{from} to {to} {more}: {is} times the wave's own step"
+            );
+            assert!(peak(&x[at + 9_600..]) > 0.5, "{from} to {to}: it goes on");
+        }
+    }
+}
+
 /// A key that comes up in the silence of a hard restart leaves a note as long as it was down, and one
 /// that ends, also where the song's tempo changes meanwhile and with it the length of that silence.
 #[test]
