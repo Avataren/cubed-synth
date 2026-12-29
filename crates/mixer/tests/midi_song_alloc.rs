@@ -332,6 +332,60 @@ fn a_line_of_solo_strings_allocates_nothing() {
     }
 }
 
+/// Sounds that the ideas change, all ideas at once: pianos under a pedal, slapped and popped
+/// basses, a guitar that slides, winds in a line, and toms.
+#[test]
+fn what_the_ideas_change_allocates_nothing() {
+    use_ideas(ideas_by_name("all").unwrap());
+    let bank = MidiBank::general_midi();
+    use_ideas(0);
+    const PROGRAMS: [u8; 8] = [0, 4, 36, 37, 29, 73, 71, 57];
+    const TOMS: [u8; 6] = [41, 43, 45, 47, 48, 50];
+    let sounds = (0..8).fold(LiveSounds::new(), |sounds, i| {
+        sounds.program(i, (0, 0), PROGRAMS[i as usize])
+    });
+    let toms = TOMS.iter().fold(0u128, |keys, key| keys | 1 << key);
+    let sounds = sounds.kit(9, 0, toms);
+    let options = SynthOptions::default();
+    let mut synth = MidiSynth::new(bank, sounds.uses(), RATE, &options).unwrap();
+    let ((), calls) = calls_in(|| {
+        let mut loudest = 0.0f32;
+        for block in 0..3_000usize {
+            let (count, at) = (block / 90, block % 90);
+            for channel in 0..8u8 {
+                let base = [60, 55, 31, 40, 52, 72, 65, 50][channel as usize];
+                let key = |count: usize| base + (count * 5 % 7) as u8;
+                let velocity = 60 + (count * 17 % 60) as u8;
+                if at == 0 {
+                    let (controller, value) = (64, if count % 4 < 3 { 127 } else { 0 });
+                    if channel == 0 {
+                        synth.message(1, midi_songs::cc(channel, controller, value));
+                    }
+                    synth.message(5, midi_songs::on(channel, key(count), velocity));
+                }
+                if at == 4 && count > 0 {
+                    let key = key(count - 1);
+                    let off = Message::NoteOff {
+                        channel,
+                        key,
+                        velocity,
+                    };
+                    synth.message(9, off);
+                }
+            }
+            if at % 15 == 0 {
+                let tom = TOMS[(count + at / 15) % TOMS.len()];
+                synth.message(2, midi_songs::on(9, tom, 120));
+            }
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            synth.render(&mut left, &mut right);
+            loudest = left.iter().fold(loudest, |most, x| most.max(x.abs()));
+        }
+        assert!(loudest > 0.05 && loudest <= 1.0, "{loudest}");
+    });
+    assert_eq!(calls, 0);
+}
+
 /// The TB-303: one voice that goes from note to note, slides, accents and patterns.
 #[test]
 fn an_acid_line_allocates_nothing() {
