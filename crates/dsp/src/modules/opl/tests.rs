@@ -205,3 +205,164 @@ fn a_note_ends_and_costs_nothing_then() {
     assert_eq!(peak(&rig.off().play(0.1)), 0.0);
     assert!(peak(&rig.on(60.0).play(0.1)) > 0.3, "and struck again");
 }
+
+/// So many tones, each in its own stretch of the same length: how far each is from its note.
+fn off_by(x: &[f32], stretch: usize, notes: &[f32]) -> f64 {
+    let each = x.chunks(stretch).zip(notes);
+    let off = each.map(|(x, note)| {
+        // (Without the edges, where the one before still runs through the filter.)
+        let x = &x[stretch / 8..stretch - stretch / 8];
+        cents(x, hz(*note) as f64, RATE as f64).abs()
+    });
+    off.fold(0.0, f64::max)
+}
+
+#[test]
+fn a_table_steps_in_its_own_time_or_the_songs() {
+    let table = "rows=3 loop=1 a2_note=4 a3_note=7 a1_steps=5 a2_steps=5 a3_steps=5";
+    let notes = [57.0, 61.0, 64.0, 57.0, 61.0, 64.0];
+    // 50 steps a second: 4800 frames a row.
+    let x = Rig::new(&format!("{SINE} {table}")).on(57.0).play(0.6);
+    let off = off_by(&x, 4800, &notes);
+    assert!(off < 3.0, "{off} cents");
+    // 120 beats a minute of 10 steps, struck wherever it is; then twice as fast from frame 24 000 on.
+    let synced = format!("{SINE} {table} tempo_sync=1 beat_steps=10");
+    let mut rig = Rig::new(&synced);
+    rig.song = Song::new(RATE, 120.0).then(24_000, 240.0, None);
+    rig.play(0.2);
+    let x = rig.on(57.0).play(0.7);
+    // 2400 frames a step until the tempo turns, 6 steps in, and 1200 after that.
+    assert!(off_by(&x[..12_000], 12_000, &notes[..1]) < 3.0);
+    let off = off_by(&x[14_400 + 4 * 1200..], 6000, &[64.0, 57.0]);
+    assert!(off < 3.0, "{off} cents");
+}
+
+#[test]
+fn rows_and_fixed_notes_are_the_notes_they_say() {
+    // The second row is C-4 whatever key it is, the third leaves the note as it is.
+    let table = "rows=3 a1_note=12 a2_note=48 a2_as=1 a3_as=2 a3_note=30 a1_steps=5 a2_steps=5";
+    let x = Rig::new(&format!("{SINE} {table}")).on(50.0).play(0.4);
+    assert!(off_by(&x, 4800, &[62.0, 60.0, 60.0, 60.0]) < 3.0);
+    // A drum has one note, which the node's own tuning still moves.
+    let x = Rig::new(&format!("{SINE} fixed_note=69 detune_semi=2"))
+        .on(37.0)
+        .play(0.2);
+    assert!(off_by(&x, 4800, &[71.0; 2]) < 3.0);
+    // What a row does to the modulation is heard while it stands.
+    let bent = "op1_level=30 op2_sustain=15 rows=2 a1_mod=33 a1_steps=5";
+    let x = Rig::new(bent).on(45.0).play(0.2);
+    let highs = |x: &[f32]| rms(&x.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>());
+    assert!(highs(&x[..4800]) > 2.0 * highs(&x[4800..]));
+}
+
+#[test]
+fn two_voices_go_to_their_sides_and_an_opl2_has_one() {
+    let two = format!("{SINE} mode=2 op3_level=0 op4_sustain=15 second_semi=7 pan=1 pan2=2");
+    let sides = Rig::new(&two).on(57.0).frames(24_000);
+    for (side, note) in sides.iter().zip([57.0, 64.0]) {
+        assert!(off_by(side, 24_000, &[note]) < 3.0);
+        assert!((0.3..0.36).contains(&rms(&side[1000..])), "{}", rms(side));
+    }
+    let [left, right] = Rig::new(&format!("{two} chip=1")).on(57.0).frames(24_000);
+    assert_eq!(left, right);
+    assert!((0.45..0.52).contains(&rms(&left[1000..])), "both in one");
+}
+
+/// The LFOs of one chip are the same for all its voices, whenever each was struck.
+#[test]
+fn the_tremolo_of_a_chord_is_in_step() {
+    let trembles = format!("{SINE} op2_tremolo=1 deep_tremolo=1");
+    let loudness = |wait: f64, note: f32| {
+        let mut rig = Rig::new(&trembles);
+        rig.play(wait);
+        let x = rig.on(note).play(1.5 - wait);
+        let x = &x[x.len() - 48_000..];
+        x.chunks(1200).map(rms).collect::<Vec<_>>()
+    };
+    let (one, other) = (loudness(0.0, 60.0), loudness(0.27, 67.0));
+    let ends = |x: &[f64]| {
+        x.iter()
+            .fold((9.0f64, 0.0f64), |e, x| (e.0.min(*x), e.1.max(*x)))
+    };
+    let (low, high) = ends(&one);
+    assert!(
+        (1.55..1.75).contains(&(high / low)),
+        "{low} to {high}: 4.8 dB"
+    );
+    for (a, b) in one.iter().zip(&other) {
+        assert!((a / b - 1.0).abs() < 0.04, "{one:?} {other:?}");
+    }
+}
+
+#[test]
+fn the_velocity_moves_levels_in_the_steps_of_the_register() {
+    let loud = |settings: &str, velocity: f32| {
+        let mut rig = Rig::new(settings);
+        rig.velocity = velocity;
+        rms(&rig.on(57.0).play(0.3)[4800..])
+    };
+    let db = |settings: &str| 20.0 * (loud(settings, 0.5) / loud(settings, 1.0)).log10();
+    // Half of 63 steps of 0.75 dB, rounded, as the drivers did; and half of that.
+    let sine = "op1_level=0 op2_sustain=15";
+    assert!((db(&format!("{sine} velocity=1")) + 24.0).abs() < 0.8);
+    assert!((db(&format!("{sine} velocity=0.5")) + 12.0).abs() < 0.8);
+    assert_eq!(db(&format!("{sine} velocity=0")), 0.0);
+}
+
+#[test]
+fn the_players_vibrato_sets_in_when_it_is_told_to() {
+    let swings = format!("{SINE} vibrato=50 vibrato_rate=5 vibrato_delay=0.5");
+    let x = Rig::new(&swings).on(81.0).play(1.0);
+    // Its pitch in stretches of 20 ms, ten in a round.
+    let off = |x: &[f32]| cents(x, hz(81.0) as f64, RATE as f64);
+    let pitch: Vec<f64> = x.chunks(960).map(off).collect();
+    assert!(pitch[1..25].iter().all(|c| c.abs() < 3.0), "{pitch:?}");
+    let most = pitch[25..].iter().fold(0.0f64, |m, c| m.max(*c));
+    let least = pitch[25..].iter().fold(0.0f64, |m, c| m.min(*c));
+    assert!((43.0..53.0).contains(&most) && (-53.0..-43.0).contains(&least));
+    assert!(pitch[26] > 20.0, "up first: {pitch:?}");
+}
+
+/// However the time is cut into blocks, and wherever in one a key moves.
+#[test]
+fn the_blocks_are_not_heard() {
+    for settings in [
+        "vibrato=30 vibrato_delay=0.01 rows=3 loop=1 a2_note=4 a3_note=7 op2_tremolo=1",
+        "mode=2 second_semi=7 pan=1 pan2=2 tempo_sync=1 rows=2 loop=1 a2_mod=20",
+        "mode=1 feedback=5 op1_vibrato=1 deep_vibrato=1 op4_release=9",
+        "drum=2 op1_release=6",
+        "drum=5 op1_release=6 chip=1",
+    ] {
+        let play = |block: usize| {
+            let mut rig = Rig::new(settings);
+            rig.block = block;
+            let mut all = [Vec::new(), Vec::new()];
+            for (note, on, off) in [(57.0, 5000, 77), (60.0, 3333, 5000), (64.0, 1, 1)] {
+                for part in [rig.on(note).frames(on), rig.off().frames(off)] {
+                    all.iter_mut().zip(part).for_each(|(all, x)| all.extend(x));
+                }
+            }
+            all
+        };
+        let whole = play(128);
+        for block in [1, 37, 100] {
+            assert!(play(block) == whole, "{settings} in blocks of {block}");
+        }
+    }
+}
+
+/// A key on a voice that still sounds: the wave begins anew and the envelope goes up from where it
+/// is, as on the chip, whatever the host's rate and however short the key was up.
+#[test]
+fn a_repeated_note_begins_where_the_last_one_is() {
+    for rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        let slow = format!("gain=1 {SINE} op2_attack=5 op2_decay=0");
+        let mut rig = Rig::at_rate(rate, &slow);
+        let first = rig.on(69.0).play(0.8);
+        rig.off().frames(1);
+        let again = rig.on(69.0).play(0.8);
+        let start = |x: &[f32]| peak(&x[..(0.01 * rate) as usize]);
+        assert!(start(&first) < 0.02, "{rate}: {}", start(&first));
+        assert!(start(&again) > 0.35, "{rate}: {}", start(&again));
+    }
+}

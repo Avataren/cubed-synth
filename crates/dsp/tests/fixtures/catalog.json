@@ -26794,7 +26794,6 @@
           "modulated_by": "ParamMod1"
         },
         {
-          "automation": "smooth",
           "curve": "linear",
           "default": 0.5,
           "key": "velocity",
@@ -26804,7 +26803,6 @@
           "min": 0
         },
         {
-          "automation": "smooth",
           "curve": "linear",
           "default": 0,
           "key": "vel_mod",
@@ -26837,7 +26835,6 @@
           "unit": "Hz"
         },
         {
-          "automation": "smooth",
           "curve": "linear",
           "default": 0.3,
           "key": "vibrato_delay",
@@ -26848,7 +26845,6 @@
           "unit": "s"
         },
         {
-          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_oct",

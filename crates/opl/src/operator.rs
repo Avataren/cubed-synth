@@ -86,13 +86,11 @@ impl Default for Operator {
 /// The waveform at a phase, so many steps of the envelope down.
 #[inline(always)]
 pub(crate) fn tone(waveform: &[u16; WAVEFORM_LENGTH], phase: u32, attenuation: u32) -> i32 {
-    let sin_att = waveform[(phase as usize) & (WAVEFORM_LENGTH - 1)] as u32;
-    let result = attenuation_to_volume((sin_att & 0x7fff) + (attenuation << 2));
-    if sin_att & 0x8000 != 0 {
-        -result
-    } else {
-        result
-    }
+    // (The sign is the top bit of the sixteen: all ones for a negative one.)
+    let sin_att = waveform[(phase as usize) & (WAVEFORM_LENGTH - 1)] as i16 as i32;
+    let sign = sin_att >> 31;
+    let result = attenuation_to_volume((sin_att & 0x7fff) as u32 + (attenuation << 2));
+    (result ^ sign) - sign
 }
 
 /// OPL phase step: FNUM as a 12-bit fraction, PM applied from its top 3

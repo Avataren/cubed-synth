@@ -25,6 +25,7 @@ impl PatchDoc {
             let used = match node.type_name.as_str() {
                 "stages" => is_on("mode"),
                 "acid" => is_on("pattern"),
+                "opl" => is_on("rows"),
                 _ => true,
             };
             voice && used && is_on(SYNC)
@@ -45,12 +46,17 @@ mod tests {
         let id = doc.add_node("arpeggiator").unwrap();
         assert!(doc.notes_follow_tempo());
         doc.remove_node(&id).unwrap();
-        for (kind, use_it) in [("stages", "mode"), ("acid", "pattern")] {
+        for (kind, use_it) in [("stages", "mode"), ("acid", "pattern"), ("opl", "rows")] {
             let id = doc.add_node(kind).unwrap();
-            // As an envelope, and as a bass that plays its keys, it has no steps.
+            // As an envelope, and as a bass or a chip that plays its keys, it has no steps.
             assert!(!doc.notes_follow_tempo(), "{kind}");
             doc.set_param(&id, use_it, &json!(1)).unwrap();
-            // New steps follow it; those of a stored patch, which says nothing of it, do not.
+            // New steps follow it; those of a stored patch, which says nothing of it, do not. (A
+            // chip's go by the second until somebody says otherwise.)
+            if kind == "opl" {
+                assert!(!doc.notes_follow_tempo(), "{kind}");
+                doc.set_param(&id, SYNC, &json!(1)).unwrap();
+            }
             assert!(doc.notes_follow_tempo(), "{kind}");
             doc.set_param(&id, SYNC, &json!(0)).unwrap();
             assert!(!doc.notes_follow_tempo(), "{kind}");
