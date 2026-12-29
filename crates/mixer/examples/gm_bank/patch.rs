@@ -268,6 +268,11 @@ impl Patch {
         self.set(to, json!({ key: value }));
     }
 
+    /// The voices run at twice the rate: half as much of what folds back, for twice the cost.
+    pub fn at_twice_the_rate(&mut self) {
+        self.doc.set_oversampling(2.0).expect("a rate there is");
+    }
+
     /// The document as a bank keeps it: only the effects that were added, no
     /// setting that says what its absence says too, and the same ids every time.
     pub fn json(self) -> Value {

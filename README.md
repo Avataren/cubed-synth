@@ -1658,6 +1658,8 @@ A held voice, or a drum struck twice a second, with what still rings of the stro
 | Juno-106 | 25 to 37 | 11 to 24 | 0.2 to 0.5 % |
 | CZ-101 | 30 to 34 | 11 to 12 | 0.3 % |
 | Prophet-5 | 46 to 50 | 27 to 34 | 0.8 to 1.0 % |
+| SID: one oscillator; two or three; three through the filter | 14 to 22; 21 to 34; 39 to 50 | 5 to 10; 7 to 10; 13 to 19 | not measured |
+| SID at twice the rate: one oscillator, two, three | 28 to 34, 34 to 47, 60 | 10 to 11, 11 to 14, 16 | not measured |
 | TX81Z, one voice; two together | 26 to 33; 61 | 11 to 17; 33 | 0.5; 0.9 % |
 | AdLib: two operators; four; two voices in the middle; on two sides | 17 to 20; 20 to 23; 20; 27 | 4 to 6; 6; 6; 8 | not measured |
 | AdLib: hat and snare of either kit; crash | 17 to 35; 80 to 104 | 5 to 11; 28 to 33 | not measured |
@@ -1749,6 +1751,29 @@ The chip goes from event to event (an envelope step, a shift of the noise, a reg
 A second of a held note takes 11 million instructions with a pulse wave, 16 to 17 with a saw or a triangle, 13 for a pulse through the filter, 33 with three saws and 36 with three of them through the filter (`fm6`, measured alike: 9.4); cycle by cycle one note was 350 to 410.
 
 A sample is the mean of the chip's output over its time, as in the songs, so highs fold back: at 48 kHz the strongest false tone under 16 kHz is 51 dB under a saw at A3, 39 dB at A5, 34 at A6. A patch that is oversampled twice has 65, 53 and 49.
+
+A sound in `classics/sid/sounds.json` is this in a short form, whose words are described in `classics/sid/mod.rs`:
+
+```json
+{"adsr": [0, 9, 6, 4], "wave": "noise@C5 |: pulse+0/4/7 :|", "pulse": "768 |: 1792*64 768*64 :|", "filter": "Low", "resonance": 10, "cutoff": "896 128*48", "osc2": "with +12 ~5"}
+```
+
+A word of `wave` is a step: a waveform or several (`tri`, `saw&sync`, in brackets with the key up), then `+7` semitones from the key, `@C5` a note whatever the key, `~40` a slide in steps of the register,
+`*3` frames; `|: :|` goes round. `pulse` and `cutoff` begin at a number and go to others in so many frames.
+
+There are 169 of our own: 21 basses, 20 leads, 19 arpeggios, 10 chords, 11 pads, 10 keys, 9 bells, 8 plucked strings, 9 of brass and strings, 18 drums, 20 effects, and 14 "modern" ones, which that computer could not have played as one of its voices:
+chords of nine saws, filters and gates that go with the song's tempo, a synchronised oscillator that the velocity or an LFO sweeps, an echo behind the filter. 61 of them are the ones of this project's tracker, register for register, without the
+silent frame that each of those began with. Those past the 128th are in bank 1 (controller 0). `sid/kit/0` is a drum kit with one oscillator to a drum on the 61 keys from 27 to 87, `sid/kit/1` the same with two or three where they make it fuller.
+Clean keys, chords and bells are on the 8580, which has no thump. What is played high and has corners in its waves, 21 sounds, most of them leads, runs at twice the rate (`"fine": true`):
+the strongest false tone of a pulse or saw lead at A5 is about 50 dB under the strongest true one, where it would be 30 to 45.
+A sound is as loud as those of the other synths (-26 LUFS for a note at velocity 100; a short one is softer, so that its peak stays under -11 dBFS), a drum lies between the same key of the TR-808 and of the standard kit. Controllers 74 and 71 turn the
+cutoff and the resonance where a sound has the filter on, and an equalizer behind the chip where not. Breath is what suits the sound: the pulse width, the pitch of the third oscillator where that is heard by sync or ring modulation, the
+chip's own vibrato, or an echo. The wheel is a vibrato, of an arpeggio too.
+
+`midi::voice_bank` reads the instruments of GoatTracker: single ones (`.ins`, versions 2 to 5 of the format), and all of a song (`.sng`; `.asid` too, this project's own). The reader plays an instrument's tables frame by frame and writes them as a voice. Against
+the song player playing the same instrument the registers are equal in each of 1200 frames on three keys, or the voice says what it is without (`VoiceFile::left_out`): of the 226 instruments of fourteen songs that come with the program, 171 are equal.
+The others mostly have a pulse table that drifts for ever or is longer than eight lines, a filter that changes its kind or its resonance within a note, or something that the song sets elsewhere, as a pulse width or the volume. A hard restart is read as a
+note that begins from nothing, and does not come two frames late. None of those instruments are in this repository, and no sound of ours is out of a song.
 
 What is known of the chip, and what in it is inferred, is in `crates/sid/src/revision.rs`, `voice.rs` and `filter.rs`, with the sources.
 

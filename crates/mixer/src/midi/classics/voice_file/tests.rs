@@ -42,12 +42,18 @@ fn cartridge(dice: &mut Dice, first: usize) -> Vec<u8> {
 }
 
 /// One file of each format, `below` more than its bytes are.
-fn one_of_each(dice: &mut Dice, below: u32) -> [(PresetSource, Vec<u8>); 6] {
+fn one_of_each(dice: &mut Dice, below: u32) -> [(PresetSource, Vec<u8>); 7] {
     let casio = |halves: &[u8]| [&[0xf0, 0x44, 0, 0, 0x70, 0x20, 0x60], halves, &[0xf7]].concat();
     let prophet = |packed: &[u8]| [&[0xf0, 0x01, 0x32, 0x02, 4, 7], packed, &[0xf7]].concat();
     let td3 = |data: &[u8]| {
         let head = [0xf0, 0x00, 0x20, 0x32, 0x00, 0x01, 0x0a, 0x78, 1, 9];
         [&head, data, &[0xf7]].concat()
+    };
+    // An instrument of GoatTracker: nine numbers, a name, four tables of twelve rows.
+    let goat = |numbers: &[u8], tables: &[u8]| {
+        let tables = tables.chunks(24).flat_map(|t| [&[12], t].concat());
+        let head = [b"GTI5", numbers, b"MADE UP\0\0\0\0\0\0\0\0\0"].concat();
+        head.into_iter().chain(tables).collect::<Vec<u8>>()
     };
     [
         (PresetSource::Juno106, juno(9, &dice.bytes(18, below))),
@@ -56,6 +62,10 @@ fn one_of_each(dice: &mut Dice, below: u32) -> [(PresetSource, Vec<u8>); 6] {
         (PresetSource::Prophet5, prophet(&dice.bytes(152, below))),
         (PresetSource::Tx81z, yamaha(4, &dice.bytes(4096, below))),
         (PresetSource::Dx7, yamaha(9, &dice.bytes(4096, below))),
+        (
+            PresetSource::Sid,
+            goat(&dice.bytes(9, below), &dice.bytes(96, 2 * below)),
+        ),
     ]
 }
 
@@ -256,7 +266,7 @@ fn a_damaged_file_does_no_harm() {
 #[test]
 fn any_numbers_at_all_can_be_played() {
     let mut dice = Dice(4);
-    let mut played = [0; 6];
+    let mut played = [0; 7];
     for below in [128, 128, 128, 100, 100, 64, 48, 24, 16, 8] {
         for (n, (source, bytes)) in one_of_each(&mut dice, below).into_iter().enumerate() {
             let file = VoiceFile::read(&bytes).unwrap();
@@ -275,4 +285,26 @@ fn any_numbers_at_all_can_be_played() {
         }
     }
     assert!(played.iter().all(|n| *n > 0), "{played:?}");
+}
+
+/// What a node cannot do of a tracker's instrument is said, and nothing of the others.
+#[test]
+fn a_file_says_what_is_not_in_a_sound() {
+    let mut dice = Dice(6);
+    for (source, bytes) in one_of_each(&mut dice, 4) {
+        let file = VoiceFile::read(&bytes).unwrap();
+        assert!(file.left_out(file.len()).is_empty());
+        assert!(source == PresetSource::Sid || file.left_out(0).is_empty());
+    }
+    // Its one row of the wave table sets the volume.
+    let file = [
+        &b"GTI5"[..],
+        &[0x09, 0xA0, 1, 0, 0, 0, 0, 2, 0x41],
+        b"MADE UP\0\0\0\0\0\0\0\0\0",
+        &[1, 0xFD, 0x08, 0, 0, 0],
+    ];
+    let file = VoiceFile::read(&file.concat()).unwrap();
+    assert_eq!(file.name(0), Some("MADE UP"));
+    let left_out = file.left_out(0);
+    assert!(left_out[0].contains("volume"), "{left_out:?}");
 }
