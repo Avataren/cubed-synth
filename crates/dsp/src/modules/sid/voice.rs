@@ -238,21 +238,24 @@ impl Core {
 
     /// Fills `out`, which begins at `from` in the block.
     pub fn run(&mut self, around: &Around, from: usize, out: &mut [f32]) {
-        if around
-            .outside
-            .is_some_and(|x| x[from..from + out.len()].iter().any(|x| *x != 0.0))
-        {
-            (self.awake, self.quiet) = (true, 0);
-        }
-        if !self.awake {
-            out.fill(0.0);
-            return;
-        }
         let (mut at, end) = (0, out.len());
         while at < end {
             let now = from + at;
+            if !self.awake {
+                // It wakes at the first sample from outside.
+                let mut outside = around.outside.iter().flat_map(|x| &x[now..from + end]);
+                let still = outside.position(|x| *x != 0.0).unwrap_or(end - at);
+                out[at..at + still].fill(0.0);
+                at += still;
+                (self.awake, self.quiet) = (at < end, 0);
+                continue;
+            }
             self.keep_time(now);
             if self.to_frame <= 0.0 {
+                if self.has_settled() {
+                    self.sleep();
+                    continue;
+                }
                 let hands = self.hands(around, now);
                 self.player.frame(&self.program, &hands, &mut self.chip);
                 self.to_frame += self.length;
@@ -265,6 +268,11 @@ impl Core {
                 self.to_bend = self.bend_every;
             }
             let mut n = (self.to_frame.ceil() as usize).clamp(1, end - at);
+            // (Whether it may sleep is looked at when it has been quiet for just long enough, and at
+            // every frame: not at a block's end, or the next note would depend on the blocks.)
+            if self.quiet <= self.settle {
+                n = n.min(self.settle + 1 - self.quiet);
+            }
             if self.program.smooth {
                 n = n.min(self.to_bend.max(1));
             }
@@ -290,9 +298,8 @@ impl Core {
                 }
             }
             at += n;
-            if !self.awake {
-                out[at..].fill(0.0);
-                return;
+            if self.quiet == self.settle + 1 && self.has_settled() {
+                self.sleep();
             }
         }
     }
@@ -350,8 +357,17 @@ impl Core {
     /// The chip's sound, at the level of the touch, with what is left of the note before.
     fn sound(&mut self, outside: Option<&[f32]>, out: &mut [f32]) {
         self.chip.run(out, outside);
-        let over = self.let_go.is_none() && self.player.is_over(&self.program, &self.chip);
-        let heard = !over || self.faded < self.fade.len() || out.iter().any(|x| x.abs() > QUIET);
+        // Up to where something is heard: of the chip, of the note before, from outside.
+        let until = |i: Option<usize>| i.map_or(0, |i| i + 1);
+        let heard = until(out.iter().rposition(|x| x.abs() > QUIET))
+            .max((self.fade.len() - self.faded).min(out.len()))
+            .max(until(
+                outside.and_then(|x| x.iter().rposition(|x| *x != 0.0)),
+            ));
+        self.quiet = match heard {
+            0 => self.quiet + out.len(),
+            _ => out.len() - heard,
+        };
 
         let loudness = self.loudness();
         if self.level == loudness {
@@ -374,17 +390,18 @@ impl Core {
             self.faded = (self.faded + out.len()).min(self.fade.len());
         }
 
-        if over && outside.is_some() {
+        if outside.is_some() && self.is_over() {
             // What is heard from now on is not the note.
             self.sounds = false;
         }
-        if heard {
-            self.quiet = 0;
-            return;
-        }
-        self.quiet += out.len();
-        if self.quiet > self.settle {
-            self.sleep();
-        }
+    }
+
+    fn is_over(&self) -> bool {
+        self.let_go.is_none() && self.player.is_over(&self.program, &self.chip)
+    }
+
+    /// Whether nothing is heard any more, and nothing will be unless a key is struck.
+    fn has_settled(&self) -> bool {
+        self.quiet > self.settle && self.is_over()
     }
 }

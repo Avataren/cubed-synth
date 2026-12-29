@@ -164,6 +164,34 @@ fn a_key_let_go_before_its_note_begins_ends_it_all_the_same() {
     }
 }
 
+/// After a silence a voice sleeps and its oscillators stand still: from the same sample on, in
+/// whatever pieces the sound is asked for, or the next note would not be the same.
+#[test]
+fn any_block_is_the_same_after_a_silence() {
+    // (One that fades, and one that ends without a waveform while its envelope is still open.)
+    let sets = [
+        "w1_wave=33 release=2",
+        "w1_wave=33 w1_frames=2 w2_wave=17 w2_frames=2 w3_wave=1 wave_rows=3 decay=3 release=4",
+    ];
+    for set in sets {
+        let keys = [
+            (0.01, 0.1, 220.0, 1.0),
+            (0.4, 0.5, 331.0, 0.8),
+            (0.8, 0.9, 147.0, 1.0),
+        ];
+        let play = |block: usize| Rig::with(RATE, block, 1, set).play(1.0, &keys);
+        let whole = play(128);
+        assert!(
+            whole[36_000..38_000].iter().all(|x| *x == 0.0),
+            "{set}: it slept"
+        );
+        for block in [1, 7, 64, 1_000] {
+            let same = play(block).iter().zip(&whole).position(|(a, b)| a != b);
+            assert_eq!(same, None, "{set}, blocks of {block}");
+        }
+    }
+}
+
 /// It does not matter in what pieces the sound is asked for.
 #[test]
 fn any_block_is_the_same() {
