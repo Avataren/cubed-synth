@@ -1422,7 +1422,8 @@ impl SongPlayer for NativeSongPlayer {
             | SongControl::SetOrder { .. }
             | SongControl::SetRestart(_)
             | SongControl::SetTableRow { .. }
-            | SongControl::SidChip { .. } => {}
+            | SongControl::SidChip { .. }
+            | SongControl::SendEffects(_) => {}
         }
     }
 

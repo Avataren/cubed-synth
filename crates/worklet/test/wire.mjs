@@ -34,6 +34,7 @@ export const songSeek = control(2);
 export const songLoop = control(4);
 export const songMutes = (voice, mask) => control(8)(voice, 0, 0, 0, mask);
 export const songScopes = (voice, on) => control(13)(voice, 0, on ? 1 : 0);
+export const songEffects = (voice, on) => control(21)(voice, 0, on ? 1 : 0);
 
 export const commands = (...list) => ({ type: 'commands', bytes: new Uint8Array(list.flatMap((c) => [...c])).buffer });
 export const formatOf = (file) => (String.fromCharCode(...file.subarray(0, 4)) === 'MThd' ? 7 : 6);

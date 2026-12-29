@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { busGain, commands, playSource, setBus, songLoop, songMessage, songMutes, songPlay, songScopes, songSeek, songStop, stopVoice } from './wire.mjs';
+import { busGain, commands, playSource, setBus, songLoop, songMessage, songEffects, songMutes, songPlay, songScopes, songSeek, songStop, stopVoice } from './wire.mjs';
 import { RATE, WASM, loadWorklet, ready, root } from './worklet.mjs';
 import { AheadSongs } from '../js/ahead-worker.js';
 
@@ -322,6 +322,30 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
   assert.ok(step(side.sound(dry - 8, 510)) <= step(whole.sound(280, 400)) * 1.05, 'without a click');
   const from = [dry - 4, dry - 3, dry - 2, dry - 1, dry].find((q) => { try { same(side.sound(502, 800), whole.sound(q + 2, q + 300), ''); return true; } catch { return false; } });
   assert.ok(from !== undefined, 'where it broke off');
+}
+{ // Without the reverb and the chorus that it asks for: from its start, or from a command on while it plays; and so are the songs after it, whoever plays them.
+  for (const ahead of [0, LEAD]) {
+    const play = async (options, ...later) => {
+      const side = await Side.open({ ahead });
+      for (const more of options) assert.ok((await side.song(midi, more)).ok);
+      side.tell(...start, songPlay(5));
+      side.run(300);
+      if (later.length) side.tell(...later);
+      return side.run(900);
+    };
+    const [wet, dry] = [await play([{}]), await play([{ midiEffects: false }])];
+    const apart = (a, b, from, to) => { const other = b.sound(from, to); return peak(a.sound(from, to).map((x, side) => x.map((y, i) => y - other[side][i]))); };
+    assert.ok(apart(wet, dry, 0, 300) > 1e-3, 'one hears it');
+    assert.ok(apart(await play([{ midiEffects: false }, {}]), dry) < 1e-6, 'kept for the next song');
+    assert.ok(apart(await play([{ midiEffects: false }, { midiEffects: true }]), wet) < 1e-6, 'until it is said again');
+    assert.ok(apart(await play([{ midiSet: 1 }, {}]), await play([{ midiSet: 1 }])) < 1e-6, 'and so is the synth');
+    const told = await play([{}], songEffects(5, false));
+    assert.ok(apart(told, wet, 0, 300) < 1e-6, 'not before it is told');
+    assert.equal(told.sent('error').length, 0);
+    assert.equal(told.sent('telemetry').at(-1).rejected, 0);
+    const left = [told, wet].map((side) => apart(side, dry, 1100, 1200));
+    assert.ok(left[0] < 0.1 * left[1], `what rang has rung out: ${left}`);
+  }
 }
 { // Other sounds in the middle of a song: the beat goes on, nothing breaks off, and soon it is as if it had been so all along.
   const [ADLIB, SID] = [1, 2];

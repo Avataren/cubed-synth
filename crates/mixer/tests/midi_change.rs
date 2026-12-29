@@ -51,9 +51,13 @@ fn track(programs: &[u8]) -> Track {
 }
 
 fn player(track: Track) -> MidiSongPlayer {
+    player_on(&gates(1.0), track)
+}
+
+fn player_on(bank: &MidiBank, track: Track) -> MidiSongPlayer {
     let sequence = Arc::new(Sequence::new(&MidiFile::single(QUARTER, track)));
     let options = SynthOptions::default();
-    let mut player = MidiSongPlayer::new(sequence, &gates(1.0), RATE, &options).unwrap();
+    let mut player = MidiSongPlayer::new(sequence, bank, RATE, &options).unwrap();
     player.set_looped(false);
     player.control(SongControl::Play);
     player
@@ -305,4 +309,67 @@ fn a_dense_song_is_soon_as_if_it_had_been_so_all_along() {
         );
         assert!((a - b).abs() < 1.0, "second {i}: {b} dB, not {a}");
     }
+}
+
+/// A tone that goes to the reverb and the chorus.
+fn tones() -> MidiBank {
+    bank(
+        json!([{"program": 16, "patch": "tone", "reverb": 1, "chorus": 1}]),
+        json!([]),
+    )
+}
+
+/// Short notes, two beats apart, that ask for all of the reverb and the chorus, or for none.
+fn short_notes(send: u8) -> MidiSongPlayer {
+    let mut track = track(&[16]);
+    for controller in [91, 93] {
+        track.add(0, cc(0, controller, send));
+    }
+    for n in 0..8 {
+        track.add(2 * n * Q, on(0, 60, 100));
+        track.add(2 * n * Q + Q / 8, off(0, 60));
+    }
+    player_on(&tones(), track)
+}
+
+/// Without its effects a song is what it would be if it had asked for none, whether it began so or
+/// not; and another synth plays it as the one before did.
+#[test]
+fn a_song_is_played_without_the_effects_it_asks_for() {
+    let dry = render(&mut short_notes(0), 16 * BEAT);
+    let wet = render(&mut short_notes(127), 16 * BEAT);
+    let rest = |sound: &[f32], n: usize| {
+        let at = 2 * n * BEAT + BEAT;
+        sound[at..at + BEAT / 2]
+            .iter()
+            .fold(0f32, |a, x| a.max(x.abs()))
+    };
+    assert!(rest(&wet, 1) > 1e-3, "{}", rest(&wet, 1));
+    assert!(rest(&dry, 1) < 1e-5, "{}", rest(&dry, 1));
+
+    let mut off = short_notes(127);
+    off.control(SongControl::SendEffects(false));
+    assert!(render(&mut off, 16 * BEAT) == dry, "off from the start");
+
+    // Off in the middle of a note: what rings rings out, and nothing clicks.
+    let mut song = short_notes(127);
+    let mut heard = render(&mut song, 4 * BEAT + 1000);
+    song.control(SongControl::SendEffects(false));
+    heard.extend(render(&mut song, 6 * BEAT - 1000));
+    let step = |sound: &[f32]| {
+        sound
+            .windows(2)
+            .fold(0f32, |a, x| a.max((x[1] - x[0]).abs()))
+    };
+    assert!(step(&heard) <= step(&wet).max(step(&dry)) * 1.02);
+    assert!(rest(&heard, 4) < 0.05 * rest(&wet, 4));
+    change(&mut song, &tones());
+    heard.extend(render(&mut song, 2 * BEAT));
+    assert!(
+        rest(&heard, 5) < 0.05 * rest(&wet, 5),
+        "on another synth too"
+    );
+    song.control(SongControl::SendEffects(true));
+    heard.extend(render(&mut song, 4 * BEAT));
+    assert!(rest(&heard, 7) > 0.5 * rest(&wet, 7), "and on again");
 }

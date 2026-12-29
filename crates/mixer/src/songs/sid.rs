@@ -260,6 +260,7 @@ impl SongPlayer for SidPlayer {
             | SongControl::Timing { .. }
             | SongControl::SetOrder { .. }
             | SongControl::SetRestart(_)
+            | SongControl::SendEffects(_)
             | SongControl::SetPatchParam { .. } => {}
         }
     }

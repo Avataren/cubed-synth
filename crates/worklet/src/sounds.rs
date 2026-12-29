@@ -14,6 +14,8 @@ use crate::{say_error, state, State};
 pub struct Sounds {
     /// What the MIDI songs built from now on are played on.
     pub set: MidiSet,
+    /// Without the reverb and the chorus that they ask for.
+    pub dry: bool,
     /// By source slot: what the synth of a MIDI song is made of but for the sounds.
     songs: Vec<Option<SongSounds>>,
     change: Option<Change>,
@@ -91,6 +93,13 @@ impl Sounds {
 #[no_mangle]
 pub extern "C" fn cw_prepare_midi_set(set: u32) {
     state().sounds.set = midi_set(set).unwrap_or_default();
+}
+
+/// Whether the MIDI songs built from now on have the reverb and the chorus they ask for: 1, as it
+/// is at first, or 0. A song that plays is told with `SongControl::SendEffects`.
+#[no_mangle]
+pub extern "C" fn cw_prepare_midi_effects(on: u32) {
+    state().sounds.dry = on == 0;
 }
 
 fn midi_set(code: u32) -> Option<MidiSet> {

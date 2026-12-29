@@ -44,6 +44,8 @@ const LONGEST_GLIDE_SECONDS: f32 = 2.0;
 const MOST_KEY_EVENTS: usize = CHANNELS * 128 + CHANNELS;
 /// How fast the channel levels fall: 24 dB a second.
 const METER_FALL_DB: f32 = 24.0;
+/// How far the sends are opened or closed in a block: some 20 ms for all of it.
+const SENDING_STEP: f32 = 0.125;
 
 /// How a [`MidiSynth`] is built.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -267,6 +269,9 @@ pub struct MidiSynth {
     key_events: Vec<KeyEvent>,
     reverb: Send,
     chorus: Send,
+    /// Whether the channels send to them, and how much of the way there it is.
+    effects: bool,
+    sending: f32,
     mix: Mix,
     master: Master,
     levels: [f32; CHANNELS],
@@ -473,6 +478,15 @@ impl MidiSynth {
         })
     }
 
+    /// Whether there is a reverb and a chorus for the channels that ask for them. What rings in
+    /// them rings out.
+    pub fn set_effects(&mut self, on: bool) {
+        self.effects = on;
+        if self.is_silent() {
+            self.sending = on as u8 as f32;
+        }
+    }
+
     // ----- what goes out -----------------------------------------------------
 
     /// Renders the next block over `left` and `right`.
@@ -491,8 +505,14 @@ impl MidiSynth {
         self.pace.beat = self.clock.tell(beat, BLOCK);
         left.fill(0.0);
         right.fill(0.0);
+        let sending = self.sending;
+        self.sending = if self.effects {
+            (sending + SENDING_STEP).min(1.0)
+        } else {
+            (sending - SENDING_STEP).max(0.0)
+        };
         for channel in 0..CHANNELS {
-            self.render_channel(channel, left, right);
+            self.render_channel(channel, sending, left, right);
         }
         self.reverb.beat(&self.pace.beat);
         self.chorus.beat(&self.pace.beat);
@@ -514,9 +534,12 @@ impl MidiSynth {
     fn render_channel(
         &mut self,
         channel: usize,
+        sending: f32,
         left: &mut [f32; BLOCK],
         right: &mut [f32; BLOCK],
     ) {
+        let step = (self.sending - sending) / BLOCK as f32;
+        let sends = self.sending + sending > 0.0;
         let strip = &mut self.strips[channel];
         let level = &mut self.levels[channel];
         *level *= self.meter_keep;
@@ -548,11 +571,11 @@ impl MidiSynth {
                 (&mut self.reverb, &strip.reverb, part.reverb),
                 (&mut self.chorus, &strip.chorus, part.chorus),
             ] {
-                if scale == 0.0 || (lane.is_flat(0, BLOCK) && lane.at[0] == 0.0) {
+                if !sends || scale == 0.0 || (lane.is_flat(0, BLOCK) && lane.at[0] == 0.0) {
                     continue;
                 }
                 for i in 0..BLOCK {
-                    let amount = lane.at[i] * scale;
+                    let amount = lane.at[i] * scale * (sending + step * i as f32);
                     send.left[i] += part.left[i] * amount;
                     send.right[i] += part.right[i] * amount;
                 }

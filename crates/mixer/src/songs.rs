@@ -160,6 +160,9 @@ pub struct SongOptions {
     /// MIDI files: the sounds they are played on. [`SongData::Synth`] changes them while a
     /// song plays.
     pub midi_set: MidiSet,
+    /// MIDI files: with the reverb and the chorus they ask for, the default, or without.
+    /// [`SongControl::SendEffects`] changes it while a song plays.
+    pub midi_effects: bool,
 }
 
 impl Default for SongOptions {
@@ -172,6 +175,7 @@ impl Default for SongOptions {
             sid_model: crate::song::SID_CHIP_OWN,
             sid_revision: 0,
             midi_set: MidiSet::Studio,
+            midi_effects: true,
         }
     }
 }
@@ -350,6 +354,7 @@ pub fn open_midi(
 ) -> Result<Box<dyn Source>, String> {
     let mut player = MidiSongPlayer::open(bytes, bank, sample_rate, options.subsong, synth)?;
     player.set_looped(options.looped);
+    player.control(SongControl::SendEffects(options.midi_effects));
     if !stopped {
         player.control(SongControl::Play);
     }
@@ -680,6 +685,7 @@ impl ModuleSong {
             | SongControl::SeekVoice { .. }
             | SongControl::VoiceLoop { .. }
             | SongControl::SidChip { .. }
+            | SongControl::SendEffects(_)
             | SongControl::SetPatchParam { .. } => {}
         }
     }

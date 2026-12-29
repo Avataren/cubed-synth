@@ -755,6 +755,7 @@ fn prepare_module(
         sid_model: options.sid_chip.0,
         sid_revision: options.sid_chip.1,
         midi_set: s.sounds.set,
+        midi_effects: !s.sounds.dry,
     };
     // A PSID tune is run to where it starts, here and not on the audio thread.
     let start = std::mem::take(&mut s.prepare_start);
@@ -1040,6 +1041,7 @@ fn prepare_song(
         sid_model: options.sid_chip.0,
         sid_revision: options.sid_chip.1,
         midi_set: s.sounds.set,
+        midi_effects: !s.sounds.dry,
     };
     let song = if live {
         midi_synth(&s.file, rate)?

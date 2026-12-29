@@ -20,14 +20,15 @@
 //   {type: 'commands', bytes: ArrayBuffer}  cubed_mixer::wire commands
 //   {type: 'clip', id, sampleRate, left: Float32Array, right?: Float32Array}
 //   {type: 'song', source, format (0 AHX/HVL, 1 A2M, 2 SID, 3 MOD, 4 S3M, 5 XM, 6 native synth song, a .cmod, 7 MIDI file, 8 MIDI synth), bytes: ArrayBuffer,
-//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, midiSet?, extraSlots?, armed?,
-//    engineLimit?, noteLimit?}  prepares source
+//    subsong, looped, separation?, stopped?, follow?, start?, sidModel?, sidRevision?, midiSet?, midiEffects?,
+//    extraSlots?, armed?, engineLimit?, noteLimit?}  prepares source
 //    slot `source` for a PlaySource command; separation (0-1) is a module's stereo width; sidModel
 //    (0 the song's own, 1 6581, 2 8580) and sidRevision (0 the default 6581, R3; 1 gt, 2 r2, 3 r3, 4 r4,
 //    5 r4ar) the chip a SID song or PSID tune plays on (kept for the songs after, until a message
 //    names them again; a playing song changes chip with SongControl::SidChip); midiSet the sounds a MIDI file
 //    plays on (`MidiSet::code`: 0 our own; kept for the songs after as well, and a playing song changes them
-//    with 'songSounds'). For a module
+//    with 'songSounds'); midiEffects (a boolean, true at first, kept too) whether it has the reverb and the
+//    chorus that it asks for, which a playing song is told with SongControl::SendEffects. For a module
 //    (3, 4, 5), an Adlib song (1), a SID song (2), an AHX/HVL song (0) or a native synth song (6), `stopped` opens it under live control and stopped (silent until a
 //    SongControl 'Play' command, its voice never ends by itself) and `follow` (also
 //    implied by `stopped`) makes the worklet post its position, levels and channel
@@ -273,6 +274,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     this.offline = false;
     // The songs that are to have other sounds (the 'songSounds' of each source slot), and the quantum before which
     // nothing more is built for them; the songs that got them, and when what they were played on is freed.
+    // What the last 'song' message said of MIDI files.
+    this.kept = {};
     this.changes = new Map();
     this.rested = 0;
     this.replaced = [];
@@ -365,6 +368,10 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     try {
       // (Another song comes with the sounds it is to have.)
       if (message.type === 'song' || message.type === 'synth') this.changes.delete(message.source);
+      if (message.type === 'song') {
+        // (Kept here: a worker that plays the song did not see the one before.)
+        for (const key of ['midiSet', 'midiEffects']) this.kept[key] = message[key] ??= this.kept[key];
+      }
       if (message.type === 'commands') {
         const bytes = new Uint8Array(message.bytes);
         const at = x.cw_inbox(bytes.length);
@@ -397,6 +404,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           x.cw_prepare_chip((message.sidModel ?? 0) >>> 0, (message.sidRevision ?? 0) >>> 0);
         }
         if (typeof message.midiSet === 'number') x.cw_prepare_midi_set?.(message.midiSet >>> 0);
+        if (typeof message.midiEffects === 'boolean') x.cw_prepare_midi_effects?.(message.midiEffects ? 1 : 0);
         // A native song also builds an engine for each of these instrument slots (1-based), which no cell
         // of the song names, so a note of that instrument can be previewed (a wasm built before the export
         // has none, and the preview of such an instrument stays silent).

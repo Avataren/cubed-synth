@@ -125,6 +125,8 @@ impl<'a> SynthBuild<'a> {
             key_events: Vec::with_capacity(MOST_KEY_EVENTS),
             reverb: Send::new(&settings.reverb, rate)?,
             chorus: Send::new(&settings.chorus, rate)?,
+            effects: true,
+            sending: 1.0,
             mix: Mix::new(self.options.unheard_db),
             master: Master::new(settings.level, rate),
             levels: [0.0; CHANNELS],
