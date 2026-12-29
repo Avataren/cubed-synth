@@ -1404,6 +1404,7 @@ const NOT_AUTOMATED: &[(&str, &[&str])] = &[
     ("harmonic", &["detune_oct"]),
     // A voice looks at it where a note begins: a lane does nothing in between.
     ("polymod", &["glide"]),
+    ("opl", &["velocity", "vel_mod", "vibrato_delay"]),
     // (And this between two notes of an instrument.)
     ("bowed", &["breath"]),
     // How a patch from before the parameter is played: nothing to hear in a song.

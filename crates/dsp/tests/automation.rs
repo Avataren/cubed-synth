@@ -739,6 +739,36 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                 ("resonance", 60.0),
             ],
         )],
+        "opl" => vec![
+            set(
+                "two voices",
+                &[
+                    ("mode", 2.0),
+                    ("second_semi", 7.0),
+                    ("feedback", 3.0),
+                    ("feedback2", 3.0),
+                    ("vibrato", 40.0),
+                    ("vibrato_delay", 0.0),
+                    ("pan", 1.0),
+                    ("pan2", 2.0),
+                ],
+            ),
+            set(
+                "four operators",
+                &[("mode", 1.0), ("connection2", 1.0), ("feedback", 5.0)],
+            ),
+            set(
+                "arpeggio",
+                &[
+                    ("rows", 3.0),
+                    ("loop", 1.0),
+                    ("a2_note", 4.0),
+                    ("a3_note", 7.0),
+                    ("a3_mod", -20.0),
+                    ("step_rate", 20.0),
+                ],
+            ),
+        ],
         // prophet5
         "polymod" => vec![
             set(

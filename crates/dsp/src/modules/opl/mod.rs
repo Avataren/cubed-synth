@@ -65,13 +65,15 @@ pub struct OplVoice {
     made: [Vec<i16>; 2],
     lines: [Line; 2],
     couplings: [DcBlocker; 2],
+    last: [f32; 2],
     wide: bool,
     /// Something is still heard.
     sounding: bool,
-    /// Samples of the chip since its operators fell silent.
+    /// The chip's operators have fallen silent, and for so many of its samples.
+    over: bool,
     quiet: usize,
-    /// The registers are looked at every so many frames, counted from the note's start, and this
-    /// many are left.
+    /// Every so many frames, counted from the note's start and not from where a block begins, it is
+    /// looked at what is over and what is to be written; this many are left.
     tick: usize,
     left: usize,
     /// Frames since the synth was built.
@@ -103,6 +105,9 @@ impl OplVoice {
             self.lines[1].clear();
             self.couplings[1].reset();
         }
+        if !wide {
+            self.last[1] = 0.0;
+        }
         self.wide = wide;
     }
 
@@ -125,7 +130,7 @@ impl OplVoice {
         self.write(key, at);
         self.voice.key_on();
         self.left = self.tick;
-        self.quiet = 0;
+        self.over = false;
     }
 
     /// Steps of the table a frame.
@@ -138,9 +143,8 @@ impl OplVoice {
         }
     }
 
-    /// The next frames of one of the chip's outputs, of which it made `count` samples. Returns how
-    /// far the last one is from nothing.
-    fn hear(&mut self, which: usize, count: usize, out: &mut [f32]) -> f32 {
+    /// The next frames of one of the chip's outputs, of which it made `count` samples.
+    fn hear(&mut self, which: usize, count: usize, out: &mut [f32]) {
         let made = &self.made[which][..count];
         self.lines[which].hear(&self.rates, self.place, made, out);
         let mut coupling = self.couplings[which];
@@ -148,7 +152,7 @@ impl OplVoice {
             *x = coupling.next(*x * LEVEL);
         }
         self.couplings[which] = coupling;
-        out.last().map_or(0.0, |x| x.abs())
+        self.last[which] = out.last().copied().unwrap_or(0.0);
     }
 
     /// The next frames, no more than [`MOST`], in which the registers stay as they are.
@@ -157,7 +161,7 @@ impl OplVoice {
         let count = self.place.needs(&self.rates, frames);
         let [one, two] = &mut self.made;
         let (one, two) = (&mut one[..count], &mut two[..count]);
-        if self.voice.is_silent() {
+        if self.over {
             one.fill(0);
             two.fill(0);
             self.quiet += count;
@@ -165,7 +169,7 @@ impl OplVoice {
             self.voice.render(one, self.wide.then_some(two));
             self.quiet = 0;
         }
-        let mut loudest = self.hear(0, count, left);
+        self.hear(0, count, left);
         let [first, second] = self.player.sides();
         right.copy_from_slice(left);
         for (heard, out) in first.into_iter().zip([&mut *left, &mut *right]) {
@@ -176,7 +180,7 @@ impl OplVoice {
         if self.wide {
             let mut beside = [0.0; MOST];
             let beside = &mut beside[..frames];
-            loudest = fast::max(loudest, self.hear(1, count, beside));
+            self.hear(1, count, beside);
             for (heard, out) in second.into_iter().zip([left, right]) {
                 if heard {
                     out.iter_mut().zip(&*beside).for_each(|(out, x)| *out += x);
@@ -184,9 +188,11 @@ impl OplVoice {
             }
         }
         self.place.pass(&self.rates, frames);
-        if self.quiet > self.rates.memory() && loudest < NOTHING {
-            self.sounding = false;
-        }
+    }
+
+    /// Whether this is the end: the chip is silent, and so is what comes after it.
+    fn has_ended(&self) -> bool {
+        self.over && self.quiet > self.rates.memory() && self.last.iter().all(|x| x.abs() < NOTHING)
     }
 
     fn snap(&mut self) {
@@ -199,9 +205,10 @@ impl OplVoice {
         self.voice.silence();
         self.lines.iter_mut().for_each(Line::clear);
         self.couplings.iter_mut().for_each(DcBlocker::reset);
+        self.last = [0.0; 2];
         self.place = Place::default();
-        self.sounding = false;
-        self.wide = false;
+        (self.sounding, self.wide) = (false, false);
+        (self.over, self.quiet) = (true, 0);
     }
 }
 
@@ -246,8 +253,10 @@ impl VoiceModule for OplVoice {
             made: [vec![0; rates.most()], vec![0; rates.most()]],
             lines: [Line::new(&rates), Line::new(&rates)],
             couplings: [DcBlocker::new(COUPLING, ctx.sample_rate); 2],
+            last: [0.0; 2],
             wide: false,
             sounding: false,
+            over: true,
             quiet: 0,
             tick: if ctx.sample_rate > 64_000.0 { 64 } else { 32 },
             left: 0,
@@ -322,6 +331,7 @@ impl VoiceModule for OplVoice {
             let turned = self.player.table.turn(&self.player.set);
             if self.left == 0 {
                 self.left = self.tick;
+                self.over = self.voice.is_silent();
             }
             if turned || self.left == self.tick {
                 self.player.changed |= turned;
@@ -338,6 +348,7 @@ impl VoiceModule for OplVoice {
             self.player.pass((to - at) as f32 / self.sample_rate);
             self.player.table.pass(to - at, pace);
             self.left -= to - at;
+            self.sounding = self.left > 0 || !self.has_ended();
             at = to;
         }
         self.clock += frames as u64;

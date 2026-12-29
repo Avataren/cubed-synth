@@ -213,3 +213,94 @@ fn every_drum_is_the_chips_to_the_bit() {
         }
     }
 }
+
+/// The YM3014 by its data sheet: ten bits and an exponent from 1 to 7.
+fn through_the_converter(x: i32) -> i32 {
+    let exponent = (1..=7).find(|e| (-512..512).contains(&(x >> (e - 1))));
+    let steps = exponent.expect("fits in 16 bits") - 1;
+    (x >> steps) << steps
+}
+
+#[test]
+fn the_converter_keeps_ten_bits() {
+    for x in i16::MIN..=i16::MAX {
+        assert_eq!(converted(x) as i32, through_the_converter(x as i32), "{x}");
+    }
+}
+
+/// Two operators of an OPL2 sample by sample, with nothing left out: what it is without the
+/// converter, and with it.
+fn plain_opl2(r: &Registers, on: usize, samples: usize) -> [Vec<i32>; 2] {
+    let waveforms = build_waveforms();
+    let mut ops = [Operator::default(), Operator::default()];
+    for (i, op) in ops.iter_mut().enumerate() {
+        op.cache_registers(&r.operator(i));
+        op.clock_keystate(1);
+    }
+    let (feedback, both) = ((r.channels[0] >> 1) & 7, r.channels[0] & 1 != 0);
+    let (mut past, mut made) = ([0; 2], 0);
+    let mut out = [Vec::new(), Vec::new()];
+    for t in 0..samples as u32 {
+        if t as usize == on {
+            ops.iter_mut().for_each(|op| op.clock_keystate(0));
+        }
+        let am = lfo::tremolo(t % lfo::TREMOLO, r.depth & 0x80 != 0);
+        let pm = lfo::vibrato(t, r.depth & 0x40 != 0);
+        ops.iter_mut().for_each(|op| op.clock(t + 1, pm));
+        past = [past[1], made];
+        let volume = |op: &Operator, bent: i32| {
+            let phase = op.phase_index().wrapping_add(bent as u32);
+            op.compute_volume(phase, am, &waveforms)
+        };
+        let own = match feedback {
+            0 => 0,
+            amount => (past[0] + past[1]) >> (10 - amount),
+        };
+        made = volume(&ops[0], own);
+        let sum = if both {
+            (past[1] >> 1) + (volume(&ops[1], 0) >> 1)
+        } else {
+            volume(&ops[1], past[1] >> 1) >> 1
+        };
+        out[0].push(sum * 2);
+        out[1].push(through_the_converter(sum) * 2);
+    }
+    out
+}
+
+#[test]
+fn an_opl2_hears_its_first_operator_late_and_has_a_converter() {
+    let mut dice = Dice(5);
+    for turn in 0..60 {
+        let registers = Registers {
+            model: Model::Opl2,
+            ops: std::array::from_fn(|_| dice.operator()),
+            channels: [dice.byte() & 0x0f, 0],
+            pitch: [dice.pitch(), 0],
+            depth: dice.byte() & 0xc0,
+            // (It has no voices of four: it plays the first two of them.)
+            shape: [Shape::Two, Shape::Four][turn % 2],
+            ..Registers::default()
+        };
+        let [exact, converted] = plain_opl2(&registers, 9_000, 14_000);
+        let mut voice = Voice::new();
+        voice.set(&registers);
+        voice.key_on();
+        let mut played = vec![0; 14_000];
+        let (held, let_go) = played.split_at_mut(9_000);
+        voice.render(held, None);
+        voice.key_off();
+        voice.render(let_go, None);
+        let played: Vec<i32> = played.into_iter().map(i32::from).collect();
+        assert!(played == converted, "{turn}");
+        // What the converter leaves out, against a loud sound: nobody hears it.
+        let power = |x: &mut dyn Iterator<Item = i32>| x.map(|x| (x as f64).powi(2)).sum::<f64>();
+        let loud = power(&mut exact.iter().copied());
+        let off = power(&mut exact.iter().zip(&converted).map(|(a, b)| a - b));
+        if loud > 14_000.0 * 1e6 {
+            let db = 10.0 * (off / loud).log10();
+            println!("{turn}: {db:.1} dB");
+            assert!((-70.0..-50.0).contains(&db), "{turn}: {db} dB");
+        }
+    }
+}
