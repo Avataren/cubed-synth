@@ -2,14 +2,14 @@
   "programs": [
     {
       "where": {"program": 37, "patch": "bass_torn"},
-      "gain": 2.95,
+      "gain": 3.62,
       "dynamics": 0.41,
       "set": [
         ["String", "frets", "Each, once a stroke"], ["String", "action", 0.087], ["String", "impact", 1], ["String", "rasp", 0], ["String", "top", 1],
-        ["Equalizer", "low_freq", 146], ["Equalizer", "low_gain", -6],
-        ["Equalizer", "mid1_freq", 746], ["Equalizer", "mid1_gain", -14], ["Equalizer", "mid1_q", 0.81],
-        ["Equalizer", "mid2_freq", 5780], ["Equalizer", "mid2_gain", -7.9], ["Equalizer", "mid2_q", 0.34],
-        ["Equalizer", "high_freq", 3060], ["Equalizer", "high_gain", -13.4]
+        ["Equalizer", "low_freq", 78.2], ["Equalizer", "low_gain", -9.1],
+        ["Equalizer", "mid1_freq", 513.0], ["Equalizer", "mid1_gain", -13.2], ["Equalizer", "mid1_q", 0.904],
+        ["Equalizer", "mid2_freq", 2660.0], ["Equalizer", "mid2_gain", -16.2], ["Equalizer", "mid2_q", 0.3],
+        ["Equalizer", "high_freq", 3290.0], ["Equalizer", "high_gain", -16.3]
       ]
     }
   ]
