@@ -70,8 +70,7 @@ impl Filter {
     /// The cutoff register that is nearest to `hz` on this chip, 0 to 2047: its curve the other way.
     /// Where the curve of a 6581 comes back down in its middle it is the lower of the two.
     pub fn register_for(&self, hz: f64) -> u16 {
-        // (Turned round so that no number is the lowest.)
-        if !(hz > 0.0) {
+        if hz.is_nan() || hz <= 0.0 {
             return 0;
         }
         match self.model {

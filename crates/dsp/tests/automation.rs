@@ -755,6 +755,35 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
             set("hand on the wheel", &[("hand", 0.7)]),
             set("stack", &[("unison", 5.0), ("detune", 15.0)]),
         ],
+        "sid" => vec![
+            set(
+                "filtered",
+                &[
+                    ("filter", 1.0),
+                    ("cutoff", 900.0),
+                    ("resonance", 12.0),
+                    ("vibrato", 40.0),
+                    ("vibrato_delay", 0.0),
+                    ("pitch_steps", 0.0),
+                    ("osc2", 1.0),
+                    ("osc2_steps", 9.0),
+                ],
+            ),
+            set(
+                "arpeggio",
+                &[
+                    ("wave_rows", 3.0),
+                    ("wave_loop", 1.0),
+                    ("w2_note", 4.0),
+                    ("w3_note", 7.0),
+                    ("pulse_rows", 2.0),
+                    ("pulse_loop", 1.0),
+                    ("p1_to", 900.0),
+                    ("p1_frames", 20.0),
+                    ("p2_frames", 20.0),
+                ],
+            ),
+        ],
         // tb303
         "acid" => vec![
             set(

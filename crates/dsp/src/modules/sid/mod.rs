@@ -16,6 +16,8 @@
 //! that come through the filter; and it plays any pitch the register can hold, the rest an octave
 //! or more lower. (Its highest is 3849 Hz, a little under B-7.)
 
+#[cfg(test)]
+mod note_tests;
 mod panel;
 mod settings;
 #[cfg(test)]
@@ -28,6 +30,7 @@ use super::kit::{self, Edge, Gate, Lane, Pitch};
 use super::{silence, Context, VoiceModule};
 use crate::catalog::{audio_in, audio_out, modulated, system, Category, NodeSpec};
 use crate::traits::{Inputs, Note, Outputs, PortId};
+use cubed_sid::instrument::REGISTERS;
 
 /// The parameters with a control input, in the order of [`Around::lanes`].
 const LANES: [usize; 4] = [PULSE, CUTOFF, RESONANCE, VIBRATO_DEPTH];
@@ -159,11 +162,10 @@ impl VoiceModule for SidVoice {
         }
 
         let gain = self.gain.fill(inputs, frames);
+        sound.iter_mut().zip(gain).for_each(|(x, gain)| *x *= gain);
         for port in [PortId::AudioOutput0, PortId::AudioOutput1] {
             if let Some(out) = outputs.get_mut(&port) {
-                for ((out, x), gain) in out.iter_mut().zip(&*sound).zip(gain) {
-                    *out = x * gain;
-                }
+                out[..frames].copy_from_slice(sound);
             }
         }
     }
@@ -178,4 +180,40 @@ impl VoiceModule for SidVoice {
         self.lanes.iter_mut().for_each(Lane::snap);
         self.gain.snap();
     }
+}
+
+/// What the node writes to its chip in each of some frames, all registers as they stand then: of a key
+/// of `hz`, struck as hard as can be, that comes up before frame `held`. The settings are the given
+/// ones and else what they are by themselves. (For comparing an instrument with what it was made
+/// from.)
+pub fn registers(set: &[(&str, f32)], hz: f32, held: usize, frames: usize) -> Vec<[u8; REGISTERS]> {
+    let mut all = PARAMS.each_ref().map(|p| p.default as f32);
+    for (index, param) in PARAMS.iter().enumerate() {
+        if let Some((_, value)) = set.iter().rev().find(|(key, _)| *key == param.key) {
+            all[index] = *value;
+        }
+    }
+    let ctx = Context {
+        sample_rate: 48_000.0,
+        block_size: 1,
+        seed: 1,
+    };
+    let mut core = Core::new(&ctx);
+    (0..PARAMS_LEN).for_each(|index| core.set(index, &all));
+    let set = LANES.map(|index| [all[index]]);
+    let around = Around {
+        lanes: set.each_ref().map(|value| &value[..]),
+        hz: &[hz],
+        third: None,
+        outside: None,
+    };
+    core.key_down(1.0);
+    (0..frames)
+        .map(|frame| {
+            if frame == held {
+                core.key_up();
+            }
+            core.frame(&around)
+        })
+        .collect()
 }

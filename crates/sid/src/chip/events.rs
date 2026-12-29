@@ -196,15 +196,19 @@ impl Chip {
         }
     }
 
-    /// As it is when it has been on for long and nothing plays: the envelopes closed and their
-    /// counters at 0, the filter and the coupling of the output empty, no writes waiting. The
+    /// Closes the envelopes, their counters at 0 as after a long rest, with no writes waiting. The
     /// registers and the oscillators stay as they are.
-    pub fn quench(&mut self) {
+    pub fn close(&mut self) {
         self.flush_writes();
         for (i, voice) in self.voices.iter_mut().enumerate() {
             voice.quench();
             self.written[7 * i + 4] = voice.control();
         }
+    }
+
+    /// Empties the filter and the coupling of the output: as they are when the registers have stood
+    /// for long and nothing plays.
+    pub fn settle(&mut self) {
         self.filter.empty();
         let gain = self.volume_level(self.mode_vol) * self.base_gain * self.trim;
         (self.dc_x, self.dc_y) = (self.standing() * gain, 0.0);
@@ -246,14 +250,19 @@ impl Chip {
     /// The cutoff register whose cutoff is `octaves` above that of `register` on this chip, as near
     /// as it has one.
     pub fn cutoff_moved(&self, register: u16, octaves: f64) -> u16 {
+        let hz = self.cutoff_hz_of(register);
+        self.filter.register_for(hz * octaves.exp2())
+    }
+
+    /// The cutoff that a value of its register has on this chip, in hertz.
+    pub fn cutoff_hz_of(&self, register: u16) -> f64 {
         let hz = match self.model {
             SidModel::Sid8580 => super::super::filter::cutoff_hz(register),
             SidModel::Sid6581 => {
                 super::super::filter::cutoff_hz_6581_with(self.filter.profile(), register)
             }
         };
-        self.filter
-            .register_for(hz.min(self.filter.ceiling()) * octaves.exp2())
+        hz.min(self.filter.ceiling())
     }
 }
 

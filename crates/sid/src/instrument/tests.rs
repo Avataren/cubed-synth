@@ -98,23 +98,17 @@ fn program_of(song: &SidSong, ins: &Instrument) -> (Program, Hands) {
     }
     (program.pulse.count, program.pulse.back) = (pulse.len(), back);
     if back > 0 && back == pulse.len() && pulse[back - 1].left < 0x80 {
-        // A sweep that goes on for ever, round the width's twelve bits: here half of them, the
-        // other half, and all of them back at once.
+        // A sweep that goes on for ever, round the width's twelve bits: half of them up, all of them
+        // back at once, which is the same width, and the other half.
         let step = i16::from(pulse[back - 1].right as i8);
         let from = value - i16::from(pulse[back - 1].left) * step;
-        let half = Line {
-            to: from + 0x800,
-            frames: (0x800 / step) as u8,
+        let line = |to: i16, frames: i16| Line {
+            to: from + to,
+            frames: frames as u8,
         };
-        let whole = Line {
-            to: from + 0x1000,
-            ..half
-        };
-        let round = Line {
-            to: from,
-            frames: 0,
-        };
-        program.pulse.rows[back - 1..back + 2].copy_from_slice(&[half, whole, round]);
+        let half = 0x800 / step;
+        let round = [line(0x800, half), line(-0x800, 0), line(0, half)];
+        program.pulse.rows[back - 1..back + 2].copy_from_slice(&round);
         program.pulse.count += 2;
     }
 
