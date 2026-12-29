@@ -1,6 +1,6 @@
 //! A chip and its player, frame by frame in time with the note or with the song.
 
-use cubed_sid::instrument::{Hands, Player, Program, Start, QUIET_FRAMES, REGISTERS};
+use cubed_sid::instrument::{Hands, Player, Program, Start, REGISTERS};
 use cubed_sid::revision::R3;
 use cubed_sid::{Chip, SidModel};
 
@@ -66,9 +66,10 @@ pub struct Core {
     velocity: f32,
     level: f32,
     level_step: f32,
-    /// Samples until the key comes up for the player: later than it did, if the note began later.
-    late: f64,
-    let_go: Option<f64>,
+    /// After a hard restart: by how many samples the note began later than its key went down, so
+    /// far. If the key is up, how many more the note has: it comes up for the player as much later.
+    late: Option<usize>,
+    let_go: Option<usize>,
 
     /// The chip runs; there is a note that is not over.
     awake: bool,
@@ -108,7 +109,7 @@ impl Core {
             velocity: 1.0,
             level: 1.0,
             level_step: 1.0 / fade as f32,
-            late: 0.0,
+            late: None,
             let_go: None,
             awake: false,
             sounds: false,
@@ -198,21 +199,15 @@ impl Core {
         if how == Start::Clean && !beside {
             self.level = self.loudness();
         }
-        self.late = if how == Start::Hard {
-            f64::from(QUIET_FRAMES) * self.length
-        } else {
-            0.0
-        };
-        self.let_go = None;
+        (self.late, self.let_go) = ((how == Start::Hard).then_some(0), None);
         (self.awake, self.sounds, self.quiet) = (true, true, 0);
         self.to_frame = 0.0;
     }
 
     pub fn key_up(&mut self) {
-        if self.sounds && self.late > 0.0 {
-            self.let_go = Some(self.late);
-        } else {
-            self.release();
+        match self.late {
+            Some(late) if self.sounds => self.let_go = Some(late),
+            _ => self.release(),
         }
     }
 
@@ -276,16 +271,21 @@ impl Core {
             if let Some(turn) = self.in_time.and(self.beat.next_turn(now)) {
                 n = n.min(turn - now);
             }
-            if let Some(left) = self.let_go {
-                n = n.min((left.ceil() as usize).max(1));
+            // (The silence before a note is as long as its frames are, whatever the tempo does
+            // meanwhile; the key comes up after it.)
+            let waits = self.late.is_some() && self.player.waits();
+            if let Some(left) = self.let_go.filter(|_| !waits) {
+                n = n.min(left.max(1));
             }
             let outside = around.outside.map(|x| &x[now..now + n]);
             self.sound(outside, &mut out[at..at + n]);
             self.to_frame -= n as f64;
             self.to_bend = self.to_bend.saturating_sub(n);
-            if let Some(left) = &mut self.let_go {
-                *left -= n as f64;
-                if *left <= 0.0 {
+            if waits {
+                self.late = self.late.map(|late| late + n);
+            } else if let Some(left) = &mut self.let_go {
+                *left = left.saturating_sub(n);
+                if *left == 0 {
                     self.release();
                 }
             }

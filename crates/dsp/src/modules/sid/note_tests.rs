@@ -135,6 +135,35 @@ fn a_voice_that_sounds_begins_again() {
     }
 }
 
+/// A key that comes up in the silence of a hard restart leaves a note as long as it was down, and one
+/// that ends, also where the song's tempo changes meanwhile and with it the length of that silence.
+#[test]
+fn a_key_let_go_before_its_note_begins_ends_it_all_the_same() {
+    // (On the chip whose waves are centred, and without a slow decay that would hold up the release.)
+    let set = format!("{TRIANGLE} chip=1 decay=0 restart=2 tempo_sync=1 beat_frames=24");
+    // (Frames of 960 samples, and from 15 000 on, with 360 to go in the first silent one, longer
+    // ones. The second key is down from 14 400 on for 480.)
+    let keys = [(0.0, 0.5, 220.0, 1.0), (0.3, 0.31, 330.0, 1.0)];
+    for (bpm, frame) in [(125.0, 960), (100.0, 1_200), (30.0, 3_840)] {
+        let from = 15_000 + 360 * frame / 960 + frame;
+        let mut rig = Rig::new(RATE, &set);
+        rig.song = Some(Song::new(RATE, 125.0).then(15_000, bpm, None));
+        let x = rig.play(1.0, &keys);
+        assert!(!rig.node.keeps_sounding(), "at {bpm} it hangs");
+        let loud = |x: &f32| x.abs() > 0.05;
+        assert!(
+            !x[from - 100..from].iter().any(loud),
+            "at {bpm}: before {from}"
+        );
+        let ends = x.iter().rposition(loud).unwrap();
+        // (And the 6 ms of its release.)
+        assert!(
+            (400..900).contains(&(ends - from)),
+            "at {bpm}: {from} to {ends}"
+        );
+    }
+}
+
 /// It does not matter in what pieces the sound is asked for.
 #[test]
 fn any_block_is_the_same() {
