@@ -198,7 +198,7 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
     for (key, value) in voice {
         let at = |e: String| format!("{key}: {e}");
         match (key.as_str(), value) {
-            ("lost", Value::Array(_)) => Ok(()),
+            ("lost", Value::Array(_)) | ("fine", Value::Bool(_)) => Ok(()),
             ("patch", Value::String(_)) => Ok(_ = entry.insert(key.clone(), value.clone())),
             ("adsr", Value::Array(four)) if four.len() == 4 => {
                 let keys = ["attack", "decay", "sustain", "release"];
@@ -223,9 +223,15 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
         }
         .map_err(at)?;
     }
-    if !entry.contains_key("patch") {
-        entry.insert("patch".into(), json!(node.patch()));
-    }
+    let fine = match voice.get("fine").and_then(Value::as_bool) {
+        Some(true) => "-fine",
+        _ => "",
+    };
+    let patch = match entry.get("patch").and_then(Value::as_str) {
+        Some(name) => format!("{name}{fine}"),
+        None => format!("{}{fine}", node.patch()),
+    };
+    entry.insert("patch".into(), json!(patch));
     entry.insert("set".into(), Value::Array(node.set));
     Ok(entry)
 }

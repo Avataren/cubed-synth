@@ -334,7 +334,7 @@ fn goes_round(legs: &[Leg]) -> Option<(usize, usize)> {
     let legs = &legs[..legs.len().saturating_sub(1)];
     let repeats = |&(first, length): &(usize, usize)| {
         let round = legs.get(first..).unwrap_or(&[]);
-        round.len() >= 2 * length + 1 && round.iter().zip(&round[length..]).all(|(a, b)| a == b)
+        round.len() > 2 * length && round.iter().zip(&round[length..]).all(|(a, b)| a == b)
     };
     let lengths = |first| (1..=ROWS - first).map(move |length| (first, length));
     (0..ROWS).flat_map(lengths).find(repeats)

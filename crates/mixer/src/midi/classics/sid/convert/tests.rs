@@ -170,7 +170,7 @@ fn check(name: &str, song: &SidSong) -> (usize, usize) {
             Note::Key(up) => up,
             _ => 0,
         });
-        let high = 67.min(94 - i32::from(up.max().unwrap_or(0)));
+        let high = 67.min(94 - up.max().unwrap_or(0));
         let differs = [24, 48, high]
             .iter()
             .find_map(|key| apart(song, i + 1, &voice, *key));

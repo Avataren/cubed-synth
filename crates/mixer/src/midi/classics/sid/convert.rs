@@ -5,7 +5,16 @@
 //! are played, a frame at a time as the song player does it (`cubed_sid::player`), and what a
 //! frame does is written down; frames that change nothing make the row before them longer.
 //!
-//! What the node has no counterpart for is left out and said (`lost`).
+//! What the node has no counterpart for is left out and said (`lost`):
+//!
+//! | in the instrument | in the voice |
+//! |---|---|
+//! | a pulse or filter table that drifts for ever, round the end of the register | it stays in one of its first rounds; one pulse sweep that never turns goes on, its round as many whole frames as come nearest |
+//! | a filter table that changes the filter's kind or its resonance within a note | its first ones |
+//! | more than 8 rows of a pulse or filter table, more than 24 of a wave table | small stairs become slopes; else its beginning, and what goes round if there is room for it |
+//! | what the song sets elsewhere: a pulse width, a filter | a square; no filter |
+//! | slides and vibratos that are wider for higher keys | as wide as on the middle C |
+//! | commands in the wave table for the volume, the envelope, the filter or another pulse table | nothing |
 
 mod moves;
 #[cfg(test)]

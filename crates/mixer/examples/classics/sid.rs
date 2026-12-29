@@ -11,12 +11,23 @@ use serde_json::json;
 use super::patch::{knob, By, Node, Patch};
 
 pub fn patches() -> Vec<Patch> {
+    let breaths = [Breath::Width, Breath::Third, Breath::Trill, Breath::Echo];
     let mut all: Vec<Patch> = Vec::new();
-    for breath in [Breath::Width, Breath::Third, Breath::Trill, Breath::Echo] {
-        all.extend([false, true].map(|filter| panel(breath, filter)));
+    for breath in breaths {
+        all.extend([false, true].map(|filter| panel(breath.name(), breath, filter)));
     }
     all.extend([bare(), sync("sync", true), sync("sync-slow", false)]);
     all.extend([wide(), echoes()]);
+    // For high notes with corners, which fold back the most. (Through the filter less of it is
+    // heard.)
+    let twice = |mut p: Patch| {
+        p.at_twice_the_rate();
+        p
+    };
+    all.extend(
+        breaths.map(|breath| twice(panel(&format!("{}-fine", breath.name()), breath, false))),
+    );
+    all.push(twice(sync("sync-fine", true)));
     all
 }
 
@@ -32,6 +43,17 @@ enum Breath {
     Trill,
     /// An echo.
     Echo,
+}
+
+impl Breath {
+    fn name(self) -> &'static str {
+        match self {
+            Breath::Width => "width",
+            Breath::Third => "third",
+            Breath::Trill => "trill",
+            Breath::Echo => "echo",
+        }
+    }
 }
 
 fn chip(p: &mut Patch) -> Node {
@@ -67,13 +89,7 @@ fn colour(p: &mut Patch, chip: &Node, filtered: bool) {
     }
 }
 
-fn panel(breath: Breath, filtered: bool) -> Patch {
-    let name = match breath {
-        Breath::Width => "width",
-        Breath::Third => "third",
-        Breath::Trill => "trill",
-        Breath::Echo => "echo",
-    };
+fn panel(name: &str, breath: Breath, filtered: bool) -> Patch {
     let mut p = Patch::new(&format!("{name}{}", if filtered { "-filter" } else { "" }));
     let chip = chip(&mut p);
     colour(&mut p, &chip, filtered);

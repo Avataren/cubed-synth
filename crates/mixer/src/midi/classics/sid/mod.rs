@@ -17,6 +17,7 @@
 //! | `vibrato` | its depth, or a list: depth, frames each way, frames before it |
 //! | `osc2`, `osc3` | `with` the first one's steps, `drives` the next one unheard, or a waveform of its own; then `+7` semitones, `~5` steps of the register, `%300` of pulse width beside the first |
 //! | `patch` | which patch of `patches.json` it is played by; without it, the one whose knobs suit it |
+//! | `fine` | `true`: that patch at twice the rate, for high notes of waves with corners (saws, pulses, sync, ring); not with the filter |
 //! | `lost` | what of an instrument from a file is not in it, in words ([`convert`]) |
 //! | `polyphony`, `mono`, `legato`, `glide`, `glides`, `dynamics`, `one_shot`, `bend`, `transpose` | as a program of a bank has them |
 
