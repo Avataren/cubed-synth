@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use cubed_simd::f32x4;
 
 use super::kit::{self, exp2, semitones, sin_cycle, Edge, Gate, Lane, Pitch, Rng};
-use super::modal::{skin_shape, skin_zero};
+use super::modal::SkinMode;
 use super::{Context, VoiceModule};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
@@ -110,17 +110,18 @@ struct Table {
 fn table() -> &'static Table {
     static TABLE: OnceLock<Table> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let first = skin_zero(0, 1);
+        let first = SkinMode::new(0, 1).zero;
+        let skin = SKIN.map(|(m, n, _)| SkinMode::new(m, n));
         Table {
-            ratio: SKIN.map(|(m, n, _)| (skin_zero(m, n) / first) as f32),
+            ratio: std::array::from_fn(|k| (skin[k].zero / first) as f32),
             // The round modes push the air as one; the others pump it from side to side.
             heard: SKIN.map(|(m, n, _)| match m {
                 0 => 1.0 / n as f32,
                 1 => 0.32 / (n as f32).sqrt(),
                 m => 0.45 / (m as f32 * (n as f32).sqrt()),
             }),
-            shape: SKIN.map(|(m, n, _)| {
-                std::array::from_fn(|i| skin_shape(m, n, i as f64 / (PLACES - 1) as f64) as f32)
+            shape: skin.map(|skin| {
+                std::array::from_fn(|i| skin.at(i as f64 / (PLACES - 1) as f64) as f32)
             }),
         }
     })

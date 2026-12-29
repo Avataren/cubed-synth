@@ -271,6 +271,8 @@ struct BankPatch {
     json: Value,
 }
 
+static GENERAL_MIDI: OnceLock<MidiBank> = OnceLock::new();
+
 /// See the module docs.
 #[derive(Clone, Debug)]
 pub struct MidiBank {
@@ -289,10 +291,14 @@ impl MidiBank {
     ///
     /// It is the file `general_midi.json` beside this one.
     pub fn general_midi() -> &'static MidiBank {
-        static BANK: OnceLock<MidiBank> = OnceLock::new();
-        BANK.get_or_init(|| {
+        GENERAL_MIDI.get_or_init(|| {
             MidiBank::parse(Self::GENERAL_MIDI).expect("the bank in this crate is tested")
         })
+    }
+
+    /// The same if somebody has asked for it before.
+    pub(super) fn general_midi_if_read() -> Option<&'static MidiBank> {
+        GENERAL_MIDI.get()
     }
 
     /// Reads a bank. The error says which entry is wrong, and how.

@@ -1,12 +1,14 @@
 //! A [`MidiSynth`] as a player drives it: blocks of any length, mute and solo,
 //! levels and scopes; and another synth in its place while it plays.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use cubed_dsp::Beat;
 use cubed_midi::sequence::Sequence;
 
 use super::bank::MidiBank;
+use super::general::MidiSet;
 use super::recordings::Recordings;
 use super::synth::{MidiSynth, SynthBuild, SynthOptions};
 use super::BLOCK;
@@ -38,13 +40,19 @@ impl SongSounds {
 
     /// The synth for the song on the sounds of `bank`. Off the audio thread, as all of these.
     pub fn build(&self, bank: &MidiBank) -> Result<MidiSynth, String> {
-        self.finish(self.begin(bank)?)
+        self.finish(self.begin(Cow::Borrowed(bank))?)
     }
 
     /// The same an engine at a time: [`SynthBuild::step`] until none is left, then
     /// [`finish`](Self::finish).
-    pub fn begin<'a>(&self, bank: &'a MidiBank) -> Result<SynthBuild<'a>, String> {
+    pub fn begin<'a>(&self, bank: Cow<'a, MidiBank>) -> Result<SynthBuild<'a>, String> {
         SynthBuild::new(bank, self.sequence.patches(), self.rate, &self.options)
+    }
+
+    /// On one of the sets there are. Quicker than on its [`bank`](MidiSet::bank) if that has not
+    /// been read yet.
+    pub fn begin_on(&self, set: MidiSet) -> Result<SynthBuild<'static>, String> {
+        self.begin(set.bank_for(self.sequence.patches()))
     }
 
     pub fn finish(&self, build: SynthBuild) -> Result<MidiSynth, String> {

@@ -75,3 +75,49 @@ fn a_row_changes_its_sound() {
     assert!(list(whole).is_ok());
     assert!(list(&whole.replace("5a10", "5a")).is_err());
 }
+
+/// What is read for a song is what the whole bank has: its programs, and its drums on the kit it
+/// asks for, or on the first where there is no such kit.
+#[test]
+fn a_part_of_a_set_is_as_in_the_whole() {
+    let melodic = |program| PatchUse {
+        channels: 1,
+        drums: false,
+        bank_msb: 0,
+        bank_lsb: 0,
+        program,
+        keys: 0,
+    };
+    let keys = 1 << 36 | 1 << 38 | 1 << 42 | 1 << 60;
+    for set in MidiSet::ALL {
+        let whole = set.bank();
+        for kit in [0, 1, 25, 40, 99] {
+            let drums = PatchUse {
+                drums: true,
+                keys,
+                ..melodic(kit)
+            };
+            let numbers = (kit % 8..128).step_by(5);
+            let song: Vec<_> = numbers.clone().map(melodic).chain([drums]).collect();
+            let needed = Needed::by(&song);
+            let part = match set.list() {
+                Some(list) => set.read_list(list, &needed).unwrap(),
+                None => bank_part::needed(&needed).unwrap(),
+            };
+            assert_eq!(part.settings(), whole.settings());
+            for n in numbers {
+                let of = |bank: &MidiBank| bank.song_patch(bank.program(0, 0, n).unwrap());
+                assert_eq!(of(&part), of(whole), "{} {n}", set.name());
+            }
+            let (ours, theirs) = (part.kit(kit).unwrap(), whole.kit(kit).unwrap());
+            assert_eq!(ours.program, theirs.program);
+            for key in (0..128).filter(|key| keys >> key & 1 == 1) {
+                let of = |bank: &MidiBank, kit| bank.drum_patch(kit, key);
+                assert_eq!(of(&part, ours), of(whole, theirs), "{} {key}", set.name());
+            }
+        }
+        // No drums, no kit.
+        let quiet = Needed::by(&[melodic(0)]);
+        assert!(!quiet.kit(0) && !quiet.key(36) && quiet.program(0) && !quiet.program(1));
+    }
+}

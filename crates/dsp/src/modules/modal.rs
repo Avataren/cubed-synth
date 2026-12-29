@@ -255,9 +255,12 @@ impl Model {
             if k != model.main {
                 model.pan[k] = [-0.55, 0.7, -0.8, 0.45, -0.65, 0.85, -0.4, 0.6][k % 8];
             }
-            let zero = m.shape.zero();
+            let skin = m.shape.skin();
             for (place, row) in model.shape.iter_mut().enumerate() {
-                row[k] = m.shape.at(place as f64 / (PLACES - 1) as f64, zero) as f32;
+                row[k] = m
+                    .shape
+                    .at(place as f64 / (PLACES - 1) as f64, skin.as_ref())
+                    as f32;
             }
         }
         model
@@ -281,27 +284,21 @@ impl Model {
 }
 
 impl Shape {
-    /// Where a skin's edge lies on its Bessel function: slow to find, and the same
-    /// at every place.
-    fn zero(self) -> f64 {
+    fn skin(self) -> Option<SkinMode> {
         match self {
-            Shape::Skin(m, n) => bessel_zero(m, n),
-            _ => 0.0,
+            Shape::Skin(m, n) => Some(SkinMode::new(m, n)),
+            _ => None,
         }
     }
 
     /// The movement at `place` (0 the middle, 1 the edge), its mean square over
-    /// the body being 1. `zero` is the shape's own.
-    fn at(self, place: f64, zero: f64) -> f64 {
+    /// the body being 1. `skin` is the shape's own.
+    fn at(self, place: f64, skin: Option<&SkinMode>) -> f64 {
         match self {
             Shape::Bar(n) => free_bar(n + 1, 0.5 - 0.5 * place),
             Shape::Tongue(n) => tongue(n, 0.35 + 0.65 * place),
             Shape::String(n) => 2f64.sqrt() * (n as f64 * PI * (0.5 - 0.47 * place)).sin(),
-            Shape::Skin(m, _) => {
-                // Even a hit "on the rim" lands on the skin.
-                let norm = bessel(m + 1, zero).abs() * if m == 0 { 1.0 } else { 0.5f64.sqrt() };
-                bessel(m, zero * 0.96 * place) / norm
-            }
+            Shape::Skin(..) => skin.map_or(0.0, |skin| skin.at(place)),
             Shape::Plate(m, n) => free_bar(m, 0.5 - 0.47 * place) * free_bar(n, 0.5 - 0.41 * place),
             Shape::Rim(circles) => (0.5 * PI * (1 + 2 * circles) as f64 * (0.25 + 0.75 * place))
                 .sin()
@@ -355,11 +352,16 @@ pub(super) fn tongue(n: usize, x: f64) -> f64 {
 /// The Bessel function J of whole order `m`, from its integral.
 pub(super) fn bessel(m: usize, x: f64) -> f64 {
     const STEPS: usize = 128;
-    let at = |i: usize| {
-        let t = PI * (i as f64 + 0.5) / STEPS as f64;
-        (m as f64 * t - x * t.sin()).cos()
-    };
-    (0..STEPS).map(at).sum::<f64>() / STEPS as f64
+    // The angles and their sines, which are the same every time.
+    static ANGLES: OnceLock<[(f64, f64); STEPS]> = OnceLock::new();
+    let angles = ANGLES.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let t = PI * (i as f64 + 0.5) / STEPS as f64;
+            (t, t.sin())
+        })
+    });
+    let at = |&(t, sine): &(f64, f64)| (m as f64 * t - x * sine).cos();
+    angles.iter().map(at).sum::<f64>() / STEPS as f64
 }
 
 /// The `n`th zero of J of order `m` (n from 1).
@@ -367,36 +369,55 @@ fn bessel_zero(m: usize, n: usize) -> f64 {
     // No two zeros are nearer than 3 to each other.
     let (mut x, step) = (m as f64 + 0.5, 0.5);
     let mut found = 0;
+    let mut here = bessel(m, x);
     loop {
-        if bessel(m, x) * bessel(m, x + step) <= 0.0 {
+        let next = bessel(m, x + step);
+        if here * next <= 0.0 {
             found += 1;
             if found == n {
                 break;
             }
         }
         x += step;
+        here = next;
     }
     let (mut low, mut high) = (x, x + step);
     for _ in 0..40 {
         let mid = 0.5 * (low + high);
-        if bessel(m, low) * bessel(m, mid) <= 0.0 {
+        let between = bessel(m, mid);
+        if here * between <= 0.0 {
             high = mid;
         } else {
             low = mid;
+            here = between;
         }
     }
     0.5 * (low + high)
 }
 
-/// The pitch of a skin's mode with `m` lines and `n` circles that stand still, in units of
-/// its own.
-pub(super) fn skin_zero(m: usize, n: usize) -> f64 {
-    bessel_zero(m, n)
+/// The mode of a skin with `m` lines and `n` circles that stand still. To find it is slow, and it
+/// is the same at every place.
+pub(super) struct SkinMode {
+    m: usize,
+    /// Where the edge lies on its Bessel function, which is its pitch in units of its own.
+    pub zero: f64,
+    /// The root of its mean square over the skin.
+    norm: f64,
 }
 
-/// How that mode moves at `place` (0 the middle, 1 the edge).
-pub(super) fn skin_shape(m: usize, n: usize, place: f64) -> f64 {
-    Shape::Skin(m, n).at(place, bessel_zero(m, n))
+impl SkinMode {
+    pub fn new(m: usize, n: usize) -> SkinMode {
+        let zero = bessel_zero(m, n);
+        let half = if m == 0 { 1.0 } else { 0.5f64.sqrt() };
+        let norm = bessel(m + 1, zero).abs() * half;
+        SkinMode { m, zero, norm }
+    }
+
+    /// How it moves at `place` (0 the middle, 1 the edge). Even a hit "on the rim" lands on the
+    /// skin.
+    pub fn at(&self, place: f64) -> f64 {
+        bessel(self.m, self.zero * 0.96 * place) / self.norm
+    }
 }
 
 /// The `n`th mode of a free bar of even thickness, of its first: Euler's bar,

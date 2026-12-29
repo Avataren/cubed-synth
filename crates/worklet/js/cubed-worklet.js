@@ -67,9 +67,9 @@
 //    (Notes, lanes, strips and keys are 'commands': wire tags 35 and 36.)
 //   {type: 'songSounds', source, voice, set}  the MIDI song in that slot, which plays on `voice`, goes on on other
 //    sounds (`MidiSet::code`): the keys that are down, the pedals, the volumes and the place in the song stay as they
-//    are. Not answered; an 'error' says why it stays as it was. A song that a worker plays has them a moment later, and
-//    nothing breaks off; one that is played here holds this thread up while its synth is built. The songs after it are
-//    played on what their message says.
+//    are. Not answered; an 'error' says why it stays as it was. It has them a moment later (half a second to two), and
+//    nothing breaks off: the synth is built an engine at a time between two quanta, or by the worker that plays the
+//    song. The songs after it are played on what their message says.
 //   {type: 'recording', key, rate, channels, gain, samples: Int16Array (transferred), frames?, at?}  a recorded sound
 //    of native songs, as the song's document has it: 1 or 2 channels, interleaved. `key` is its name
 //    (`Recording::key`), a BigInt or a string of hex digits, as in the `song.json` of a snapshot. `rate` and `gain`
@@ -177,9 +177,11 @@ const SONG_HZ = 60;
 const LONG_BUILD_MS = 6;
 // An edited song that took this long to read (ms) has the first engine it needs built by the next message.
 const READ_MS = 2;
-const BUILDS = new Set(['song', 'synth', 'songUpdate', 'songStep', 'songSounds']);
+const BUILDS = new Set(['song', 'synth', 'songUpdate', 'songStep']);
 // So long (seconds of sound) after a MIDI song got other sounds, the synth it was played on before is silent and is freed.
 const SOUNDS_GONE = 0.6;
+// After an engine of those sounds was built, so many times as long as that took goes by before the next one is.
+const SOUNDS_REST = 2;
 const SETTLE_BLOCKS = 12;
 const SETTLE_TRIES = 25;
 // The load is measured over this many quanta (about a quarter of a second at 48 kHz). The clock may count whole
@@ -269,8 +271,11 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     this.quiet = false;
     this.settling = null;
     this.offline = false;
-    // The song whose synth was replaced here, and when.
-    this.replaced = null;
+    // The songs that are to have other sounds (the 'songSounds' of each source slot), and the quantum before which
+    // nothing more is built for them; the songs that got them, and when what they were played on is freed.
+    this.changes = new Map();
+    this.rested = 0;
+    this.replaced = [];
     this.meter = new LoadMeter();
     this.tapEvery = 1;
     this.songEvery = 1;
@@ -358,10 +363,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
   apply(message) {
     const x = this.exports;
     try {
-      if (this.replaced && (this.blocks - this.replaced.blocks) * 128 > SOUNDS_GONE * sampleRate) {
-        x.cw_song_sounds_free(this.replaced.voice);
-        this.replaced = null;
-      }
+      // (Another song comes with the sounds it is to have.)
+      if (message.type === 'song' || message.type === 'synth') this.changes.delete(message.source);
       if (message.type === 'commands') {
         const bytes = new Uint8Array(message.bytes);
         const at = x.cw_inbox(bytes.length);
@@ -468,10 +471,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         }
         this.port.postMessage(reply);
       } else if (message.type === 'songSounds') {
-        if (this.ahead?.changeSounds(message)) return;
-        this.beginSounds(message.source, message.voice, message.set);
-        while (this.stepSounds());
-        this.replaced = { voice: message.voice, blocks: this.blocks };
+        // (Of two in a hurry the last one is heard.)
+        if (!this.ahead?.changeSounds(message)) this.changes.set(message.source, { ...message, begun: false });
       } else if (message.type === 'synth') {
         this.ahead?.forget(message.source);
         const bytes = new Uint8Array(message.bytes);
@@ -578,6 +579,26 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     return more;
   }
 
+  // A piece of the first change that waits, ahead of a quantum: to begin it, one engine, or the end of it.
+  change() {
+    const [source, change] = this.changes.entries().next().value;
+    const from = clock();
+    try {
+      if (!change.begun) {
+        change.begun = true;
+        this.beginSounds(source, change.voice, change.set);
+      } else if (!this.stepSounds()) {
+        this.changes.delete(source);
+        this.replaced.push({ voice: change.voice, blocks: this.blocks + (SOUNDS_GONE * sampleRate) / 128 });
+      }
+    } catch (error) {
+      this.changes.delete(source);
+      this.port.postMessage({ type: 'error', message: String(error) });
+    }
+    // The sound that is ready before it is due (a device buffer or two of it) is made up for before the next piece.
+    this.rested = this.blocks + 1 + Math.ceil((SOUNDS_REST * (clock() - from) * sampleRate) / 128_000);
+  }
+
   soundsFailed() {
     const x = this.exports;
     const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
@@ -621,6 +642,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
   render(x, out, frames, input) {
     if (this.settling) this.settle();
     if (this.warming) this.warm(x, frames);
+    if (this.changes.size > 0 && this.blocks >= this.rested) this.change();
+    if (this.replaced.length > 0 && this.blocks >= this.replaced[0].blocks) x.cw_song_sounds_free(this.replaced.shift().voice);
     // (No channels: nothing is connected. A wasm built before the input has no such exports.)
     if (input?.length > 0 && x.cw_listens?.() === 1) this.hear(x, input);
     x.cw_process(frames);

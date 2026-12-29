@@ -344,7 +344,8 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
       assert.equal(side.sent('error').length, 0);
       assert.ok(Math.abs(loudness(side.sound(900)) - loudness(adlib.sound(900))) < 0.5, 'the new sounds');
       const heard = side.heard[0].findIndex((q, i) => peak([q.map((x, k) => x - ours.heard[0][i][k])]) > 1e-4);
-      assert.ok(heard >= 300 && heard <= 300 + 64 + 8, `after ${heard - 300} quanta`);
+      // (Here an engine at a time, with a rest after each that is as long as it takes.)
+      assert.ok(heard >= 300 && heard <= 300 + (ahead > 0 ? 64 + 8 : 500), `after ${heard - 300} quanta`);
       const place = (s) => s.sent('songpos').filter((m) => m.frame > 0).map((m) => [m.frame, m.status[1], m.status[3]]);
       assert.deepEqual(place(side), place(ours));
       sameBeat(side.beats, ours.beats, 'other sounds');
@@ -355,7 +356,25 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
   const side = await Side.open({ ahead: 0 });
   await side.song(native);
   side.build(change(ADLIB));
+  side.run(1);
   assert.match(side.sent('error').at(-1).message, /no MIDI song/);
+  { // Two songs at once, each in its slot. A song that takes the slot meanwhile is left alone.
+    const side = await Side.open({ ahead: 0 });
+    for (const [slot, voice] of [[0, 5], [1, 6]]) {
+      side.p.sent.length = 0;
+      assert.ok((await side.song(midi, { source: slot })).ok);
+      side.tell(setBus(1, 0), playSource(voice, slot, 1), songPlay(voice));
+    }
+    side.run(20);
+    for (const [source, voice] of [[0, 5], [1, 6]]) side.p.receive({ type: 'songSounds', source, voice, set: ADLIB });
+    side.run(1200);
+    assert.deepEqual([side.p.changes.size, side.p.replaced.length], [0, 0]);
+    side.p.receive({ type: 'songSounds', source: 0, voice: 5, set: SID });
+    side.run(1);
+    assert.ok((await side.song(midi, { source: 0 })).ok);
+    side.run(20);
+    assert.deepEqual([side.p.changes.size, side.p.replaced.length, side.sent('error').length], [0, 0, 0]);
+  }
   const other = await play(LEAD, 0, 99);
   assert.match(other.sent('error').at(-1).message, /no set 99/);
   same(other.sound(), ours.sound(), 'the sounds it has');

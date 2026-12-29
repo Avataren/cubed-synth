@@ -21,11 +21,14 @@
 //! and any other key of a program of a [`MidiBank`] (`name`, `transpose`, `mono`, `reverb`, ..).
 //! `kit_db` makes the drums louder: the synth's own kits, or the TR-808's for one that has none.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use cubed_midi::sequence::PatchUse;
 use serde_json::{json, Map, Value};
 
+use super::bank_part::Needed;
 use super::classics::{self, Classic};
 use super::presets::PresetSource;
 use super::{bank_part, dx7, MidiBank};
@@ -101,13 +104,24 @@ impl MidiSet {
 
     /// Its bank. Read when it is first asked for, then shared.
     pub fn bank(self) -> &'static MidiBank {
-        static BANKS: [OnceLock<MidiBank>; MidiSet::ALL.len()] =
-            [const { OnceLock::new() }; MidiSet::ALL.len()];
         let Some(list) = self.list() else {
             return MidiBank::general_midi();
         };
-        BANKS[self as usize]
-            .get_or_init(|| self.read(list).expect("the lists in this crate are tested"))
+        BANKS[self as usize].get_or_init(|| self.read(list).expect(TESTED))
+    }
+
+    /// Its bank, or if nobody has asked for that yet, one with no more in it than what `sounds`
+    /// need, which is read in a tenth of the time.
+    pub fn bank_for(self, sounds: &[PatchUse]) -> Cow<'static, MidiBank> {
+        let needed = Needed::by(sounds);
+        let Some(list) = self.list() else {
+            let part = || bank_part::needed(&needed).expect(TESTED);
+            let whole = MidiBank::general_midi_if_read();
+            return whole.map_or_else(|| Cow::Owned(part()), Cow::Borrowed);
+        };
+        let part = || self.read_list(list, &needed).expect(TESTED);
+        let whole = BANKS[self as usize].get();
+        whole.map_or_else(|| Cow::Owned(part()), Cow::Borrowed)
     }
 
     fn list(self) -> Option<&'static str> {
@@ -126,10 +140,10 @@ impl MidiSet {
     /// The bank of another list of this synth's sounds, for whoever makes one.
     pub fn read(self, list: &str) -> Result<MidiBank, String> {
         let at = |e: String| format!("general/{}.json: {e}", self.name());
-        self.read_list(list).map_err(at)
+        self.read_list(list, &Needed::all()).map_err(at)
     }
 
-    fn read_list(self, list: &str) -> Result<MidiBank, String> {
+    fn read_list(self, list: &str, needed: &Needed) -> Result<MidiBank, String> {
         let list: Value = serde_json::from_str(list).map_err(|e| e.to_string())?;
         let classic = classics::of(self.source());
         let rows = list["programs"].as_array().ok_or("it has no 'programs'")?;
@@ -145,16 +159,22 @@ impl MidiSet {
             };
             made.map(Value::Object).map_err(named)
         };
-        let programs: Result<Vec<Value>, String> = rows.iter().map(program).collect();
+        // (A row without a number is an error, and the bank says so.)
+        let wanted = |row: &&Value| row["program"].as_u64().is_none_or(|n| needed.program(n));
+        let rows = rows.iter().filter(wanted);
+        let programs: Result<Vec<Value>, String> = rows.map(program).collect();
 
         let own = classic.filter(|classic| !classic.kits.is_empty());
         let drums = own.or(classics::of(PresetSource::Tr808));
         let drums = drums.ok_or("there are no drums")?;
         let mut kits = drums.listed("kits")?;
+        kits.retain(|kit| kit["program"].as_u64().is_none_or(|n| needed.kit(n)));
         let louder = list["kit_db"].as_f64().unwrap_or(0.0);
-        let keys = kits.iter_mut().filter_map(|kit| kit["keys"].as_array_mut());
-        for drum in keys.flatten() {
-            drum["db"] = json!(drum["db"].as_f64().unwrap_or(0.0) + louder);
+        for keys in kits.iter_mut().filter_map(|kit| kit["keys"].as_array_mut()) {
+            keys.retain(|drum| drum["key"].as_u64().is_none_or(|key| needed.key(key)));
+            for drum in keys {
+                drum["db"] = json!(drum["db"].as_f64().unwrap_or(0.0) + louder);
+            }
         }
 
         let mut patches: HashMap<String, bank_part::Text> = HashMap::new();
@@ -171,6 +191,12 @@ impl MidiSet {
         Ok(bank)
     }
 }
+
+/// The banks that somebody has asked for.
+static BANKS: [OnceLock<MidiBank>; MidiSet::ALL.len()] =
+    [const { OnceLock::new() }; MidiSet::ALL.len()];
+
+const TESTED: &str = "the lists in this crate are tested";
 
 /// The keys of a row that are not for the bank.
 const OF_A_ROW: [&str; 4] = ["of", "db", "voice", "set"];

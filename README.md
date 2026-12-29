@@ -1651,9 +1651,11 @@ any of them becomes one with an `arpeggio` in its `sounds.json`.
 note and its level.
 
 A song goes from one set to another **while it plays**, keeping its place, its keys, its pedals and its volumes: ask the source for `song_sounds()` before the mixer has it, build the synth off the
-audio thread (`SongSounds::build(bank)`, or `begin` and `SynthBuild::step`, an engine at a time) and send `SongData::Synth`. It takes over at the next block; the one before dies away in 0.4 s and comes back with
-a later `SongData::Nothing`, to be freed. Struck and plucked notes that have sounded for a quarter of a second are not struck again. In the worklet that is the message `songSounds` (and `midiSet` on `'song'`): a song that a
-worker plays ahead gets its engines between two chunks of sound, and nothing breaks off.
+audio thread (`SongSounds::build(bank)`, or `begin_on(set)` and `SynthBuild::step`, an engine at a time) and send `SongData::Synth`. It takes over at the next block; the one before dies away in 0.4 s and comes back with
+a later `SongData::Nothing`, to be freed. Struck and plucked notes that have sounded for a quarter of a second are not struck again. In the worklet that is the message `songSounds` (and `midiSet` on `'song'`): a song gets
+its engines one at a time between two quanta, with a rest after each that is twice as long as it took, or between two chunks of sound if a worker plays it ahead, and nothing breaks off. `begin_on`
+reads no more of a set than the song needs (2 to 8 ms in node; the whole of one took up to 34). Over 99 songs the longest piece of a change, reading or engine, was 15 ms, and a dense song had its new
+sounds after 0.1 to 0.3 s.
 
 Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes the files. Its patches are written by
 `cargo run --release -p cubed-mixer --features songs --example classics` (a file for each synth), its list by the test `presets_table` with `PRESETS_WRITE=1`.

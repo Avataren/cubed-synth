@@ -24,6 +24,8 @@ struct Change {
     source: u32,
     voice: VoiceId,
     build: SynthBuild<'static>,
+    /// All of its engines are there.
+    built: bool,
 }
 
 impl Sounds {
@@ -52,21 +54,24 @@ impl Sounds {
     fn begin(&mut self, source: u32, voice: VoiceId, set: MidiSet) -> Result<(), String> {
         let song = self.songs.get(source as usize).and_then(Option::as_ref);
         let song = song.ok_or_else(|| format!("no MIDI song in source slot {source}"))?;
-        let build = song.begin(set.bank())?;
+        let build = song.begin_on(set)?;
         self.change = Some(Change {
             source,
             voice,
             build,
+            built: false,
         });
         Ok(())
     }
 
-    /// Builds one engine more. What is there when all are: the command that hands the synth over.
+    /// Builds one engine more, and after the last the synth around them. Then there is something:
+    /// the command that hands it over.
     fn step(&mut self) -> Result<Option<Command>, String> {
         let Some(change) = &mut self.change else {
             return Ok(None);
         };
-        if change.build.step()? > 0 {
+        if !change.built {
+            change.built = change.build.step()? == 0;
             return Ok(None);
         }
         let song = self.songs.get(change.source as usize);

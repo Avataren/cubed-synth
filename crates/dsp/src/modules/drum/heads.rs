@@ -145,12 +145,15 @@ fn shapes(kettle: bool) -> &'static Shapes {
 
 impl Shapes {
     fn new(modes: [(usize, f64, bool); MODES]) -> Shapes {
+        let edge = modes.map(|(m, zero, _)| {
+            let half = if m == 0 { 1.0 } else { 0.5f64.sqrt() };
+            bessel(m + 1, zero).abs() * half
+        });
         let mut at = [[0.0; MODES]; PLACES];
         for (place, row) in at.iter_mut().enumerate() {
             let r = 0.96 * place as f64 / (PLACES - 1) as f64;
-            for (at, (m, zero, _)) in row.iter_mut().zip(modes) {
-                let half = if m == 0 { 1.0 } else { 0.5f64.sqrt() };
-                *at = (bessel(m, zero * r) / (bessel(m + 1, zero).abs() * half)) as f32;
+            for ((at, (m, zero, _)), edge) in row.iter_mut().zip(modes).zip(edge) {
+                *at = (bessel(m, zero * r) / edge) as f32;
             }
         }
         Shapes {
