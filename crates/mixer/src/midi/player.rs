@@ -86,6 +86,7 @@ impl MidiSongPlayer {
         options: &SynthOptions,
     ) -> Result<MidiSongPlayer, String> {
         let mut synth = MidiSynth::new(bank, sequence.patches(), rate, options)?;
+        synth.read_lines(&sequence);
         if let Recordings::On { megabytes } = options.recordings {
             synth.rehearse(&sequence, megabytes);
         }

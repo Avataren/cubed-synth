@@ -1,6 +1,6 @@
 use crate::{
-    audio_engine::WasmModulationType, beat::Beat, graph::ModulationTransformation, touch::Touch,
-    traits::PortId,
+    audio_engine::WasmModulationType, beat::Beat, breath::Breath, graph::ModulationTransformation,
+    touch::Touch, traits::PortId,
 };
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -39,6 +39,8 @@ pub struct AutomationFrame {
     /// See [`AutomationFrame::touch`].
     touches: Vec<Touch>,
     turns: u32,
+    /// See [`AutomationFrame::breathe`].
+    breaths: Vec<Breath>,
     /// See [`AutomationFrame::set_beat`].
     beat: Option<Beat>,
     /// Per voice, the gate and the macros the last block ended with.
@@ -71,6 +73,7 @@ impl AutomationFrame {
             strikes: 0,
             touches: vec![Touch::default(); num_voices],
             turns: 0,
+            breaths: vec![Breath::default(); num_voices],
             beat: None,
             #[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
             last: vec![0.0; num_voices * (macro_count + 1)],
@@ -157,6 +160,27 @@ impl AutomationFrame {
                 ..touch
             };
         }
+    }
+
+    /// Says how far the breath of a voice is down where the next block begins and where it ends,
+    /// in dB, for the nodes that are blown. It holds until it is said again.
+    pub fn breathe(&mut self, voice_index: usize, from: f32, to: f32) {
+        if let Some(breath) = self.breaths.get_mut(voice_index) {
+            (breath.from, breath.to) = (from, to);
+        }
+    }
+
+    /// Says that a voice's note was joined to the one before it under one breath: it is
+    /// [carried](Self::carry) on to another key, and has a velocity of its own.
+    pub fn join(&mut self, voice_index: usize) {
+        if let Some(breath) = self.breaths.get_mut(voice_index) {
+            breath.joined = breath.joined.wrapping_add(1);
+        }
+    }
+
+    /// Per voice, how far its breath is down.
+    pub fn breaths(&self) -> &[Breath] {
+        &self.breaths
     }
 
     /// Says that a note goes on with another key, without beginning anew: [`strike`]'s count

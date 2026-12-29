@@ -2190,7 +2190,8 @@ impl AudioEngine {
         lanes
     }
 
-    /// Tells the voices which keys their notes were struck with, and after how many others.
+    /// Tells the voices which keys their notes were struck with, after how many others, what the
+    /// hands do to them and how they are blown.
     fn take_keys(&mut self, frame: &AutomationFrame) {
         self.take_beat(frame);
         for (voice, struck) in self.voices.iter_mut().zip(frame.struck()) {
@@ -2198,6 +2199,9 @@ impl AudioEngine {
         }
         for (voice, touch) in self.voices.iter_mut().zip(frame.touches()) {
             voice.current_touch = *touch;
+        }
+        for (voice, breath) in self.voices.iter_mut().zip(frame.breaths()) {
+            voice.current_breath = *breath;
         }
     }
 

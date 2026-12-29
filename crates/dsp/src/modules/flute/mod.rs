@@ -30,6 +30,8 @@
 //!   the note's pitch, and for how long at middle C (lower notes take longer).
 //! - **Unsteady**: a breath that sways. **Vibrato** comes from the belly: loudness, colour and
 //!   pitch go together. **Flutter**: the tongue rolls an r. **Release**.
+//! - **Colour by breath**: how far the aim beside the edge follows the breath, and with it the even
+//!   partials: in soft notes, in a vibrato, and between two notes of a line.
 
 mod pipe;
 mod player;
@@ -38,11 +40,12 @@ mod puff;
 mod tests;
 
 use self::pipe::{Blow, Build, Pipe};
-use self::player::{Asked, Manner, Player};
+use self::player::{Asked, Manner, Moment, Player};
 use self::puff::{Puff, Shape};
 use super::kit::{self, exp2, Edge, Gate, Lane, Pitch};
 use super::reed::player::part;
 use super::{Context, VoiceModule};
+use crate::breath::{Breath, Line};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
 
@@ -80,7 +83,10 @@ const BESIDE: usize = 31;
 const PUFF: usize = 32;
 const PUFF_PITCH: usize = 33;
 const PUFF_TIME: usize = 34;
+const FOLLOW: usize = 35;
 
+/// The breath of a strong note: where the aim is what it is set to, nearly.
+const FULL: f32 = 0.7;
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LOUDNESS: f32 = -10.5;
 /// What is not heard any more.
@@ -117,6 +123,10 @@ pub struct Flute {
     pipe: Pipe,
     puff: Puff,
     puffs: Shape,
+    /// How far the jet comes in to the edge as the breath goes down.
+    follow: f32,
+    /// The line the note is in, if it is in one.
+    line: Line,
     /// The gain that makes every setting as loud as the breath asks, and its way there.
     level: f32,
     step: f32,
@@ -211,6 +221,7 @@ impl VoiceModule for Flute {
             ParamSpec::float("puff_time", "Puff length", 0.01, 1.0, 0.18)
                 .unit("s")
                 .log(),
+            ParamSpec::float("follow", "Colour by breath", 0.0, 1.0, 0.0),
         ],
     );
 
@@ -267,6 +278,8 @@ impl VoiceModule for Flute {
                 pitch: default(PUFF_PITCH),
                 length: default(PUFF_TIME),
             },
+            follow: default(FOLLOW),
+            line: Line::default(),
             level: 0.0,
             step: 0.0,
             rise: 0.0,
@@ -312,6 +325,7 @@ impl VoiceModule for Flute {
             PUFF => self.puffs.level = value,
             PUFF_PITCH => self.puffs.pitch = value,
             PUFF_TIME => self.puffs.length = value,
+            FOLLOW => self.follow = value,
             _ => {}
         }
     }
@@ -332,6 +346,9 @@ impl VoiceModule for Flute {
         ] {
             lane.fill(inputs, frames);
         }
+        if self.line.joins() {
+            self.player.join(kit::velocity(inputs, 0));
+        }
         let mut edge = self.gate.next(inputs, PortId::CombinedGate, 0, frames);
         let mut at = 0;
         while at < frames {
@@ -350,7 +367,7 @@ impl VoiceModule for Flute {
             }
             if self.done >= self.tick {
                 self.done = 0;
-                self.next_tick(at);
+                self.next_tick(at, frames);
             }
             let next = edge.map_or(frames, |(i, _)| i);
             let n = (self.tick - self.done).min(next - at);
@@ -373,6 +390,10 @@ impl VoiceModule for Flute {
         self.pipe.flush();
     }
 
+    fn breathe(&mut self, breath: &Breath) {
+        self.line.breath = *breath;
+    }
+
     fn reset(&mut self) {
         self.gate.reset();
         self.player.reset();
@@ -388,8 +409,20 @@ impl VoiceModule for Flute {
 }
 
 impl Flute {
-    /// Works out the next tick, from what is asked for at `frame`.
-    fn next_tick(&mut self, frame: usize) {
+    /// How far beside the edge the lips aim, by how hard is blown at the moment: a soft note is
+    /// all but a sine, a strong one full, and a vibrato moves the overtones more than the
+    /// fundamental (Fletcher, "Acoustical correlates of flute performance technique", 1975).
+    fn leans(&self, now: &Moment) -> f32 {
+        if self.follow == 0.0 {
+            return 1.0;
+        }
+        let blown = now.force * now.breath * (1.0 / FULL);
+        let lean = ((blown - 0.4) * (1.0 / 0.45)).max(0.2).min(1.2);
+        1.0 + self.follow * (lean - 1.0)
+    }
+
+    /// Works out the next tick, from what is asked for at `frame` of a block of `frames`.
+    fn next_tick(&mut self, frame: usize, frames: usize) {
         self.work.fill(0.0);
         if !self.sounding {
             return;
@@ -401,6 +434,7 @@ impl Flute {
             air: self.air.at(frame),
             vibrato: self.vibrato.at(frame),
             flutter: self.flutter.at(frame),
+            down: self.line.breath.at(frame, frames),
         };
         let now = self.player.look(&self.manner, &asked, dt);
         let fresh = std::mem::take(&mut self.fresh);
@@ -413,7 +447,7 @@ impl Flute {
             breath: now.breath,
             gap: self.gap.at(frame),
             focus: self.focus.at(frame),
-            aim: self.aim.at(frame),
+            aim: self.aim.at(frame) * self.leans(&now),
             air: now.air,
             holes: self.holes.at(frame),
             brightness: self.brightness.at(frame),

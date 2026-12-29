@@ -51,6 +51,7 @@ use self::players::{Manner, Moment, Players, Seconds, LONGEST_HZ};
 use self::tube::PLAYERS;
 use super::kit::{self, Edge, Gate, Lane, Pitch};
 use super::{Context, VoiceModule};
+use crate::breath::{Breath, Line};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
 
@@ -112,6 +113,18 @@ const HALF_SOUND: f32 = 171.5;
 const EDGE: f32 = 1.0;
 /// So that a gain of 0.5 is about as loud as the other generators.
 const LEVEL: f32 = 2.4;
+/// The power of the pressure that the level follows, about: a slit that opens wider, and more air
+/// through it.
+const LOUDER: f32 = 2.0;
+
+/// What is left of a pressure that is `down` dB under the note.
+fn gives_way(down: f32) -> f32 {
+    if down > 0.0 {
+        kit::db_gain(-down * (1.0 / LOUDER))
+    } else {
+        1.0
+    }
+}
 
 pub struct Brass {
     manner: Manner,
@@ -132,6 +145,8 @@ pub struct Brass {
     gate: Gate,
     /// How hard the note is played, and how far it is into its tick.
     struck: f32,
+    /// The line it is in, if it is in one.
+    line: Line,
     done: usize,
     players: Players,
     bell: Bell,
@@ -254,6 +269,7 @@ impl VoiceModule for Brass {
             pitch: Pitch::new(ctx),
             gate: Gate::default(),
             struck: 1.0,
+            line: Line::default(),
             done: players.tick,
             players,
             bell: Bell::new(ctx.sample_rate),
@@ -317,6 +333,10 @@ impl VoiceModule for Brass {
         let gain = self.gain.fill(inputs, frames);
         let mut edge = self.gate.next(inputs, PortId::CombinedGate, 0, frames);
         let fresh = !self.players.sounding;
+        if self.line.joins() {
+            self.struck = kit::velocity(inputs, 0);
+            self.players.join(self.struck);
+        }
         let mut at = 0;
         while at < frames {
             if let Some((i, what)) = edge.filter(|(i, _)| *i == at) {
@@ -343,6 +363,7 @@ impl VoiceModule for Brass {
             if self.done >= self.players.tick {
                 self.done = 0;
                 let soft = 1.0 - self.vel_pressure * (1.0 - self.struck);
+                let soft = soft * gives_way(self.line.breath.at(at, frames));
                 let edge = EDGE * self.manner.push(self.players.age());
                 let brightness = brightness[at] + edge;
                 self.players.look(
@@ -392,6 +413,10 @@ impl VoiceModule for Brass {
             }
             self.by_key = to;
         }
+    }
+
+    fn breathe(&mut self, breath: &Breath) {
+        self.line.breath = *breath;
     }
 
     fn reset(&mut self) {

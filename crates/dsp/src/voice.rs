@@ -1,5 +1,6 @@
 use crate::{
     beat::Beat,
+    breath::Breath,
     graph::{ModulationTransformation, ModulationType},
     modules::kit::flat,
     nodes::{GlobalVelocityNode, Lfo},
@@ -25,6 +26,9 @@ pub struct Voice {
     pub current_count: u32,
     /// What the hands do to it.
     pub current_touch: Touch,
+    pub current_breath: Breath,
+    /// The breath the nodes know of.
+    told_breath: Breath,
     /// Where the song's beat is in the next block, at the voice's own rate.
     pub beat: Beat,
     pub active: bool,
@@ -148,6 +152,8 @@ impl Voice {
             current_key: None,
             current_count: 0,
             current_touch: Touch::default(),
+            current_breath: Breath::default(),
+            told_breath: Breath::default(),
             beat: Beat::default(),
             active: false,
             macro_manager,
@@ -170,6 +176,7 @@ impl Voice {
         self.active = false;
         self.was_releasing = false;
         self.was_gated = false;
+        self.told_breath = Breath::default();
 
         // Clear macro manager
         self.macro_manager.clear(&mut self.graph.buffer_pool);
@@ -464,6 +471,13 @@ impl Voice {
         };
         for node in self.graph.nodes.values_mut() {
             node.note(&note);
+        }
+        // (Most voices are not in a line, and most nodes are not blown.)
+        if self.current_breath != self.told_breath {
+            self.told_breath = self.current_breath;
+            for node in self.graph.nodes.values_mut() {
+                node.breathe(&self.current_breath);
+            }
         }
         self.graph
             .process_audio_with_macros(Some(&self.macro_manager), output_left, output_right);

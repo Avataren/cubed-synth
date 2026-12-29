@@ -34,8 +34,10 @@
 //! scales the instrument around the wave: its resonances, its bell, its losses.
 
 use super::kit::{self, DcBlocker, DelayLine, Edge, Gate, Lane, Pitch, Rng};
+use super::reed::bore::log2;
 use super::wood::{ear, Wood};
 use super::{Context, VoiceModule};
+use crate::breath::{Breath, Line};
 use crate::catalog::{audio_out, modulated, system, Category, NodeSpec, ParamSpec};
 use crate::traits::{Inputs, Outputs, PortId};
 
@@ -335,6 +337,27 @@ impl Body {
     }
 }
 
+/// How loud a pressure sounds, against one of 0.6.
+#[inline]
+fn loudness(p: f32) -> f32 {
+    if p < 0.6 {
+        let x = p * (1.0 / 0.6);
+        x * x.sqrt()
+    } else {
+        1.0 + 0.5 * (p - 0.6)
+    }
+}
+
+/// The pressure that sounds as loud as that.
+#[inline]
+fn pressure_of(loud: f32) -> f32 {
+    if loud < 1.0 {
+        0.6 * kit::exp2(log2(loud.max(1e-6)) * (2.0 / 3.0))
+    } else {
+        0.6 + 2.0 * (loud - 1.0)
+    }
+}
+
 pub struct BlownBowed {
     settings: Settings,
     vel_pressure: f32,
@@ -346,6 +369,8 @@ pub struct BlownBowed {
     gain: Lane,
     pitch: Pitch,
     gate: Gate,
+    /// The line the note is in, if it is in one.
+    line: Line,
     core: Core,
 }
 
@@ -368,6 +393,8 @@ struct Controls {
     pressure: f32,
     /// What the velocity leaves of the pressure.
     soft: f32,
+    /// How far the breath gives way between two notes of a line, in dB of the sound.
+    down: f32,
     brightness: f32,
     noise: f32,
     position: f32,
@@ -804,6 +831,9 @@ impl Core {
         };
         let accent = self.accent * s.bite * (0.3 + 0.7 * self.velocity);
         let mut p = (c.pressure * self.env * (1.0 + 0.3 * accent)).min(1.0);
+        if c.down > 0.0 && !bowed(model) {
+            p = pressure_of(loudness(p) * kit::db_gain(-c.down));
+        }
 
         // Nobody blows or bows quite steadily: noise below about 4 Hz moves the
         // pitch, noise below 1 Hz the place of the bow. Both have an RMS of 1.
@@ -1018,12 +1048,7 @@ impl Core {
             scratch = 0.7 / s.size.max(0.5) * hard * gone(0.022) / loud.max(0.1);
         }
         self.direct.aim((air + scratch) * self.around, each, fresh);
-        let loud = if p < 0.6 {
-            let x = p * (1.0 / 0.6);
-            x * x.sqrt()
-        } else {
-            1.0 + 0.5 * (p - 0.6)
-        };
+        let loud = loudness(p);
         // A wave of few, sharp peaks sounds as loud with less behind it.
         let loud = 0.27 * loud * swell;
         let loud = loud * (1.35 / (self.crest * loud + 0.1)).max(0.5).min(1.0);
@@ -1580,6 +1605,7 @@ impl VoiceModule for BlownBowed {
             gain: lane(GAIN),
             pitch: Pitch::new(ctx),
             gate: Gate::default(),
+            line: Line::default(),
             core: Core::new(ctx),
         }
     }
@@ -1623,6 +1649,9 @@ impl VoiceModule for BlownBowed {
         let position = self.position.fill(inputs, frames);
         let gain = self.gain.fill(inputs, frames);
         let core = &mut self.core;
+        if self.line.joins() {
+            core.velocity = kit::velocity(inputs, 0);
+        }
         let mut at = 0;
         let mut edge = self.gate.next(inputs, PortId::CombinedGate, 0, frames);
         while at < frames {
@@ -1643,6 +1672,7 @@ impl VoiceModule for BlownBowed {
                         hz: hz[at],
                         pressure: pressure[at],
                         soft: 1.0 - self.vel_pressure * (1.0 - core.velocity),
+                        down: self.line.breath.at(at, frames),
                         brightness: brightness[at],
                         noise: noise[at],
                         position: position[at],
@@ -1665,6 +1695,10 @@ impl VoiceModule for BlownBowed {
             left[i] *= gain[i];
             right[i] *= gain[i];
         }
+    }
+
+    fn breathe(&mut self, breath: &Breath) {
+        self.line.breath = *breath;
     }
 
     fn reset(&mut self) {

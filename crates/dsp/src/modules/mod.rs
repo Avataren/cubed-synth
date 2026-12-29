@@ -37,6 +37,8 @@ mod blast;
 #[cfg(test)]
 mod blow_rig;
 mod blown_bowed;
+#[cfg(test)]
+mod blown_line_tests;
 mod bowed;
 mod brass;
 mod combine;
@@ -114,6 +116,7 @@ use rustc_hash::FxHashMap;
 use serde_json::{Map, Value};
 
 use crate::beat::Beat;
+use crate::breath::Breath;
 use crate::catalog::{NodeSpec, ParamSpec};
 use crate::traits::{AudioNode, Inputs, Note, Outputs, PortId, StereoEffect};
 
@@ -261,6 +264,9 @@ pub trait VoiceModule: Send + 'static {
     /// needs the pitch and must not take it from a port (its output may move the
     /// pitch: that would be a cycle).
     fn note(&mut self, _note: &Note<'_>) {}
+
+    /// As [`AudioNode::breathe`], for a module that is blown.
+    fn breathe(&mut self, _breath: &Breath) {}
 
     /// The sound that came in from outside for the block of the engine that comes next, at the
     /// voice's rate: with oversampled voices it is what several calls of `render` play, one
@@ -515,6 +521,9 @@ impl<T: VoiceModule> AudioNode for VoiceNode<T> {
     }
     fn note(&mut self, note: &Note<'_>) {
         self.module.note(note);
+    }
+    fn breathe(&mut self, breath: &Breath) {
+        self.module.breathe(breath);
     }
     fn hear(&mut self, left: &[f32], right: &[f32]) {
         self.module.hear(left, right);

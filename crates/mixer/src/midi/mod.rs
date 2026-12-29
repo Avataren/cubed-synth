@@ -43,6 +43,7 @@ mod desk;
 mod dx7;
 mod ending;
 mod ideas;
+mod lines;
 mod live;
 pub(crate) mod master;
 pub(crate) mod part;

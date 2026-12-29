@@ -127,6 +127,9 @@ pub struct Program {
     pub glides: Glides,
     /// Semitones the pitch wheel bends it by, until a song sets the channel's own range.
     pub bend: Option<f32>,
+    /// It is blown: notes of a line go on from one another on one voice, with the breath so many
+    /// dB down between them. 0: every note has a voice of its own.
+    pub line: f32,
     pub vibrato: Vibrato,
     pub(crate) wheel: Vec<WheelSetting>,
 }
@@ -880,6 +883,7 @@ fn read_program(value: &Value, i: usize, patches: &mut Patches) -> Result<Progra
         "glide",
         "glides",
         "bend",
+        "line",
         "vibrato",
         "wheel",
     ];
@@ -931,6 +935,7 @@ fn read_program(value: &Value, i: usize, patches: &mut Patches) -> Result<Progra
         glide: entry.number("glide", 0.0, 0.0, 10.0)?,
         glides,
         bend,
+        line: entry.number("line", 0.0, 0.0, 40.0)?,
         vibrato: Vibrato {
             rate: vibrato.number("rate", 5.5, 0.1, 20.0)?,
             depth: vibrato.number("depth", 0.0, 0.0, 1200.0)?,
