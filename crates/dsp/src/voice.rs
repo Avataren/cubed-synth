@@ -4,6 +4,7 @@ use crate::{
     graph::{ModulationTransformation, ModulationType},
     modules::kit::flat,
     nodes::{GlobalVelocityNode, Lfo},
+    phrase::Phrase,
     touch::Touch,
     traits::Note,
     AudioGraph, AudioNode, MacroManager, ModulationTarget, NodeId, PortId,
@@ -29,6 +30,8 @@ pub struct Voice {
     pub current_breath: Breath,
     /// The breath the nodes know of.
     told_breath: Breath,
+    /// Which note its instrument played just before it.
+    pub current_phrase: Phrase,
     /// Where the song's beat is in the next block, at the voice's own rate.
     pub beat: Beat,
     pub active: bool,
@@ -154,6 +157,7 @@ impl Voice {
             current_touch: Touch::default(),
             current_breath: Breath::default(),
             told_breath: Breath::default(),
+            current_phrase: Phrase::default(),
             beat: Beat::default(),
             active: false,
             macro_manager,
@@ -468,6 +472,7 @@ impl Voice {
             count: self.current_count,
             beat: self.beat,
             touch: self.current_touch,
+            phrase: self.current_phrase,
         };
         for node in self.graph.nodes.values_mut() {
             node.note(&note);

@@ -1,5 +1,6 @@
 use super::*;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
+use crate::phrase::Before;
 
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
@@ -11,6 +12,7 @@ fn hz(key: f32) -> f32 {
 struct Rig {
     node: Bowed,
     rate: f32,
+    phrase: Phrase,
 }
 
 impl Rig {
@@ -23,11 +25,24 @@ impl Rig {
         for (index, value) in set {
             node.set_param(*index, *value);
         }
-        Rig { node, rate }
+        let phrase = Phrase::default();
+        Rig { node, rate, phrase }
     }
 
     /// `on` seconds of a note and `off` seconds after it, both sides.
     fn note(&mut self, key: f32, velocity: f32, on: f32, off: f32) -> [Vec<f32>; 2] {
+        self.note_and(key, velocity, on, off, |_| ())
+    }
+
+    /// The same, with a look at the strings after every block.
+    fn note_and(
+        &mut self,
+        key: f32,
+        velocity: f32,
+        on: f32,
+        off: f32,
+        mut look: impl FnMut(&Players),
+    ) -> [Vec<f32>; 2] {
         let mut sides = [Vec::new(), Vec::new()];
         let last = (on * self.rate) as usize;
         for start in (0..((on + off) * self.rate) as usize).step_by(BLOCK) {
@@ -53,7 +68,16 @@ impl Rig {
             let mut outputs = Outputs::new();
             outputs.insert(PortId::AudioOutput0, &mut l);
             outputs.insert(PortId::AudioOutput1, &mut r);
+            self.node.note(&Note {
+                frequency: &[],
+                key: None,
+                count: 0,
+                beat: Default::default(),
+                touch: Default::default(),
+                phrase: self.phrase,
+            });
             self.node.render(&inputs, &mut outputs, BLOCK);
+            look(&self.node.players);
             sides[0].extend(l);
             sides[1].extend(r);
         }
@@ -410,4 +434,201 @@ fn one_player_is_not_hollow() {
             assert!(alike > 0.6, "{kind} {key}: {alike}");
         }
     }
+}
+
+/// How often a turn the string slips under the bow of a held note, in stretches of a tenth of a
+/// second: once is a string's own motion, twice a thin, whistling one.
+fn slips(set: &[(usize, f32)], key: f32, velocity: f32, seconds: f32, seed: u64) -> Vec<f32> {
+    let mut rig = Rig::new(RATE, seed, set);
+    assert_eq!(rig.node.players.tick, BLOCK);
+    let mut under = Vec::new();
+    rig.note_and(key, velocity, seconds, 0.0, |players| {
+        under.extend(players.under_the_bow(BLOCK))
+    });
+    let turn = RATE / hz(key);
+    let (mut last, mut starts) = (-turn, Vec::new());
+    for i in 1..under.len() {
+        // (What comes within a quarter of a turn is the same slip.)
+        if under[i] < 0.0 && under[i - 1] >= 0.0 && i as f32 - last > 0.25 * turn {
+            starts.push(i);
+            last = i as f32;
+        }
+    }
+    let part = (0.1 * RATE) as usize;
+    (0..under.len() / part)
+        .map(|k| {
+            let here = starts.iter().filter(|i| **i / part == k).count();
+            here as f32 * turn / part as f32
+        })
+        .collect()
+}
+
+/// One player as the General MIDI bank has it, with a still hand.
+const SOLO: [(usize, f32); 9] = [
+    (COUNT, 1.0),
+    (SPREAD, 0.0),
+    (STAGGER, 0.0),
+    (VIBRATO, 0.0),
+    (VELOCITY, 0.0),
+    (BITE, 0.35),
+    (ATTACK, 0.03),
+    (ACCENT, 0.3),
+    (RELEASE, 0.15),
+];
+
+/// However softly the deepest strings are played: the force goes with the speed.
+#[test]
+fn a_living_arm_lets_no_string_slip_twice() {
+    let share = |more: &[(usize, f32)], key: f32, velocity: f32| {
+        let set = [&SOLO[..], more].concat();
+        let all = (0..4).flat_map(|seed| slips(&set, key, velocity, 2.3, seed).split_off(3));
+        let all: Vec<f32> = all.collect();
+        all.iter().filter(|x| **x > 1.3).count() as f32 / all.len() as f32
+    };
+    for (kind, key) in [
+        (4.0, 28.0),
+        (3.0, 36.0),
+        (3.0, 43.0),
+        (2.0, 48.0),
+        (1.0, 55.0),
+    ] {
+        for velocity in [0.25, 0.6] {
+            let bad = share(&[(KIND, kind), (ALIVE, 1.0)], key, velocity);
+            assert!(bad < 0.04, "key {key}, velocity {velocity}: {bad}");
+        }
+    }
+    // (A bow that is hardly pressed, far from the bridge, does: so it would be seen.)
+    let light = [(KIND, 3.0), (FORCE, 0.0), (VEL_FORCE, 0.0), (PLACE, 1.0)];
+    let starved = share(&light, 36.0, 0.3);
+    assert!(starved > 0.1, "{starved}");
+}
+
+#[test]
+fn a_living_arm_moves_a_held_note_and_leaves_its_pitch_alone() {
+    // (200 Hz, for each piece of time to hold whole turns of it.)
+    let key = 69.0 + 12.0 * (200.0f32 / 440.0).log2();
+    let play = |alive: f32, seed: u64| {
+        let set = [&SOLO[..], &[(ALIVE, alive), (KIND, 1.0), (DRIFT, 0.0)]].concat();
+        Rig::new(RATE, seed, &set).note(key, 0.7, 3.0, 0.0)
+    };
+    // From one twentieth of a second to the next but one: what is quicker than a slow swell.
+    let moves = |alive: f32| {
+        let one = |seed| {
+            let sides = play(alive, seed);
+            let at = |i: usize| level(&sides, RATE, 0.05 * i as f32, 0.05 * (i + 1) as f32);
+            let steps = (16..56).map(|i| (at(i + 2) - at(i)).powi(2));
+            steps.sum::<f32>() / 40.0
+        };
+        ((0..4).map(one).sum::<f32>() / 4.0).sqrt()
+    };
+    let (still, alive) = (moves(0.0), moves(1.0));
+    assert!(alive > 1.3 * still, "{still} dB, {alive} dB");
+    assert!(alive < 1.5, "{alive} dB");
+    let cents = off(&play(1.0, 5)[0], 2.0 * hz(key));
+    assert!(cents.abs() < 6.0, "{cents}");
+}
+
+/// The place of a moving bow goes along with the length of the string.
+#[test]
+fn a_moving_bow_may_slide_too() {
+    for (from, to) in [
+        (96.0, 84.0),
+        (84.0, 48.0),
+        (60.0, 28.0),
+        (28.0, 72.0),
+        (57.0, 59.0),
+    ] {
+        let set = [&SOLO[..], &[(ALIVE, 1.0), (DRIFT, 0.0)]].concat();
+        let mut rig = Rig::new(RATE, 5, &set);
+        let before = rig.note(from, 0.75, 0.3, 0.0);
+        let [left, _] = rig.note(to, 0.75, 2.0, 0.0);
+        let cents = off(&left, 2.0 * hz(to));
+        assert!(cents.abs() < 8.0, "{from} to {to}: {cents} cents");
+        let peak = |x: &[f32]| x.iter().fold(0.0f32, |most, x| most.max(x.abs()));
+        let grown = peak(&left) / peak(&before[0]);
+        assert!(grown < 3.0, "{from} to {to}: {grown}");
+    }
+}
+
+/// What follows a long note begins softly and in tune, and what follows a short one, or nothing,
+/// as it always did.
+#[test]
+fn a_stroke_after_a_long_one_begins_softly() {
+    let after = |length: f32| Phrase {
+        before: (length > 0.0).then_some(Before {
+            rest: 0.0,
+            length,
+            harder: 0.0,
+        }),
+        passed: None,
+    };
+    for (kind, key) in [(1.0, 69.0), (3.0, 45.0)] {
+        let play = |length: f32, breath: f32| {
+            let set = [&SOLO[..], &[(BREATH, breath), (KIND, kind)]].concat();
+            let mut rig = Rig::new(RATE, 3, &set);
+            rig.phrase = after(length);
+            rig.note(key, 0.7, 2.0, 0.0)
+        };
+        let plain = play(0.0, 1.0);
+        assert!(plain == play(1.0, 0.0) && plain == play(0.2, 1.0));
+        let soft = play(1.0, 1.0);
+        let less =
+            |from: f32, to: f32| level(&soft, RATE, from, to) - level(&plain, RATE, from, to);
+        let steps = [less(0.01, 0.04), less(0.08, 0.12), less(0.8, 1.2)];
+        assert!(steps[0] < -8.0 && steps[1] < -4.0, "key {key}: {steps:?}");
+        assert!(steps[2].abs() < 1.0, "key {key}: {steps:?}");
+        let cents = off(&soft[0], 2.0 * hz(key));
+        assert!(cents.abs() < 8.0, "key {key}: {cents}");
+    }
+}
+
+/// Every one of them has found its way into Helmholtz's motion a quarter of a second later.
+#[test]
+fn no_soft_stroke_stays_weak() {
+    let mut weak = Vec::new();
+    for (kind, keys) in [(1.0, 57..72), (3.0, 45..60)] {
+        for key in keys {
+            let held = |length: f32| {
+                let set = [&SOLO[..], &[(BREATH, 1.0), (KIND, kind)]].concat();
+                let mut rig = Rig::new(RATE, key as u64, &set);
+                rig.phrase.before = (length > 0.0).then_some(Before {
+                    rest: 0.0,
+                    length,
+                    harder: 0.0,
+                });
+                level(&rig.note(key as f32, 0.7, 0.4, 0.0), RATE, 0.25, 0.35)
+            };
+            let less = held(1.0) - held(0.0);
+            if less < -6.0 {
+                weak.push((key, less));
+            }
+        }
+    }
+    assert!(weak.len() < 2, "{weak:?}");
+}
+
+/// A note that another one follows is over at once, and without a click.
+#[test]
+fn a_note_that_is_passed_makes_room() {
+    let end = |passed: bool| {
+        let mut rig = Rig::new(
+            RATE,
+            3,
+            &[&SOLO[..], &[(BREATH, 1.0), (KIND, 1.0)]].concat(),
+        );
+        rig.note(69.0, 0.7, 1.0, 0.0);
+        rig.phrase.passed = passed.then_some(Before {
+            rest: 0.0,
+            length: 1.0,
+            harder: 0.0,
+        });
+        // (The gate is down from the first frame on.)
+        rig.note(69.0, 0.7, 0.0, 0.5)
+    };
+    let (own, passed) = (end(false), end(true));
+    let at = |sides: &[Vec<f32>; 2], from: f32| level(sides, RATE, from, from + 0.01);
+    let less = [0.0, 0.05].map(|from| at(&passed, from) - at(&own, from));
+    assert!(less[0].abs() < 2.0 && less[1] < -10.0, "{less:?}");
+    let step = |x: &[f32]| x.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+    assert!(step(&passed[0]) < 1.1 * step(&own[0]));
 }

@@ -68,6 +68,11 @@ pub const IDEAS: &[Idea] = &[
         name: "Winds that join their notes",
         json: include_str!("ideas/lines.json"),
     },
+    Idea {
+        id: "bow",
+        name: "A bow arm that moves",
+        json: include_str!("ideas/bow.json"),
+    },
 ];
 
 static IN_USE: AtomicU32 = AtomicU32::new(0);
