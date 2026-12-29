@@ -2,6 +2,8 @@
 
 use std::f64::consts::TAU;
 
+use cubed_opl::Chip;
+
 use super::*;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
 use crate::modules::steps::song::Song;
@@ -365,4 +367,72 @@ fn a_repeated_note_begins_where_the_last_one_is() {
         assert!(start(&first) < 0.02, "{rate}: {}", start(&first));
         assert!(start(&again) > 0.35, "{rate}: {}", start(&again));
     }
+}
+
+/// The registers the node writes for a key, on the whole chip and on a voice of their own: so many
+/// samples until the key comes up and after it.
+fn on_the_chip(rig: &Rig, down: usize, up: usize) -> Vec<i16> {
+    let registers = rig.node.voice.registers();
+    let (mut chip, mut voice) = (Chip::new(), Voice::new());
+    chip.write(0x105, 1);
+    chip.write(0x08, (registers.note_select as u8) << 6);
+    chip.write(0xbd, registers.depth);
+    for (op, offset) in registers.ops.iter().zip([0, 3]) {
+        for (byte, register) in op.iter().zip([0x20, 0x40, 0x60, 0x80, 0xe0]) {
+            chip.write(register + offset, *byte);
+        }
+    }
+    let [low, high] = registers.pitch[0].to_le_bytes();
+    chip.write(0xc0, registers.channels[0] | 0x30);
+    chip.write(0xa0, low);
+    chip.write(0xb0, high | 0x20);
+    voice.set(registers);
+    voice.key_on();
+    let mut played = vec![0; down + up];
+    let (held, let_go) = played.split_at_mut(down);
+    voice.render(held, None);
+    voice.key_off();
+    voice.render(let_go, None);
+    for (i, x) in played.iter().enumerate() {
+        if i == down {
+            chip.write(0xb0, high);
+        }
+        assert_eq!(chip.clock_sample().0, *x, "sample {i}");
+    }
+    played
+}
+
+/// Register 0x08: on every key, with envelopes that get faster up the keys.
+#[test]
+fn the_keyboard_split_is_the_chips_on_every_key() {
+    let ends = |note: i32, split: u8| {
+        let mut rig = Rig::new(&format!(
+            "note_select={split} op1_ksr=1 op2_ksr=1 op1_decay=6 op1_sustain=0 op2_hold=0 \
+             op2_decay=7 op2_sustain=8 op2_release=5 velocity=0"
+        ));
+        rig.on(note as f32).frames(64);
+        assert_eq!(rig.node.voice.registers().note_select, split == 1);
+        let x = on_the_chip(&rig, 30_000, 20_000);
+        // How long it takes to fall under a 64th of its loudest.
+        x.iter().rposition(|x| x.abs() > 128).unwrap() as f64
+    };
+    for note in 12..=114 {
+        // With it C to F sharp are a step ahead, and G to B a step behind: a step is 14 to 25 % of the
+        // time.
+        let ratio = ends(note, 1) / ends(note, 0);
+        let ahead = note % 12 < 7;
+        // (At the top the envelopes are as fast as they get.)
+        if note < 96 {
+            assert!(
+                if ahead { ratio < 0.95 } else { ratio > 1.05 },
+                "{note}: {ratio}"
+            );
+        }
+    }
+    // Envelopes that are alike on all keys do not know of it.
+    let same = |split: u8| {
+        let mut rig = Rig::new(&format!("note_select={split}"));
+        rig.on(43.0).play(0.5)
+    };
+    assert!(same(0) == same(1));
 }

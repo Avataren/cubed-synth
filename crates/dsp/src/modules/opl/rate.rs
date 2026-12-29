@@ -182,10 +182,12 @@ impl Line {
         out: &mut [f32],
         weighed: impl Fn(&[f32], &[f32], &mut f32x4),
     ) {
+        let (whole, rest) = (rates.step / rates.places, rates.step % rates.places);
         let (mut at, mut between) = (0, place.0);
         for out in out {
-            between += rates.step;
-            while between >= rates.places {
+            at += whole;
+            between += rest;
+            if between >= rates.places {
                 between -= rates.places;
                 at += 1;
             }
@@ -202,7 +204,12 @@ impl Line {
 #[inline(always)]
 fn weighed(weights: &[f32], past: &[f32], sums: &mut f32x4) {
     let mut sum = f32x4::splat(0.0);
-    for (weights, past) in weights.chunks_exact(4).zip(past.chunks_exact(4)) {
+    for (weights, past) in weights
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(past.as_chunks::<4>().0)
+    {
         sum += f32x4::from_slice(weights) * f32x4::from_slice(past);
     }
     *sums = sum;

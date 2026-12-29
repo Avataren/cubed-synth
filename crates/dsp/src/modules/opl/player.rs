@@ -152,6 +152,7 @@ impl Player {
             (4, _) => Shape::Drum(Drum::Cymbal),
             _ => Shape::Drum(Drum::HiHat),
         };
+        r.note_select = is(NOTE_SELECT);
         r.depth = (is(DEEP_TREMOLO) as u8) << 7 | (is(DEEP_VIBRATO) as u8) << 6;
         r.channels = [is(CONNECTION) as u8, is(CONNECTION2) as u8];
         for op in 0..4 {

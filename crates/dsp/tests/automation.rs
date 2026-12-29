@@ -768,6 +768,18 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
                     ("step_rate", 20.0),
                 ],
             ),
+            // (The split of the keyboard is heard in envelopes that get faster up the keys.)
+            set(
+                "keyboard split",
+                &[
+                    ("note_select", 1.0),
+                    ("op1_ksr", 1.0),
+                    ("op2_ksr", 1.0),
+                    ("op1_decay", 5.0),
+                    ("op2_hold", 0.0),
+                    ("op2_release", 3.0),
+                ],
+            ),
         ],
         // prophet5
         "polymod" => vec![

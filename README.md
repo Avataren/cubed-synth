@@ -1800,6 +1800,9 @@ four, two voices with a side each (`mode`), the five drums (`drum`), with all wa
 A pitch goes to the chip as a player of the time sent it, as an octave from C to B and an F-number, so a note is up to 2.5 cents off at a C and 1.3 at a B; higher than G flat 8 (MIDI 114, 5.9 kHz) the chip does not go. What moves a note is written to it every 32 frames.
 Tremolo, vibrato and the clock of the envelopes run on between the notes, as if one chip played them all: a chord trembles in step. The noise goes on where the voice last played it. A repeated note starts its waves anew and its envelopes from where they are.
 
+An operator with `ksr` has faster envelopes up the keys, in two steps an octave, and `note_select` (register 0x08) says which half of the octave is ahead: off, G to B, as with Creative's and AdLib's players and Scream Tracker 3; on, C to F sharp, as with Adlib Tracker II, whose instruments then
+have the speed on every key that they have there.
+
 What a player did is here too, and is not the chip's: `velocity` and `vel_mod` take whole steps of 0.75 dB off the operators that are heard and off those that bend them, `modulation` moves the latter while a note sounds (ParamMod1), and a `table` of up to sixteen rows
 gives each its note (from the key, fixed, or as before), its length and its modulation: an arpeggio is three rows and a loop. A note ends when the operators that are heard are silent, under a held key too. One that has no release would sound for ever; it is let go with a release of 8, some 0.3 s.
 
@@ -1809,7 +1812,7 @@ Its converter (YM3014) keeps ten bits of a number, which leaves a noise 57 to 60
 The chip runs at 49,716 Hz. The way to the host's rate is a filter of 24 taps: up to 20 kHz it is flat within 0.1 dB, and what is under 20 kHz folds back 70 dB down or lower. What the chip has above that, up to its own limit of 24.9 kHz,
 comes back high up if at all: at 48 kHz a partial at 22 kHz is back at 20.3 kHz, 35 dB down, and one at 24 kHz at 22.3 kHz, 14 dB down; at 44.1 kHz one at 24 kHz is back at 20.1 kHz, 8 dB down, and at 18.4 kHz, 26 dB down. The chip's own aliasing, which is part of its sound, is left as it is.
 
-A second of a held note takes 7.6 million instructions with two operators, 10 with four, 9.6 for two voices in the middle and 14 for two on two sides (`fm6` with its six operators, measured alike: 7.0). The filter is more than half of it.
+A second of a held note takes 7.5 million instructions with two operators, 10 with four, 9.6 for two voices in the middle and 14 for two on two sides (`fm6` with its six operators, measured alike: 7.0). The filter is more than half of it.
 
 `classics/opl/sounds.json` has the sounds. The first 128 are the programs of General MIDI, in their order, made for this chip, and kit 0 is their percussion (61 keys): `--bank opl` plays a MIDI file as a game of the time would have,
 on a set that is free. Kit 25 is the chip's own five drums, tuned for 27 keys. After them come 93 more sounds: basses with feedback, leads, keys, organs, bells, brass, pads of four operators, plucks, chords in one key, arpeggios (rows of notes in the song's tempo, or as

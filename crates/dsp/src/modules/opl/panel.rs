@@ -1,4 +1,4 @@
-//! The settings: the voice's, those of each operator, and the rows of its table.
+//! The settings: the voice's, those of each operator, the rows of its table, and what came later.
 
 use crate::catalog::ParamSpec;
 use crate::traits::PortId;
@@ -39,7 +39,10 @@ pub const PER_OPERATOR: usize = 12;
 pub const TABLE: usize = OPERATORS + 4 * PER_OPERATOR;
 pub const PER_ROW: usize = 4;
 pub const ROWS_MOST: usize = 16;
-pub const PARAMS_LEN: usize = TABLE + ROWS_MOST * PER_ROW;
+/// Register 0x08, bit 6: which bit of the F-number tells the two halves of an octave apart where the
+/// envelopes get faster up the keys.
+pub const NOTE_SELECT: usize = TABLE + ROWS_MOST * PER_ROW;
+pub const PARAMS_LEN: usize = NOTE_SELECT + 1;
 
 const CHIPS: &[&str] = &["OPL3", "OPL2"];
 const MODES: &[&str] = &["2 operators", "4 operators", "Two voices of 2"];
@@ -154,6 +157,13 @@ const EACH: [[ParamSpec; PER_OPERATOR]; 4] = [
 
 const STEPS: [[ParamSpec; PER_ROW]; ROWS_MOST] = rows!(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16);
 
+/// Behind the table, so that no other setting has moved.
+const LATER: [ParamSpec; PARAMS_LEN - NOTE_SELECT] = [ParamSpec::boolean(
+    "note_select",
+    "Keyboard split as in Adlib Tracker II",
+    false,
+)];
+
 /// All of them in one list.
 pub static PARAMS: [ParamSpec; PARAMS_LEN] = {
     let mut all = [OWN[0]; PARAMS_LEN];
@@ -164,9 +174,11 @@ pub static PARAMS: [ParamSpec; PARAMS_LEN] = {
         } else if i < TABLE {
             let i = i - OPERATORS;
             EACH[i / PER_OPERATOR][i % PER_OPERATOR]
-        } else {
+        } else if i < NOTE_SELECT {
             let i = i - TABLE;
             STEPS[i / PER_ROW][i % PER_ROW]
+        } else {
+            LATER[i - NOTE_SELECT]
         };
         i += 1;
     }
