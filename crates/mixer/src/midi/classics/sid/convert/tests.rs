@@ -1,14 +1,13 @@
 //! A voice made of an instrument, next to the song player playing that instrument: the registers
-//! of every frame. [`Paper`] plays the voice's settings by what the node's description says of
-//! them, so that a row which means something else here and there is found without the node.
+//! of every frame. The voice is played by what the node plays with (`cubed_sid::instrument`), whose
+//! own tests compare the samples of the two.
 
 use std::collections::HashMap;
 
 use cubed_sid::goattracker::{self, GtSongHints};
+use cubed_sid::instrument::{Hands, Meant, Player, Program, Start, Vibrato, WaveRow};
 use cubed_sid::song::SidSong;
-use cubed_sid::SidSongPlayer;
-
-use cubed_sid::gt_note_freq_reg;
+use cubed_sid::{Chip, SidSongPlayer, GT_TABLE_CLOCK_HZ};
 
 use super::super::{files, voice as program};
 use super::*;
@@ -16,148 +15,76 @@ use super::*;
 /// What one frame has in the registers: frequency, pulse width, control, cutoff.
 type Registers = [u16; 4];
 
-/// The settings of a voice, played frame by frame.
-struct Paper {
-    set: HashMap<String, i32>,
-    freq: u16,
-    note_index: i32,
-    wave: u8,
-    row: usize,
-    left: i32,
-    swing: i32,
-    frame: i32,
-    sweeps: [Line; 2],
-}
-
-/// A table of the pulse width or the cutoff being played, beside its knob.
-#[derive(Clone, Copy)]
-struct Line {
-    table: &'static str,
-    row: usize,
-    from: i32,
-    at: i32,
-    frame: i32,
-}
-
-impl Paper {
-    fn new(voice: &Value, key: i32) -> Paper {
-        let program = program::program(voice).unwrap();
-        let set = program["set"].as_array().unwrap().iter();
-        let number = |s: &Value| (s[1].as_str()?.to_string(), s[2].as_f64()? as i32).into();
-        let line = |table| Line {
-            table,
-            row: 1,
-            from: 0,
-            at: 0,
-            frame: 0,
+/// The settings of a voice as the node hands them to the instrument.
+fn instrument_of(voice: &Value) -> (Program, Hands) {
+    let entry = program::program(voice).unwrap();
+    let set = entry["set"].as_array().unwrap().iter();
+    let number = |s: &Value| Some((s[1].as_str()?.to_string(), s[2].as_f64()?));
+    let set: HashMap<String, f64> = set.filter_map(number).collect();
+    let get = |key: &str, rest: f64| set.get(key).copied().unwrap_or(rest);
+    let mut program = Program {
+        first: get("first", 0.0) as u8,
+        filter: get("filter", 0.0) as u8,
+        vibrato: Vibrato {
+            in_steps: get("vibrato_by", 0.0) > 0.0,
+            frames: get("vibrato_frames", 4.0) as u8,
+            delay: get("vibrato_delay", 16.0) as u8,
+        },
+        // (The numbers of GoatTracker's table of notes.)
+        clock_hz: GT_TABLE_CLOCK_HZ,
+        ..Program::default()
+    };
+    program.wave.count = get("wave_rows", 1.0) as usize;
+    program.wave.back = get("wave_loop", 0.0) as usize;
+    for (i, row) in program.wave.rows.iter_mut().enumerate() {
+        let get = |what: &str, rest| get(&format!("w{}_{what}", i + 1), rest);
+        *row = WaveRow {
+            wave: get("wave", if i == 0 { 65.0 } else { 0.0 }) as u8,
+            note: get("note", 0.0) as i16,
+            meant: [Meant::Key, Meant::Fixed, Meant::Before][get("as", 0.0) as usize],
+            frames: get("frames", 1.0) as u8,
+            slide: get("slide", 0.0) as i32,
         };
-        Paper {
-            set: set.filter_map(number).collect(),
-            freq: gt_note_freq_reg(key as u8),
-            note_index: key,
-            wave: 0,
-            row: 0,
-            left: 0,
-            swing: 0,
-            frame: 0,
-            sweeps: [line("p"), line("f")],
+    }
+    for (name, table) in [
+        ("pulse", &mut program.pulse),
+        ("filter", &mut program.cutoff),
+    ] {
+        table.count = get(&format!("{name}_rows"), 0.0) as usize;
+        table.back = get(&format!("{name}_loop"), 0.0) as usize;
+        for (i, row) in table.rows.iter_mut().enumerate() {
+            let get = |what: &str| get(&format!("{}{}_{what}", &name[..1], i + 1), 0.0);
+            (row.to, row.frames) = (get("to") as i16, get("frames") as u8);
         }
     }
+    let hands = Hands {
+        pulse: get("pulse", 2048.0),
+        cutoff: get("cutoff", 1024.0),
+        vibrato: get("vibrato", 0.0),
+        ..Hands::default()
+    };
+    (program, hands)
+}
 
-    fn get(&self, key: &str, rest: i32) -> i32 {
-        self.set.get(key).copied().unwrap_or(rest)
-    }
+fn registers(chip: &Chip) -> Registers {
+    let r = |at: u8| u16::from(chip.written(at));
+    let cutoff = r(0x15) & 7 | r(0x16) << 3;
+    [r(0) | r(1) << 8, r(2) | r(3) << 8, r(4), cutoff]
+}
 
-    fn line(&mut self, i: usize) -> i32 {
-        let mut line = self.sweeps[i];
-        let name = ["pulse", "filter"][i];
-        let (rows, back) = (
-            self.get(&format!("{name}_rows"), 0) as usize,
-            self.get(&format!("{name}_loop"), 0) as usize,
-        );
-        for _ in 0..8 {
-            if line.row > rows {
-                if back == 0 {
-                    break;
-                }
-                line.row = back;
-            }
-            let get = |what: &str| self.get(&format!("{}{}_{what}", line.table, line.row), 0);
-            let (to, frames) = (get("to"), get("frames"));
-            line.frame += 1;
-            line.at = if frames == 0 {
-                to
-            } else {
-                line.from + (to - line.from) * line.frame / frames
-            };
-            let done = line.frame >= frames;
-            if done {
-                (line.row, line.from, line.frame) = (line.row + 1, to, 0);
-            }
-            if frames > 0 {
-                break;
-            }
-        }
-        self.sweeps[i] = line;
-        line.at
-    }
-
-    fn frame(&mut self) -> Registers {
-        let frame = self.frame;
-        self.frame += 1;
-        let first = self.get("first", 0);
-        let (pulse, cutoff) = (self.get("pulse", 2048), self.get("cutoff", 1024));
-        if frame == 0 && first != 0 {
-            self.wave = first as u8;
-            return [self.freq, pulse as u16, first as u16, cutoff as u16];
-        }
-        let mut set = false;
-        if self.left == 0 {
-            let (rows, back) = (self.get("wave_rows", 1), self.get("wave_loop", 0));
-            let next = match self.row as i32 == rows {
-                true if back == 0 => None,
-                true => Some(back as usize),
-                false => Some(self.row + 1),
-            };
-            if let Some(row) = next {
-                self.row = row;
-                let get = |what: &str, rest| self.get(&format!("w{row}_{what}"), rest);
-                let wave = get("wave", if row == 1 { 65 } else { 0 }) as u8;
-                let (note, how) = (get("note", 0), get("as", 0));
-                self.left = get("frames", 1);
-                self.wave = match wave {
-                    0 => self.wave,
-                    0xE0..=0xEF => wave & 15,
-                    wave => wave,
-                };
-                let note = match how {
-                    0 => Some(self.note_index + note),
-                    1 => Some(note),
-                    _ => None,
-                };
-                if let Some(note) = note {
-                    self.freq = gt_note_freq_reg(note as u8);
-                    (self.swing, set) = (0, true);
-                }
-            } else {
-                self.left = 1;
-            }
-        }
-        self.left -= 1;
-        let slide = self.get(&format!("w{}_slide", self.row), 0);
-        self.freq = self.freq.wrapping_add(slide as u16);
-        let (depth, each) = (self.get("vibrato", 0), self.get("vibrato_frames", 4));
-        if depth > 0 && !set && frame > self.get("vibrato_delay", 16) {
-            // Up for half a swing, then whole ones.
-            let up = (self.swing + each - each / 2) / each % 2 == 0;
-            self.swing += 1;
-            let step = if up { depth } else { -depth };
-            self.freq = self.freq.wrapping_add(step as u16);
-        }
-        let pulse = (pulse + self.line(0)) as u16 & 0xFFF;
-        let cutoff = (cutoff + self.line(1)).clamp(0, 2047) as u16;
-        [self.freq, pulse, self.wave.into(), cutoff]
-    }
+/// What the node writes for a key: 0 is C-0.
+fn ours(voice: &Value, key: i32, frames: usize) -> Vec<Registers> {
+    let (program, mut hands) = instrument_of(voice);
+    hands.hz = 440.0 * (f64::from(key - 57) / 12.0).exp2();
+    let mut chip = Chip::new(SidModel::Sid8580).unwrap();
+    let mut player = Player::new();
+    player.start(Start::Clean, &mut chip);
+    let frame = |_| {
+        player.frame(&program, &hands, &mut chip);
+        chip.flush_writes();
+        registers(&chip)
+    };
+    (0..frames).map(frame).collect()
 }
 
 /// What the song player writes for the same note.
@@ -168,11 +95,11 @@ fn played(song: &SidSong, instrument: usize, key: i32, frames: usize) -> Vec<Reg
     let mut cutoff = 0;
     let frame = |_| {
         player.frame();
-        let r = |at: u8| u16::from(player.chip().written(at));
+        let mut now = registers(player.chip());
         // (A note of the preview is struck before the frame and one of a song within it, behind
         // the filter's turn: there the filter's table is a frame later, with the others.)
-        let before = std::mem::replace(&mut cutoff, r(0x15) & 7 | r(0x16) << 3);
-        [r(0) | r(1) << 8, r(2) | r(3) << 8, r(4), before]
+        std::mem::swap(&mut cutoff, &mut now[3]);
+        now
     };
     (0..frames).map(frame).collect()
 }
@@ -182,13 +109,13 @@ fn played(song: &SidSong, instrument: usize, key: i32, frames: usize) -> Vec<Reg
 /// filter.
 fn apart(song: &SidSong, instrument: usize, voice: &Value, key: i32) -> Option<String> {
     let frames = 1_200;
-    let mut paper = Paper::new(voice, key);
+    let have = ours(voice, key, frames);
     let filtered = voice.get("filter").is_some();
     let wants = played(song, instrument, key, frames);
-    // Without a wave for the first frame the voice has no such frame.
+    // Without a wave for the first frame the voice has no such frame, and is one ahead.
     let skip = usize::from(voice.get("first").is_none());
-    for (frame, want) in wants.into_iter().enumerate().skip(skip) {
-        let have = paper.frame();
+    let wants = wants.into_iter().enumerate().skip(skip);
+    for (have, (frame, want)) in have.into_iter().zip(wants) {
         // (In its first frame a note still has the pitch and the width of the one before it.)
         // An oscillator that stands still is silent too, whatever its waveform.
         let still = want[0] == 0;
@@ -237,7 +164,14 @@ fn check(name: &str, song: &SidSong) -> (usize, usize) {
         }
         let voice = voice(instrument, &origin);
         let what = String::from_utf8_lossy(&instrument.name).to_string();
-        let differs = [24, 48, 67]
+        // (Above the chip's highest note the node plays an octave lower and a song nothing.)
+        let table = text::waves(voice["wave"].as_str().unwrap()).unwrap();
+        let up = table.rows.iter().map(|row| match row.note {
+            Note::Key(up) => up,
+            _ => 0,
+        });
+        let high = 67.min(94 - i32::from(up.max().unwrap_or(0)));
+        let differs = [24, 48, high]
             .iter()
             .find_map(|key| apart(song, i + 1, &voice, *key));
         all += 1;

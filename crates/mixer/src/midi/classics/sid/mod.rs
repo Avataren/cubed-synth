@@ -31,7 +31,7 @@ use super::Classic;
 
 pub(super) const SID: Classic = Classic {
     source: PresetSource::Sid,
-    ready: false,
+    ready: true,
     tags: &["sid", "c64", "commodore", "chip", "chiptune", "synth"],
     patches: include_str!("patches.json"),
     sounds: include_str!("sounds.json"),

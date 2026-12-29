@@ -115,7 +115,9 @@ impl VoiceFile {
     pub fn left_out(&self, index: usize) -> Vec<String> {
         let lost = match &self.voices {
             Voices::Dx7(_) => None,
-            Voices::Classic(_, voices) => voices.get(index).and_then(|v| v.voice["lost"].as_array()),
+            Voices::Classic(_, voices) => {
+                voices.get(index).and_then(|v| v.voice["lost"].as_array())
+            }
         };
         let text = |what: &Value| what.as_str().map(str::to_string);
         lost.into_iter().flatten().filter_map(text).collect()

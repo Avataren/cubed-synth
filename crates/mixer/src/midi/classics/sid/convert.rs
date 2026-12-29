@@ -108,8 +108,9 @@ pub(super) fn voice(instrument: &Instrument, origin: &Origin) -> Value {
         ]),
     );
     let first = instrument.first_wave;
+    let own_frame = (1..0xFE).contains(&first);
     // ($00 leaves the wave as it is, $FE and $FF move the gate alone.)
-    if (1..0xFE).contains(&first) {
+    if own_frame {
         put("first", json!(text::wave_text(first)));
     }
     if instrument.no_gate_off {
@@ -146,7 +147,7 @@ pub(super) fn voice(instrument: &Instrument, origin: &Origin) -> Value {
         row(&tables.speed, instrument.speed_ptr.into()).filter(|s| *s != TableRow::default());
     let after = match instrument.vibrato_delay {
         0 => None,
-        delay => vibrato_after(&frames, back, delay),
+        delay => vibrato_after(&frames, back, delay, own_frame),
     };
     let vibrato = swing.zip(after);
     let mut wave = rows(&frames, back, vibrato.is_some());

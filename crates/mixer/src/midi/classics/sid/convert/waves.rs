@@ -309,24 +309,30 @@ pub(super) fn rows(frames: &[Frame], back: Option<usize>, vibrato: bool) -> Tabl
     table
 }
 
-/// The frames before the instrument's own vibrato begins, counted from the note's first. `None`
-/// if it never does.
-pub(super) fn vibrato_after(frames: &[Frame], back: Option<usize>, delay: u8) -> Option<usize> {
+/// The frames before the instrument's own vibrato begins, as the node counts them: without a note's
+/// first one and without those that set a note. `None` if it never does. `own_frame`: the note has
+/// a frame before the wave table's first.
+pub(super) fn vibrato_after(
+    frames: &[Frame],
+    back: Option<usize>,
+    delay: u8,
+    own_frame: bool,
+) -> Option<usize> {
     let mut wait = delay;
-    let mut at = 0;
+    let (mut at, mut counted) = (0, 0);
     for frame in 1..LONGEST {
-        let busy = frames.get(at).is_some_and(|f| f.busy);
+        let now = frames.get(at).copied().unwrap_or(REST);
         at += 1;
         if at == frames.len() {
             at = back.unwrap_or(at);
         }
-        if busy {
-            continue;
+        if !now.busy {
+            if wait <= 1 {
+                return Some(counted);
+            }
+            wait -= 1;
         }
-        if wait <= 1 {
-            return Some(frame - 1);
-        }
-        wait -= 1;
+        counted += usize::from(now.note == Note::Before && (own_frame || frame > 1));
     }
     None
 }

@@ -260,5 +260,6 @@ pub(super) const KITS: &[KitRow] = &[
         DrumRow { key: 49, name: "Crash", note: 60, held: false, macros: 0b0110 },
         DrumRow { key: 50, name: "High Tom 1", note: 60, held: false, macros: 0b0110 },
         DrumRow { key: 57, name: "Crash 2", note: 60, held: false, macros: 0b0110 },
+        DrumRow { key: 58, name: "Rattle", note: 60, held: false, macros: 0b0110 },
     ] },
 ];

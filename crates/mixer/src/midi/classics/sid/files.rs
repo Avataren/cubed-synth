@@ -244,7 +244,7 @@ mod tests {
         let want = concat!(
             r#"{"adsr":[0,9,10,7],"cutoff":512,"filter":1,"first":"test","#,
             r#""pulse":"2048 2048 |: 3072*32 2048*32 :|","resonance":10,"#,
-            r#""vibrato":[32,4,3],"vibrato_by":1,"wave":"noise@B7 pulse"}"#
+            r#""vibrato":[32,4,1],"vibrato_by":1,"wave":"noise@B7 pulse"}"#
         );
         let have = voice(&five);
         assert_eq!(have, want);
