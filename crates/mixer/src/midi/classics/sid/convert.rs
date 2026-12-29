@@ -112,17 +112,15 @@ pub(super) fn voice(instrument: &Instrument, origin: &Origin) -> Value {
     if (1..0xFE).contains(&first) {
         put("first", json!(text::wave_text(first)));
     }
-    // (Without a gate-off a note goes on from the last.)
     if instrument.no_gate_off {
+        // It goes on from the last note.
         put("mono", json!(true));
         put("legato", json!(true));
-    } else {
-        let restart = if instrument.hard_restart {
-            "Hard restart"
-        } else {
-            "As the chip does"
-        };
-        put("restart", json!(restart));
+    }
+    // A hard restart is there so that the envelope begins at nothing, and takes two frames before
+    // the note for it. The node does that by itself, and at once.
+    if !instrument.hard_restart {
+        put("restart", json!("As the chip does"));
     }
 
     let (mut frames, back) = play(&tables.wave, &tables.speed, instrument.wave_ptr, &mut lost);

@@ -708,14 +708,15 @@ pub(crate) fn macro_names(used: u8) -> [&'static str; 4] {
     })
 }
 
-/// The macros that do something in a patch, a bit each. `wheel`: the first does something
-/// beside it.
+/// The macros that do something in a patch, to a voice or to an effect, a bit each. `wheel`: the
+/// first does something beside it.
 fn macros_used(doc: &PatchDoc, wheel: bool) -> u8 {
-    let routes = doc.macro_routes();
-    routes
-        .iter()
-        .filter(|r| r.macro_index < 4)
-        .fold(wheel as u8, |used, r| used | 1 << r.macro_index)
+    let (voice, effects) = (doc.macro_routes(), doc.macro_effects());
+    let voice = voice.iter().map(|r| r.macro_index);
+    let moved = voice.chain(effects.iter().map(|r| r.macro_index));
+    moved
+        .filter(|m| *m < 4)
+        .fold(wheel as u8, |used, m| used | 1 << m)
 }
 
 /// A kit's name with the word in it: the bank calls one "Jazz".

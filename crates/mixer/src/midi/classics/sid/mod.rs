@@ -16,7 +16,7 @@
 //! | `pulse`, `cutoff` | a number, or its table: where it begins, then where it goes in how many frames |
 //! | `vibrato` | its depth, or a list: depth, frames each way, frames before it |
 //! | `osc2`, `osc3` | `with` the first one's steps, `drives` the next one unheard, or a waveform of its own; then `+7` semitones, `~5` steps of the register, `%300` of pulse width beside the first |
-//! | `patch` | which patch of `patches.json` it is played by, `sid` if nothing is said |
+//! | `patch` | which patch of `patches.json` it is played by; without it, the one whose knobs suit it |
 //! | `lost` | what of an instrument from a file is not in it, in words ([`convert`]) |
 //! | `polyphony`, `mono`, `legato`, `glide`, `glides`, `dynamics`, `one_shot`, `bend`, `transpose` | as a program of a bank has them |
 

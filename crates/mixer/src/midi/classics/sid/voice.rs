@@ -123,6 +123,60 @@ impl Settings {
         Ok(())
     }
 
+    /// A whole number of these settings, an option by its place, as the node has it if nothing is
+    /// said.
+    fn get(&self, key: &str) -> i64 {
+        let param = catalog::node_spec("sid").and_then(|spec| spec.param(key));
+        let Some(param) = param else { return 0 };
+        match self.set.iter().find(|s| s[1] == key).map(|s| &s[2]) {
+            Some(Value::String(name)) => {
+                let at = param.options.iter().position(|o| o == name);
+                at.unwrap_or(0) as i64
+            }
+            Some(value) => value.as_f64().unwrap_or(0.0) as i64,
+            None => param.default as i64,
+        }
+    }
+
+    /// The patch whose knobs suit the voice: what breath can move of it, and whether it goes through
+    /// the chip's filter.
+    fn patch(&self) -> String {
+        const PULSE: i64 = 0x40;
+        const SYNC_OR_RING: i64 = 6;
+        let rows = 1..=self.get("wave_rows");
+        let row = |i: i64, what: &str| self.get(&format!("w{i}_{what}"));
+        let waves = |bits: i64| {
+            let used = |byte: i64| byte < 0xE0 && byte & 0xF0 != 0 && byte & bits != 0;
+            let own = |osc: &str| self.get(osc) == 2 && used(self.get(&format!("{osc}_wave")));
+            [
+                rows.clone().any(|i| used(row(i, "wave"))),
+                own("osc2"),
+                own("osc3"),
+            ]
+        };
+        let ring = rows.clone().any(|i| row(i, "wave") & 4 != 0);
+        let back = self.get("wave_loop");
+        let loops = back > 0 && rows.clone().skip(back as usize).any(|i| row(i, "as") < 2);
+        let drum = rows
+            .clone()
+            .all(|i| row(i, "as") == 1 || row(i, "wave") >= 0x80);
+        let breath = if waves(SYNC_OR_RING)[2] || self.get("osc3") == 3 && ring {
+            "third"
+        } else if waves(PULSE).contains(&true) && !drum {
+            "width"
+        } else if loops || drum {
+            "echo"
+        } else {
+            "trill"
+        };
+        let filter = if self.get("filter") > 0 {
+            "-filter"
+        } else {
+            ""
+        };
+        format!("{breath}{filter}")
+    }
+
     fn vibrato(&mut self, list: &[Value]) -> Result<(), String> {
         if list.len() > 3 {
             return Err("'vibrato' is a depth, frames each way, and frames before it".into());
@@ -139,7 +193,6 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
         .ok_or("a voice is an object of settings")?;
     let mut node = Settings { set: Vec::new() };
     let mut entry = Map::new();
-    entry.insert("patch".into(), json!("sid"));
     entry.insert("polyphony".into(), json!(VOICES));
     entry.insert("dynamics".into(), json!(DYNAMICS));
     for (key, value) in voice {
@@ -169,6 +222,9 @@ pub(super) fn program(voice: &Value) -> Result<Map<String, Value>, String> {
             (key, _) => node.put(key, value.clone()),
         }
         .map_err(at)?;
+    }
+    if !entry.contains_key("patch") {
+        entry.insert("patch".into(), json!(node.patch()));
     }
     entry.insert("set".into(), Value::Array(node.set));
     Ok(entry)

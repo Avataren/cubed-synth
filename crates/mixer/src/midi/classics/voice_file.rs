@@ -109,6 +109,18 @@ impl VoiceFile {
         }
     }
 
+    /// What the file says of the sound at a place and this synth has nothing for, a sentence each,
+    /// for a person: an instrument of a tracker may do more than a node. Nothing, mostly. (A
+    /// reader puts them in the voice, as `lost`.)
+    pub fn left_out(&self, index: usize) -> Vec<String> {
+        let lost = match &self.voices {
+            Voices::Dx7(_) => None,
+            Voices::Classic(_, voices) => voices.get(index).and_then(|v| v.voice["lost"].as_array()),
+        };
+        let text = |what: &Value| what.as_str().map(str::to_string);
+        lost.into_iter().flatten().filter_map(text).collect()
+    }
+
     /// Whether the sound at a place can be played: some number of it may be one that the
     /// instrument does not have.
     pub fn check(&self, index: usize) -> Result<(), String> {

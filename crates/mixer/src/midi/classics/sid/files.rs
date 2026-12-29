@@ -24,7 +24,7 @@ use super::convert::{self, Origin};
 const NAME: usize = 16;
 
 /// The bytes of a file, one after the other.
-struct Bytes<'a>(&'a [u8]);
+pub(super) struct Bytes<'a>(pub &'a [u8]);
 
 impl<'a> Bytes<'a> {
     fn take(&mut self, count: usize) -> Result<&'a [u8], String> {
@@ -51,7 +51,7 @@ impl<'a> Bytes<'a> {
 }
 
 /// An instrument of GoatTracker 2 and its tables. `version` is the last character of `GTI5`.
-fn instrument(mut file: Bytes, version: u8) -> Result<(Instrument, Tables), String> {
+pub(super) fn instrument(mut file: Bytes, version: u8) -> Result<(Instrument, Tables), String> {
     let with_speeds = version > b'2';
     let mut next = || file.byte();
     let (attack_decay, sustain_release) = (next()?, next()?);
@@ -243,7 +243,7 @@ mod tests {
         // (The row that it goes round in changes nothing.)
         let want = concat!(
             r#"{"adsr":[0,9,10,7],"cutoff":512,"filter":1,"first":"test","#,
-            r#""pulse":"2048 2048 |: 3072*32 2048*32 :|","resonance":10,"restart":"Hard restart","#,
+            r#""pulse":"2048 2048 |: 3072*32 2048*32 :|","resonance":10,"#,
             r#""vibrato":[32,4,3],"vibrato_by":1,"wave":"noise@B7 pulse"}"#
         );
         let have = voice(&five);

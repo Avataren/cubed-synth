@@ -261,6 +261,14 @@ fn read(file: &[u8]) -> Result<SidSong, String> {
     if file.starts_with(b"ASID") {
         return SidSong::parse(file).map_err(|e| e.to_string());
     }
+    if let [b'G', b'T', b'I', version @ b'2'..=b'5', rest @ ..] = file {
+        // An instrument alone, in the place of the first of a song.
+        let (instrument, tables) = files::instrument(files::Bytes(rest), *version)?;
+        let mut song = fixture("sid/s3-chain.asid");
+        song.instruments = vec![instrument; song.instruments.len()];
+        song.tables = tables;
+        return Ok(song);
+    }
     let read = goattracker::import(file, GtSongHints::default());
     read.map(|i| i.song).map_err(|e| e.to_string())
 }
@@ -282,7 +290,7 @@ fn the_instruments_of_songs_write_the_same_registers() {
 }
 
 /// `SID_FILES=folder`: the same for whatever songs and instruments are in it, to see how many come
-/// over whole.
+/// over whole. `SID_VOICES=file` writes the voices there.
 #[test]
 fn files_of_ones_own() {
     let Some(folder) = std::env::var_os("SID_FILES") else {
@@ -292,11 +300,13 @@ fn files_of_ones_own() {
     files.sort_by_key(|f| f.path());
     let (mut exact, mut all) = (0, 0);
     let mut lost: HashMap<String, usize> = HashMap::new();
+    let mut written = String::new();
     for file in files {
         let bytes = std::fs::read(file.path()).unwrap();
         let name = file.file_name().to_string_lossy().to_string();
         let voices = files::read(&bytes);
         for voice in voices.iter().flatten() {
+            written += &format!("{name}\t{}\t{}\n", voice.name, voice.voice);
             for what in voice.voice["lost"].as_array().into_iter().flatten() {
                 *lost.entry(what.as_str().unwrap().into()).or_default() += 1;
             }
@@ -307,6 +317,9 @@ fn files_of_ones_own() {
             println!("{name}: {e} of {a}");
             (exact, all) = (exact + e, all + a);
         }
+    }
+    if let Some(file) = std::env::var_os("SID_VOICES") {
+        std::fs::write(file, written).unwrap();
     }
     println!("{exact} of {all}; lost: {lost:#?}");
 }
