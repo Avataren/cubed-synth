@@ -26845,7 +26845,6 @@
           "unit": "s"
         },
         {
-          "automation": "step",
           "curve": "linear",
           "default": 0,
           "key": "detune_oct",

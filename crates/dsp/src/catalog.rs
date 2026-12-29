@@ -1402,6 +1402,8 @@ const NOT_AUTOMATED: &[(&str, &[&str])] = &[
     ("spectral_pad", &["detune_oct", "detune_semi"]),
     ("percussion", &["detune_oct"]),
     ("harmonic", &["detune_oct"]),
+    // The chip's levels go with its pitch, if they are told to, in one step.
+    ("opl", &["detune_oct"]),
     // A voice looks at it where a note begins: a lane does nothing in between.
     ("polymod", &["glide"]),
     ("opl", &["velocity", "vel_mod", "vibrato_delay"]),

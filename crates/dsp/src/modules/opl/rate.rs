@@ -272,6 +272,24 @@ mod tests {
         }
     }
 
+    /// What the chip has above 20 kHz, which is little: where it comes back in what one can hear, by
+    /// its image or by folding over the host's half, and how far down.
+    #[test]
+    fn what_lies_above_hearing_comes_back_high_up() {
+        for (host, hz, heard, most) in [
+            (48_000.0, 22_000.0, 20_284.0, -34.0),
+            (48_000.0, 24_000.0, 22_284.0, -13.0),
+            (44_100.0, 22_000.0, 16_384.0, -60.0),
+            (44_100.0, 24_000.0, 18_384.0, -25.0),
+            (44_100.0, 23_000.0, 21_100.0, -4.0),
+            (44_100.0, 24_000.0, 20_100.0, -8.0),
+        ] {
+            let back = left(host, hz, heard);
+            println!("{host}: {hz} Hz at {heard} Hz {back:.1} dB");
+            assert!(back < most, "{host}: {hz} is heard at {heard}: {back}");
+        }
+    }
+
     #[test]
     fn any_rate_will_do() {
         for host in [

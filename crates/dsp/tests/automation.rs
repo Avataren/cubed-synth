@@ -1135,6 +1135,8 @@ fn tolerance(type_name: &str, key: &str) -> f32 {
         ("percussion", "attack") => 2.2,
         // A tine that swings as wide as a low one does and is tuned up: it barks higher.
         ("tines", "detune_semi") => 3.0,
+        // A chip whose level goes with the pitch: both turn in the same step.
+        ("opl", "detune_semi") => 4.0,
         _ => 2.0,
     }
 }
