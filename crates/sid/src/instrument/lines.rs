@@ -82,7 +82,7 @@ impl Sweep {
                 (None, before) => {
                     let next = match before {
                         Some(row) => table.after(row),
-                        None => Some(0).filter(|_| table.count() > 0),
+                        None => (table.count() > 0).then_some(0),
                     };
                     let Some(next) = next else {
                         self.ended = true;

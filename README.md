@@ -7,7 +7,7 @@ in a browser AudioWorklet and in a native audio callback.
 
 | Crate | What it is |
 |---|---|
-| `cubed-sid` | MOS 6581/8580 SID chip (with measured 6581 revisions), a GoatTracker-style song player for the `ASID` song file, GoatTracker 1 and 2 `.sng` import (`goattracker`, another_synth's importer ported byte for byte) and a GTS5 `.sng` writer, `edit::SidDoc` (the song as data: JSON operations, GoatTracker's limits, undo), player controls for an editor (seek by place, loops, mute and solo, instrument audition, position and peaks, live edits), a register-stream chip player (`stream`), and a PSID/RSID player (`psid`: a 6510 and a small C64 that run a C64 `.sid` tune's own code in step with the audio, ported from the DAW's runner) |
+| `cubed-sid` | MOS 6581/8580 SID chip (with measured 6581 revisions), a GoatTracker-style song player for the `ASID` song file, GoatTracker 1 and 2 `.sng` import (`goattracker`, another_synth's importer ported byte for byte) and a GTS5 `.sng` writer, `edit::SidDoc` (the song as data: JSON operations, GoatTracker's limits, undo), player controls for an editor (seek by place, loops, mute and solo, instrument audition, position and peaks, live edits), a register-stream chip player (`stream`), an instrument that plays one note on a chip of its own (`instrument`), and a PSID/RSID player (`psid`: a 6510 and a small C64 that run a C64 `.sid` tune's own code in step with the audio, ported from the DAW's runner) |
 | `cubed-ahx` | AHX / HivelyTracker (`.ahx`, `.hvl`) parser and replayer, bit-exact against `hvl_replay.c`, with a band-limited "hifi" path. The writer (`write`: `.ahx` and `.hvl`, byte-identical to the DAW's on all 127 fixtures) and `edit::AhxDoc`, which edits a song as data with JSON operations, format limits and undo; the player takes live control (seek, loops, mute and solo, an audition voice, levels, a `AhxProbe`) and live edits |
 | `cubed-opl` | Yamaha OPL2/OPL3 FM chip (a port of ymfm's OPL path), an Adlib Tracker II (`.a2m`) parser, writer and player (which takes live control: seek, loops, mute and solo, position, levels, live edits), `edit::A2mDoc` and `edit::OplInstrumentDoc` (a song and an instrument as data, with JSON operations and undo), and `audition::OplAudition`, an OPL instrument played by hand |
 | `cubed-tracker` | Tracker modules: ProTracker MOD (Soundtracker, multi-channel), Scream Tracker 3 S3M (AdLib instruments on `cubed-opl`) and FastTracker 2 XM. An editable module model, the parsers, and a replayer ported from another_synth's TypeScript `tracker-playback` (checked against it command for command), with one voice per channel, 32-tap windowed-sinc interpolation, XM envelopes, fadeout and auto-vibrato, the Amiga output filter and stereo separation. The writers (`write_mod`, `write_s3m`, `write_xm`) and `edit::ModuleDoc`, which edits a module as data with JSON operations, format limits and undo. An `Observer` sees every row and command; a `Probe` shows the position, per-channel levels and scopes of a playing player, which also takes live control (stop and play, seek, loops, mute and solo, note preview) |
@@ -216,6 +216,7 @@ The DAW does not know them: a patch that uses one plays in this engine, native a
 | `va_oscillator` | an analogue synthesizer's oscillator: saw, pulse, triangle and sub from one phase, hard sync, FM through zero, unison up to 8, drift |
 | `fm6` | six operators, 32 algorithms: the DX7's way of FM, without its aliasing, with its LFO for vibrato and tremolo and its pitch envelope; a DX7's voice is taken over number by number |
 | `phase_distortion` | the Casio CZ's way: a cosine read at a bent speed in two lines, eight waves, ring modulation and noise between them, envelopes of eight steps for pitch, brightness and level, all in the numbers of the instrument's panel; cleaner than the chip, or with its grain |
+| `sid` | the sound chip of the Commodore 64 (6581 in five makes, 8580), a whole one for every note, and an instrument as that computer's players had them: tables that change the waveform, the note, the pulse width and the filter once a frame, 50 times a second (see "SID") |
 | `tines` | electric pianos: a tine or a reed under a hammer, read by a pickup, so that a hard stroke barks and the bark dies first |
 | `fm4` | four operators with eight waves, eight algorithms: the TX81Z's way of FM, at the rate of its chip, with fine and fixed ratios, envelopes with a floor (the shift) and a reverb rate, its LFO, and if asked the coarse counting of the chip and its converter; a voice of it is taken over number by number. Several of them share a keyboard: each has a range of keys, a pan and a turn |
 | `harmonic` | a tonewheel organ with drawbars, click and percussion, the ranks of a pipe organ, or 64 partials that are shaped as a whole |
@@ -313,6 +314,7 @@ plain, dotted and as a triplet. Entries are only added at its end.
 | node | with `tempo_sync` |
 |---|---|
 | `stages`, its row of steps | a step lasts a `division` (a sixteenth), in the place of `rate`. With `restart` the row begins with the key; without, it stands on the song's beat: the first step is where the song begins, and all voices are at the same one |
+| `sid`, its frames | `beat_frames` frames are a beat (24, which at 125 BPM is a European C64's speed), in the place of `frames` a second: from the key on. Off in a new one: a C64 goes by its screen |
 | `acid`, its pattern | the song's tempo in the place of `tempo`, for steps of a sixteenth or a triplet: from the key on, or on the song's beat, the pattern as it would be had it begun with the song |
 | `lfo` | a cycle lasts a `division` (a bar), in the place of `frequency`, and what modulates the frequency does nothing. The start modes keep their meaning: one that begins with the key does so, one that keeps going stands on the song's beat, so that all voices and a seek agree. Off in a new one too: an LFO is as often a vibrato |
 | `delay`, `tape_delay` | an echo comes a `division` later (a dotted eighth), in the place of the time in milliseconds; `right_time` and `ping_pong` do what they did. What is longer than the two seconds of the line is halved until it fits. A new tempo is gone to as a new time is: the tape's motor glides there in about a second, a digital echo and the older delay fade over in some hundredths of one |
@@ -1720,6 +1722,31 @@ each voice glides from the note it played before. The modulation wheel does what
 instrument's does (a vibrato of an octave and a half at its end) or, in our own sounds, as far as their `reach` says; the shorter the reach, the straighter
 the way there. Brightness and resonance follow controllers 74 and 71. The two switches of 2020 that send the keys' pressure to the filter and to the LFO are
 read and not played: pressure is the wheel here, as with every other sound. Five voices on a key cost as much as five keys.
+
+#### SID
+
+The node `sid` is the chip of the Commodore 64 (1982), and every note has a whole one: three oscillators, the envelope and the filter. A chord of six is six chips. The chip is the one that plays the songs of `cubed-sid`; its settings are the numbers of its registers.
+`chip` is a 6581 in five makes, three of them measured on a chip each, or an 8580, whose filter is even and opens to 12 kHz here (songs keep the ceiling of 4 kHz that GoatTracker plays them with).
+
+A sound of that computer is a small program, run once a frame. The **wave table** says row by row which waveform sounds, at which note (from the key, a fixed one, or as before), for how many frames, and how far the pitch slides in each: an arpeggio is three rows and a loop, a drum
+a frame of noise and then a pulse that falls. The **pulse table** and the **filter table** are lines from value to value beside the knobs, so a knob, a macro or a lane of a song moves the whole curve. With a vibrato, a first frame of its own and the three ways to begin a note on a voice that
+still sounds (`restart`), that is what an instrument of GoatTracker has, and it comes out alike: the same registers in every frame as the song player's, and the same samples, for fourteen instruments on both chips (`crates/sid/src/instrument/tests.rs`).
+The second and the third oscillator follow the first one's table at an interval, have a wave of their own, or only modulate: ring modulation and sync go round as they are wired in the chip, 3 to 1, 1 to 2, 2 to 3, and ParamMod2 sweeps the third.
+
+A note begins with its frame, not with the next one of a clock. Its pitch is there from the first sample on, within half a step of the register (0.06 Hz). The register ends at 3849 Hz, a little under the highest B of its table; higher keys sound an octave or two lower. Glide, bend and vibrato
+reach the pitch once a frame, as they had to, or smoothly (`pitch_steps` off). A key that comes up is heard at once.
+
+What is the chip's and not a fault: a 6581 thumps where a note begins and ends, because its waves are not centred, and the thump dies away in some 50 ms; an envelope may wait up to 33 ms before it falls, when a slow rate was being counted (that is why a hard restart has two silent frames).
+A note on a silent voice begins with an envelope that has nothing left to count, so it never comes late. What is left out: the noise of the rest of the chip that comes through the filter, and the sound of the volume register.
+
+Something can be played into the filter (`AudioInput0`), as into the chip's EXT IN: with `osc1` off the node is a SID's filter for any sound.
+
+The chip goes from event to event (an envelope step, a shift of the noise, a register that is written) and not cycle by cycle, which is what makes a chip for every note possible: its counters are the same to the bit, its samples but for the last digit of what is all but silence.
+A second of a held note takes 11 million instructions with a pulse wave, 16 to 17 with a saw or a triangle, 13 for a pulse through the filter, 33 with three saws and 36 with three of them through the filter (`fm6`, measured alike: 9.4); cycle by cycle one note was 350 to 410.
+
+A sample is the mean of the chip's output over its time, as in the songs, so highs fold back: at 48 kHz the strongest false tone under 16 kHz is 51 dB under a saw at A3, 39 dB at A5, 34 at A6. A patch that is oversampled twice has 65, 53 and 49.
+
+What is known of the chip, and what in it is inferred, is in `crates/sid/src/revision.rs`, `voice.rs` and `filter.rs`, with the sources.
 
 #### TB-303
 

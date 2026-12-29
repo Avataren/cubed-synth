@@ -122,8 +122,10 @@ pub struct Program {
 impl Default for Program {
     /// A pulse wave that stands.
     fn default() -> Program {
-        let mut wave: Table<WaveRow, WAVE_ROWS> = Table::default();
-        wave.count = 1;
+        let mut wave: Table<WaveRow, WAVE_ROWS> = Table {
+            count: 1,
+            ..Table::default()
+        };
         wave.rows[0].wave = 0x41;
         Program {
             ad: 0x09,
@@ -198,7 +200,7 @@ pub const QUIET_FRAMES: u8 = 2;
 const QUIET_AD: u8 = 0x0F;
 
 /// Registers of a chip that are written.
-const REGISTERS: usize = 25;
+pub const REGISTERS: usize = 25;
 /// Cycles between two register writes of a frame, and more before a control register: what the
 /// instructions of a player take (`player.rs`).
 const WRITE_SPACING: u64 = 9;
@@ -240,7 +242,7 @@ pub struct Player {
     slide: u16,
     /// Octaves by which each oscillator is lower than it should be, for a note the chip cannot
     /// reach.
-    folded: [i32; 3],
+    folded: [f64; 3],
     swing: Swing,
     pulse: Sweep,
     cutoff: Sweep,
@@ -267,7 +269,7 @@ impl Player {
             note: Note::Key(0),
             hz: 0.0,
             slide: 0,
-            folded: [0; 3],
+            folded: [0.0; 3],
             swing: Swing::default(),
             pulse: Sweep::default(),
             cutoff: Sweep::default(),
@@ -280,7 +282,7 @@ impl Player {
         self.quiet = 0;
         match how {
             Start::Clean => {
-                chip.quench();
+                chip.close();
                 self.at_once = true;
                 self.fresh = true;
                 self.gate_down();
@@ -391,8 +393,13 @@ impl Player {
         }
         self.hz = hands.hz;
         let registers = self.registers(program, hands, chip);
+        let clean = self.at_once;
         self.write(&registers, chip);
         self.hear(program, chip);
+        if clean && !hands.outside {
+            // The volume and the filter's modes have been set for long.
+            chip.settle();
+        }
     }
 
     /// The pitch between two frames, `part` of the way to the next: the key where the hand has it by
@@ -449,7 +456,7 @@ impl Player {
         let mut noted = false;
         if self.left == 0 {
             let next = match self.row {
-                None => Some(0).filter(|_| table.count() > 0),
+                None => (table.count() > 0).then_some(0),
                 Some(row) => table.after(row),
             };
             let Some(next) = next else {
@@ -508,20 +515,25 @@ impl Player {
         };
         let per_hz = 16_777_216.0 / program.clock_hz;
         let meant = hz * (semitones / 12.0).exp2() * per_hz;
-        if self.folded[i] == NOT_YET {
-            self.folded[i] = match note {
-                Note::Key(_) if meant > TOP => (meant / TOP).log2().ceil().min(20.0) as i32,
-                _ => 0,
-            };
+        if let Note::Key(_) = note {
+            // (A bend across the chip's highest note does not leap; a key that is far from the last
+            // one does.)
+            let over = (meant / TOP).log2().clamp(-1.0, 20.0);
+            let folded = self.folded[i];
+            if folded == NOT_YET || !(folded - 1.25..=folded + 0.25).contains(&over) {
+                self.folded[i] = over.ceil().max(0.0);
+            }
+        } else {
+            self.folded[i] = 0.0;
         }
         let (cents, steps) = self.swing.at(&program.vibrato, hands.vibrato, part);
-        let mut octaves = cents / 1200.0 - f64::from(self.folded[i]);
+        let mut octaves = cents / 1200.0 - self.folded[i];
         if i == 2 {
             octaves += hands.third;
         }
         let register = (meant * octaves.exp2()).round() + f64::from(other.steps) + steps;
         // (What is no number is 0.) A note stops at the end of the register, a slide goes round it.
-        let register = register.round().max(0.0).min(TOP) as u16;
+        let register = register.round().clamp(0.0, TOP) as u16;
         register.wrapping_add(if follows { self.slide } else { 0 })
     }
 
@@ -562,13 +574,13 @@ impl Player {
             ]);
         }
         let cutoff = (hands.cutoff + self.cutoff.value()).round();
-        let mut cutoff = cutoff.max(0.0).min(2047.0) as u16;
+        let mut cutoff = cutoff.clamp(0.0, 2047.0) as u16;
         if hands.octaves != 0.0 && program.filter != 0 {
             cutoff = chip.cutoff_moved(cutoff, hands.octaves);
         }
         out[REG_FC_LO as usize] = (cutoff & 7) as u8;
         out[REG_FC_HI as usize] = (cutoff >> 3) as u8;
-        let resonance = hands.resonance.round().max(0.0).min(15.0) as u8;
+        let resonance = hands.resonance.round().clamp(0.0, 15.0) as u8;
         let mut through = 0;
         if program.filter != 0 {
             through = program.filtered & 7;
@@ -624,4 +636,4 @@ impl Player {
 }
 
 /// Of `folded`: to be worked out with the note's pitch.
-const NOT_YET: i32 = i32::MIN;
+const NOT_YET: f64 = f64::INFINITY;

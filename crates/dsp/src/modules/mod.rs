@@ -111,6 +111,7 @@ mod fm4;
 // The sound chips of old computers.
 mod opl;
 mod sid;
+pub use sid::registers as sid_registers;
 
 mod arpeggiator;
 

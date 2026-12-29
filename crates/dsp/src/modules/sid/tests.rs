@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::graph::{ModulationSource, ModulationTransformation, ModulationType};
+use crate::modules::steps::song::Song;
 
 /// A key that goes down: when (seconds), until when, its frequency and velocity. One that begins
 /// while another is held takes over its voice and strikes again.
@@ -12,6 +13,7 @@ pub(super) struct Rig {
     pub rate: f32,
     pub block: usize,
     pub clock: usize,
+    pub song: Option<Song>,
     /// Wires to its inputs: the port and what it carries at a moment.
     pub wires: Vec<(PortId, fn(f32) -> f32)>,
 }
@@ -32,6 +34,7 @@ impl Rig {
             rate,
             block,
             clock: 0,
+            song: None,
             wires: Vec::new(),
         };
         rig.set("gain=1 velocity=0");
@@ -71,6 +74,16 @@ impl Rig {
             let wires: Vec<(PortId, Vec<f32>)> = (self.wires.iter())
                 .map(|(port, wire)| (*port, frames.clone().map(|i| wire(at(i))).collect()))
                 .collect();
+            if let Some(song) = &self.song {
+                self.node.note(&Note {
+                    frequency: &[],
+                    key: None,
+                    count: 0,
+                    beat: song.beat(self.clock, self.block),
+                    touch: Default::default(),
+                    phrase: Default::default(),
+                });
+            }
             let source = |buffer| {
                 [ModulationSource {
                     buffer,
@@ -117,7 +130,10 @@ pub(super) fn peak(x: &[f32]) -> f32 {
 /// last time it does.
 pub(super) fn hz(x: &[f32], rate: f32) -> f64 {
     let (low, high) = (x.iter()).fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
-    let middle = 0.5 * (low + high);
+    hz_about(x, 0.5 * (low + high), rate)
+}
+
+fn hz_about(x: &[f32], middle: f32, rate: f32) -> f64 {
     let ups: Vec<f64> = (1..x.len())
         .filter(|i| x[i - 1] < middle && x[*i] >= middle)
         .map(|i| i as f64 - f64::from((x[i] - middle) / (x[i] - x[i - 1])))
@@ -157,18 +173,18 @@ fn the_pitch_is_the_keys() {
                 rig.node.core.written(0),
                 "{midi}: the register moved"
             );
-            // The first five periods: beside themselves half a period earlier, for they lie on
-            // what is left of the note's beginning.
-            let period = f64::from(rate) / meant;
-            let half = (period / 2.0) as usize;
-            let start: Vec<f32> = (half..(5.5 * period) as usize + 2)
-                .map(|i| x[i] - x[i - half])
+            // Five periods from the third on. They lie on what is left of the note's beginning, a curve that
+            // is nearly straight over a period: it goes out against the periods beside.
+            let half = (0.5 * f64::from(rate) / meant) as usize;
+            let start: Vec<f32> = (4 * half..14 * half)
+                .map(|i| x[i] - 2.0 * x[i - half] + x[i - 2 * half])
                 .collect();
             let held = &x[(0.2 * rate) as usize..];
             // The register has steps of 0.0587 Hz: 1.8 cents at the lowest key.
             let steps = cents(meant + 0.03, meant);
-            for (i, (x, most)) in [(held, 0.5), (&start[..], 12.0)].into_iter().enumerate() {
-                let off = cents(hz(x, rate), meant).abs();
+            let is = [hz(held, rate), hz_about(&start, 0.0, rate)];
+            for (i, (is, most)) in is.into_iter().zip([0.5, 5.0]).enumerate() {
+                let off = cents(is, meant).abs();
                 assert!(
                     off < steps + most,
                     "chip {chip}, key {midi}, {i}: {off} cents"
@@ -178,4 +194,24 @@ fn the_pitch_is_the_keys() {
         }
     }
     println!("beside the register's step at most {worst:.2?} cents, held and at the start");
+}
+
+/// The settings of an arpeggio are heard as its notes, each for its frames and at its pitch.
+#[test]
+fn an_arpeggio_plays_its_notes() {
+    let rate = 48_000.0;
+    let mut rig = Rig::new(
+        rate,
+        "w1_wave=17 w2_note=4 w3_note=7 w4_note=69 w4_as=1 wave_rows=4 wave_loop=1 \
+         w1_frames=5 w2_frames=5 w3_frames=5 w4_frames=5 sustain=15 attack=0",
+    );
+    let x = rig.play(1.0, &[(0.0, 9.0, 440.0, 1.0)]);
+    let frame = f64::from(rate) / 50.1245;
+    for (row, semitones) in [0.0, 4.0, 7.0, 12.0, 0.0, 4.0].into_iter().enumerate() {
+        let at = |frames: f64| ((5.0 * row as f64 + frames) * frame) as usize;
+        let is = hz(&x[at(1.0)..at(4.9)], rate);
+        // (A fixed note of 69 is A-5, 880 Hz.)
+        let off = cents(is, 440.0 * f64::exp2(semitones / 12.0));
+        assert!(off.abs() < 3.0, "row {row}: {off} cents");
+    }
 }
