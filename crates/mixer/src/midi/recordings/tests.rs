@@ -316,6 +316,17 @@ fn shorter(after: After) -> f32 {
 }
 
 #[test]
+fn a_chip_whose_lfo_runs_on_between_the_notes_is_played_live() {
+    let mut doc = cubed_dsp::patch_edit::PatchDoc::new("chip");
+    let id = doc.add_node("opl").unwrap();
+    let takes = |doc: &cubed_dsp::patch_edit::PatchDoc| Patch::of("chip", "chip", doc).takes;
+    assert!(takes(&doc) > 0);
+    let on = serde_json::json!(true);
+    doc.set_param(&id, "op2_tremolo", &on).unwrap();
+    assert_eq!(takes(&doc), 0);
+}
+
+#[test]
 fn the_end_of_a_shorter_note_is_what_its_patch_does() {
     let near = |x: f32, y: f32| (x / y).ln().abs() < 0.25;
     // 0.25 at its key up, and 0.77 of what that leaves 40 ms later.
