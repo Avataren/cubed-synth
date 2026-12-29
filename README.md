@@ -1807,7 +1807,7 @@ Its converter (YM3014) keeps ten bits of a number, which leaves a noise 57 to 60
 The chip runs at 49,716 Hz. The way to the host's rate is a filter of 24 taps: up to 20 kHz it is flat within 0.1 dB, and what is under 20 kHz folds back 70 dB down or lower. What the chip has above that, up to its own limit of 24.9 kHz,
 comes back high up if at all: at 48 kHz a partial at 22 kHz is back at 20.3 kHz, 35 dB down, and one at 24 kHz at 22.3 kHz, 14 dB down; at 44.1 kHz one at 24 kHz is back at 20.1 kHz, 8 dB down, and at 18.4 kHz, 26 dB down. The chip's own aliasing, which is part of its sound, is left as it is.
 
-A second of a held note takes 7.6 million instructions with two operators, 10 with four, 9.6 for two voices in the middle and 14 for two on two sides (`fm6` with its six operators, measured alike: 7.0). The filter is more than half of it.
+A second of a held note takes 7.5 million instructions with two operators, 10 with four, 9.6 for two voices in the middle and 14 for two on two sides (`fm6` with its six operators, measured alike: 7.0). The filter is more than half of it.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 

@@ -24,7 +24,7 @@ impl Dice {
         let (keys, decay) = (self.byte() & 0xc0, self.below(16) as u8);
         [
             self.byte(),
-            keys * (self.below(3) == 0) as u8 | level,
+            (keys * (self.below(3) == 0) as u8) | level,
             attack << 4 | decay,
             self.byte(),
             self.below(8) as u8,
