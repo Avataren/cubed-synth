@@ -1,14 +1,33 @@
 //! The sound chip of the Commodore 64, MOS Technology's 6581 and 8580, played by the node `sid`.
 //!
-//! A voice is an object of settings of the node by their names. What it leaves out is as the node
-//! has it.
+//! A voice is an object of settings of the node by their names, and what follows is short for
+//! several of them. What it leaves out is as the node has it.
+//!
+//! ```json
+//! {"adsr": [0, 9, 6, 4], "wave": "noise@C5 |: pulse+0/4/7 :|", "pulse": "768 |: 1792*64 768*64 :|",
+//!  "filter": "Low", "resonance": 10, "cutoff": "896 128*48", "vibrato": [20, 6, 16], "osc2": "with +12 ~5"}
+//! ```
+//!
+//! | key | |
+//! |---|---|
+//! | `adsr` | the envelope's four registers, 0 to 15 |
+//! | `wave` | the wave table, a word for a row ([`text`]) |
+//! | `first` | the control byte of the first frame as such a word: `test` |
+//! | `pulse`, `cutoff` | a number, or its table: where it begins, then where it goes in how many frames |
+//! | `vibrato` | its depth, or a list: depth, frames each way, frames before it |
+//! | `osc2`, `osc3` | `with` the first one's steps, `drives` the next one unheard, or a waveform of its own; then `+7` semitones, `~5` steps of the register, `%300` of pulse width beside the first |
+//! | `patch` | which patch of `patches.json` it is played by, `sid` if nothing is said |
+//! | `lost` | what of an instrument from a file is not in it, in words ([`convert`]) |
+//! | `polyphony`, `mono`, `legato`, `glide`, `glides`, `dynamics`, `one_shot`, `bend`, `transpose` | as a program of a bank has them |
 
+mod convert;
+mod files;
 mod table;
-
-use serde_json::{json, Map, Value};
+mod text;
+mod voice;
 
 use super::super::presets::PresetSource;
-use super::{reads_none, Classic};
+use super::Classic;
 
 pub(super) const SID: Classic = Classic {
     source: PresetSource::Sid,
@@ -18,19 +37,6 @@ pub(super) const SID: Classic = Classic {
     sounds: include_str!("sounds.json"),
     rows: table::SOUNDS,
     kits: table::KITS,
-    program,
-    read: reads_none,
+    program: voice::program,
+    read: files::read,
 };
-
-fn program(voice: &Value) -> Result<Map<String, Value>, String> {
-    let settings = voice
-        .as_object()
-        .ok_or("a voice is an object of settings")?;
-    let set: Vec<Value> = (settings.iter())
-        .map(|(key, value)| json!(["SID", key, value]))
-        .collect();
-    let mut program = Map::new();
-    program.insert("patch".into(), json!("sid"));
-    program.insert("set".into(), Value::Array(set));
-    Ok(program)
-}
