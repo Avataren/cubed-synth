@@ -80,6 +80,8 @@ use super::revision::{profile_6581, RevisionProfile};
 use super::SidModel;
 use std::f64::consts::PI;
 
+mod quick;
+
 /// Mode bits of $D418.
 pub const LP: u8 = 0x10;
 pub const BP: u8 = 0x20;
@@ -210,6 +212,8 @@ pub struct Filter {
     model: SidModel,
     /// The 6581 maps and soft limit this filter plays (ignored on the 8580).
     profile: &'static RevisionProfile,
+    /// An 8580 without GoatTracker's ceiling (`Filter::open`).
+    open: bool,
 }
 
 impl Filter {
@@ -243,6 +247,7 @@ impl Filter {
             sample_rate,
             model,
             profile,
+            open: false,
         };
         f.set(0, 0);
         f
@@ -271,6 +276,7 @@ impl Filter {
     /// `CUTOFF_CEILING_DELTA_HZ` on the 8580, the profile's on the 6581.
     pub fn ceiling(&self) -> f64 {
         match self.model {
+            SidModel::Sid8580 if self.open => f64::INFINITY,
             SidModel::Sid8580 => CUTOFF_CEILING_DELTA_HZ,
             SidModel::Sid6581 => self.profile.cutoff_ceiling_hz,
         }

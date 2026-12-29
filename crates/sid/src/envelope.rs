@@ -90,7 +90,7 @@ pub enum Stage {
     Release,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Envelope {
     attack: u8,
     decay: u8,
@@ -208,7 +208,78 @@ impl Envelope {
             self.hold_zero = true;
         }
     }
+
+    /// Cycles from now to the next step of the rate counter, that cycle counted: a counter that
+    /// stands on the period or past it has to go round first.
+    #[inline]
+    fn until_step(&self) -> u32 {
+        let away = self.period().wrapping_sub(self.rate_counter) & RATE_COUNTER_MASK;
+        if away == 0 {
+            RATE_COUNTER_MASK as u32 + 1
+        } else {
+            away as u32
+        }
+    }
+
+    /// Whether the level stays where it is for as long as nobody writes a register.
+    #[inline]
+    pub(crate) fn rests(&self) -> bool {
+        self.hold_zero || (self.stage == Stage::DecaySustain && self.level == self.sustain * 17)
+    }
+
+    /// Cycles from now to the next one in which the level changes, that cycle counted
+    /// ([`NEVER`] if it [rests](Self::rests)).
+    #[inline]
+    pub(crate) fn until_change(&self) -> u32 {
+        if self.rests() {
+            return NEVER;
+        }
+        let steps = match self.stage {
+            Stage::Attack => 1,
+            _ => (exp_period(self.level).saturating_sub(self.exp_counter)).max(1),
+        };
+        self.until_step() + (steps as u32 - 1) * self.period() as u32
+    }
+
+    /// `n` cycles at once, in which the level does not change: fewer than
+    /// [`until_change`](Self::until_change) says.
+    #[inline]
+    pub(crate) fn pass(&mut self, n: u32) {
+        let first = self.until_step();
+        if n < first {
+            self.rate_counter = (self.rate_counter + n as u16) & RATE_COUNTER_MASK;
+            return;
+        }
+        let period = self.period() as u32;
+        let more = n - first;
+        let steps = more / period;
+        self.rate_counter = (more - steps * period) as u16;
+        self.exp_counter = if self.stage == Stage::Attack {
+            0
+        } else {
+            // The first of the steps, then the others, each time from 0 again at the divider.
+            let divider = exp_period(self.level) as u32;
+            let first = match self.exp_counter as u32 + 1 {
+                at if at < divider => at,
+                _ => 0,
+            };
+            ((first + steps) % divider) as u8
+        };
+    }
+
+    /// Closed, at 0 and with nothing counted: as the chip is where it has rested for long.
+    pub(crate) fn quench(&mut self) {
+        self.stage = Stage::Release;
+        self.level = 0;
+        self.rate_counter = 0;
+        self.exp_counter = 0;
+        self.gate = false;
+        self.hold_zero = true;
+    }
 }
+
+/// More cycles than anybody renders at once.
+pub(crate) const NEVER: u32 = u32::MAX;
 
 #[cfg(test)]
 mod tests {

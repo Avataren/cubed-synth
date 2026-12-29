@@ -3,19 +3,46 @@
 //!
 //! An instrument is a small program, as the players of that computer had it: what it changes, it
 //! changes once a frame, 50 times a second. The wave table says which waveform sounds at which note,
-//! row by row; two more tables move the pulse width and the cutoff.
+//! row by row; two more tables move the pulse width and the cutoff ([`cubed_sid::instrument`]). The
+//! knobs beside them are read once a frame too, so a macro or an LFO on the pulse width moves it as
+//! an instrument of the time would. With `pitch_steps` off the pitch alone goes on between the
+//! frames. A key that comes up is heard at once, not with the next frame.
+//!
+//! The chip knows no velocity: how hard a key is struck is a gain behind it (`velocity`: the level
+//! is that of the velocity to the power of twice the setting, 6 dB down at half of it as it comes)
+//! and how far the filter is open (`vel_cutoff`: [`voice::TOUCH`] octaves from nothing to all).
+//!
+//! What it leaves out of a real chip: the noise of its volume register and of the other voices
+//! that come through the filter; and it plays any pitch the register can hold, the rest an octave
+//! or more lower. (Its highest is 3849 Hz, a little under B-7.)
 
-// (The rest of the settings are read once the chip plays.)
-#[allow(dead_code)]
 mod panel;
+mod settings;
+#[cfg(test)]
+mod tests;
+mod voice;
 
 use self::panel::*;
+use self::voice::{Around, Core};
+use super::kit::{self, Edge, Gate, Lane, Pitch};
 use super::{silence, Context, VoiceModule};
 use crate::catalog::{audio_in, audio_out, modulated, system, Category, NodeSpec};
-use crate::traits::{Inputs, Outputs, PortId};
+use crate::traits::{Inputs, Note, Outputs, PortId};
+
+/// The parameters with a control input, in the order of [`Around::lanes`].
+const LANES: [usize; 4] = [PULSE, CUTOFF, RESONANCE, VIBRATO_DEPTH];
 
 pub struct SidVoice {
     set: [f32; PARAMS_LEN],
+    lanes: [Lane; LANES.len()],
+    gain: Lane,
+    pitch: Pitch,
+    gate: Gate,
+    core: Core,
+    /// What moves the third oscillator, and the sound from outside.
+    third: [Vec<f32>; 2],
+    outside: Vec<f32>,
+    sound: Vec<f32>,
 }
 
 impl VoiceModule for SidVoice {
@@ -44,19 +71,111 @@ impl VoiceModule for SidVoice {
         &PARAMS,
     );
 
-    fn new(_ctx: &Context) -> Self {
+    fn new(ctx: &Context) -> Self {
         SidVoice {
             set: PARAMS.each_ref().map(|p| p.default as f32),
+            lanes: LANES.map(|index| Lane::of(&Self::SPEC, index, ctx)),
+            gain: Lane::of(&Self::SPEC, GAIN, ctx),
+            pitch: Pitch::new(ctx),
+            gate: Gate::default(),
+            core: Core::new(ctx),
+            third: [0.0, 1.0].map(|x| vec![x; ctx.block_size]),
+            outside: vec![0.0; ctx.block_size],
+            sound: vec![0.0; ctx.block_size],
         }
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
         self.set[index] = value;
+        if let Some(lane) = LANES.iter().position(|l| *l == index) {
+            self.lanes[lane].set(value);
+        }
+        match index {
+            GAIN => self.gain.set(value),
+            OCT | SEMI | CENTS => {
+                let set = &self.set;
+                self.pitch
+                    .tune(12.0 * set[OCT] + set[SEMI] + 0.01 * set[CENTS]);
+            }
+            _ => self.core.set(index, &self.set),
+        }
     }
 
-    fn render(&mut self, _inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
-        silence(outputs, frames);
+    fn note(&mut self, note: &Note<'_>) {
+        self.core.beat = note.beat;
     }
 
-    fn reset(&mut self) {}
+    fn render(&mut self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
+        let frames = frames.min(self.sound.len());
+        let port = PortId::CombinedGate;
+        let mut edge = self.gate.next(inputs, port, 0, frames);
+
+        let connected = kit::connected(inputs, PortId::AudioInput0);
+        if connected {
+            let outside = &mut self.outside[..frames];
+            kit::mix_input(inputs, PortId::AudioInput0, outside);
+            let level = self.set[INPUT];
+            for x in outside.iter_mut() {
+                *x = kit::sound(*x) * level;
+            }
+        }
+        let outside = connected.then_some(&self.outside[..frames]);
+        let wakes = outside.is_some_and(|x| x.iter().any(|x| *x != 0.0));
+        if !self.core.runs() && !wakes {
+            // Nobody hears a key come up, but it may go down again in this block.
+            while let Some((i, Edge::Off)) = edge {
+                self.core.key_up();
+                edge = self.gate.next(inputs, port, i + 1, frames);
+            }
+            if edge.is_none() {
+                silence(outputs, frames);
+                return;
+            }
+            // What was set while it was silent is there at once.
+            self.lanes.iter_mut().for_each(Lane::snap);
+            self.gain.snap();
+        }
+
+        let [add, mul] = &mut self.third;
+        let (add, mul) = (&mut add[..frames], &mut mul[..frames]);
+        let around = Around {
+            lanes: self.lanes.each_mut().map(|lane| lane.fill(inputs, frames)),
+            hz: self.pitch.fill(inputs, frames),
+            third: kit::modulation(inputs, PortId::ParamMod2, add, mul).then_some((add, mul)),
+            outside,
+        };
+        let sound = &mut self.sound[..frames];
+        let mut at = 0;
+        loop {
+            let to = edge.map_or(frames, |(i, _)| i);
+            self.core.run(&around, at, &mut sound[at..to]);
+            at = to;
+            match edge {
+                Some((i, Edge::On)) => self.core.key_down(kit::velocity(inputs, i)),
+                Some((_, Edge::Off)) => self.core.key_up(),
+                None => break,
+            }
+            edge = self.gate.next(inputs, port, at + 1, frames);
+        }
+
+        let gain = self.gain.fill(inputs, frames);
+        for port in [PortId::AudioOutput0, PortId::AudioOutput1] {
+            if let Some(out) = outputs.get_mut(&port) {
+                for ((out, x), gain) in out.iter_mut().zip(&*sound).zip(gain) {
+                    *out = x * gain;
+                }
+            }
+        }
+    }
+
+    fn keeps_sounding(&self) -> bool {
+        self.core.sounds()
+    }
+
+    fn reset(&mut self) {
+        self.gate.reset();
+        self.core.silence();
+        self.lanes.iter_mut().for_each(Lane::snap);
+        self.gain.snap();
+    }
 }

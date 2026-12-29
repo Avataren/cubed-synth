@@ -1,0 +1,362 @@
+//! A chip and its player, frame by frame in time with the note or with the song.
+
+use cubed_sid::instrument::{Hands, Player, Program, Start, QUIET_FRAMES};
+use cubed_sid::revision::R3;
+use cubed_sid::{Chip, SidModel};
+
+use super::panel::*;
+use super::settings;
+use crate::beat::Beat;
+use crate::modules::kit::Rng;
+use crate::modules::Context;
+
+/// What the chip's output is multiplied by: one oscillator at its full level is between -1 and 1
+/// then, as other nodes are at a gain of 1. (The chip leaves room for three, and for its filter.)
+const LEVEL: f32 = 5.88;
+/// Octaves by which the softest touch has the cutoff lower than the hardest, with `vel_cutoff` at 1.
+pub const TOUCH: f64 = 5.0;
+/// Where `tracking` leaves the cutoff alone, as in the synth's own filter: the A below middle C.
+const TRACK_HZ: f64 = 220.0;
+/// The most frames a second. (A song's tempo may ask for more.)
+const MOST_FRAMES: f64 = 1000.0;
+/// Seconds between two steps of a pitch that does not wait for the frames.
+const BEND_SECONDS: f64 = 0.0007;
+/// Seconds in which the sound of a note fades that another takes over from nothing.
+const FADE_SECONDS: f32 = 0.003;
+/// Below this nothing is heard of the chip's output, and after so many seconds of it it sleeps.
+const QUIET: f32 = 2e-6;
+const QUIET_SECONDS: f32 = 0.005;
+
+/// `restart`: what a note does on a voice that still sounds.
+const AS_THE_CHIP: f32 = 1.0;
+const HARD: f32 = 2.0;
+
+/// What reaches the voice in a block, frame by frame.
+pub struct Around<'a> {
+    /// The pulse width, the cutoff, the resonance and the vibrato's depth.
+    pub lanes: [&'a [f32]; 4],
+    pub hz: &'a [f32],
+    /// What moves the third oscillator: to be added, and to be multiplied by.
+    pub third: Option<(&'a mut [f32], &'a mut [f32])>,
+    pub outside: Option<&'a [f32]>,
+}
+
+pub struct Core {
+    chip: Chip,
+    player: Player,
+    program: Program,
+    pub beat: Beat,
+    rate: f64,
+    restart: f32,
+    /// Seconds between two frames; in time with the song, how many of them are a beat.
+    seconds: f64,
+    in_time: Option<f64>,
+    tracking: f64,
+    vel_level: f32,
+    vel_cutoff: f64,
+
+    /// Samples until the next frame, and between two.
+    to_frame: f64,
+    length: f64,
+    /// Samples until the pitch moves between the frames.
+    to_bend: usize,
+    bend_every: usize,
+    /// How hard the key was struck, and the level that makes, on its way there.
+    velocity: f32,
+    level: f32,
+    level_step: f32,
+    /// Samples until the key comes up for the player: later than it did, if the note began later.
+    late: f64,
+    let_go: Option<f64>,
+
+    /// The chip runs; there is a note that is not over.
+    awake: bool,
+    sounds: bool,
+    /// Samples for which nothing was heard.
+    quiet: usize,
+    settle: usize,
+    /// The end of a note that another took over, and where in it it is.
+    fade: Vec<f32>,
+    faded: usize,
+}
+
+impl Core {
+    pub fn new(ctx: &Context) -> Core {
+        let rate = ctx.sample_rate as f64;
+        let mut chip = Chip::at_any_rate(SidModel::Sid6581, &R3, rate);
+        chip.open_filter();
+        let mut dice = Rng::new(ctx.seed);
+        chip.set_phases([(); 3].map(|_| dice.next_u32()));
+        let fade = (FADE_SECONDS * ctx.sample_rate) as usize + 1;
+        Core {
+            chip,
+            player: Player::new(),
+            program: Program::default(),
+            beat: Beat::untold(ctx.sample_rate),
+            rate,
+            restart: 0.0,
+            seconds: settings::frame_seconds(0.0),
+            in_time: None,
+            tracking: 0.0,
+            vel_level: 0.0,
+            vel_cutoff: 0.0,
+            to_frame: 0.0,
+            length: settings::frame_seconds(0.0) * rate,
+            to_bend: 0,
+            bend_every: ((BEND_SECONDS * rate) as usize).max(1),
+            velocity: 1.0,
+            level: 1.0,
+            level_step: 1.0 / fade as f32,
+            late: 0.0,
+            let_go: None,
+            awake: false,
+            sounds: false,
+            quiet: 0,
+            settle: (QUIET_SECONDS * ctx.sample_rate) as usize,
+            fade: vec![0.0; fade],
+            faded: fade,
+        }
+    }
+
+    /// The setting `index` has changed.
+    pub fn set(&mut self, index: usize, set: &[f32; PARAMS_LEN]) {
+        let value = set[index];
+        match index {
+            CHIP => {
+                let (model, profile) = settings::chip(value);
+                self.chip.set_profile(profile);
+                // (Both chips there are can be built.)
+                let _ = self.chip.set_model(model);
+            }
+            FRAMES => self.seconds = settings::frame_seconds(value),
+            TEMPO_SYNC | BEAT_FRAMES => {
+                self.in_time = (set[TEMPO_SYNC] != 0.0).then_some(f64::from(set[BEAT_FRAMES]));
+            }
+            RESTART => self.restart = value,
+            TRACKING => self.tracking = f64::from(value),
+            VEL_LEVEL => self.vel_level = value,
+            VEL_CUTOFF => self.vel_cutoff = f64::from(value),
+            _ => settings::apply(&mut self.program, index, set),
+        }
+    }
+
+    /// The frequency register of an oscillator, and its control register.
+    #[cfg(test)]
+    pub fn written(&self, oscillator: u8) -> (u16, u8) {
+        let at = |reg: u8| self.chip.written(7 * oscillator + reg);
+        (u16::from_le_bytes([at(0), at(1)]), at(4))
+    }
+
+    /// Whether there is something to render.
+    pub fn runs(&self) -> bool {
+        self.awake
+    }
+
+    /// Whether there is a note that is not over, or the rest of one.
+    pub fn sounds(&self) -> bool {
+        self.sounds
+    }
+
+    pub fn silence(&mut self) {
+        self.sleep();
+        self.player = Player::new();
+        self.faded = self.fade.len();
+        self.let_go = None;
+    }
+
+    fn sleep(&mut self) {
+        self.player.release(&mut self.chip);
+        self.chip.quench();
+        (self.awake, self.sounds, self.quiet) = (false, false, 0);
+    }
+
+    pub fn key_down(&mut self, velocity: f32) {
+        let goes_on = self.sounds && self.restart != 0.0;
+        let how = match self.restart {
+            _ if !goes_on => Start::Clean,
+            HARD => Start::Hard,
+            AS_THE_CHIP => Start::Gate,
+            _ => Start::Clean,
+        };
+        if how == Start::Clean && self.awake {
+            self.fade_out();
+        }
+        self.player.start(how, &mut self.chip);
+        self.velocity = velocity;
+        if how == Start::Clean {
+            self.level = self.loudness();
+        }
+        self.late = if how == Start::Hard {
+            f64::from(QUIET_FRAMES) * self.length
+        } else {
+            0.0
+        };
+        self.let_go = None;
+        (self.awake, self.sounds, self.quiet) = (true, true, 0);
+        self.to_frame = 0.0;
+    }
+
+    pub fn key_up(&mut self) {
+        if !self.sounds {
+            self.release();
+        } else if self.late > 0.0 {
+            self.let_go = Some(self.late);
+        } else {
+            self.release();
+        }
+    }
+
+    fn release(&mut self) {
+        self.let_go = None;
+        self.player.release(&mut self.chip);
+        if self.restart == 0.0 {
+            self.chip.close_unstruck();
+        }
+    }
+
+    /// Keeps what would be heard next of the note that ends here, falling to nothing: it is added
+    /// to the one that begins.
+    fn fade_out(&mut self) {
+        let n = self.fade.len();
+        if self.faded < n {
+            // The last one has not ended yet, so what ends here has hardly begun: it is let go of
+            // with the rest of that.
+            return;
+        }
+        self.chip.run(&mut self.fade, None);
+        let gain = LEVEL * self.level;
+        for (i, x) in self.fade.iter_mut().enumerate() {
+            let left = 1.0 - (i + 1) as f32 / n as f32;
+            *x *= gain * left * left * (3.0 - 2.0 * left);
+        }
+        self.faded = 0;
+    }
+
+    fn loudness(&self) -> f32 {
+        self.velocity.max(1e-3).powf(2.0 * self.vel_level)
+    }
+
+    /// Fills `out`, which begins at `from` in the block.
+    pub fn run(&mut self, around: &Around, from: usize, out: &mut [f32]) {
+        if around
+            .outside
+            .is_some_and(|x| x[from..from + out.len()].iter().any(|x| *x != 0.0))
+        {
+            (self.awake, self.quiet) = (true, 0);
+        }
+        if !self.awake {
+            out.fill(0.0);
+            return;
+        }
+        let (mut at, end) = (0, out.len());
+        while at < end {
+            let now = from + at;
+            self.keep_time(now);
+            if self.to_frame <= 0.0 {
+                let hands = self.hands(around, now);
+                self.player.frame(&self.program, &hands, &mut self.chip);
+                self.to_frame += self.length;
+                self.to_bend = self.bend_every;
+            } else if self.program.smooth && self.to_bend == 0 {
+                let hands = self.hands(around, now);
+                let part = (1.0 - self.to_frame / self.length).clamp(0.0, 1.0);
+                self.player
+                    .bend(&self.program, &hands, part, &mut self.chip);
+                self.to_bend = self.bend_every;
+            }
+            let mut n = (self.to_frame.ceil() as usize).clamp(1, end - at);
+            if self.program.smooth {
+                n = n.min(self.to_bend.max(1));
+            }
+            if let Some(turn) = self.in_time.and(self.beat.next_turn(now)) {
+                n = n.min(turn - now);
+            }
+            if let Some(left) = self.let_go {
+                n = n.min((left.ceil() as usize).max(1));
+            }
+            let outside = around.outside.map(|x| &x[now..now + n]);
+            self.sound(outside, &mut out[at..at + n]);
+            self.to_frame -= n as f64;
+            self.to_bend = self.to_bend.saturating_sub(n);
+            if let Some(left) = &mut self.let_go {
+                *left -= n as f64;
+                if *left <= 0.0 {
+                    self.release();
+                }
+            }
+            at += n;
+            if !self.awake {
+                out[at..].fill(0.0);
+                return;
+            }
+        }
+    }
+
+    /// The length of a frame may change with the song's tempo: what is left of the one that stands
+    /// changes with it.
+    fn keep_time(&mut self, now: usize) {
+        let length = match self.in_time {
+            Some(frames) => 1.0 / (self.beat.pace(now) * frames),
+            None => self.seconds * self.rate,
+        };
+        let length = length.max(self.rate / MOST_FRAMES);
+        if length != self.length {
+            self.to_frame *= length / self.length;
+            self.length = length;
+        }
+    }
+
+    /// What the hands do at a frame of the block.
+    fn hands(&self, around: &Around, now: usize) -> Hands {
+        let [pulse, cutoff, resonance, vibrato] = (around.lanes).map(|lane| f64::from(lane[now]));
+        let hz = f64::from(around.hz[now]);
+        let mut octaves = -TOUCH * self.vel_cutoff * f64::from(1.0 - self.velocity);
+        if self.tracking > 0.0 {
+            octaves += self.tracking * (hz / TRACK_HZ).log2();
+        }
+        let third = match &around.third {
+            Some((add, mul)) => f64::from(add[now] * mul[now]),
+            None => 0.0,
+        };
+        Hands {
+            hz,
+            pulse,
+            cutoff,
+            octaves,
+            resonance,
+            vibrato,
+            third: if third.is_finite() {
+                third.clamp(-10.0, 10.0)
+            } else {
+                0.0
+            },
+            outside: around.outside.is_some(),
+        }
+    }
+
+    /// The chip's sound, at the level of the touch, with what is left of the note before.
+    fn sound(&mut self, outside: Option<&[f32]>, out: &mut [f32]) {
+        self.chip.run(out, outside);
+        let peak = out.iter().fold(0.0f32, |peak, x| peak.max(x.abs()));
+        let loudness = self.loudness();
+        for x in out.iter_mut() {
+            let way = loudness - self.level;
+            self.level += way.clamp(-self.level_step, self.level_step);
+            *x *= LEVEL * self.level;
+        }
+        for (x, fade) in out.iter_mut().zip(&self.fade[self.faded..]) {
+            *x += fade;
+        }
+        self.faded = (self.faded + out.len()).min(self.fade.len());
+
+        let over = self.let_go.is_none() && self.player.is_over(&self.program, &self.chip);
+        if peak > QUIET || !over || self.faded < self.fade.len() {
+            self.quiet = 0;
+            return;
+        }
+        self.quiet += out.len();
+        if self.quiet > self.settle {
+            self.sleep();
+        }
+    }
+}
