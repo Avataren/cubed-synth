@@ -3,7 +3,7 @@
 use cubed_opl::a2::{aplib, lzh};
 use serde_json::{json, Value};
 
-use super::super::super::{of, voice_bank, Classic, VoiceFile};
+use super::super::super::{of, voice_bank, Classic, FileSound, VoiceFile};
 use super::super::voice::{settings, Registers};
 use super::*;
 use crate::midi::presets::PresetSource;
@@ -372,6 +372,25 @@ fn every_kind_of_file_is_known_by_what_is_in_it() {
         }
         voice_bank(kind, &bytes).unwrap_or_else(|e| panic!("{kind}: {e}"));
     }
+}
+
+#[test]
+fn a_sound_of_a_file_is_a_patch_with_a_name_and_a_level() {
+    let file = VoiceFile::read(&op2()).unwrap();
+    let patch = |db: f32| -> Value {
+        let sound = FileSound {
+            index: 0,
+            name: Some("Tin Moon"),
+            db,
+            unison: false,
+        };
+        serde_json::from_str(&file.patch(&sound).unwrap()).unwrap()
+    };
+    let (plain, louder) = (patch(0.0), patch(6.0));
+    assert_eq!(louder["metadata"]["name"], "Tin Moon");
+    let gain = |patch: &Value| patch["playing"]["gain"].as_f64().unwrap();
+    let db = 20.0 * (gain(&louder) / gain(&plain)).log10();
+    assert!((db - 6.0).abs() < 0.01, "{db}");
 }
 
 #[test]

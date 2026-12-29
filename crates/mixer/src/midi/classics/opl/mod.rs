@@ -25,6 +25,8 @@
 
 mod files;
 mod table;
+#[cfg(test)]
+mod tests;
 mod voice;
 
 use serde_json::{json, Map, Value};
@@ -34,7 +36,7 @@ use super::Classic;
 
 pub(super) const OPL: Classic = Classic {
     source: PresetSource::Opl,
-    ready: false,
+    ready: true,
     tags: &[
         "adlib",
         "opl",
@@ -54,14 +56,44 @@ pub(super) const OPL: Classic = Classic {
     read: files::read,
 };
 
+/// How much louder the patch is than its program: a voice ends where it falls below a fixed
+/// level, and the chip's releases are heard for longer than that.
+const INSIDE: f64 = 8.0;
+/// How many steps of the modulation the brightness adds at rest, which the patch takes away
+/// before.
+const REACH: f64 = 12.0;
+
 /// A voice as a program of the patch that has the node.
 fn program(voice: &Value) -> Result<Map<String, Value>, String> {
-    let settings = voice::settings(voice)?;
-    let set: Vec<Value> = (settings.iter())
-        .map(|(key, value)| json!(["OPL", key, value]))
-        .collect();
+    let mut settings = voice::settings(voice)?;
+    let is = |key: &str, options: &[Value]| settings.get(key).is_some_and(|v| options.contains(v));
+    let drum = settings
+        .get("drum")
+        .is_some_and(|d| *d != json!(0) && *d != json!("None"));
+    let cymbal = is(
+        "drum",
+        &[json!(4), json!("Cymbal"), json!(5), json!("Hi-hat")],
+    );
+    let two = is("mode", &[json!(2), json!("Two voices of 2")]);
+    let modulation = settings.get("modulation").map_or(Some(0.0), Value::as_f64);
+    let modulation = modulation.ok_or("'modulation' is a number")? - REACH;
+    settings.insert("modulation".into(), json!(modulation.max(-63.0)));
+
+    let patch = match (drum, two) {
+        _ if cymbal => "opl-cymbal",
+        (true, _) => "opl-drum",
+        (_, true) => "opl-two",
+        _ => "opl",
+    };
+    let set = settings
+        .iter()
+        .map(|(key, value)| json!(["OPL", key, value]));
     let mut program = Map::new();
-    program.insert("patch".into(), json!("opl"));
-    program.insert("set".into(), Value::Array(set));
+    program.insert("patch".into(), json!(patch));
+    program.insert("set".into(), set.collect());
+    program.insert("gain".into(), json!(1.0 / INSIDE));
+    program.insert("polyphony".into(), json!(16));
+    // The chip does it, in its own steps.
+    program.insert("dynamics".into(), json!(0));
     Ok(program)
 }

@@ -1657,6 +1657,8 @@ A held voice, or a drum struck twice a second, with what still rings of the stro
 | CZ-101 | 30 to 34 | 11 to 12 | 0.3 % |
 | Prophet-5 | 46 to 50 | 27 to 34 | 0.8 to 1.0 % |
 | TX81Z, one voice; two together | 26 to 33; 61 | 11 to 17; 33 | 0.5; 0.9 % |
+| AdLib: two operators; four; two voices in the middle; on two sides | 17 to 20; 20 to 23; 20; 27 | 4 to 6; 6; 6; 8 | not measured |
+| AdLib: hat and snare of either kit; crash | 17 to 35; 80 to 91 | 5 to 10; 29 | not measured |
 | TB-303, its only voice | 51 to 87 | 29 to 42 | 0.8 % |
 | TR-808: closed hat, snare, bass drum | 19, 36, 42 | 11, 20, 30 | 0.4, 0.7, 0.9 % |
 | TR-808: open hat, cymbal | 61, 206 | 39, 98 | 1.0, 3.5 % |
@@ -1808,6 +1810,30 @@ The chip runs at 49,716 Hz. The way to the host's rate is a filter of 24 taps: u
 comes back high up if at all: at 48 kHz a partial at 22 kHz is back at 20.3 kHz, 35 dB down, and one at 24 kHz at 22.3 kHz, 14 dB down; at 44.1 kHz one at 24 kHz is back at 20.1 kHz, 8 dB down, and at 18.4 kHz, 26 dB down. The chip's own aliasing, which is part of its sound, is left as it is.
 
 A second of a held note takes 7.6 million instructions with two operators, 10 with four, 9.6 for two voices in the middle and 14 for two on two sides (`fm6` with its six operators, measured alike: 7.0). The filter is more than half of it.
+
+`classics/opl/sounds.json` has the sounds. The first 128 are the programs of General MIDI, in their order, made for this chip, and kit 0 is their percussion (61 keys): `--bank opl` plays a MIDI file as a game of the time would have,
+on a set that is free. Kit 25 is the chip's own five drums, tuned for 27 keys. After them come 93 more sounds: basses with feedback, leads, keys, organs, bells, brass, pads of four operators, plucks, chords in one key, arpeggios (rows of notes in the song's tempo, or as
+fast as a player's clock), drums and effects. The macros do the same on each: the wheel is vibrato, brightness is how far the operators bend each other, resonance the feedback, and breath bends further, or takes two voices side by side apart.
+
+A voice is written as the registers are, an operator to a line (`{"op1": {"mult": 1, "level": 45, "env": [15, 6, 9, 7]}, "op2": {"env": [15, 3, 12, 8]}, "feedback": 6}`), or as the eleven bytes of the registers in hexadecimal. `classics/opl/mod.rs` has the form.
+
+`midi::voice_bank("opl", &file)` and `midi::VoiceFile` read the instruments of the time, known by what is in the file:
+
+| file | what the node does not do |
+|---|---|
+| `.sbi`, `.ibk`, also with two and four operators (`2OP`, `4OP`) | the echo and chorus some name |
+| `.op2` (DMX, the `GENMIDI` of Doom), with double voices, fixed notes and fine tuning | |
+| `.wopl`, `.opli` | the offset of the velocity; how its driver counts volume |
+| Adlib Tracker II: `.a2i`, `.a2b`, `.a2w`, `.a2f`, and the instruments of an `.a2m`, with their macros | of a macro: the level of a heard operator, waves, envelopes and sides after its first row, notes struck again, what comes after the key is up, more than 16 rows |
+| `.bnk`, `.ins` of AdLib | |
+| the AdLib instruments of an `.s3m` | the drum kinds, which Scream Tracker did not play itself |
+
+An instrument from a file is the same tone in the node as in `cubed_opl::audition`, which plays it as the songs do: every partial within 1 dB, the envelope within 2 dB over time (`classics/opl/tests.rs`). Two things differ. The node is in tune with 440 Hz, the
+table of Adlib Tracker II is 9 cents under it. And the node leaves the chip's register 0x08 at 0, where that tracker and DMX set its note select: an instrument whose envelopes are faster up the keys (`ksr`) can die up to a quarter faster or slower.
+
+**Where the sounds are from.** All of them were made here and are under this repository's licence. None is from a game, a tracker or a bank that came with a card or a driver. The free sets that exist were looked at and not taken: the README of DMXOPL (MIT) says that a few voices of
+the set it replaces were kept and others made after sounds of games, Freedoom's (BSD) is made from it, and the set of the BSD systems names neither author nor licence. Any of them can be opened as a file. The 128 programs and the percussion were found by a search instead: a structure written by hand for each (which operator bends which, held or struck), whose numbers were then fitted to this crate's own General MIDI bank, itself synthesised, with the chip's emulation. The other 93 were written by hand.
+Their levels and pitches were measured; nobody's ears have been over them all.
 
 ## Editing and writing tracker modules (a pattern editor's data layer)
 

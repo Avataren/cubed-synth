@@ -436,7 +436,9 @@ fn an_acid_line_allocates_nothing() {
 /// more of them than there are voices.
 #[test]
 fn the_classic_synths_allocate_nothing() {
-    for name in ["juno106", "tr808", "tb303", "cz101", "prophet5", "tx81z"] {
+    for name in [
+        "juno106", "tr808", "tb303", "cz101", "prophet5", "tx81z", "opl",
+    ] {
         let bank = cubed_mixer::midi::classic_bank(name).unwrap().unwrap();
         let programs = bank.programs().len() as u8;
         // Eight sounds at a time, and a kit whole beside them if there is one left.
