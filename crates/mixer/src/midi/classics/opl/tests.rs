@@ -14,11 +14,9 @@ use crate::midi::{LiveSounds, MidiBank, MidiSynth, SynthOptions, BLOCK};
 const RATE: f32 = 48_000.0;
 
 /// Instruments that use what there is: feedback and a bent sine, half sines, two operators that
-/// are both heard, and one that dies away and is softer up the keys. (None has envelopes that are
-/// faster up the keys: the tracker counts those by another bit of the pitch than the node, whose
-/// register 0x08 is 0, and so half of the keys are a quarter faster or slower there. Nor has one
-/// the vibrato or the tremolo, which begin somewhere else in each.)
-const INSTRUMENTS: [Registers; 4] = [
+/// are both heard, one that dies away and is softer up the keys, and one that dies away faster up
+/// the keys. (None has the vibrato or the tremolo, which begin somewhere else in each.)
+const INSTRUMENTS: [Registers; 5] = [
     [
         0x21, 0x21, 0x1c, 0x00, 0xf5, 0xf3, 0x47, 0x28, 0x00, 0x00, 0x0c,
     ],
@@ -30,6 +28,9 @@ const INSTRUMENTS: [Registers; 4] = [
     ],
     [
         0x04, 0x01, 0x1c, 0x80, 0xf6, 0xf5, 0x36, 0xf6, 0x03, 0x00, 0x08,
+    ],
+    [
+        0x12, 0x11, 0x1a, 0x00, 0xf5, 0xf4, 0xf5, 0xf5, 0x00, 0x00, 0x04,
     ],
 ];
 const KEYS: [u8; 3] = [40, 60, 76];
@@ -54,7 +55,13 @@ fn by_the_player(fm: Registers, key: u8) -> Vec<f32> {
 
 /// The same from a file of it, by the node in a synth.
 fn by_the_node(fm: Registers, key: u8) -> Vec<f32> {
-    let file = [&b"SBI\x1a"[..], &[0; 32], &fm, &[0; 5]].concat();
+    // How fast envelopes are up the keys is a thing of the tracker's instruments alone, whose
+    // file of version 4 has them as they are, 36 bytes.
+    let file = if (fm[0] | fm[1]) & 0x10 != 0 {
+        [&b"_A2ins_"[..], &[0, 0, 4, 36], &fm, &[0; 25]].concat()
+    } else {
+        [&b"SBI\x1a"[..], &[0; 32], &fm, &[0; 5]].concat()
+    };
     let bank = voice_bank("One", &file).unwrap();
     played(&bank, 0, key)
 }

@@ -9,9 +9,13 @@
 //! | `.bnk` (`ADLIB-`), `.ins` (no mark: 54 or 80 bytes within the bounds of a voice) | AdLib's own programs | |
 //! | `.s3m` | Scream Tracker 3 | the drum kinds, which it does not play itself: they are plain voices here |
 //!
-//! The eleven registers of a voice are taken as they are. The formats are known from their
-//! descriptions: the specification of WOPL and that of OP2 beside the OPL3 bank editor, the
-//! modding wiki (SBI, BNK, INS) and `techinfo.htm` of Adlib Tracker II.
+//! The eleven registers of a voice are taken as they are. Beside them a player had one for the whole
+//! chip that says which half of an octave has the faster envelopes, where they are faster up the
+//! keys at all: Adlib Tracker II's instruments have it as that player did, and those of Doom's bank
+//! where it makes them exact (`split_as_the_tracker`).
+//!
+//! The formats are known from their descriptions: the specification of WOPL and that of OP2 beside
+//! the OPL3 bank editor, the modding wiki (SBI, BNK, INS) and `techinfo.htm` of Adlib Tracker II.
 
 mod a2;
 mod a2_table;
@@ -48,6 +52,15 @@ fn voice(registers: &[u8]) -> Settings {
     let mut voice = Settings::new();
     voice.insert("registers".into(), hexadecimal(registers));
     voice
+}
+
+/// The player of this voice had its chip count the speed of envelopes up the keys by the other
+/// half of the octave (`note_select`), which only operators that have such a speed (`ksr`) tell.
+fn split_as_the_tracker(voice: &mut Settings, registers: &[u8]) {
+    let mut flags = registers.chunks(11).flat_map(|r| &r[..2]);
+    if flags.any(|flags| flags & 0x10 != 0) {
+        voice.insert("note_select".into(), json!(true));
+    }
 }
 
 fn named(name: String, voice: Settings) -> Voice {

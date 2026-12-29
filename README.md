@@ -1816,7 +1816,7 @@ A second of a held note takes 7.5 million instructions with two operators, 10 wi
 
 `classics/opl/sounds.json` has the sounds. The first 128 are the programs of General MIDI, in their order, made for this chip, and kit 0 is their percussion (61 keys): `--bank opl` plays a MIDI file as a game of the time would have,
 on a set that is free. Kit 25 is the chip's own five drums, tuned for 27 keys. After them come 93 more sounds: basses with feedback, leads, keys, organs, bells, brass, pads of four operators, plucks, chords in one key, arpeggios (rows of notes in the song's tempo, or as
-fast as a player's clock), drums and effects. The macros do much the same on each: the wheel is vibrato, brightness how far the operators bend each other (where all of them are heard, the feedback), resonance the feedback, and breath bends further, takes two voices apart or raises a drum. A drum has one note for all keys, and the wheel does nothing to it.
+fast as a player's clock), drums and effects. The macros do much the same on each: the wheel is vibrato, brightness how far the operators bend each other (where all of them are heard, the feedback), resonance the feedback and a little of the bending, and breath bends further, takes two voices apart or raises a drum. A drum has one note for all keys, and the wheel does nothing to it.
 
 A voice is written as the registers are, an operator to a line (`{"op1": {"mult": 1, "level": 45, "env": [15, 6, 9, 7]}, "op2": {"env": [15, 3, 12, 8]}, "feedback": 6}`), or as the eleven bytes of the registers in hexadecimal. `classics/opl/mod.rs` has the form.
 
@@ -1831,8 +1831,9 @@ A voice is written as the registers are, an operator to a line (`{"op1": {"mult"
 | `.bnk`, `.ins` of AdLib | |
 | the AdLib instruments of an `.s3m` | the drum kinds, which Scream Tracker did not play itself |
 
-An instrument from a file is the same tone in the node as in `cubed_opl::audition`, which plays it as the songs do: every partial within 1 dB, the envelope within 2 dB over time (`classics/opl/tests.rs`). Two things differ. The node is in tune with 440 Hz, the
-table of Adlib Tracker II is 9 cents under it. And the node leaves the chip's register 0x08 at 0, where that tracker and DMX set its note select: an instrument whose envelopes are faster up the keys (`ksr`) can die up to a quarter faster or slower.
+An instrument from a file is the same tone in the node as in `cubed_opl::audition`, which plays it as the songs do: every partial within 1 dB, the envelope within 2 dB over time (`classics/opl/tests.rs`). One thing differs: the node is in tune with 440 Hz, the
+table of Adlib Tracker II is 9 cents under it. The reader sets `note_select` for that tracker's instruments. Doom's have it only where they play a fixed note from G to B. On its other notes an envelope with `ksr` is a step or two faster or slower than Doom's driver has it, 14 to 25 % of the time for each step,
+because that driver splits a pitch at another note; so are those of `.wopl` and `.s3m` from C to F sharp, by one step.
 
 **Where the sounds are from.** All of them were made here and are under this repository's licence. None is from a game, a tracker or a bank that came with a card or a driver. The free sets that exist were looked at and not taken: the README of DMXOPL (MIT) says that a few voices of
 the set it replaces were kept and others made after sounds of games, Freedoom's (BSD) is made from it, and the set of the BSD systems names neither author nor licence. Any of them can be opened as a file. The 128 programs and the percussion were found by a search instead: a structure written by hand for each (which operator bends which, held or struck), whose numbers were then fitted to this crate's own General MIDI bank, itself synthesised, with the chip's emulation. The other 93 were written by hand.

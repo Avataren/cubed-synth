@@ -501,6 +501,40 @@ fn adlib_trackers_instruments() {
     assert_eq!(read(&file("a2b")).unwrap().len(), 250);
 }
 
+/// Which half of an octave has the faster envelopes is a thing of the player: Adlib Tracker II's
+/// and not Creative's, and Doom's where the note is one of those that come out right.
+#[test]
+fn envelopes_go_faster_up_the_keys_as_in_the_player() {
+    let mut faster = PLAIN;
+    faster[1] |= 0x10;
+    let split = |file: &[u8], i: usize| says(&read(file).unwrap()[i], "note_select");
+    let tracker = |first: &Registers, second: &Registers| {
+        let pair = [
+            tracked("One", first, 0, 0, 0),
+            tracked("Two", second, 0, 0, 0),
+        ];
+        let packed = aplib::pack(&pair.concat());
+        let length = (packed.len() as u16).to_le_bytes();
+        split(&a2(b"_A2ins_", 2, 9, &length, &[&packed]), 0)
+    };
+    assert_eq!(tracker(&faster, &OTHER), true);
+    assert_eq!(tracker(&PLAIN, &faster), true);
+    assert_eq!(tracker(&PLAIN, &PLAIN), "not said");
+    assert_eq!(split(&sbi(b"SBI\x1a", "One", &faster), 0), "not said");
+
+    // The first drum has the note 24: a C.
+    let mut doom = op2();
+    let drum = 8 + 128 * 36;
+    let as_it_is = split(&doom, 127);
+    doom[drum + 4..drum + 20].copy_from_slice(&dmx(&faster, 0));
+    let mut with = |key: u8| {
+        doom[drum + 3] = key;
+        split(&doom, 127)
+    };
+    assert_eq!((as_it_is, with(24)), (json!("not said"), json!("not said")));
+    assert_eq!((with(30), with(31)), (json!("not said"), json!(true)));
+}
+
 #[test]
 fn a_table_of_adlib_trackers_is_one_of_the_node() {
     // It falls by an octave, then by two more.

@@ -13,7 +13,7 @@ use serde_json::json;
 use super::super::super::Voice;
 use super::super::voice::Registers;
 use super::a2_table::Tables;
-use super::{at, clean, named, sounds, voice, Read};
+use super::{at, clean, named, sounds, split_as_the_tracker, voice, Read};
 
 /// An instrument as its record of 13 or 14 bytes has it.
 struct Instrument {
@@ -47,10 +47,10 @@ impl Instrument {
         if !sounds(&registers) && other.is_none() {
             return None;
         }
-        let mut own = match other {
-            Some(other) => voice(&[registers, other.registers].concat()),
-            None => voice(&registers),
-        };
+        let mut all = registers.to_vec();
+        all.extend(other.iter().flat_map(|o| o.registers));
+        let mut own = voice(&all);
+        split_as_the_tracker(&mut own, &all);
         own.extend(moved);
         if self.tune != 0 {
             own.insert(

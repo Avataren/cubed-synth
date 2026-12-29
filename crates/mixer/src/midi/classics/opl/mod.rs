@@ -59,9 +59,9 @@ pub(super) const OPL: Classic = Classic {
 /// How much louder the patch is than its program: a voice ends where it falls below a fixed
 /// level, and the chip's releases are heard for longer than that.
 const INSIDE: f64 = 8.0;
-/// How many steps of the modulation the brightness adds at rest, which the patch takes away
-/// before.
-const REACH: f64 = 12.0;
+/// How many steps of the modulation the brightness and the resonance add at rest, which the patch
+/// takes away before.
+const REACH: f64 = 18.0;
 
 /// A voice as a program of the patch that has the node.
 fn program(voice: &Value) -> Result<Map<String, Value>, String> {

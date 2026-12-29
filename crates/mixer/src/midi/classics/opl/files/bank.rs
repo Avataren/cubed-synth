@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::super::super::Voice;
 use super::super::voice::{transposed, Registers, Settings};
-use super::{at, named, place, second, sounds, text, voice, Read};
+use super::{at, named, place, second, sounds, split_as_the_tracker, text, voice, Read};
 
 /// Instruments of a Sound Blaster, one after the other: a mark, a name of 32 bytes, and the
 /// registers with some bytes to fill them up, of which the last one's may be missing.
@@ -97,16 +97,23 @@ pub(super) fn op2(file: &[u8]) -> Read {
         };
         let ((first, near), (other, far)) = (half(4), half(20));
         let double = flags & 4 != 0;
-        let mut own = if double {
-            voice(&[first, other].concat())
-        } else {
-            voice(&first)
-        };
+        let mut all = first.to_vec();
+        if double {
+            all.extend(other);
+        }
+        let mut own = voice(&all);
         // The driver counts its notes from an octave below: without an offset it plays C an
         // octave above the key. A fixed note takes no offset.
         let fixed = flags & 1 != 0;
         if fixed {
-            own.insert("fixed_note".into(), json!((key as i32 + 12).min(127)));
+            let key = (key as i32 + 12).min(127);
+            own.insert("fixed_note".into(), json!(key));
+            // Its blocks begin at G and the node's at C: from there to B the two agree on how fast
+            // an envelope is, with the chip set as that driver set it. Below G they do not, with
+            // the chip set either way.
+            if key % 12 >= 7 {
+                split_as_the_tracker(&mut own, &all);
+            }
         } else {
             transposed(&mut own, near + 12);
         }

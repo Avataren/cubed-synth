@@ -49,21 +49,30 @@ impl Kind {
     }
 }
 
-/// How many steps of the level the brightness goes up or down, and what that is of the setting's
-/// range. A step is 0.75 dB. (`REACH` in `src/midi/classics/opl/mod.rs` is the same.)
-const REACH: f32 = 12.0;
-const SHARE: f32 = 2.0 * REACH / 126.0;
+/// How many steps of the level the brightness and the resonance go up or down. A step is 0.75 dB.
+/// (`REACH` in `src/midi/classics/opl/mod.rs` is the two together.)
+const BRIGHTER: f32 = 12.0;
+const RICHER: f32 = 6.0;
+/// What so many steps up and down are of the setting's range.
+const fn share(steps: f32) -> f32 {
+    2.0 * steps / 126.0
+}
 /// How far the metal's filter opens or closes, in octaves.
 const OCTAVES: f32 = 2.5;
 
 /// The brightness of a channel is how loud the operators are that bend others. The resonance is
-/// the feedback: from none to twice as much, or from the little there is to four more. (The chip
-/// has whole numbers of it, so that what the knob adds at rest, just under a half, is nothing.)
+/// the feedback, from none to twice as much, or from the little there is to four more; and as it is
+/// not heard where the operator that has it bends little, it takes that up and down a little too.
+/// (The chip has whole numbers of it, so that what the knob adds at rest, just under a half, is nothing.)
 fn voice(name: &str, kind: Kind, much: bool) -> Patch {
     let mut p = Patch::new(name);
     // Loud inside, and as much softer after it (`INSIDE` in `src/midi/classics/opl/mod.rs`): a
     // voice is over when it falls below a fixed level, and a release is heard for longer.
-    let chip = p.add("opl", "OPL", json!({ "gain": 1.0, "modulation": -REACH }));
+    let chip = p.add(
+        "opl",
+        "OPL",
+        json!({ "gain": 1.0, "modulation": -BRIGHTER - RICHER }),
+    );
     let feedback = PortId::FeedbackMod;
     // (Its setting goes from 0 to 7.)
     let step = |steps: f32| steps / 7.0;
@@ -79,7 +88,9 @@ fn voice(name: &str, kind: Kind, much: bool) -> Patch {
         }
         (Kind::Cymbal, _) => (),
         (_, much) => {
-            p.knob(knob::BRIGHTNESS, &chip, PortId::ParamMod1, By::Add, SHARE);
+            let bent = PortId::ParamMod1;
+            p.knob(knob::BRIGHTNESS, &chip, bent, By::Add, share(BRIGHTER));
+            p.knob(knob::RESONANCE, &chip, bent, By::Add, share(RICHER));
             if much {
                 p.knob(knob::RESONANCE, &chip, feedback, By::Times, 2.0);
             } else {
@@ -90,7 +101,10 @@ fn voice(name: &str, kind: Kind, much: bool) -> Patch {
     // Two voices go further apart. (The setting goes from -100 to 100.)
     let apart = |p: &mut Patch| p.knob(knob::BREATH, &chip, PortId::ParamMod2, By::Add, 0.1);
     match kind {
-        Kind::One => p.knob(knob::BREATH, &chip, PortId::ParamMod1, By::Add, SHARE),
+        Kind::One => {
+            let far = share(BRIGHTER);
+            p.knob(knob::BREATH, &chip, PortId::ParamMod1, By::Add, far);
+        }
         Kind::Two => apart(&mut p),
         Kind::Side => {
             apart(&mut p);
