@@ -67,6 +67,11 @@ impl Breathing {
         };
     }
 
+    /// There is no next note after all.
+    pub fn forget_next(&mut self) {
+        self.next = Dip::default();
+    }
+
     /// The next note is there, at `frame`. Where that was not known before, `live` says how deep
     /// a dip begins now, in dB, and how much of it there is time for. Returns the frames until
     /// the breath is at its lowest, when the pitch may move.

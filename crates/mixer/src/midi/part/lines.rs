@@ -8,6 +8,12 @@ use crate::midi::lines::Tie;
 const PATIENCE: f32 = 0.01;
 
 impl Part {
+    /// The voice that holds a note, by its number.
+    pub(crate) fn voice_of(&self, order: u64) -> Option<usize> {
+        let ours = |v: &Voice| v.order == order && v.is_held() && v.is_sounding();
+        self.voices.iter().position(ours)
+    }
+
     /// The next note goes on from the one of a voice, `seconds` of the song from `frame`, with a
     /// dip of `depth` dB between them.
     pub(crate) fn expect(
@@ -21,6 +27,13 @@ impl Part {
     ) {
         let breath = &mut self.voices[v].breath;
         breath.expect(frame, seconds, tie, depth, pace.rate);
+    }
+
+    /// No note goes on from this one after all.
+    pub(crate) fn forget_next(&mut self, order: u64) {
+        if let Some(v) = self.voice_of(order) {
+            self.voices[v].breath.forget_next();
+        }
     }
 
     /// The key came up, and the note goes on for `seconds` of the song, when the next takes it

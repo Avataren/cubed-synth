@@ -145,6 +145,8 @@ pub struct Manner {
     pub legato: bool,
     pub glide: f32,
     pub glides: Glides,
+    /// See [`Program::line`].
+    pub line: f32,
     pub vibrato: Vibrato,
     pub(crate) wheel: Vec<WheelSetting>,
 }
@@ -182,6 +184,7 @@ impl Manner {
             legato: p.legato,
             glide: p.glide,
             glides: p.glides,
+            line: p.line,
             vibrato: Vibrato {
                 rate: p.vibrato.rate,
                 depth: p.vibrato.depth,
@@ -211,6 +214,7 @@ impl Program {
             legato: self.legato,
             glide: self.glide,
             glides: self.glides,
+            line: self.line,
             vibrato: self.vibrato,
             wheel: self.wheel.clone(),
         }
@@ -814,6 +818,9 @@ fn playing_json(program: &Program, nodes: &[NodeInfo]) -> Value {
     }
     if let Some(bend) = program.bend {
         playing["bend"] = number(bend);
+    }
+    if program.line > 0.0 {
+        playing["line"] = number(program.line);
     }
     playing
 }

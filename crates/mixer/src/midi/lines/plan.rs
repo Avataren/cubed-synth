@@ -2,7 +2,7 @@
 
 use cubed_midi::{KeyEvent, Receiver, Sequence, CHANNELS};
 
-use super::{weight, Join, Tie, ACCENT, CHORD, GRACE, LEAP, OVERLAP, SLUR_GAP, TONGUE_GAP};
+use super::{Join, Sung, Tie};
 
 /// What an event of the song means to a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +48,17 @@ struct Note {
     rings: bool,
     /// The song itself ties it to the note before: mono mode, or portamento control.
     slid: bool,
+}
+
+impl Note {
+    fn sung(&self) -> Sung {
+        Sung {
+            key: self.key,
+            velocity: self.velocity,
+            start: self.start,
+            end: self.end,
+        }
+    }
 }
 
 impl Lines {
@@ -178,35 +189,14 @@ fn tie(x: &Note, y: &Note, z: Option<&Note>, before: f64) -> Option<Tie> {
     if x.sound != y.sound {
         return None;
     }
-    let (first, step) = (x.end - x.start, y.start - x.start);
-    let tie = |join| {
-        Some(Tie {
-            join,
-            from: x.key,
-            weight: weight(first.min(y.end - y.start).min(step)),
-        })
-    };
+    let (first, second) = (x.sung(), y.sung());
     if y.slid {
-        return tie(Join::Slurred);
+        return Some(Join::Slurred.of(&first, &second));
     }
-    let gap = y.start - x.end;
-    let together = step < CHORD || z.is_some_and(|z| z.start - y.start < CHORD);
-    let second_voice = -gap > OVERLAP.0.max(OVERLAP.1 * first) || (gap < 0.0 && y.end <= x.end);
-    if together || second_voice || before > y.start || x.rings || y.rings {
+    if x.rings || y.rings {
         return None;
     }
-    let touches = gap <= SLUR_GAP.0.min(SLUR_GAP.1 * step);
-    if x.key.abs_diff(y.key) > LEAP || !(touches || gap <= TONGUE_GAP) {
-        return None;
-    }
-    // (A grace note goes over into the one it is for, however soft it is.)
-    let accent = step > GRACE && y.velocity >= x.velocity.saturating_add(ACCENT);
-    let slurred = touches && x.key != y.key && !accent;
-    tie(if slurred {
-        Join::Slurred
-    } else {
-        Join::Tongued
-    })
+    super::tie(&first, &second, z.map(|z| z.start), before)
 }
 
 #[cfg(test)]

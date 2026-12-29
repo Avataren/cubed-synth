@@ -18,7 +18,7 @@ mod live;
 mod plan;
 
 pub(crate) use dip::Breathing;
-pub(crate) use live::Live;
+pub(crate) use live::{Hand, Live};
 pub(crate) use plan::{Lines, Step};
 
 /// How a note goes on from the one before it.
@@ -40,6 +40,15 @@ pub(crate) struct Tie {
     pub weight: f32,
 }
 
+/// A note, as far as it says whether the next goes on from it. In seconds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sung {
+    pub key: u8,
+    pub velocity: u8,
+    pub start: f64,
+    pub end: f64,
+}
+
 /// Notes that begin closer than this belong to a chord, in seconds.
 const CHORD: f64 = 0.03;
 /// The widest leap that is taken in one breath, in semitones.
@@ -57,6 +66,41 @@ const TONGUE_GAP: f64 = 0.02;
 const ACCENT: u8 = 24;
 /// A note with less time than that until the next is a grace note, in seconds.
 const GRACE: f64 = 0.09;
+
+/// How `y` goes on from `x`, the note before it. `after`: when the one after `y` begins; `before`:
+/// until when anything sounds that is older than the two.
+pub(crate) fn tie(x: &Sung, y: &Sung, after: Option<f64>, before: f64) -> Option<Tie> {
+    let (first, step) = (x.end - x.start, y.start - x.start);
+    let gap = y.start - x.end;
+    let together = step < CHORD || after.is_some_and(|z| z - y.start < CHORD);
+    let second_voice = -gap > OVERLAP.0.max(OVERLAP.1 * first) || (gap < 0.0 && y.end <= x.end);
+    if together || second_voice || before > y.start {
+        return None;
+    }
+    let touches = gap <= SLUR_GAP.0.min(SLUR_GAP.1 * step);
+    if x.key.abs_diff(y.key) > LEAP || !(touches || gap <= TONGUE_GAP) {
+        return None;
+    }
+    // (A grace note goes over into the one it is for, however soft it is.)
+    let accent = step > GRACE && y.velocity >= x.velocity.saturating_add(ACCENT);
+    let slurred = touches && x.key != y.key && !accent;
+    let join = match slurred {
+        true => Join::Slurred,
+        false => Join::Tongued,
+    };
+    Some(join.of(x, y))
+}
+
+impl Join {
+    fn of(self, x: &Sung, y: &Sung) -> Tie {
+        let shorter = (x.end - x.start).min(y.end - y.start);
+        Tie {
+            join: self,
+            from: x.key,
+            weight: weight(shorter.min(y.start - x.start)),
+        }
+    }
+}
 
 /// How much of a dip there is time for between notes the shorter of which has `seconds`: all of
 /// it from 0.6 s on, less than half at 0.15 s.

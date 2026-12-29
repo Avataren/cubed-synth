@@ -335,7 +335,7 @@ fn force_of(start: &NoteStart) -> u8 {
 impl Deck {
     /// The seconds of a tick, and the clock at a frame of the block; `None` where the song has no
     /// row.
-    fn clock_at(&self, frame: usize, rows: &Rows, head: u64) -> Option<(f32, f64)> {
+    pub(super) fn clock_at(&self, frame: usize, rows: &Rows, head: u64) -> Option<(f32, f64)> {
         let row = rows.at(frame.min(BLOCK - 1))?.row;
         let clock = row.clock as f64 + row.tick_at(head + frame as u64, self.rate);
         Some(((row.sec_per_row / ROW as f64) as f32, clock))

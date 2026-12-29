@@ -46,8 +46,10 @@ use crate::midi::StripValues;
 
 mod carrier;
 pub(in crate::songs) mod fingers;
+mod lines;
 
 use fingers::{Cue, Due, Manner, Moving, Waiting, MOVING, WAITING};
+use lines::Players;
 
 const ROW: i64 = TICKS_PER_ROW as i64;
 /// Lanes are read and strips set every so many frames.
@@ -309,6 +311,7 @@ pub(super) struct Deck {
     note_limit: usize,
     /// What was recorded.
     tape: Tape,
+    players: Players,
 }
 
 impl Deck {
@@ -343,6 +346,7 @@ impl Deck {
             seek: true,
             note_limit: note_limit.max(1),
             tape: Tape::new(rate),
+            players: Players::new(),
         }
     }
 
@@ -721,6 +725,7 @@ impl Deck {
         if !self.moving.is_empty() {
             self.age_moving();
         }
+        self.players.next_block();
         self.params(&rows, block);
     }
 
@@ -757,10 +762,13 @@ impl Deck {
             }
             if self.recheck & bit != 0 {
                 self.hold_against_clip(t, rows, block);
+                self.look_again(t, rows, block);
             }
             if self.hush & bit != 0 {
                 self.hush_track(t);
             }
+            self.expect(t, 0, rows, block.head);
+            self.wait_for_hands(t);
             self.carry(t, block.strips);
             self.keys_of(t, rows, block);
             self.fresh_engines(t, rows, block);
@@ -837,6 +845,7 @@ impl Deck {
     fn release_clips(&mut self, t: usize, frame: usize) {
         let ours = |s: &Sounding| s.track as usize == t && s.by == By::Clip;
         self.drop_waiting(t);
+        self.stop_line(t);
         // (Those that wait first: nothing is gone back to that ends as well.)
         for i in (0..self.sounding.len()).rev() {
             if ours(&self.sounding[i]) && !self.sounding[i].on {
@@ -987,7 +996,11 @@ impl Deck {
                 continue;
             }
             let voice = (slot, touch);
-            self.play_note(t, voice, note, key, clock + tick, frame, true, block.strips);
+            let at = clock + tick;
+            let order = self.play_note(t, voice, note, key, at, frame, true, block.strips);
+            if let Some(order) = order {
+                self.look_ahead(t, order, (row.order as usize, n), frame, rows, block);
+            }
         }
     }
 
@@ -1000,8 +1013,8 @@ impl Deck {
         notes.min_by_key(|(_, s)| s.end).map(|(i, _)| i)
     }
 
-    /// Strikes a note of a clip that starts, or started, at a time of the clock. `slot`, `touch`:
-    /// the clip's.
+    /// Strikes a note of a clip that starts, or started, at a time of the clock: its number, if
+    /// something has to end it. `slot`, `touch`: the clip's.
     #[allow(clippy::too_many_arguments)]
     fn play_note(
         &mut self,
@@ -1013,7 +1026,7 @@ impl Deck {
         frame: usize,
         slides: bool,
         strips: &mut TrackStrips,
-    ) {
+    ) -> Option<u64> {
         let hit = Hit {
             track: t,
             slot,
@@ -1025,26 +1038,27 @@ impl Deck {
             slides,
             manner: Manner::PLAIN,
         };
-        if let Some(order) = self.strike(&hit, strips) {
-            self.remember(Sounding {
-                order,
-                by: By::Clip,
-                track: t as u8,
-                slot,
-                pitch: note.pitch,
-                velocity: note.vel,
-                touch,
-                id: note.id,
-                pattern,
-                tick: note.tick,
-                at,
-                end: at + note.len as i64,
-                on: true,
-                up: false,
-                string: 0,
-                moving: 0,
-            });
-        }
+        let joined = slides.then(|| self.go_on_in_line(&hit, at, strips));
+        let order = joined.flatten().or_else(|| self.strike(&hit, strips))?;
+        self.remember(Sounding {
+            order,
+            by: By::Clip,
+            track: t as u8,
+            slot,
+            pitch: note.pitch,
+            velocity: note.vel,
+            touch,
+            id: note.id,
+            pattern,
+            tick: note.tick,
+            at,
+            end: at + note.len as i64,
+            on: true,
+            up: false,
+            string: 0,
+            moving: 0,
+        });
+        Some(order)
     }
 
     fn remember(&mut self, note: Sounding) {
@@ -1375,7 +1389,10 @@ impl Deck {
                 continue;
             }
             let voice = (slot, touch);
-            self.play_note(t, voice, &note, key, u.at, frame, false, block.strips);
+            let order = self.play_note(t, voice, &note, key, u.at, frame, false, block.strips);
+            if let Some(order) = order {
+                self.look_ahead(t, order, (u.order, u.note as usize), frame, rows, block);
+            }
         }
     }
 
@@ -1519,7 +1536,8 @@ impl Deck {
                         slides: true,
                         manner: Manner::PLAIN,
                     };
-                    let Some(order) = self.strike(&hit, block.strips) else {
+                    let joined = self.blow_key(&hit, block.strips);
+                    let Some(order) = joined.or_else(|| self.strike(&hit, block.strips)) else {
                         continue;
                     };
                     self.remember(Sounding {
@@ -1546,6 +1564,9 @@ impl Deck {
                 }
                 KeyEvent::Off { pitch } => {
                     let pedal = self.hands[t].pedal;
+                    if pitch > 127 {
+                        self.lift_all(t);
+                    }
                     let ours = |s: &Sounding| {
                         s.by == By::Key
                             && !s.up
@@ -1557,7 +1578,9 @@ impl Deck {
                             continue;
                         }
                         if !pedal {
-                            self.end(i, 0);
+                            if pitch > 127 || !self.lift_key(i, block.strips) {
+                                self.end(i, 0);
+                            }
                             continue;
                         }
                         self.sounding[i].up = true;
@@ -1573,7 +1596,8 @@ impl Deck {
                     self.hands[t].pedal = down;
                     for i in (0..self.sounding.len()).rev() {
                         let up = |s: &Sounding| s.by == By::Key && s.up && s.track == track;
-                        if !down && self.sounding.get(i).is_some_and(up) {
+                        let ends = !down && self.sounding.get(i).is_some_and(up);
+                        if ends && !self.lift_key(i, block.strips) {
                             self.end(i, 0);
                         }
                     }
