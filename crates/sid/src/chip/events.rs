@@ -242,11 +242,6 @@ impl Chip {
         }
     }
 
-    /// How far the output is from rest: what its coupling still has to lose.
-    pub fn unrest(&self) -> f64 {
-        self.dc_y.abs()
-    }
-
     /// The cutoff register whose cutoff is `octaves` above that of `register` on this chip, as near
     /// as it has one.
     pub fn cutoff_moved(&self, register: u16, octaves: f64) -> u16 {
