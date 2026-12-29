@@ -7,13 +7,12 @@ use cubed_midi::file::Format;
 use cubed_midi::{LoopRegion, Message, MidiFile, Sequence, Sequencer, CHANNELS};
 
 use super::bank::MidiBank;
-use super::desk::Desk;
-use super::recordings::Recordings;
+use super::desk::{Desk, SongSounds};
 use super::sends::peak;
 use super::synth::{Instrument, MidiSynth, MissingSounds, SynthOptions};
 use super::BLOCK;
 use crate::song::{SongControl, SongLoop, SongStatus};
-use crate::songs::SongPlayer;
+use crate::songs::{SongData, SongPlayer};
 use crate::source::SourceEvent;
 
 /// Rows of a beat of a quarter note, and ticks of a row, as trackers count.
@@ -35,6 +34,7 @@ const LONGEST_TAIL_SECONDS: f32 = 12.0;
 /// index into [`instruments`](Self::instruments), from 1.
 pub struct MidiSongPlayer {
     desk: Desk,
+    sounds: SongSounds,
     sequencer: Sequencer,
     /// The transport runs, the last notes' dying away included.
     playing: bool,
@@ -85,15 +85,13 @@ impl MidiSongPlayer {
         rate: f32,
         options: &SynthOptions,
     ) -> Result<MidiSongPlayer, String> {
-        let mut synth = MidiSynth::new(bank, sequence.patches(), rate, options)?;
-        synth.read_lines(&sequence);
-        if let Recordings::On { megabytes } = options.recordings {
-            synth.rehearse(&sequence, megabytes);
-        }
+        let sounds = SongSounds::new(sequence.clone(), rate, options);
+        let synth = sounds.build(bank)?;
         let mut sequencer = Sequencer::new(sequence, rate as f64);
         sequencer.set_looped(true);
         Ok(MidiSongPlayer {
             desk: Desk::new(synth),
+            sounds,
             sequencer,
             playing: false,
             looped: true,
@@ -112,6 +110,17 @@ impl MidiSongPlayer {
 
     pub fn synth(&self) -> &MidiSynth {
         &self.desk.synth
+    }
+
+    /// What it takes to build the song's synth on other sounds, for
+    /// [`SongData::Synth`].
+    pub fn sounds(&self) -> &SongSounds {
+        &self.sounds
+    }
+
+    /// Whether a synth that was replaced is still to be fetched, with [`SongData::Nothing`].
+    pub fn is_changing(&self) -> bool {
+        self.desk.is_changing()
     }
 
     pub fn title(&self) -> Option<&str> {
@@ -346,6 +355,21 @@ impl SongPlayer for MidiSongPlayer {
                 self.desk.synth.message(0, message);
             }
         }
+    }
+
+    /// Takes a [`SongData::Synth`], and gives back one that was replaced.
+    fn deliver(&mut self, data: &mut SongData) {
+        match std::mem::take(data) {
+            SongData::Synth(synth) => {
+                *data = self.desk.change(Some(synth)).into();
+            }
+            SongData::Nothing => *data = self.desk.change(None).into(),
+            other => *data = other,
+        }
+    }
+
+    fn song_sounds(&self) -> Option<SongSounds> {
+        Some(self.sounds.clone())
     }
 
     fn set_looped(&mut self, on: bool) {

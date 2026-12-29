@@ -8,6 +8,8 @@ use cubed_dsp::Beat;
 
 use crate::clip::ClipVoice;
 use crate::engine::EngineVoice;
+#[cfg(feature = "songs")]
+use crate::midi::SongSounds;
 use crate::sfx::SfxVoice;
 use crate::smooth::{balance, fade_step, start_fade, step_ramp, GainRamp, Smoothed};
 use crate::song::{SongControl, SongReader};
@@ -36,6 +38,14 @@ pub trait Source: Send {
     #[cfg(feature = "songs")]
     fn deliver(&mut self, data: &mut SongData) {
         let _ = data;
+    }
+
+    /// What it takes to build the synth of a MIDI song on other sounds
+    /// ([`SongData::Synth`]): ask for it before handing the source to the mixer. `None` for
+    /// everything else.
+    #[cfg(feature = "songs")]
+    fn song_sounds(&self) -> Option<SongSounds> {
+        None
     }
 
     /// What is set by hand on a song that is edited (`Command::SongLive`). Must not allocate.

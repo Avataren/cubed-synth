@@ -1645,6 +1645,18 @@ Eight of the sounds are arpeggios, the last in the lists of four of the synths (
 Lamps and Scattered Stars (Juno-106), Stair Runner and Octave Engine (Prophet-5), Glass Escalator (CZ-101), Loom of Wood and Night Gallop (TX81Z). A sound of
 any of them becomes one with an `arpeggio` in its `sounds.json`.
 
+**General MIDI on one of them.** `MidiSet` names what a MIDI song is played on: `Studio` (the bank of the crate) or all 128 programs on one synth, as if it were the sound card:
+`AdLib`, `Sid`, `Dx7`, `Tx81z`, `Cz101`, `Juno106`, `Prophet5`. `MidiSet::bank()` is its bank; `SongOptions::midi_set` plays a song on it. The lists are `crates/mixer/src/midi/general/<name>.json`
+(`general.rs` describes them): for each program a sound of the synth, its octave, what is changed of its envelope and brightness, and its level. The sounds were chosen by their kind, then measured against our own program over the keyboard, so that a song's mix holds; the drums are the synth's own kits, or the TR-808's. `tests/midi_sets.rs` holds every program to its
+note and its level.
+
+A song goes from one set to another **while it plays**, keeping its place, its keys, its pedals and its volumes: ask the source for `song_sounds()` before the mixer has it, build the synth off the
+audio thread (`SongSounds::build(bank)`, or `begin_on(set)` and `SynthBuild::step`, an engine at a time) and send `SongData::Synth`. It takes over at the next block; the one before dies away in 0.4 s and comes back with
+a later `SongData::Nothing`, to be freed. Struck and plucked notes that have sounded for a quarter of a second are not struck again. In the worklet that is the message `songSounds` (and `midiSet` on `'song'`): a song gets
+its engines one at a time between two quanta, with a rest after each that is twice as long as it took, or between two chunks of sound if a worker plays it ahead, and nothing breaks off. `begin_on`
+reads no more of a set than the song needs (2 to 8 ms in node; the whole of one took up to 34). Over 99 songs the longest piece of a change, reading or engine, was 15 ms, and a dense song had its new
+sounds after 0.1 to 0.3 s.
+
 Each has a folder in `crates/mixer/src/midi/classics`, whose `mod.rs` describes the files. Its patches are written by
 `cargo run --release -p cubed-mixer --features songs --example classics` (a file for each synth), its list by the test `presets_table` with `PRESETS_WRITE=1`.
 

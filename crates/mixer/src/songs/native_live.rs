@@ -1,6 +1,6 @@
 //! What reaches a native song while it plays, besides [`SongControl`](crate::song::SongControl):
 //! finished blocks, each in exchange for the one it replaces ([`SongData`]), and controls that
-//! are plain values ([`LiveControl`]).
+//! are plain values ([`LiveControl`]). A MIDI song takes one block too, another synth.
 
 use std::sync::Arc;
 
@@ -12,6 +12,7 @@ use super::native_bank::CellEngine;
 use super::native_engine::TrackEngine;
 use super::native_play::{ClipPlay, LanesPlay, SongPlay};
 use super::native_strips::{CellPaths, SongSends};
+use crate::midi::MidiSynth;
 
 /// A block of a song, built off the audio thread, for
 /// [`NativeSongPlayer::deliver`](super::NativeSongPlayer::deliver): the player takes what is in
@@ -54,6 +55,17 @@ pub enum SongData {
     /// Its places are those of the program the player has: after a [`Program`](Self::Program) no
     /// clip starts until this has come, too, and then what has begun meanwhile comes in.
     Audio(Option<Arc<AudioPlay>>),
+    /// For a MIDI song: a synth for the same song on other sounds
+    /// ([`SongSounds`](crate::midi::SongSounds)). It takes over within a block, in the middle
+    /// of what is played, and the one before dies away. [`Nothing`](Self::Nothing) fetches that
+    /// half a second later.
+    Synth(Box<MidiSynth>),
+}
+
+impl From<Option<Box<MidiSynth>>> for SongData {
+    fn from(synth: Option<Box<MidiSynth>>) -> SongData {
+        synth.map_or(SongData::Nothing, SongData::Synth)
+    }
 }
 
 impl SongData {
@@ -69,6 +81,7 @@ impl SongData {
             SongData::Sends(_) => "Sends",
             SongData::Program(_) => "Program",
             SongData::Audio(_) => "Audio",
+            SongData::Synth(_) => "Synth",
         }
     }
 }

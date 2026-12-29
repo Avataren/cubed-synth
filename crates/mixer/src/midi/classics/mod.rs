@@ -134,7 +134,7 @@ const OF_A_DRUM: [&str; 2] = ["voice", "db"];
 
 impl Classic {
     /// The sounds or the kits of `sounds.json`.
-    fn listed(&self, key: &str) -> Result<Vec<Value>, String> {
+    pub fn listed(&self, key: &str) -> Result<Vec<Value>, String> {
         let at = |e: String| format!("{}/sounds.json: {e}", self.source.name());
         let mut all: Value = serde_json::from_str(self.sounds).map_err(|e| at(e.to_string()))?;
         match all[key].take() {
@@ -172,10 +172,32 @@ impl Classic {
         Ok(entry)
     }
 
+    /// A sound of the list as a program of a bank.
+    pub fn sound_entry(&self, sound: &Value) -> Result<Map<String, Value>, String> {
+        self.entry(sound, &OF_A_SOUND)
+    }
+
+    /// Kits of the list as a bank has them.
+    pub fn kit_entries(&self, kits: Vec<Value>) -> Result<Vec<Value>, String> {
+        let kit = |mut kit: Value| {
+            for drum in kit["keys"].as_array_mut().into_iter().flatten() {
+                *drum = Value::Object(self.entry(drum, &OF_A_DRUM)?);
+            }
+            Ok(kit)
+        };
+        kits.into_iter().map(kit).collect()
+    }
+
+    /// The patches by name, none of them read.
+    pub fn patch_texts(&self) -> Result<HashMap<String, bank_part::Text>, String> {
+        serde_json::from_str(self.patches)
+            .map_err(|e| format!("{}/patches.json: {e}", self.source.name()))
+    }
+
     /// A bank of these sounds, a program each, and kits, with the patches they name.
     fn bank_of(&self, name: &str, sounds: &[Value], kits: Vec<Value>) -> Result<MidiBank, String> {
         let program = |(i, sound): (usize, &Value)| {
-            let mut entry = self.entry(sound, &OF_A_SOUND)?;
+            let mut entry = self.sound_entry(sound)?;
             if !entry.contains_key("program") {
                 entry.insert("program".into(), json!(i % 128));
                 entry.insert("bank".into(), json!(i / 128));
@@ -183,16 +205,8 @@ impl Classic {
             Ok(Value::Object(entry))
         };
         let programs: Result<Vec<Value>, String> = sounds.iter().enumerate().map(program).collect();
-        let kit = |mut kit: Value| {
-            for drum in kit["keys"].as_array_mut().into_iter().flatten() {
-                *drum = Value::Object(self.entry(drum, &OF_A_DRUM)?);
-            }
-            Ok(kit)
-        };
-        let kits: Result<Vec<Value>, String> = kits.into_iter().map(kit).collect();
-        let patches: HashMap<String, bank_part::Text> = serde_json::from_str(self.patches)
-            .map_err(|e| format!("{}/patches.json: {e}", self.source.name()))?;
-        bank_part::with_patches(&patches, name, programs?, kits?)
+        let (patches, kits) = (self.patch_texts()?, self.kit_entries(kits)?);
+        bank_part::with_patches(&patches, name, programs?, kits)
     }
 
     fn bank(&self) -> Result<MidiBank, String> {

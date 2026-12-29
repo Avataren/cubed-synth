@@ -16,6 +16,7 @@ use std::sync::Arc;
 use cubed_dsp::Beat;
 
 use super::{LiveControl, SongData};
+use crate::midi::SongSounds;
 use crate::probe::SongProbe;
 use crate::song::{SongControl, SongReader, SongStatus, SONG_LEVEL_SLOTS, SONG_MAX_CHANNELS};
 use crate::source::{Source, SourceEvent};
@@ -83,6 +84,11 @@ pub trait SongPlayer: Send + 'static {
     /// the block as it is. Must neither allocate nor free.
     fn deliver(&mut self, data: &mut SongData) {
         let _ = data;
+    }
+
+    /// As [`Source::song_sounds`].
+    fn song_sounds(&self) -> Option<SongSounds> {
+        None
     }
 
     /// What is set by hand on a song that is edited, whether it plays or not: a track's strip,
@@ -247,6 +253,10 @@ impl<P: SongPlayer> Source for PlayerSong<P> {
         self.player.deliver(data);
         self.channels = self.player.channels().min(SONG_MAX_CHANNELS);
         self.probe.set_channels(self.channels);
+    }
+
+    fn song_sounds(&self) -> Option<SongSounds> {
+        self.player.song_sounds()
     }
 
     fn live(&mut self, control: LiveControl) {

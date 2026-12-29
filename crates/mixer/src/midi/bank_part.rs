@@ -8,7 +8,9 @@ use std::sync::OnceLock;
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
 
-use super::bank::MidiBank;
+use cubed_midi::sequence::PatchUse;
+
+use super::bank::{MidiBank, Settings};
 
 pub(super) type Text = &'static RawValue;
 
@@ -18,6 +20,8 @@ struct Entries {
     /// With the number of each.
     programs: Vec<(u64, Text)>,
     kits: Vec<(u64, Text)>,
+    /// The bank without any of these.
+    around: String,
 }
 
 fn entries() -> Option<&'static Entries> {
@@ -38,10 +42,14 @@ fn find() -> serde_json::Result<Entries> {
         };
         list.into_iter().map(number).collect()
     };
+    let patches = serde_json::from_str(text("patches"))?;
+    let programs = numbered(text("programs"))?;
+    let kits = numbered(text("kits"))?;
     Ok(Entries {
-        patches: serde_json::from_str(text("patches"))?,
-        programs: numbered(text("programs"))?,
-        kits: numbered(text("kits"))?,
+        patches,
+        programs,
+        kits,
+        around: serde_json::to_string(&root)?,
     })
 }
 
@@ -74,8 +82,71 @@ pub(super) fn with_patches(
     MidiBank::read(&json!({"name": name, "patches": patches, "programs": programs, "kits": kits}))
 }
 
+/// How the bank sets up the synth around its patches.
+pub(super) fn settings() -> Option<Settings> {
+    if let Some(whole) = MidiBank::general_midi_if_read() {
+        return Some(whole.settings().clone());
+    }
+    let mut around: Value = serde_json::from_str(&entries()?.around).ok()?;
+    around["patches"] = json!({});
+    Some(MidiBank::read(&around).ok()?.settings().clone())
+}
+
 fn read(text: Text) -> Option<Value> {
     serde_json::from_str(text.get()).ok()
+}
+
+/// What a song needs of a bank, by the numbers of the programs and the kits.
+pub(super) struct Needed {
+    programs: u128,
+    kits: u128,
+    /// The drums, of any kit.
+    keys: u128,
+}
+
+impl Needed {
+    pub fn all() -> Needed {
+        Needed {
+            programs: u128::MAX,
+            kits: u128::MAX,
+            keys: u128::MAX,
+        }
+    }
+
+    pub fn by(sounds: &[PatchUse]) -> Needed {
+        let one = |sound: &PatchUse| 1u128 << (sound.program & 0x7F);
+        let (drums, melodic): (Vec<_>, Vec<_>) = sounds.iter().partition(|sound| sound.drums);
+        Needed {
+            programs: melodic.into_iter().fold(0, |all, sound| all | one(sound)),
+            kits: drums.iter().fold(0, |all, sound| all | one(sound)),
+            keys: drums.iter().fold(0, |all, sound| all | sound.keys),
+        }
+    }
+
+    pub fn program(&self, number: u64) -> bool {
+        number < 128 && self.programs >> number & 1 == 1
+    }
+
+    pub fn key(&self, number: u64) -> bool {
+        number < 128 && self.keys >> number & 1 == 1
+    }
+
+    /// Whether a kit is needed. The first one is what plays a kit that is not there, and most of
+    /// the others are made from it.
+    pub fn kit(&self, number: u64) -> bool {
+        self.kits != 0 && (number == 0 || number < 128 && self.kits >> number & 1 == 1)
+    }
+}
+
+/// Our bank with no more in it than a song needs.
+pub(super) fn needed(by: &Needed) -> Option<MidiBank> {
+    let all = entries()?;
+    let programs = all.programs.iter().filter(|(n, _)| by.program(*n));
+    let kits = all.kits.iter().filter(|(n, _)| by.kit(*n));
+    let programs = programs.filter_map(|(_, text)| read(text)).collect();
+    let mut bank = all.bank(programs, kits.filter_map(|(_, text)| read(text)).collect())?;
+    bank.set_settings(settings()?);
+    Some(bank)
 }
 
 /// The sounds with a program number, of every bank.

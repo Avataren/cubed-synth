@@ -19,6 +19,12 @@ const SILENCE = 1e-5;
 const LEAD_IN = 2;
 // The most of a song that was stopped and moved that is made for nothing until it is silent (seconds).
 const DRAIN = 4;
+// A song gets the engines for other sounds while so much of its queue is full; then its chunks come first again.
+const PLENTY = 0.6;
+// Of the wasm module, the voice each worker's song plays on (WORKER_VOICE).
+const VOICE = 1;
+// So long (seconds of sound) after it got them, the synth it was played on before is silent and is freed.
+const SOUNDS_GONE = 0.6;
 // Of a song's status: that it plays, or a previewed note does.
 const SOUNDING = 3;
 const EVENT_SIZE = 9;
@@ -56,6 +62,8 @@ export class AheadSongs {
       song.commands.push(message.bytes);
       // While it sounds, a move waits for the next chunk (see `leadIn`).
       if (message.drain || !(song.moved && song.sounds)) this.follow(song);
+    } else if (message.type === 'sounds') {
+      song.wanted = message.set;
     } else if (message.type === 'close') {
       this.songs.delete(message.id);
     }
@@ -80,6 +88,12 @@ export class AheadSongs {
       still: 0,
       idle: !!asked.stopped,
       drain: 0,
+      // How many chunks its queue holds; the sounds it is to have, whether they are being built, and in how many
+      // chunks the synth before can be freed.
+      room: buffers.length,
+      wanted: null,
+      building: false,
+      gone: 0,
       // It was moved, and no chunk was made since; the last one was not silent; commands it has not followed yet.
       moved: false,
       sounds: false,
@@ -140,10 +154,44 @@ export class AheadSongs {
     for (const song of this.songs.values()) {
       if (this.wants(song) && (!next || song.buffers.length > next.buffers.length)) next = song;
     }
+    const changing = this.changing();
+    // (To begin takes the longest: the list of those sounds may have to be read. The queues are full for that.)
+    if (changing && (!next || (changing.wanted === null && next.buffers.length <= (1 - PLENTY) * next.room))) {
+      this.change(changing);
+      return true;
+    }
     if (!next) return false;
     if (next.drain > 0) this.drain(next);
     else this.make(next);
     return true;
+  }
+
+  /** A song that is to have other sounds, or is getting them. */
+  changing() {
+    for (const song of this.songs.values()) {
+      if (song.ready && !song.ended && (song.building || song.wanted !== null)) return song;
+    }
+    return null;
+  }
+
+  /** Builds one more engine for a song's other sounds. The last one asked for is the one it gets. */
+  change(song) {
+    const { processor } = song;
+    try {
+      if (song.wanted !== null) {
+        const set = song.wanted;
+        song.wanted = null;
+        song.building = false;
+        processor.beginSounds(0, VOICE, set);
+        song.building = true;
+      } else if (!processor.stepSounds()) {
+        song.building = false;
+        song.gone = Math.ceil((SOUNDS_GONE * song.rate) / song.frames);
+      }
+    } catch (error) {
+      song.building = false;
+      this.post({ type: 'error', message: String(error) });
+    }
   }
 
   follow(song) {
@@ -189,6 +237,7 @@ export class AheadSongs {
     const chunk = new Float32Array(buffer);
     this.render(song, chunk, this.leadIn(song, chunk));
     song.sounds = !silent(chunk);
+    if (song.gone > 0 && --song.gone === 0) song.processor.exports.cw_song_sounds_free(VOICE);
     if (song.playing || song.sounds) song.still = 0;
     // (A song says that it plays only every `songEvery` quanta.)
     else if (++song.still * (song.frames / QUANTUM) > song.processor.songEvery) song.idle = true;

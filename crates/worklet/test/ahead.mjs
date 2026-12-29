@@ -71,10 +71,11 @@ class Side {
   async song(file, more) {
     this.p.receive(songMessage(file, { ahead: this.ahead, ...more }));
     while (!this.sent('song').length) { await new Promise((r) => setTimeout(r, 1)); this.work(); }
-    // (A song built in the audio thread has the messages behind it wait for the clock, which stands still here.)
     this.p.settling = null;
     return this.sent('song').at(-1);
   }
+  /** Something that may be built in the audio thread. (The messages behind that wait by the clock, which stands still here.) */
+  build(message) { this.p.receive(message); this.p.settling = null; }
   sent(type) { return this.p.sent.filter((m) => m.type === type); }
   tell(...list) { this.p.receive(commands(...list)); }
   /** The worker does what there is to do, and its messages arrive. */
@@ -166,7 +167,7 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
     side.p.receive({ type: 'effect', bus: 1, slot: 0, kind: 0, params: new Float32Array(0) });
     side.p.receive({ type: 'tap', bus: 1, enable: true });
     side.run(300);
-    side.p.receive(songMessage(native, { source: 1 }));
+    side.build(songMessage(native, { source: 1 }));
     side.tell(playSource(6, 1, 2), songPlay(6));
     side.run(300);
     side.tell(busGain(1, -20));
@@ -321,6 +322,62 @@ for (const [name, file] of [['midi', midi], ['native', native]]) { // The same s
   assert.ok(step(side.sound(dry - 8, 510)) <= step(whole.sound(280, 400)) * 1.05, 'without a click');
   const from = [dry - 4, dry - 3, dry - 2, dry - 1, dry].find((q) => { try { same(side.sound(502, 800), whole.sound(q + 2, q + 300), ''); return true; } catch { return false; } });
   assert.ok(from !== undefined, 'where it broke off');
+}
+{ // Other sounds in the middle of a song: the beat goes on, nothing breaks off, and soon it is as if it had been so all along.
+  const [ADLIB, SID] = [1, 2];
+  const loudness = (sound) => 10 * Math.log10(sound.reduce((a, side) => side.reduce((b, x) => b + x * x, a), 0) / sound[0].length);
+  const change = (set) => ({ type: 'songSounds', source: 0, voice: 5, set });
+  const play = async (ahead, midiSet, ...changes) => {
+    const side = await Side.open({ ahead });
+    assert.ok((await side.song(midi, { midiSet })).ok);
+    side.tell(...start, songPlay(5));
+    side.run(300);
+    for (const set of changes) side.build(change(set));
+    return side.run(900);
+  };
+  const [ours, adlib] = [await play(LEAD, 0), await play(LEAD, ADLIB)];
+  assert.ok(Math.abs(loudness(ours.sound(900)) - loudness(adlib.sound(900))) > 0.01, 'they are other sounds');
+  for (const ahead of [0, LEAD]) {
+    // (Of two in a hurry the last one is heard.)
+    for (const changes of [[ADLIB], [SID, ADLIB]]) {
+      const side = await play(ahead, 0, ...changes);
+      assert.equal(side.sent('error').length, 0);
+      assert.ok(Math.abs(loudness(side.sound(900)) - loudness(adlib.sound(900))) < 0.5, 'the new sounds');
+      const heard = side.heard[0].findIndex((q, i) => peak([q.map((x, k) => x - ours.heard[0][i][k])]) > 1e-4);
+      // (Here an engine at a time, with a rest after each that is as long as it takes.)
+      assert.ok(heard >= 300 && heard <= 300 + (ahead > 0 ? 64 + 8 : 500), `after ${heard - 300} quanta`);
+      const place = (s) => s.sent('songpos').filter((m) => m.frame > 0).map((m) => [m.frame, m.status[1], m.status[3]]);
+      assert.deepEqual(place(side), place(ours));
+      sameBeat(side.beats, ours.beats, 'other sounds');
+      if (ahead > 0) assert.equal(side.sent('telemetry').at(-1).ahead[0].misses, 0);
+    }
+  }
+  // What is no MIDI song says so, and plays on; and there is no such set.
+  const side = await Side.open({ ahead: 0 });
+  await side.song(native);
+  side.build(change(ADLIB));
+  side.run(1);
+  assert.match(side.sent('error').at(-1).message, /no MIDI song/);
+  { // Two songs at once, each in its slot. A song that takes the slot meanwhile is left alone.
+    const side = await Side.open({ ahead: 0 });
+    for (const [slot, voice] of [[0, 5], [1, 6]]) {
+      side.p.sent.length = 0;
+      assert.ok((await side.song(midi, { source: slot })).ok);
+      side.tell(setBus(1, 0), playSource(voice, slot, 1), songPlay(voice));
+    }
+    side.run(20);
+    for (const [source, voice] of [[0, 5], [1, 6]]) side.p.receive({ type: 'songSounds', source, voice, set: ADLIB });
+    side.run(1200);
+    assert.deepEqual([side.p.changes.size, side.p.replaced.length], [0, 0]);
+    side.p.receive({ type: 'songSounds', source: 0, voice: 5, set: SID });
+    side.run(1);
+    assert.ok((await side.song(midi, { source: 0 })).ok);
+    side.run(20);
+    assert.deepEqual([side.p.changes.size, side.p.replaced.length, side.sent('error').length], [0, 0, 0]);
+  }
+  const other = await play(LEAD, 0, 99);
+  assert.match(other.sent('error').at(-1).message, /no set 99/);
+  same(other.sound(), ours.sound(), 'the sounds it has');
 }
 { // Mutes come late by the lead, and no more.
   const [here, there] = await both(midi, {}, (side) => { side.tell(...start, songPlay(5)); side.run(300); side.tell(songMutes(5, 0xffff)); side.run(200); });

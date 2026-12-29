@@ -42,6 +42,7 @@ mod classics;
 mod desk;
 mod dx7;
 mod ending;
+mod general;
 pub(crate) mod lines;
 mod live;
 pub(crate) mod master;
@@ -60,14 +61,16 @@ pub use bank::{
     Drum, Kit, Manner, MidiBank, Playing, Program, Settings, Sound, Vibrato, MAX_POLYPHONY,
 };
 pub use classics::{classic_bank, voice_bank, FileSound, VoiceFile};
+pub use desk::SongSounds;
 pub use dx7::{dx7_bank, Dx7Voice};
+pub use general::MidiSet;
 pub use live::{LiveSounds, MidiLivePlayer, MidiSynthSource};
 pub use player::MidiSongPlayer;
 pub use presets::{preset_json, presets, Preset, PresetKind, PresetSource};
 pub use recordings::{Recordings, RecordingsStatus};
 pub use sends::SendSpec;
 pub use strip::StripValues;
-pub use synth::{Instrument, MidiSynth, MissingSounds, SynthOptions};
+pub use synth::{Instrument, MidiSynth, MissingSounds, SynthBuild, SynthOptions};
 
 /// The frames a [`MidiSynth`] renders at a time.
 pub const BLOCK: usize = 128;

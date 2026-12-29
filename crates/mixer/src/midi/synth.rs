@@ -1,5 +1,6 @@
 //! [`MidiSynth`]: sixteen channels of synth engines, played by MIDI messages.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -11,16 +12,19 @@ use cubed_tracker::native::Glides;
 use super::bank::{Drum, Kit, MidiBank, Playing, Program, Sound, Vibrato, WheelSetting};
 use super::ending::Mix;
 use super::master::Master;
-use super::part::{Claim, Part, PartBuild, CHOKE_SECONDS, STEAL_SECONDS};
+use super::part::{Claim, Part, CHOKE_SECONDS, STEAL_SECONDS};
 use super::recordings::{Library, PartSound, Recordings, Rehearsal};
 use super::sends::{peak, Send};
 use super::strip::Strip;
 use super::voice::{NoteStart, Pace, HELD};
 use super::BLOCK;
 
+mod build;
 mod lines;
 mod recorded;
+mod take_over;
 
+pub use build::SynthBuild;
 use lines::Players;
 
 /// Notes one melodic key may have sounding: the one struck and the one before.
@@ -286,97 +290,15 @@ impl MidiSynth {
     /// [`Sequence::patches`](cubed_midi::Sequence::patches), or a list made by
     /// hand. A program or drum the bank has nothing for is left out, and so are
     /// those past the 192nd engine. Allocates and takes its time (a few
-    /// milliseconds a sound): off the audio thread.
+    /// milliseconds a sound): off the audio thread. [`SynthBuild`] does the same in
+    /// steps.
     pub fn new(
         bank: &MidiBank,
         sounds: &[PatchUse],
         rate: f32,
         options: &SynthOptions,
     ) -> Result<MidiSynth, String> {
-        if !(rate.is_finite() && rate >= 1000.0) {
-            return Err(format!("a synth cannot run at a sample rate of {rate}"));
-        }
-        let pace = Pace::new(rate);
-        let mut plan = Plan {
-            bank,
-            built: Vec::new(),
-            parts: Vec::new(),
-            room: 0,
-        };
-        let mut channel_parts = [(0, 0); CHANNELS];
-        for channel in 0..CHANNELS as u8 {
-            let from = plan.parts.len();
-            plan.room = MOST_ENGINES - CHANNEL_ENGINES * (CHANNELS - 1 - channel as usize);
-            for sound in sounds.iter().filter(|s| s.channels >> channel & 1 == 1) {
-                plan.add(channel, sound);
-            }
-            channel_parts[channel as usize] = (from, plan.parts.len());
-        }
-        let mut parts = Vec::with_capacity(plan.parts.len());
-        let mut sounds: Vec<PartSound> = Vec::with_capacity(plan.parts.len());
-        for (i, planned) in plan.parts.iter().enumerate() {
-            let part = Part::build(
-                &PartBuild {
-                    channel: planned.channel,
-                    patch: &bank.patch_json(planned.sound),
-                    name: bank.patch_name(planned.sound),
-                    playing: planned.playing,
-                    polyphony: planned.polyphony,
-                    strings: 0,
-                    vibrato: planned.vibrato,
-                    wheel: planned.wheel,
-                    pan: planned.pan,
-                    patch_gain: true,
-                    seed: options.seed.wrapping_add(i as u64),
-                },
-                &pace,
-            )?;
-            let same = |p: &PlannedPart| p.sound == planned.sound && p.vibrato == planned.vibrato;
-            let first = plan.parts[..i].iter().position(same);
-            let mut patch = *part.recorded();
-            if planned.mono || planned.line {
-                patch.takes = 0;
-            }
-            sounds.push(PartSound {
-                sound: first.map_or(i as u16, |first| sounds[first].sound),
-                patch,
-            });
-            parts.push(part);
-        }
-        let settings = bank.settings();
-        let receiver = Receiver::new();
-        let mut synth = MidiSynth {
-            rate,
-            pace,
-            clock: BeatClock::new(rate),
-            receiver,
-            strips: vec![Strip::new(rate); CHANNELS],
-            routes: [Route::NONE; CHANNELS],
-            built: plan.built,
-            parts,
-            channel_parts,
-            max_voices: options.max_voices.max(1),
-            notes_started: 0,
-            key_events: Vec::with_capacity(MOST_KEY_EVENTS),
-            reverb: Send::new(&settings.reverb, rate)?,
-            chorus: Send::new(&settings.chorus, rate)?,
-            mix: Mix::new(options.unheard_db),
-            master: Master::new(settings.level, rate),
-            levels: [0.0; CHANNELS],
-            meter_keep: 10f32.powf(-METER_FALL_DB / 20.0 * BLOCK as f32 / rate),
-            scopes: vec![[0.0; BLOCK]; CHANNELS],
-            scopes_on: false,
-            missing: Arc::default(),
-            sounds,
-            library: None,
-            event: None,
-            rehearsal: None,
-            players: Players::default(),
-        };
-        for channel in 0..CHANNELS {
-            synth.follow(channel);
-        }
-        Ok(synth)
+        SynthBuild::new(Cow::Borrowed(bank), sounds, rate, options)?.finish()
     }
 
     pub fn sample_rate(&self) -> f32 {
@@ -1063,53 +985,52 @@ impl Hit {
 }
 
 /// The engines to build and who plays them.
-struct Plan<'a> {
-    bank: &'a MidiBank,
+#[derive(Default)]
+struct Plan {
     built: Vec<Built>,
-    parts: Vec<PlannedPart<'a>>,
+    parts: Vec<PlannedPart>,
     /// The parts there may be with those of the channel that is being planned.
     room: usize,
 }
 
-struct PlannedPart<'a> {
+struct PlannedPart {
     channel: u8,
-    sound: &'a Sound,
+    sound: Sound,
     playing: Playing,
     polyphony: usize,
     mono: bool,
     /// Its notes go on from one another.
     line: bool,
     vibrato: Vibrato,
-    wheel: &'a [WheelSetting],
+    wheel: Vec<WheelSetting>,
     pan: f32,
 }
 
-impl<'a> Plan<'a> {
-    fn add(&mut self, channel: u8, wanted: &PatchUse) {
+impl Plan {
+    fn add(&mut self, bank: &MidiBank, channel: u8, wanted: &PatchUse) {
         let selection = Selection {
             drums: wanted.drums,
             bank: (wanted.bank_msb & 0x7F, wanted.bank_lsb & 0x7F),
             program: wanted.program & 0x7F,
         };
         if wanted.drums {
-            if let Some(kit) = self.bank.kit(selection.program) {
+            if let Some(kit) = bank.kit(selection.program) {
                 self.add_kit(channel, selection, kit, wanted.keys);
             }
         } else if let Some(program) =
-            self.bank
-                .program(selection.bank.0, selection.bank.1, selection.program)
+            bank.program(selection.bank.0, selection.bank.1, selection.program)
         {
             self.add_program(channel, selection, program);
         }
     }
 
-    fn add_program(&mut self, channel: u8, selection: Selection, program: &'a Program) {
+    fn add_program(&mut self, channel: u8, selection: Selection, program: &Program) {
         let known = |b: &&mut Built| {
             let BuiltSound::Melodic(m) = &b.sound else {
                 return false;
             };
             b.info.channel == channel
-                && self.parts[m.part].sound == &program.sound
+                && self.parts[m.part].sound == program.sound
                 && b.info.name == program.name
                 && b.info.program == program.program
         };
@@ -1147,18 +1068,18 @@ impl<'a> Plan<'a> {
         });
         self.parts.push(PlannedPart {
             channel,
-            sound: &program.sound,
+            sound: program.sound.clone(),
             playing: program.playing,
             polyphony,
             mono: program.mono,
             line: program.line > 0.0,
             vibrato: program.vibrato,
-            wheel: &program.wheel,
+            wheel: program.wheel.clone(),
             pan: 0.0,
         });
     }
 
-    fn add_kit(&mut self, channel: u8, selection: Selection, kit: &'a Kit, keys: u128) {
+    fn add_kit(&mut self, channel: u8, selection: Selection, kit: &Kit, keys: u128) {
         let known =
             |b: &Built| b.info.drums && b.info.channel == channel && b.info.program == kit.program;
         let at = self.built.iter().position(known).unwrap_or_else(|| {
@@ -1201,15 +1122,10 @@ impl<'a> Plan<'a> {
 /// The part that plays a drum: one with the same sound in the same place if there
 /// is one, so that drums that differ in pitch alone share an engine. `None` if there
 /// is no room for another.
-fn drum_part<'a>(
-    parts: &mut Vec<PlannedPart<'a>>,
-    room: usize,
-    channel: u8,
-    drum: &'a Drum,
-) -> Option<usize> {
+fn drum_part(parts: &mut Vec<PlannedPart>, room: usize, channel: u8, drum: &Drum) -> Option<usize> {
     let same = |p: &PlannedPart| {
         p.channel == channel
-            && *p.sound == drum.sound
+            && p.sound == drum.sound
             && p.pan == drum.pan
             && (p.playing.reverb, p.playing.chorus) == (drum.playing.reverb, drum.playing.chorus)
     };
@@ -1223,7 +1139,7 @@ fn drum_part<'a>(
     }
     parts.push(PlannedPart {
         channel,
-        sound: &drum.sound,
+        sound: drum.sound.clone(),
         playing: drum.playing,
         polyphony: drum.playing.polyphony,
         mono: false,
@@ -1234,7 +1150,7 @@ fn drum_part<'a>(
             delay: 0.0,
             wheel: 0.0,
         },
-        wheel: &[],
+        wheel: Vec::new(),
         pan: drum.pan,
     });
     Some(parts.len() - 1)

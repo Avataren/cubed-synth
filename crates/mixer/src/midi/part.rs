@@ -70,6 +70,17 @@ fn give_way(key: u8) -> f32 {
 /// is the kind of voice, the second how loud it is.
 pub(crate) type Claim = (u8, f32);
 
+/// A note that is held, for a synth that takes the place of this one.
+pub(crate) struct HeldNote {
+    pub order: u64,
+    pub key: u8,
+    pub velocity: u8,
+    /// Frames since it began.
+    pub age: u32,
+    /// Only a pedal holds it.
+    pub pedalled: bool,
+}
+
 /// What a part is built from.
 pub(crate) struct PartBuild<'a> {
     pub channel: u8,
@@ -407,6 +418,35 @@ impl Part {
                 self.voices[v].release(pace);
             }
         }
+    }
+
+    /// Lets go of every note that a key or a pedal holds, one that is previewed included.
+    pub(crate) fn release_all(&mut self, frame: usize, strip: &Strip, pace: &Pace) {
+        for v in 0..self.voices.len() {
+            if let Some((next, _)) = &mut self.voices[v].next {
+                if !next.one_shot {
+                    next.gate = pace.shortest_gate;
+                }
+            }
+            if self.voices[v].is_open() && !self.voices[v].start.one_shot {
+                self.write(v, frame, strip, pace);
+                self.voices[v].release(pace);
+            }
+        }
+    }
+
+    /// The oldest note that something holds and that is younger than `order`.
+    pub(crate) fn next_held(&self, order: u64) -> Option<HeldNote> {
+        let held =
+            |v: &&Voice| v.is_held() && v.is_sounding() && !v.start.one_shot && !v.start.preview;
+        let younger = self.voices.iter().filter(held).filter(|v| v.order > order);
+        younger.min_by_key(|v| v.order).map(|v| HeldNote {
+            order: v.order,
+            key: v.start.key,
+            velocity: (v.start.velocity * 127.0).round().clamp(1.0, 127.0) as u8,
+            age: v.age,
+            pedalled: v.pedalled,
+        })
     }
 
     /// Lets go of the note being previewed.

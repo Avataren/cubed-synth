@@ -14,12 +14,14 @@ mod midi_songs;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::Arc;
 
-use cubed_midi::{Event, Message, MidiFile};
+use cubed_midi::{Event, Message, MidiFile, Sequence};
 use cubed_mixer::midi::{
-    LiveSounds, MidiBank, MidiSynth, MidiSynthSource, Recordings, SynthOptions, BLOCK,
+    LiveSounds, MidiBank, MidiSongPlayer, MidiSynth, MidiSynthSource, Recordings, SynthOptions,
+    BLOCK,
 };
-use cubed_mixer::songs::{open_midi, SongOptions};
+use cubed_mixer::songs::{open_midi, SongData, SongOptions, SongPlayer};
 use cubed_mixer::{wire, Command, SongControl, SongLoop, Source, SourceEvent, VoiceId};
 
 thread_local! {
@@ -111,6 +113,40 @@ fn a_song_that_keeps_its_notes_allocates_nothing_either() {
     for megabytes in [64, 1, 0] {
         let on = Recordings::On { megabytes };
         drive(song_with(&dense(), true, true, on));
+    }
+}
+
+/// Another synth takes over, the one before dies away and is fetched.
+#[test]
+fn a_song_changes_its_sounds_without_an_allocation() {
+    let sequence = Arc::new(Sequence::new(&midi_songs::dense(8)));
+    let options = SynthOptions::default();
+    let bank = MidiBank::general_midi();
+    let mut player = MidiSongPlayer::new(sequence, bank, RATE, &options).unwrap();
+    player.control(SongControl::Play);
+    player.set_scopes(true);
+    let mut data = SongData::Synth(Box::new(player.sounds().build(bank).unwrap()));
+    let mut again = SongData::Synth(Box::new(player.sounds().build(bank).unwrap()));
+    let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+    let mut back = [SongData::Nothing, SongData::Nothing];
+    let ((), calls) = calls_in(|| {
+        for block in 0..1200 {
+            match block {
+                300 => player.deliver(&mut data),
+                310 => player.deliver(&mut again),
+                600 => player.deliver(&mut back[0]),
+                1100 => player.deliver(&mut back[1]),
+                _ => {}
+            }
+            player.render(&mut left, &mut right);
+        }
+    });
+    assert_eq!(calls, 0);
+    for data in [&data, &again] {
+        assert!(matches!(data, SongData::Nothing), "{}", data.name());
+    }
+    for data in &back {
+        assert!(matches!(data, SongData::Synth(_)), "{}", data.name());
     }
 }
 
