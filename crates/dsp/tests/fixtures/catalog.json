@@ -643,6 +643,17 @@
           "max": 500,
           "min": 0,
           "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "spread",
+          "kind": "float",
+          "label": "Spread",
+          "macro": true,
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
