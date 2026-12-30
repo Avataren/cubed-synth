@@ -564,7 +564,7 @@ pub struct Shaper {
 /// The tone control's coefficient at `hz`: a one-pole low-pass that is fully
 /// open at the top of its range.
 #[inline(always)]
-fn tone_coef(hz: f32, sample_rate: f32) -> f32 {
+pub(super) fn tone_coef(hz: f32, sample_rate: f32) -> f32 {
     const NATS: f32 = std::f32::consts::TAU * std::f32::consts::LOG2_E;
     let t = hz * (1.0 / 20_000.0);
     let t4 = t * t * t * t;
