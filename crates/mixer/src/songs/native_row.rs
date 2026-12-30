@@ -12,7 +12,7 @@ use crate::midi::BLOCK;
 /// The chain of a song as its player runs it behind the song's fader: lifted, through the
 /// effects, down again, and through the soft limiter if the song has it on. Left out is any
 /// effect `loudness`, which is what the measuring is for. Everything is as it is set from the
-/// first frame on. An effect that listens to a track hears silence.
+/// first frame on. An effect that listens to a track does nothing, for there is none.
 pub struct SongRow {
     row: Row,
     limiter: Option<Master>,

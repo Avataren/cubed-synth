@@ -17,7 +17,7 @@
 //! One that follows the level of a sound can listen to another track: to what comes out of that
 //! track's chain, before its fader, in the same block. So the tracks are played in an order in
 //! which each comes behind those it listens to. A ring (two that listen to each other) is broken
-//! at the later of its effects, which hears silence.
+//! at the later of its effects. That one does nothing, as does one whose track is gone.
 //!
 //! # Edits
 //!
@@ -175,12 +175,15 @@ impl Chains {
     // ----- edits ------------------------------------------------------------
 
     /// Puts a chain in, with all of it there from the first sound on: before the player plays.
-    pub fn open_with(&mut self, mut chain: Box<ChainBox>) {
-        chain.rack.settle();
-        if let Some(place) = self.at(chain.place) {
+    pub fn open_with(&mut self, chain: Box<ChainBox>) {
+        let at = chain.place;
+        if let Some(place) = self.at(at) {
             *place = Some(chain);
         }
         self.sort();
+        if let Some(chain) = self.chain(at) {
+            chain.rack.settle();
+        }
     }
 
     /// Takes a chain and gives back what can be freed. Neither allocates nor frees.

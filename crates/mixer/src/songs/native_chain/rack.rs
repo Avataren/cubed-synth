@@ -217,9 +217,10 @@ impl Rack {
 
     /// Says what each effect listens to, in their order, given what it is asked to.
     pub fn set_keys(&mut self, mut to: impl FnMut(KeyOf) -> KeyOf) {
+        let all_off = self.off;
         for entry in self.entries.iter_mut().flatten() {
             if let Some(unit) = &mut entry.unit {
-                unit.key = to(entry.plan.key);
+                unit.set_key(to(entry.plan.key), all_off);
             }
         }
     }

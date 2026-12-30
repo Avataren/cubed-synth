@@ -18,7 +18,8 @@ pub enum KeyOf {
     Own,
     /// Another track: after its chain, before its fader.
     Track(u8),
-    /// A track that is gone. It hears silence, and turns nothing down.
+    /// A track that is gone, or that hears this one. The effect does nothing then: a gate that
+    /// heard silence would shut.
     Nothing,
 }
 

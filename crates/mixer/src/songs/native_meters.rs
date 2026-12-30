@@ -38,7 +38,6 @@ impl Meters {
     /// Switches the master's figures on or off. They begin anew.
     pub fn switch(&mut self, on: bool) {
         if on && !self.on {
-            self.sums.reset();
             self.reset();
         }
         self.on = on;
@@ -47,6 +46,8 @@ impl Meters {
 
     /// The master's figures begin anew: a song starts, or somebody asked for it.
     pub fn reset(&mut self) {
+        // (With the highest peak so far: between samples that stay far below it nobody looks.)
+        self.sums.reset();
         self.meter.reset();
         self.cells.put_master(&self.meter.read());
         self.hops = 0;
@@ -196,6 +197,28 @@ mod tests {
         let mut read = crate::SongMeters::default();
         meters.cells.read(&mut read);
         read.loud[2]
+    }
+
+    #[test]
+    fn a_peak_between_the_samples_is_found_after_a_louder_song() {
+        // A quarter of the rate, an eighth of a turn off: the samples are 3 dB below the top.
+        let tone = |level: f32| {
+            let turn = |i: usize| (i as f32 / 4.0 + 0.125) * std::f32::consts::TAU;
+            std::array::from_fn::<f32, BLOCK, _>(|i| level * turn(i).sin())
+        };
+        let mut meters = Meters::new(RATE);
+        meters.switch(true);
+        let mut peak_of = |level: f32| {
+            meters.reset();
+            let sound = tone(level);
+            (0..400).for_each(|_| meters.hear(&sound, &sound, &[0.0; MAX_TRACKS]));
+            let mut read = crate::SongMeters::default();
+            meters.cells.read(&mut read);
+            read.master.true_peak
+        };
+        assert!(peak_of(1.0).abs() < 0.3);
+        let quiet = peak_of(0.1);
+        assert!((quiet + 20.0).abs() < 0.3, "{quiet} dB");
     }
 
     #[test]

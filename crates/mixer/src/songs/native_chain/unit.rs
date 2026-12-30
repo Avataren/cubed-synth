@@ -77,6 +77,12 @@ impl Unit {
         }
     }
 
+    /// Says what it listens to. `all_off` as for [`switch`](Self::switch).
+    pub fn set_key(&mut self, key: KeyOf, all_off: bool) {
+        self.key = key;
+        self.switch(all_off);
+    }
+
     pub fn set_off(&mut self, off: bool) {
         self.off = off;
     }
@@ -90,7 +96,9 @@ impl Unit {
 
     /// Fades it in or out, as the switches are. `all_off`: that of the chain.
     pub fn switch(&mut self, all_off: bool) {
-        self.slot.set_bypass(self.off || all_off || self.leaving);
+        let deaf = self.key == KeyOf::Nothing;
+        self.slot
+            .set_bypass(self.off || all_off || self.leaving || deaf);
     }
 
     /// Finishes what nobody hears.
