@@ -292,6 +292,10 @@ pub trait StereoEffect {
         0.0
     }
 
+    /// Lets what an effect listens to be heard instead of what it makes, for one that follows a
+    /// level: to find out what sets it off. It fades over and back.
+    fn listen(&mut self, _on: bool) {}
+
     /// How many samples the effect can hold a sound back for: after this much
     /// silence in and near silence out there is nothing left in it, and the
     /// host may stop running it. `None` for one that must always run, and for one

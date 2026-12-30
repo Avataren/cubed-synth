@@ -109,6 +109,22 @@ fn loudest(x: &[f32]) -> f32 {
 #[inline]
 fn highest(window: &[f32], taps: &[f32; TAPS]) -> f32 {
     let mut most = [0.0f32; LANES];
+    along(window, taps, |_, found| {
+        for (most, x) in most.iter_mut().zip(found) {
+            *most = if *x > *most { *x } else { *most };
+        }
+    });
+    most.into_iter().fold(0.0, f32::max)
+}
+
+/// The magnitudes `taps` see along `window`, up to eight at a time: `each` gets the place of
+/// the first and all of them.
+#[inline(always)]
+pub(super) fn along<const TAPS: usize>(
+    window: &[f32],
+    taps: &[f32; TAPS],
+    mut each: impl FnMut(usize, &[f32]),
+) {
     let places = window.len() + 1 - TAPS;
     let mut at = 0;
     while at < places {
@@ -127,12 +143,9 @@ fn highest(window: &[f32], taps: &[f32; TAPS]) -> f32 {
                 *y = x.iter().zip(taps).map(|(x, h)| x * h).sum();
             }
         }
-        for (most, y) in most.iter_mut().zip(y) {
-            *most = if y.abs() > *most { y.abs() } else { *most };
-        }
+        each(at, &y.map(f32::abs)[..lanes]);
         at += lanes;
     }
-    most.into_iter().fold(0.0, f32::max)
 }
 
 #[cfg(test)]
