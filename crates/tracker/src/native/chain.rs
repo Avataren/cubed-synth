@@ -64,7 +64,7 @@ pub struct Chains {
     /// By track; it ends with the last one that has a chain.
     pub tracks: Vec<Option<Arc<Chain>>>,
     pub song: Option<Arc<Chain>>,
-    /// Chains whose place is not known here.
+    /// Chains whose place is not known here, or whose track is over the limit.
     pub kept: Vec<Kept>,
     /// What the file has when that is no list of chains, or too long. The first edit of a chain
     /// replaces it.
@@ -443,11 +443,12 @@ impl Chains {
 impl NativeSong {
     /// The id of each track: that of the first pattern which has the track.
     pub fn track_ids(&self) -> Vec<&str> {
-        let id = |t: usize| {
-            let there = self.patterns.iter().find_map(|p| p.tracks.get(t));
-            there.map_or("", |t| t.id.as_str())
-        };
-        (0..self.track_count()).map(id).collect()
+        let mut ids = Vec::new();
+        for p in &self.patterns {
+            // (Those that no pattern before it has.)
+            ids.extend(p.tracks.iter().skip(ids.len()).map(|t| t.id.as_str()));
+        }
+        ids
     }
 
     /// The effects at a place, if it has some.

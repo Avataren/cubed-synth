@@ -1,6 +1,6 @@
 //! The effects of a song as its file has them: see [`super::chain`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -114,16 +114,17 @@ impl Chains {
                 });
                 match at {
                     Some(at) if chains[at].is_none() => chains[at] = Some(l),
-                    _ => left.push(l),
+                    at => left.push((at, l)),
                 }
             }
-            for l in left {
-                let Some(at) = l.id.as_ref().and_then(|id| tracks.find(id)) else {
-                    continue; // Its track is gone.
-                };
-                match &mut chains[at] {
-                    Some(first) => first.chain.append(l.chain),
-                    none => *none = Some(l),
+            for (at, l) in left {
+                match at.or_else(|| tracks.find(l.id.as_ref()?)) {
+                    None => {} // Its track is gone.
+                    Some(at) if at >= tracks.count => self.kept.push(l.kept()),
+                    Some(at) => match &mut chains[at] {
+                        Some(first) => first.chain.append(l.chain),
+                        none => *none = Some(l),
+                    },
                 }
             }
             let read = |l: Option<Loose>| l.map(|l| Arc::new(l.chain));
@@ -236,23 +237,52 @@ impl Chain {
     }
 }
 
-/// The tracks of a song by their ids.
+impl Loose {
+    /// The text of a chain whose track is over the limit.
+    fn kept(&self) -> Kept {
+        let track = self.track.map(|t| format!("\"track\":{t}"));
+        let id = self.id.as_deref();
+        let id = id.map(|id| format!("\"id\":{}", Value::from(id)));
+        let head: Vec<String> = track.into_iter().chain(id).collect();
+        let why = format!("only the first {MAX_TRACKS} tracks have effects");
+        Kept::new(&chain_text(&self.chain, &head.join(","), &[]), why)
+    }
+}
+
+/// The tracks of a song by their ids. A file may have any number of tracks, so nothing here
+/// searches them.
 struct TrackIds<'a> {
+    /// How many can have effects.
     count: usize,
     /// The id of each: the one of the first pattern that has the track.
     first: Vec<&'a str>,
-    /// Every id a pattern has for a track. (They agree but in a strange file.)
+    /// Every id a pattern has for one of them. (They agree but in a strange file.)
     all: HashSet<(usize, &'a str)>,
+    /// The first track that has an id, among all there are.
+    by_id: HashMap<&'a str, usize>,
 }
 
 impl<'a> TrackIds<'a> {
     fn of(song: &'a NativeSong) -> TrackIds<'a> {
-        let ids = |p: &'a super::NativePattern| p.tracks.iter().map(|t| t.id.as_str()).enumerate();
+        let (mut all, mut by_id) = (HashSet::new(), HashMap::new());
+        for (t, track) in song
+            .patterns
+            .iter()
+            .flat_map(|p| p.tracks.iter().enumerate())
+        {
+            let id = track.id.as_str();
+            if t < MAX_TRACKS {
+                all.insert((t, id));
+            }
+            let first = by_id.entry(id).or_insert(t);
+            *first = t.min(*first);
+        }
         TrackIds {
             // (A song without patterns has a track all the same.)
-            count: song.track_count().max(1),
+            count: song.track_count().clamp(1, MAX_TRACKS),
             first: song.track_ids(),
-            all: song.patterns.iter().flat_map(|p| ids(p)).collect(),
+            all,
+            by_id,
         }
     }
 
@@ -260,8 +290,9 @@ impl<'a> TrackIds<'a> {
         self.all.contains(&(track, id))
     }
 
+    /// The first track with this id. It may be one over the limit.
     fn find(&self, id: &str) -> Option<usize> {
-        (0..self.count).find(|&t| !id.is_empty() && self.is(t, id))
+        self.by_id.get(id).copied().filter(|_| !id.is_empty())
     }
 
     fn align(&self, key: &mut Key) {
@@ -274,7 +305,8 @@ impl<'a> TrackIds<'a> {
             }
         };
         let at = key.track.filter(there);
-        key.track = at.or_else(|| self.find(&key.id).map(|t| t as u8));
+        let found = || self.find(&key.id).filter(|&t| t < self.count);
+        key.track = at.or_else(|| found().map(|t| t as u8));
         if key.track.is_some() {
             key.id = Arc::from("");
         }
