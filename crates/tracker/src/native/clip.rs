@@ -17,13 +17,15 @@
 //! // "data", after "songPatches"
 //! "studio": {"meter":{..},"tracks":[{"volume":0.8,"pan":-0.2,"reverb":0.3,"chorus":0},null],
 //!            "returns":{"reverb":0.8,"chorus":1,"style":"hall","decay":1.9,"predelay":14,"tone":9000},
-//!            "output":{"level":0.99,"limiter":true},"ui":{..}}
+//!            "output":{"level":0.99,"limiter":true},"ui":{..},
+//!            "chains":[..]}   // the effects of the tracks and of the song: see `chain`
 //! ```
 //!
 //! **All or nothing**: a clip, a lane, a meter or a studio that is not exactly well formed
 //! (a wrong type, a wrong number of elements, a value outside its limits) is kept as the text
 //! the file has ([`Kept`]), is not played, and is written back as it was; the edit layer's
-//! `validate()` says why. It never stops a song from opening. Reading stops at a limit: a file
+//! `validate()` says why. (The effects are another matter: nothing in them makes a studio
+//! unreadable.) It never stops a song from opening. Reading stops at a limit: a file
 //! cannot make the reader hold more than its own text and the limits below.
 //!
 //! A clip and a track's lanes sit behind an `Arc` and are replaced whole by every edit, so a
@@ -40,6 +42,8 @@ use serde::ser::{Error as _, Serialize, SerializeMap, Serializer};
 use serde_json::value::RawValue;
 use serde_json::{Number, Value};
 
+use super::chain::Chains;
+use super::chain_file::ChainsOut;
 use super::model::{Extras, NativeSong, SharedExtras, SLOT_COUNT};
 use super::program::MAX_TRACKS;
 use super::tab::{Fretboard, Play};
@@ -488,6 +492,8 @@ pub struct Studio {
     /// The shared effects; none is [`Returns::default`].
     pub returns: Option<Returns>,
     pub output: Option<Output>,
+    /// The effects of the tracks and of the song.
+    pub chains: Chains,
     /// Editor state, by view. Nobody plays it.
     pub ui: SharedExtras,
     pub extras: Extras,
@@ -1000,7 +1006,7 @@ pub(crate) fn read_clip(text: &str) -> Result<NoteClip, String> {
     read::<ClipIn>(text).map(|c| c.0)
 }
 
-fn push_extras(out: &mut String, extras: &Extras, own: &[&str]) {
+pub(super) fn push_extras(out: &mut String, extras: &Extras, own: &[&str]) {
     for (k, v) in extras {
         if !own.contains(&k.as_str()) {
             let _ = write!(out, ",{}:{v}", Value::from(k.as_str()));
@@ -1470,6 +1476,9 @@ pub(crate) fn read_studio(text: &str) -> Result<Studio, String> {
                                 }
                                 out.ui = ui.into();
                             }
+                            "chains" => {
+                                out.chains = Chains::read(map.next_value::<&RawValue>()?.get());
+                            }
                             _ => {
                                 out.extras.insert(key, map.next_value::<Value>()?);
                             }
@@ -1524,26 +1533,34 @@ impl Serialize for Output {
     }
 }
 
-impl Serialize for Studio {
+/// The studio of a song whose tracks have these ids.
+pub(crate) struct StudioOut<'a>(pub &'a Studio, pub Vec<&'a str>);
+
+impl Serialize for StudioOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let StudioOut(studio, ids) = self;
         let mut map = s.serialize_map(None)?;
-        if let Some(meter) = &self.meter {
+        if let Some(meter) = &studio.meter {
             map.serialize_entry("meter", meter)?;
         }
-        if !self.tracks.is_empty() {
-            map.serialize_entry("tracks", &self.tracks)?;
+        if !studio.tracks.is_empty() {
+            map.serialize_entry("tracks", &studio.tracks)?;
         }
-        if let Some(returns) = &self.returns {
+        if let Some(returns) = &studio.returns {
             map.serialize_entry("returns", returns)?;
         }
-        if let Some(output) = &self.output {
+        if let Some(output) = &studio.output {
             map.serialize_entry("output", output)?;
         }
-        if !self.ui.is_empty() {
-            map.serialize_entry("ui", &*self.ui)?;
+        if !studio.ui.is_empty() {
+            map.serialize_entry("ui", &*studio.ui)?;
         }
-        for (k, v) in &self.extras {
-            if !matches!(k.as_str(), "meter" | "tracks" | "returns" | "output" | "ui") {
+        if !studio.chains.is_empty() {
+            map.serialize_entry("chains", &ChainsOut(&studio.chains, ids))?;
+        }
+        for (k, v) in &studio.extras {
+            const OWN: [&str; 6] = ["meter", "tracks", "returns", "output", "ui", "chains"];
+            if !OWN.contains(&k.as_str()) {
                 map.serialize_entry(k, v)?;
             }
         }
@@ -1564,15 +1581,17 @@ impl Serialize for Raw {
 
 // -------------------------------------------------------------------- the song's
 
-/// The next free id (of a note, a point, a clip of sound) and the next free `rev` of a song.
+/// The next free id (of a note, a point, a clip of sound), that of an effect, and the next free
+/// `rev` of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Counters {
     pub id: u32,
+    pub effect: u32,
     pub rev: u64,
 }
 
 /// Ids above this in a file are given anew: what is left above it is for the edits to come.
-const MAX_FILE_ID: u32 = 1 << 31;
+pub(super) const MAX_FILE_ID: u32 = 1 << 31;
 
 impl NativeSong {
     /// The meter of a pattern: its own, else the song's.
@@ -1701,7 +1720,8 @@ impl NativeSong {
     /// Gives every note, point and clip of sound that has none an id, and every clip of notes,
     /// every set of lanes, every fretboard and the recorded sound a `rev`. What
     /// has one keeps it, unless two share one or it leaves no room for more: then all are
-    /// given anew. Returns the next free ones.
+    /// given anew. The effects are given to their tracks and numbered likewise. Returns the next
+    /// free ones.
     pub(crate) fn number_notes(&mut self) -> Counters {
         let mut ids: Vec<u32> = Vec::new();
         let mut revs: Vec<u64> = Vec::new();
@@ -1734,6 +1754,7 @@ impl NativeSong {
         let (some_revs, last_rev) = left(&mut revs, 0, u64::MAX / 2);
         let mut next = Counters {
             id: last_id.flatten().map_or(1, |i| i + 1),
+            effect: self.settle_chains(),
             rev: last_rev.flatten().map_or(1, |r| r + 1),
         };
         let (all_ids, all_revs) = (last_id.is_none(), last_rev.is_none());
@@ -1796,6 +1817,14 @@ impl Counters {
     pub fn id(&mut self) -> u32 {
         let id = self.id;
         self.id = self.id.wrapping_add(1).max(1);
+        id
+    }
+
+    /// The id of a new effect.
+    #[cfg(feature = "native-edit")]
+    pub fn effect(&mut self) -> u32 {
+        let id = self.effect;
+        self.effect = self.effect.wrapping_add(1).max(1);
         id
     }
 
