@@ -473,6 +473,33 @@ fn an_effect_hears_another_track_whatever_that_ones_fader_says() {
 }
 
 #[test]
+fn an_effect_whose_track_is_gone_does_nothing() {
+    let level_of = |effect: ChainEffect, key: Option<Option<u8>>| {
+        let key = key.map(|track| Key {
+            track,
+            ..Key::default()
+        });
+        let mut song = tones(4_800);
+        let effects = [ChainEffect { key, ..effect }];
+        put_chain(&mut song, Place::Track(1), chain(&effects));
+        let mut desk = Desk::new(&song);
+        desk.rig.player.control(SongControl::MuteMask(0b101));
+        rms(&desk.play().run(24_000)[4_800..])
+    };
+    let bare = level_of(gain(1, 0.0), None);
+    let gate = || effect(1, ChainKind::Gate, &[("threshold_db", -40.0)]);
+    let shut = db(level_of(gate(), Some(Some(0))), bare);
+    assert!(shut < -20.0, "track 1 is muted: {shut} dB");
+    let gone = db(level_of(gate(), Some(None)), bare);
+    assert!(gone.abs() < 0.01, "{gone} dB");
+    // Whatever it would do else.
+    let lifted = db(level_of(gain(1, 6.0), Some(Some(0))), bare);
+    assert!((lifted - 6.0).abs() < 0.1, "{lifted} dB");
+    let gone = db(level_of(gain(1, 6.0), Some(None)), bare);
+    assert!(gone.abs() < 0.01, "{gone} dB");
+}
+
+#[test]
 fn a_key_is_heard_in_the_block_it_sounds_in() {
     // The gain falls in the block in which the other track begins, wherever that track stands.
     let onset_of = |key: usize, listener: usize| {
