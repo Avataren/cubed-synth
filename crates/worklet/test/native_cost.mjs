@@ -10,7 +10,8 @@
 //
 // With no files: the tracker's n56 fixture (2 instruments) and the worklet's demo (16 tracks on 6 instruments; two
 // of its patches carry wavetables). WASM=<file> measures another build of the module. SECONDS=<n> (default 15) is how
-// much of each song is rendered. EDITED=<file> is the (one) song after an edit: it is given to the song while that plays,
+// much of each song is rendered. ROUNDS=<n> (default 1) plays it so many times and takes the shortest time of each block, which
+// is what the song costs where the rest of the computer is quiet. EDITED=<file> is the (one) song after an edit: it is given to the song while that plays,
 // as the page does after an edit that needs an engine, and each message of that is a stall of the render callback, too.
 //   cargo run --release -p cubed-mixer --features songs --example clip_song -- song.cmod edited.cmod
 // writes such a pair, of twelve tracks of notes on an instrument each. (BUDGET=1 fails if that song takes over 500 ms to
@@ -35,6 +36,7 @@ const wasm = readFileSync(process.env.WASM || join(root, 'target', 'wasm32-unkno
 const RATE = 48000;
 const QUANTUM_US = (128 / RATE) * 1e6;
 const SECONDS = Number(process.env.SECONDS || 15);
+const ROUNDS = Number(process.env.ROUNDS || 1);
 const files = process.argv.slice(2);
 if (files.length === 0) {
   files.push(
@@ -129,19 +131,22 @@ for (const file of files) {
     + ` wasm memory ${(p.exports.memory.buffer.byteLength / 2 ** 20).toFixed(0)} MiB after 11 builds`);
 
   // Play it: a bus, the voice, Play. (A fresh instance: the build above ran 6 times in this one.)
-  const q = await instance();
-  build(q, bytes, 0);
-  q.receive({ type: 'commands', bytes: new Uint8Array([...setBus(1, 0), ...playSource(5, 0, 1), ...songPlay(5)]).buffer });
-  settle(q);
   const out = [new Float32Array(128), new Float32Array(128)];
   const blocks = Math.floor((SECONDS * RATE) / 128);
-  const times = new Float64Array(blocks);
+  const times = new Float64Array(blocks).fill(Infinity);
   let peak = 0;
-  for (let i = 0; i < blocks; i++) {
-    const start = performance.now();
-    q.process([], [out]);
-    times[i] = (performance.now() - start) * 1000;
-    for (let k = 0; k < 128; k += 16) peak = Math.max(peak, Math.abs(out[0][k]));
+  let q;
+  for (let round = 0; round < ROUNDS; round++) {
+    q = await instance();
+    build(q, bytes, 0);
+    q.receive({ type: 'commands', bytes: new Uint8Array([...setBus(1, 0), ...playSource(5, 0, 1), ...songPlay(5)]).buffer });
+    settle(q);
+    for (let i = 0; i < blocks; i++) {
+      const start = performance.now();
+      q.process([], [out]);
+      times[i] = Math.min(times[i], (performance.now() - start) * 1000);
+      for (let k = 0; k < 128; k += 16) peak = Math.max(peak, Math.abs(out[0][k]));
+    }
   }
   const first = Array.from(times.subarray(0, Math.floor(RATE / 128)));
   const rest = Array.from(times.subarray(Math.floor(RATE / 128)));

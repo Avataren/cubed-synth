@@ -3,13 +3,20 @@
 //! song an edit later, with a track and an instrument more. For checks of the worklet
 //! (`crates/worklet/test/native_cost.mjs`) and of what the page does with a song.
 //!
-//! cargo run --release -p cubed-mixer --features songs --example clip_song -- song.cmod [edited.cmod]
+//! cargo run --release -p cubed-mixer --features songs --example clip_song -- [--effects WHICH] song.cmod [edited.cmod]
+//!
+//! `--effects mix` puts an equalizer and a compressor on each of the twelve tracks and six effects
+//! on the song; `--effects space:20` puts twenty of a kind on the tracks, as evenly as they go.
 
 use std::sync::Arc;
 
+use cubed_dsp::chain_effects::ChainKind;
 use cubed_mixer::midi::MidiBank;
 use cubed_tracker::native::clip::{Note, NoteClip};
-use cubed_tracker::native::{write_cmod, NativePattern, NativeSong};
+use cubed_tracker::native::{write_cmod, Chains, NativePattern, NativeSong};
+
+#[path = "../tests/common/usual_effects.rs"]
+mod usual_effects;
 
 /// Rows of a pattern, and its ticks.
 const ROWS: u16 = 64;
@@ -111,13 +118,37 @@ fn song(more: bool) -> NativeSong {
     song
 }
 
+/// The effects of `--effects`, for a song of so many tracks.
+fn chains(which: &str, tracks: usize) -> Result<Chains, String> {
+    if which == "mix" {
+        let each = vec![usual_effects::EACH.to_vec(); tracks];
+        return Ok(usual_effects::chains(&each, &usual_effects::SONG));
+    }
+    let (name, count) = which.split_once(':').ok_or("mix, or a kind and a number")?;
+    let count: usize = count.parse().map_err(|_| "no number of effects")?;
+    let kind = ChainKind::from_name(name).ok_or_else(|| format!("no effect {name}"))?;
+    let of_track = |t| vec![kind; count / tracks + usize::from(t < count % tracks)];
+    let each: Vec<_> = (0..tracks).map(of_track).collect();
+    Ok(usual_effects::chains(&each, &[]))
+}
+
 fn main() -> Result<(), String> {
-    let files: Vec<_> = std::env::args().skip(1).collect();
+    let mut files: Vec<_> = std::env::args().skip(1).collect();
+    let mut effects = None;
+    if files.first().is_some_and(|arg| arg == "--effects") {
+        effects = files.drain(..files.len().min(2)).nth(1);
+    }
     if files.is_empty() {
         return Err("say where to write the song".into());
     }
     for (file, more) in files.iter().zip([false, true]) {
-        let bytes = write_cmod(&song(more))?;
+        let mut song = song(more);
+        if let Some(which) = &effects {
+            let tracks = song.patterns[0].tracks.len();
+            let studio = song.studio.get_or_insert_with(Default::default);
+            Arc::make_mut(studio).chains = chains(which, tracks)?;
+        }
+        let bytes = write_cmod(&song)?;
         std::fs::write(file, &bytes).map_err(|err| format!("{file}: {err}"))?;
         println!("{file}: {} bytes", bytes.len());
     }
