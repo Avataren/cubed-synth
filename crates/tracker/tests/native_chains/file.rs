@@ -1,6 +1,6 @@
 //! What is written, and that it is read again.
 
-use cubed_tracker::native::chain::read_entry;
+use cubed_tracker::native::chain::{read_entry, write_entry};
 use cubed_tracker::native::Place;
 
 use super::*;
@@ -169,10 +169,10 @@ fn an_entry_says_a_chain_by_itself() {
     );
     let chains = &d.model().studio.as_ref().unwrap().chains;
     for (place, chain) in chains.iter() {
-        let (at, back) = read_entry(&chains.entry(place)).unwrap();
+        let (at, back) = read_entry(&write_entry(place, Some(chain))).unwrap();
         assert_eq!((at, back.as_ref()), (place, Some(&**chain)));
     }
-    let none = chains.entry(Place::Track(1));
+    let none = write_entry(Place::Track(1), None);
     assert_eq!(read_entry(&none), Ok((Place::Track(1), None)));
     for bad in [
         "",

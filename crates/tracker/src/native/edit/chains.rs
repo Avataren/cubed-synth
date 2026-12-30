@@ -11,8 +11,8 @@ use super::convert::lane_number;
 use super::{fields, NativeDoc};
 use crate::edit::json::{field, req_str, Res};
 use crate::native::chain::{
-    Chain, ChainEffect, Chains, EffectWhat, Key, Place, MAX_CHAIN, MAX_CHAINS_BYTES, MAX_INPUT_DB,
-    MAX_SONG_EFFECTS, MIN_INPUT_DB,
+    write_entry, Chain, ChainEffect, Chains, EffectWhat, Key, Place, MAX_CHAIN, MAX_CHAINS_BYTES,
+    MAX_INPUT_DB, MAX_SONG_EFFECTS, MIN_INPUT_DB,
 };
 use crate::native::chain_file::{read_effect, wrong_place};
 use crate::native::clip::{brief, Counters};
@@ -114,7 +114,7 @@ impl NativeDoc {
             return Ok(());
         };
         self.room_for_effects(chain.effects.len())?;
-        let size = chains.text_len(&self.song.track_ids()) + chains.entry(place).len();
+        let size = chains.text_len(&self.song.track_ids()) + write_entry(place, Some(chain)).len();
         if size > MOST_BYTES {
             return Err(too_much());
         }

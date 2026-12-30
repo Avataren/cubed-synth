@@ -432,8 +432,15 @@ fn read_key(v: &Value) -> Option<Key> {
     })
 }
 
-/// A chain by itself, as [`Chains::entry`] writes it, for a player that takes one: its tracks are
-/// the numbers it has. `None` for one without effects: the place has no chain any more.
+/// A chain by itself, for a player that is sent one: as the file has it, without the ids of tracks
+/// that are there. [`read_entry`] reads it. `None`: the place has no chain any more.
+pub fn write_entry(place: Place, chain: Option<&Chain>) -> String {
+    let none = Chain::default();
+    chain_text(chain.unwrap_or(&none), &place_text(place, &[]), &[])
+}
+
+/// A chain as [`write_entry`] wrote it: its tracks are the numbers it has. `None` for one without
+/// effects.
 pub fn read_entry(text: &str) -> Result<(Place, Option<Chain>), String> {
     let (whose, mut chain) = read_chain(text)?;
     let place = match whose {
@@ -541,16 +548,6 @@ fn chain_text(chain: &Chain, head: &str, ids: &[&str]) -> String {
 }
 
 impl Chains {
-    /// The chain of a place as the file has it, without the ids of tracks: what
-    /// [`read_entry`] reads. A place without a chain has one without effects.
-    pub fn entry(&self, place: Place) -> String {
-        let head = place_text(place, &[]);
-        match self.get(place) {
-            Some(chain) => chain_text(chain, &head, &[]),
-            None => chain_text(&Chain::default(), &head, &[]),
-        }
-    }
-
     /// How much of [`MAX_CHAINS_BYTES`] it takes.
     #[cfg(feature = "native-edit")]
     pub(crate) fn text_len(&self, ids: &[&str]) -> usize {

@@ -32,7 +32,7 @@ use std::sync::Arc;
 use cubed_dsp::chain_effects::ChainKind;
 use serde_json::Value;
 
-pub use super::chain_file::read_entry;
+pub use super::chain_file::{read_entry, write_entry};
 use super::clip::{brief, Kept};
 use super::model::{Extras, NativeSong};
 use super::program::MAX_TRACKS;
