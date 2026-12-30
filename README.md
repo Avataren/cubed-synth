@@ -910,7 +910,7 @@ batch): tag 30, 24 bytes, little endian: `u8 tag, u64 voice, u8 kind, u16 a, u16
 u32 frames`. Kinds: 0 Play, 1 Stop, 2 Seek (a order, b row), 3 Loop none, 4 Loop pattern (a order), 5 Loop
 range (a order, b row0, c row1), 6 Mute (a channel, b on), 7 Solo (a, b), 8 MuteMask (frames), 9 SoloMask
 (frames), 10 PreviewOn (a instrument, b note, value velocity, frames duration), 11 PreviewOff, 12 Looped
-(b on), 13 Scopes (b on), 14 Timing (a tempo, b speed), 15 SetOrder (a order, b channel | pattern << 8, c transpose as a byte), 16 SetRestart (a order), 17 SetTableRow (a table | row << 8, b left | right << 8), 18 SeekVoice (a order, b row, c voice), 19 VoiceLoop (a first, b last, c voice | 0x100 when a range is set), 20 SidChip (a model, b revision), 21 SendEffects (b on). Tag 32, 24 bytes, SetInstrument: `u8 tag, u64 voice, u8
+(b on), 13 Scopes (b on), 14 Timing (a tempo, b speed), 15 SetOrder (a order, b channel | pattern << 8, c transpose as a byte), 16 SetRestart (a order), 17 SetTableRow (a table | row << 8, b left | right << 8), 18 SeekVoice (a order, b row, c voice), 19 VoiceLoop (a first, b last, c voice | 0x100 when a range is set), 20 SidChip (a model, b revision), 21 SendEffects (b on), 22 Meters (b on). Tag 32, 24 bytes, SetInstrument: `u8 tag, u64 voice, u8
 number, u8 fm[11], u8 panning, i8 finetune, u8 voice_type`. Tag 31, 21 bytes: `u8 tag, u64 voice, u16 pattern, u16 row, u8 channel, u8 note
 (0 none, 255 key off, else MIDI; Adlib: the file's note byte), u16 period (Adlib: `effect2 << 8 | param2`), u8
 instrument, u8 volume, u8 effect, u8 param` (SetCell). Tag 33, 32 bytes, SetPatchParam: `u8 tag, u64 voice, u8 instrument, u128 node, u16 param,
@@ -942,6 +942,12 @@ songs that moved:
 - `{type: 'songscope', frame, frames: 512, sources, channels: Uint32Array, written: Float64Array, data:
   Float32Array}`, with each `'songpos'` for the songs whose scopes are on: per song its channel count, in
   `data` each channel's 512 latest frames, in `written` how many each ring has seen.
+- `{type: 'songmeters', frame, sources: Uint32Array, meters: Uint32Array, watchedSources: Uint32Array, written: Float64Array, watched:
+  Float32Array}`, with each `'songpos'` while a native song's meters or a watched effect are on: 73 words a song in `meters`
+  (`SongMeters::from_words`), and 2048 frames of the watched effect for each of `watchedSources`. `WebSongs::update_meters` takes the five arrays.
+
+The effects of a track or of the song are exchanged by `{type: 'songChain', source, voice, bytes}` (`songs::chain_bytes`), answered by
+`{type: 'songChain', source, ok, error?}`; the worklet frees by itself what has faded out.
 
 On the page, `WebSongs` (one `WebSong` per source slot; `update_positions(sources, status, levels)` or, with the
 message's `voices`, `update_positions_voices(sources, status, levels, voices)`,
@@ -1197,6 +1203,19 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   switch); an effect goes by an id that is unique in the song, and `mix` says what there is. A chain names its track by number and by id, so it finds it
   again after an older version, which keeps `chains` as it is, has moved the tracks. Nothing in it can make the faders unreadable: an effect that is not
   known passes the sound through and is written back, and `problem` says so.
+  *Where they are.* A track's chain is before its fader, pan and sends; the song's is after `Gxx` and the song's fader and before the metronome
+  (`songs::native_chain` draws it). With effects on the song its soft limiter comes after them, but before a `loudness` that is the last of them. Nothing
+  makes up for the few frames that some effects are late. A song without effects plays the same to the bit as before there were any.
+  *While it plays.* A setting, a switch, and the input and switch of a chain are controls: `LiveControl::{Effect, EffectOff, ChainHead}`. For the rest,
+  `SongFollow::chain(place, chain)` builds blocks with the effects that are new, one a block; those that stay keep what rings in them, and what comes, goes
+  or changes its place fades. `SongReach::takes_chain` says which of the two an edit is, `SongFollow::update` brings the chains of a song edited in many ways.
+  An effect that is fed silence sleeps when nothing is left in it. What would ring for ever (a frozen `space`) is let go of from 4 s after the track falls
+  silent, over 1 s.
+  *What they do.* With `SongControl::Meters(true)` a `SongReader` (natively from the mixer's probe) and `WebSong` give `SongMeters`: loudness, true peak and
+  range of the song, and of each track how loud it is where it plays (`loud`: the 95th percentile of its peaks, before its effects, once 5 s of it were heard).
+  `LiveControl::Watch` names one effect whose sound can be read (`watched`, for a spectrum), and adds input, level and reduction of all the effects of its chain;
+  `Listen` lets an effect be heard as it hears its key, `Compare` plays the song without the effects on it, as many dB lower as it is told, `MeterReset`
+  begins the loudness anew. `songs::SongRow` runs the song's effects over a sound that is there already, to measure it.
 * **How a patch is played.** `playing` in a patch (`cubed_tracker::native::Playing`: gain, dynamics, polyphony, transpose, vibrato, sends) is read by cells,
   MIDI parts and `SynthSource` in the same way; a patch without it sounds as it always did. A track with a volume, pan or send in `studio.tracks` plays
   through a strip (`songs::native_strips`): on an instrument of its own that costs no engine more.
@@ -2637,9 +2656,11 @@ cargo test --release -p cubed-mixer --features songs --test native_deck --test n
 cargo test --release -p cubed-mixer --features songs --test native_tab --test tab_guitars --test tab_midi  # a tab as it is played: its strings, the General MIDI
                                                      # guitars and basses beside the same notes picked, and what a MIDI file says of it
 cargo test --release -p cubed-mixer --features songs --test native_follow --test native_reach   # an edited song brought to the one that plays
+cargo test --release -p cubed-mixer --features songs --test native_chain                        # effects on tracks and song: order, edits, tails, keys, meters
 cargo test --release -p cubed-mixer --features songs --test midi_files                          # MIDI files in and out; MIDI_FOLDER=<dir> takes yours
 cargo test -p cubed-dsp --test automation           # what a lane may move, measured
 cargo test -p cubed-rt-check --test native_deck --test native_edit --test worklet_live          # playing and editing them allocates nothing (ten minutes)
+cargo test -p cubed-rt-check --test native_chain    # its effects edited, set, watched, asleep and woken: nothing allocated or freed
 cargo test -p cubed-rt-check --test no_alloc native             # the voice bank and the song as a mixer voice, from the first block;
                                                      # WGPU_CUBE_LIBRARY=<asset library> also plays its 52 factory patches through the bank
 cargo test -p cubed-rt-check --test worklet_songs               # every song format through the worklet's exports, native songs included
@@ -2663,6 +2684,8 @@ node crates/worklet/test/ahead_browser.mjs song.mid ...
 cargo test --release -p cubed-rt-check --test worklet_ahead
 # What a native song or a MIDI file costs in the worklet (build stall, render share), in node, on the same wasm (default: two fixtures):
 node crates/worklet/test/native_cost.mjs [song.cmod or song.mid ...]
+node crates/worklet/test/effect_cost.mjs [name or name:param=value ...]   # what each effect costs there: to build, to run
+node crates/worklet/test/chain_song.mjs                                   # the effects of a song that plays, through the page's messages
 ```
 
 **SIMD on the web.** wasm32 has no vectors unless it is told to (`-C target-feature=+simd128`), and without
