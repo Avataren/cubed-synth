@@ -681,10 +681,9 @@ impl SongNeeds {
                 track.is_some_and(|track| moves.is_gone(track))
             };
             left.slots = (1..=SLOTS as u8).filter(theirs).collect();
-            before.slots.retain(|s| !left.slots.contains(&s.slot));
             before.paths.move_tracks(moves);
             for &slot in &left.slots {
-                before.paths.part(slot, 0);
+                before.paths.leave(slot);
             }
         }
         // (Those that go on have had engines to themselves until now.)
@@ -693,6 +692,13 @@ impl SongNeeds {
         }
         self.paths.stay_with(&before.paths, chained, users);
         left
+    }
+
+    /// The engines of these slots went with the track they played for. To be said once the
+    /// [`news`](Self::news) are worked out: till then the slots tell of which patches the
+    /// engines are that other tracks have to themselves.
+    pub(super) fn let_go(&mut self, left: &LeftOver) {
+        self.slots.retain(|s| !left.slots.contains(&s.slot));
     }
 
     /// What a player that has everything `before` asked for lacks. An engine whose patch, kit

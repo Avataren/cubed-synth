@@ -23,6 +23,7 @@ use cubed_mixer::songs::{
 use cubed_mixer::{SongControl, SongMeters};
 use cubed_tracker::native::edit::NativeDoc;
 use cubed_tracker::native::{Key, NativeSong, Place, Strip};
+use serde_json::json;
 
 /// Five tracks: a loud one through a hard clipping, an echo of short notes, a held tone without
 /// effects, one that makes room for the echo's notes, and one far too loud but for its effects.
@@ -379,4 +380,171 @@ fn an_engine_stays_with_the_track_whose_effects_it_plays_through() {
             );
         }
     }
+}
+
+#[test]
+fn who_plays_the_same_instrument_is_not_cut_off() {
+    // Two tracks hold a note each on one instrument, both through effects, and one of them goes.
+    let mut song = band(true);
+    for (t, note) in [(2, "C-4"), (4, "A-4")] {
+        let track = &mut Arc::make_mut(&mut song.patterns[0]).tracks[t];
+        track.entries.clear();
+        cells(&mut song, 0, t, &[(0, note, 2, "", "")]);
+    }
+    put_chain(&mut song, Place::Track(2), chain(&[gain(9, 3.0)]));
+    for (goes, stays) in [(2, 4), (4, 2)] {
+        let mut song = NativeDoc::from_song(song.clone()).unwrap().song();
+        silent(&mut song, goes);
+        let mut doc = NativeDoc::from_song(song.clone()).unwrap();
+        doc.remove_track(goes, true).unwrap();
+        let what = format!("{goes} goes, {stays} stays");
+        sounds_as(&song, &doc.song(), &song, 0, &what);
+    }
+}
+
+#[test]
+fn a_slurred_note_goes_on_from_the_one_before_a_move() {
+    let mut song = band(false);
+    let mut blown = Patch::new("blown").json();
+    blown["playing"] = json!({"polyphony": 6, "line": 12, "vibrato": {"wheel": 0}});
+    song.patches[1].1 = Arc::from(blown.to_string());
+    let line: Vec<_> = (0..8).map(|i| (i * 960, 960, 60 + i as u8, 100)).collect();
+    put(&mut song, 0, 1, clip(2, &line));
+    let song = NativeDoc::from_song(song).unwrap().song();
+    let mut doc = NativeDoc::from_song(song.clone()).unwrap();
+    doc.move_track(1, 3).unwrap();
+    sounds_as(&song, &doc.song(), &song, 0, "a line");
+}
+
+#[test]
+fn a_track_that_goes_with_very_many_engines_leaves_no_note_behind() {
+    // More of them than can fade out at a time, and any may be the one that sounds.
+    const SLOTS: usize = 40;
+    let tone = Patch::new("tone").json().to_string();
+    for sounds in [0, 4, 20, 39] {
+        let mut song = song(&vec![tone.clone(); SLOTS], &[64; SLOTS], 2);
+        for i in 0..SLOTS {
+            let slot = (i + sounds) % SLOTS + 1;
+            put(&mut song, i, 0, clip(slot as u8, &[(0, 15_360, 60, 127)]));
+        }
+        put_chain(&mut song, Place::Track(0), chain(&[gain(1, 0.0)]));
+        let mut doc = NativeDoc::from_song(song).unwrap();
+        let song = doc.song();
+        doc.remove_track(0, true).unwrap();
+        let mut desk = Desk::new(&song);
+        assert!((1..=SLOTS as u8).all(|slot| desk.rig.player.has_engine(0, slot)));
+        desk.rig.run_to(EDIT_AT);
+        assert!(loudest(&desk.rig.left) > 0.1);
+        desk.update(&doc.song());
+        desk.rig.run(4_800);
+        let from = desk.rig.left.len();
+        desk.rig.run(4_800);
+        let rest = loudest(&desk.rig.left[from..]);
+        assert_eq!(rest, 0.0, "instrument {} sounds on", sounds + 1);
+    }
+}
+
+/// How loud a pure tone of this key is in a sound.
+fn level_of(sound: &[f32], key: u8) -> f32 {
+    let turn = std::f64::consts::TAU / sound.len() as f64;
+    let step = std::f64::consts::TAU * 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0) / RATE as f64;
+    let (mut sum, mut all) = ((0.0, 0.0), 0.0);
+    for (i, x) in sound.iter().enumerate() {
+        let window = 1.0 - (turn * i as f64).cos();
+        let (sin, cos) = (step * i as f64).sin_cos();
+        sum.0 += *x as f64 * window * cos;
+        sum.1 += *x as f64 * window * sin;
+        all += window;
+    }
+    (2.0 * sum.0.hypot(sum.1) / all) as f32
+}
+
+#[test]
+fn whoever_moves_every_held_note_of_a_track_that_stays_sounds_on() {
+    // Each track holds a tone of its own at a level of its own. Three share an instrument with
+    // cells and two another one; two have no effects.
+    let tone = Patch::new("tone").json().to_string();
+    let mut song = song(&[tone.clone(), tone], &[256], 7);
+    let names = [
+        (0, 1, "C-3", 48),
+        (1, 1, "G-3", 55),
+        (2, 1, "D-4", 62),
+        (3, 2, "A-4", 69),
+        (4, 2, "E-5", 76),
+    ];
+    for (t, slot, name, _) in names {
+        cells(&mut song, 0, t, &[(0, name, slot, "", "")]);
+    }
+    put(&mut song, 0, 5, clip(1, &[(0, 61_000, 83, 127)]));
+    put(&mut song, 0, 6, clip(2, &[(0, 61_000, 90, 127)]));
+    let keys = [48, 55, 62, 69, 76, 83, 90];
+    for t in [0, 1, 2, 3, 5] {
+        let louder = gain(t as u32 + 1, 1.0 + t as f32);
+        put_chain(&mut song, Place::Track(t), chain(&[louder]));
+    }
+    let song = NativeDoc::from_song(song).unwrap().song();
+    let mut dice = 0x5EEDu64;
+    let mut roll = |below: usize| {
+        dice ^= dice << 13;
+        dice ^= dice >> 7;
+        dice ^= dice << 17;
+        (dice >> 11) as usize % below
+    };
+    let (mut checked, turns, rounds) = (0, 8, 30);
+    for turn in 0..turns {
+        let mut doc = NativeDoc::from_song(song.clone()).unwrap();
+        let ids: Vec<_> = song.track_ids().iter().map(|id| id.to_string()).collect();
+        let mut desk = Desk::new(&song);
+        desk.at_once = turn % 2 == 1;
+        desk.rig.run(9_600);
+        let own = keys.map(|key| level_of(&desk.rig.left[4_800..], key));
+        assert!(own.iter().all(|level| *level > 0.1), "{own:?}");
+        let mut there = [true; 7];
+        for round in 0..rounds {
+            let mut did = Vec::new();
+            for _ in 0..=roll(3) {
+                let count = doc.song().patterns[0].tracks.len();
+                let (a, b) = (roll(count), roll(count));
+                did.push(match roll(6) {
+                    0 if count > 3 => {
+                        format!("{:?}", doc.remove_track(a, true).map(|_| -(a as i32)))
+                    }
+                    1 if count < 12 => format!("double {a} {}", doc.duplicate_track(a).is_ok()),
+                    2 => format!("undo {}", doc.undo().is_some()),
+                    _ => format!("{a} to {b} {}", doc.move_track(a, b).is_ok()),
+                });
+            }
+            let now = doc.song();
+            desk.update(&now);
+            for (there, id) in there.iter_mut().zip(&ids) {
+                *there &= now.track_ids().contains(&id.as_str());
+            }
+            // The clips with a key. (A clip that comes, by an undo or as a copy, may start the
+            // note that is under way in it, a cell does not.)
+            let clips = |key: u8| {
+                let clips = now.patterns[0]
+                    .tracks
+                    .iter()
+                    .filter_map(|t| t.clip.as_ref());
+                clips.filter(|clip| clip.notes[0].pitch == key).count()
+            };
+            desk.rig.run(2_400);
+            let from = desk.rig.left.len();
+            desk.rig.run(9_600);
+            for t in 0..7 {
+                if clips(keys[t]) > there[t] as usize {
+                    continue;
+                }
+                checked += 1;
+                let level = level_of(&desk.rig.left[from..], keys[t]);
+                let wanted = if there[t] { own[t] } else { 0.0 };
+                let what = format!("turn {turn}, round {round}, {did:?}: track {t}");
+                assert!(
+                    (level - wanted).abs() < 0.01,
+                    "{what}: {level}, not {wanted}"
+                );
+            }
+        }
+    }
+    assert!(checked > 6 * turns * rounds, "{checked}");
 }

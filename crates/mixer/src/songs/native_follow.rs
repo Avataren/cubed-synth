@@ -159,6 +159,12 @@ impl SongFollow {
                 before.engines.iter().any(|o| same(&o))
             })
             .count();
+        // (Nobody waits for the engine of a slot whose last one goes with its track.)
+        let goes = |slot: &BankSlot| left.slots.contains(&slot.slot);
+        let late: Vec<_> = needs.slots.iter().filter(|s| goes(s)).cloned().collect();
+        let cells = news.cells.into_iter();
+        let cells = cells.filter(|(slot, track)| track.is_some() || !goes(slot));
+        before.let_go(&left);
         needs.keep(&before, &song);
         self.needs = Some(needs);
 
@@ -175,10 +181,6 @@ impl SongFollow {
         if news.sends {
             steps.push_back(SongStep::Sends);
         }
-        // (Nobody waits for the engine of a slot whose last one goes with its track.)
-        let (late, cells): (Vec<_>, Vec<_>) = (news.cells.into_iter())
-            .partition(|(slot, track)| track.is_none() && left.slots.contains(&slot.slot));
-        let cells = cells.into_iter();
         steps.extend(cells.map(|(slot, track)| SongStep::Cells(slot, track.map(place))));
         steps.extend(news.engines.into_iter().map(|mut need| {
             need.track = place(need.track);
@@ -228,10 +230,7 @@ impl SongFollow {
             fetches += chains.iter().filter(|step| step.leaves()).count();
             steps.extend(chains.into_iter().map(SongStep::Chain));
         }
-        steps.extend(
-            late.into_iter()
-                .map(|(slot, _)| SongStep::Cells(slot, None)),
-        );
+        steps.extend(late.into_iter().map(|slot| SongStep::Cells(slot, None)));
         steps.extend((0..fetches).map(|_| SongStep::Fetch));
         Ok(steps)
     }

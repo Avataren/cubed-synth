@@ -217,10 +217,14 @@ impl CellPaths {
         self.own.sort_unstable();
     }
 
+    /// The slot's engine plays for nobody; those that tracks have to themselves stay.
+    pub(super) fn leave(&mut self, slot: u8) {
+        (self.strip[slot as usize], self.voices[slot as usize]) = (NONE, 0);
+    }
+
     /// Every track that plays the slot has an engine to itself, and the slot's plays for nobody.
     pub(super) fn part(&mut self, slot: u8, users: u32) {
-        let at = slot as usize;
-        (self.strip[at], self.voices[at]) = (NONE, 0);
+        self.leave(slot);
         self.own.retain(|(_, own)| *own != slot);
         self.own.extend(tracks_of(users).map(|track| (track, slot)));
         self.own.sort_unstable();

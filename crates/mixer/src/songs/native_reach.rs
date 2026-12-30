@@ -17,7 +17,7 @@ use super::native_bank::{NativeBuild, SLOTS};
 use super::native_chain::{chain_plans, ChainPlan, ChainWay, Place};
 use super::native_engine::kit_of;
 use super::native_moves::TrackNames;
-use super::native_play::{loose_notes, strings_of, LaneNodes, SongNeeds};
+use super::native_play::{loose_notes, strings_of, LaneNodes, LeftOver, SongNeeds};
 use super::native_strips::{slot_users, StripUse};
 use crate::midi::StripValues;
 
@@ -73,13 +73,16 @@ impl SongReach {
         let moves = self.tracks.follow(song);
         now.tracks = std::mem::take(&mut self.tracks);
         let chained = now.tracks.chained();
+        let mut left = LeftOver::default();
         if chained != 0 || moves.is_some() {
             let before = &mut self.needs;
-            now.needs
+            left = now
+                .needs
                 .go_on_from(before, moves.as_ref(), chained, &now.users);
         }
         now.needs.hold(&self.needs);
         let wanted = now.needs.count();
+        self.needs.let_go(&left);
         now.needs.keep(&self.needs, song);
         now.unused = now.needs.count() - wanted;
         *self = now;

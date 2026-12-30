@@ -679,6 +679,7 @@ impl Deck {
             }
         }
         self.move_waiting(moves);
+        self.players.move_tracks(moves);
         self.cells.retain(|c| !moves.is_gone(c.track));
         for cell in &mut self.cells {
             cell.track = moves.to(cell.track);
@@ -702,11 +703,18 @@ impl Deck {
         while e < self.engines.len() {
             let track = self.engines[e].track;
             self.engines[e].track = moves.to(track);
-            if moves.is_gone(track) && self.leaving.len() < LEAVING {
-                self.leaving.push((self.engines.swap_remove(e), 1.0));
-            } else {
-                e += 1;
+            if moves.is_gone(track) {
+                if self.leaving.len() < LEAVING {
+                    self.leaving.push((self.engines.swap_remove(e), 1.0));
+                    continue;
+                }
+                // (It has to stay, and nobody knows its notes any more: they end now.)
+                let engine = &mut self.engines[e];
+                for sound in &mut engine.parts {
+                    sound.part.silence(0, &engine.strip, &self.pace);
+                }
             }
+            e += 1;
         }
         self.index.fill(0);
         self.of_track.iter_mut().for_each(Vec::clear);

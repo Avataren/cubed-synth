@@ -273,13 +273,14 @@ fn effects_go_to_sleep_and_wake_without_an_allocation() {
     }
 }
 
-/// The same song with six tracks: two more play instruments of the others with cells.
+/// The same song with seven tracks, all with effects: three more play cells, two of them the same
+/// instrument.
 fn mixed_song(dice: &mut Dice) -> NativeSong {
     let mut song = song();
     let pattern = Arc::make_mut(&mut song.patterns[0]);
-    let more = NativePattern::new("p", "P", 32, TRACKS + 2).tracks;
+    let more = NativePattern::new("p", "P", 32, TRACKS + 3).tracks;
     pattern.tracks.extend(more.into_iter().skip(TRACKS));
-    for (t, instrument) in [(TRACKS, "02"), (TRACKS + 1, "03")] {
+    for (t, instrument) in [(TRACKS, "02"), (TRACKS + 1, "02"), (TRACKS + 2, "03")] {
         let entries = (0..32).step_by(3).map(|row| {
             let mut entry = NativeEntry::new(row);
             entry.note = Some("C-4".into());
@@ -288,7 +289,7 @@ fn mixed_song(dice: &mut Dice) -> NativeSong {
         });
         pattern.tracks[t].entries = entries.collect();
     }
-    let chains = (0..TRACKS as u8).map(|t| Some(Arc::new(chain(dice, Place::Track(t)))));
+    let chains = (0..TRACKS as u8 + 3).map(|t| Some(Arc::new(chain(dice, Place::Track(t)))));
     let chains = chains.collect();
     Arc::make_mut(song.studio.as_mut().unwrap()).chains.tracks = chains;
     song

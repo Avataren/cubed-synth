@@ -50,6 +50,17 @@ impl Players {
         }
     }
 
+    /// The tracks are at other places, and what comes after their notes with them. The hands
+    /// stay at the keys of a place.
+    pub(super) fn move_tracks(&mut self, moves: &TrackMoves) {
+        moves.sort(&mut self.ahead);
+        for (t, ahead) in self.ahead.iter_mut().enumerate() {
+            if moves.left_over() >> t & 1 == 1 {
+                *ahead = None;
+            }
+        }
+    }
+
     /// A block is over.
     pub(super) fn next_block(&mut self) {
         self.now += BLOCK as u64;
