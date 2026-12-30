@@ -254,7 +254,9 @@ impl Compressor {
                 self.smooth.next(detector, &curve) * makeup_gain
             } else {
                 self.envelope = self.update_envelope(self.envelope, detector);
-                self.highest = self.highest.max(self.envelope);
+                if self.envelope > self.highest {
+                    self.highest = self.envelope;
+                }
                 let skip = self.skip_level;
                 Self::compute_gain(self.envelope, skip, threshold_db, ratio, makeup_gain)
             };
