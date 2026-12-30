@@ -339,6 +339,11 @@ pub struct Limiter {
 }
 
 impl Limiter {
+    /// How many frames the sound waits.
+    pub fn look_ahead_frames(lookahead_ms: f32, sample_rate: f32) -> usize {
+        (lookahead_ms * 0.001 * sample_rate).ceil() as usize
+    }
+
     pub fn new(
         sample_rate: f32,
         threshold_db: f32, // E.g., -0.1 dBFS
@@ -356,7 +361,7 @@ impl Limiter {
         let release_coeff = calculate_smooth_coeff(release_ms, sample_rate);
 
         // Calculate lookahead buffer size and indices
-        let lookahead_samples = (lookahead_ms * 0.001 * sample_rate).ceil() as usize;
+        let lookahead_samples = Self::look_ahead_frames(lookahead_ms, sample_rate);
         let lookahead_buffer_size = if lookahead_samples > 0 {
             lookahead_samples + 1
         } else {

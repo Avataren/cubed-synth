@@ -450,7 +450,7 @@ fn filter<const N: usize>(
 // The effect
 
 /// Frames from the input to the output: the half-band filters and four rows.
-const LATENCY: usize = Halfband::DELAY + 2 * ROW_LATENCY + SPEAKER_LATENCY;
+pub(super) const LATENCY: usize = Halfband::DELAY + 2 * ROW_LATENCY + SPEAKER_LATENCY;
 const SPEAKER_LATENCY: usize = 2 * ROW_LATENCY;
 
 /// The sag's follower: up in this many seconds, down in this many.

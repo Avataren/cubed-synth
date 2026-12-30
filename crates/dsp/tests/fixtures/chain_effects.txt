@@ -1,0 +1,238 @@
+0 reverb both
+  room_size 0..1 0.8 linear -
+  damping 0..1 0.5 linear -
+  wet 0..1 0.3 linear -
+  dry 0..1 1 linear -
+  width 0..1 1 linear -
+  mode 0..1 0 step -
+1 delay both
+  time_ms 1..2000 350 log ms
+  feedback 0..0.95 0.35 linear -
+  mix 0..1 0.3 linear -
+  tempo_sync 0..1 0 step -
+  division 0..20 13 step -
+2 low_pass both
+  cutoff_hz 20..20000 1000 log Hz
+  q 0.1..10 0.707 log -
+3 high_pass both
+  cutoff_hz 20..20000 200 log Hz
+  q 0.1..10 0.707 log -
+4 compressor both key
+  threshold_db -60..0 -18 linear dB
+  ratio 1..20 4 log -
+  attack_ms 0.1..200 10 log ms
+  release_ms 5..2000 120 log ms
+  makeup_db 0..24 0 linear dB
+  mix 0..1 1 linear -
+  mode 0..1 0 step -
+  knee_db 0..24 6 linear dB
+  auto_gain 0..1 0 step -
+  key_low_hz 20..1000 20 log Hz
+  key_high_hz 60..20000 20000 log Hz
+5 limiter both
+  threshold_db -24..0 -1 linear dB
+  release_ms 5..1000 50 log ms
+  mode 0..2 0 step -
+6 chorus both
+  delay_ms 1..40 15 log ms
+  depth_ms 0..20 5 linear ms
+  rate_hz 0.01..10 0.5 log Hz
+  feedback 0..0.9 0.2 linear -
+  mix 0..1 0.4 linear -
+  mode 0..1 0 step -
+7 saturation both
+  drive 0.1..10 2 log -
+  mix 0..1 0.5 linear -
+  mode 0..1 0 step -
+8 bitcrusher both
+  bits 1..16 8 step -
+  downsample 1..32 4 step -
+  mix 0..1 1 linear -
+  mode 0..1 0 step -
+9 eq both
+  bypass 0..1 0 step -
+  graphic 0..1 0 step -
+  band1_freq_hz 20..20000 31 log Hz
+  band1_gain_db -24..24 0 linear dB
+  band1_q 0.1..10 0.70710677 log -
+  band1_enabled 0..1 1 step -
+  band1_type 0..2 0 step -
+  band2_freq_hz 20..20000 62 log Hz
+  band2_gain_db -24..24 0 linear dB
+  band2_q 0.1..10 0.7 log -
+  band2_enabled 0..1 1 step -
+  band2_type 0..2 1 step -
+  band3_freq_hz 20..20000 125 log Hz
+  band3_gain_db -24..24 0 linear dB
+  band3_q 0.1..10 0.7 log -
+  band3_enabled 0..1 1 step -
+  band3_type 0..2 1 step -
+  band4_freq_hz 20..20000 250 log Hz
+  band4_gain_db -24..24 0 linear dB
+  band4_q 0.1..10 0.7 log -
+  band4_enabled 0..1 1 step -
+  band4_type 0..2 1 step -
+  band5_freq_hz 20..20000 500 log Hz
+  band5_gain_db -24..24 0 linear dB
+  band5_q 0.1..10 0.7 log -
+  band5_enabled 0..1 1 step -
+  band5_type 0..2 1 step -
+  band6_freq_hz 20..20000 1000 log Hz
+  band6_gain_db -24..24 0 linear dB
+  band6_q 0.1..10 0.7 log -
+  band6_enabled 0..1 1 step -
+  band6_type 0..2 1 step -
+  band7_freq_hz 20..20000 2000 log Hz
+  band7_gain_db -24..24 0 linear dB
+  band7_q 0.1..10 0.7 log -
+  band7_enabled 0..1 1 step -
+  band7_type 0..2 1 step -
+  band8_freq_hz 20..20000 4000 log Hz
+  band8_gain_db -24..24 0 linear dB
+  band8_q 0.1..10 0.7 log -
+  band8_enabled 0..1 1 step -
+  band8_type 0..2 1 step -
+  band9_freq_hz 20..20000 8000 log Hz
+  band9_gain_db -24..24 0 linear dB
+  band9_q 0.1..10 0.7 log -
+  band9_enabled 0..1 1 step -
+  band9_type 0..2 1 step -
+  band10_freq_hz 20..20000 16000 log Hz
+  band10_gain_db -24..24 0 linear dB
+  band10_q 0.1..10 0.70710677 log -
+  band10_enabled 0..1 1 step -
+  band10_type 0..2 2 step -
+10 space both
+  style 0..4 3 step -
+  size 0.5..1.5 1 log x
+  decay 0.1..30 2.2 log s
+  predelay 0..250 10 linear ms
+  low_decay 0.3..2 1.1 log x
+  high_decay 0.1..1 0.4 log x
+  low_cut 20..600 90 log Hz
+  high_cut 1000..20000 12000 log Hz
+  early 0..1 0.5 linear -
+  mod_depth 0..1 0.3 linear ms
+  mod_rate 0.05..3 1 log Hz
+  width 0..1 1 linear -
+  shimmer 0..1 0 linear -
+  freeze 0..1 0 step -
+  mix 0..1 0.2 linear -
+11 motion both
+  mode 0..4 0 step -
+  rate 0.02..10 0.6 log Hz
+  depth 0..1 0.5 linear -
+  delay 0.5..20 6 log ms
+  feedback -0.95..0.95 0 linear -
+  stages 0..3 1 step -
+  centre 100..4000 800 log Hz
+  spread 0..1 1 linear -
+  tone 1000..20000 20000 log Hz
+  mix 0..1 0.5 linear -
+12 tape_delay both
+  mode 0..1 0 step -
+  time 1..2000 375 log ms
+  right_time 0.5..1 1 linear x
+  feedback 0..1.1 0.4 linear -
+  ping_pong 0..1 0 linear -
+  low_cut 20..1000 120 log Hz
+  high_cut 1000..20000 6000 log Hz
+  wow 0..1 0.25 linear -
+  drive 0..24 6 linear dB
+  mix 0..1 0.3 linear -
+  tempo_sync 0..1 0 step -
+  division 0..20 13 step -
+13 rotary both
+  speed 0..2 1 step -
+  horn_slow 0.2..2 0.8 log Hz
+  horn_fast 3..10 6.7 log Hz
+  drum_ratio 0.5..1.2 0.85 linear x
+  inertia 0.1..4 1 log x
+  drive 0..30 6 linear dB
+  depth 0..1 1 linear -
+  mic_angle 0..180 120 linear deg
+  balance 0..1 0.5 linear -
+  tone 2000..16000 7000 log Hz
+  mix 0..1 1 linear -
+14 amp both
+  character 0..3 1 step -
+  drive 0..1 0.5 linear -
+  tight 20..400 90 log Hz
+  bass -12..12 0 linear dB
+  middle -12..12 0 linear dB
+  treble -12..12 0 linear dB
+  cabinet 0..3 2 step -
+  mono 0..1 1 step -
+  level -24..12 0 linear dB
+  mix 0..1 1 linear -
+15 equalizer both
+  low_cut 10..1000 10 log Hz
+  low_freq 30..1000 120 log Hz
+  low_gain -18..18 0 linear dB
+  mid1_freq 40..16000 400 log Hz
+  mid1_gain -18..18 0 linear dB
+  mid1_q 0.2..12 0.9 log -
+  mid2_freq 40..16000 2500 log Hz
+  mid2_gain -18..18 0 linear dB
+  mid2_q 0.2..12 0.9 log -
+  high_freq 1000..18000 7000 log Hz
+  high_gain -18..18 0 linear dB
+  high_cut 1000..22000 22000 log Hz
+  level -18..18 0 linear dB
+16 stereo_width both
+  width 0..2 1 linear -
+  bassMono 0..500 0 linear Hz
+17 filter both
+  kind 0..3 0 step -
+  slope 0..1 1 step -
+  cutoff 20..20000 20000 log Hz
+  resonance 0..1 0 linear -
+18 gate both key
+  threshold_db -80..0 -38 linear dB
+  ratio 1..20 3 log -
+  range_db 0..80 24 linear dB
+  attack_ms 0.1..50 1 log ms
+  hold_ms 0..500 40 linear ms
+  release_ms 5..2000 120 log ms
+  key_low_hz 20..1000 20 log Hz
+  key_high_hz 60..20000 20000 log Hz
+19 de_esser both
+  freq 2000..12000 5500 log Hz
+  threshold_db -30..0 -10 linear dB
+  range_db 0..18 8 linear dB
+  release_ms 10..300 50 log ms
+20 transients both
+  attack -100..100 0 linear %
+  sustain -100..100 0 linear %
+  level -18..18 0 linear dB
+21 drive both
+  kind 0..2 0 step -
+  drive 0..30 9 linear dB
+  tone 1000..20000 20000 log Hz
+  mix 0..1 1 linear -
+  level -18..18 0 linear dB
+22 tremolo both
+  tempo_sync 0..1 1 step -
+  division 0..20 12 step -
+  rate 0.1..20 5 log Hz
+  depth 0..1 0.5 linear -
+  shape 0..1 0 linear -
+  spread 0..180 0 linear deg
+23 bands song
+  low_hz 60..500 160 log Hz
+  high_hz 1500..10000 3500 log Hz
+  low_threshold -60..0 -16 linear dB
+  mid_threshold -60..0 -18 linear dB
+  high_threshold -60..0 -28 linear dB
+  low_gain -9..9 0 linear dB
+  mid_gain -9..9 0 linear dB
+  high_gain -9..9 0 linear dB
+  ratio 1..10 2 log -
+  attack_ms 0.5..100 15 log ms
+  release_ms 20..1000 150 log ms
+24 loudness song
+  target_lufs -24..-6 -14 linear LUFS
+  ceiling_db -6..0 -1 linear dB
+  most_db 0..12 6 linear dB
+  release_ms 20..500 120 log ms
+  gain_db -40..40 0 linear dB

@@ -16,6 +16,34 @@ pub trait Insert: Send {
         let _ = (index, value);
     }
 
+    /// As `process`, for an effect that follows the level of a sound: it listens to `key` (as long
+    /// as the block) and not to what it processes.
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        let _ = key;
+        self.process(left, right);
+    }
+
+    /// How far it turned the last block down, in dB: the most of it, 0 or more.
+    fn reduction_db(&self) -> f32 {
+        0.0
+    }
+
+    /// How many frames it can hold a sound back for: after so much silence in and out nothing is
+    /// left in it. `None` if it does not say.
+    fn memory(&self) -> Option<usize> {
+        None
+    }
+
+    /// Frames that passed while it was not run.
+    fn skip(&mut self, frames: usize) {
+        let _ = frames;
+    }
+
+    /// How many frames late its sound comes out: the same for good, whatever its settings are.
+    fn latency(&self) -> usize {
+        0
+    }
+
     /// Where the song's beat is over the frames that are processed next (a block that comes in
     /// pieces is told once), for an effect that follows the tempo.
     fn beat(&mut self, beat: &Beat) {

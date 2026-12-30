@@ -280,6 +280,18 @@ pub trait StereoEffect {
     /// effect out, and then calls `reset`.
     fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]);
 
+    /// As `process_stereo`, for an effect that follows the level of a sound: it listens to `key`
+    /// (as long as the block) and not to what it processes.
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        let _ = key;
+        self.process_stereo(left, right);
+    }
+
+    /// How far the effect turned the last block down, in dB: the most of it, 0 or more.
+    fn reduction_db(&self) -> f32 {
+        0.0
+    }
+
     /// How many samples the effect can hold a sound back for: after this much
     /// silence in and near silence out there is nothing left in it, and the
     /// host may stop running it. `None` for one that must always run, and for one

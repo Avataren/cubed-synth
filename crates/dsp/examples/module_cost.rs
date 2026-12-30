@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use cubed_dsp::catalog::{NodeSpec, PortKind};
 use cubed_dsp::graph::{ModulationSource, ModulationTransformation, ModulationType};
-use cubed_dsp::modules::{self, EFFECT_MODULES, VOICE_MODULES};
+use cubed_dsp::modules::{self, CHAIN_MODULES, EFFECT_MODULES, VOICE_MODULES};
 use cubed_dsp::seed::with_deterministic;
 use cubed_dsp::{Inputs, Outputs, PortId};
 
@@ -19,8 +19,11 @@ const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
 
 fn cost(spec: &'static NodeSpec, settings: &str, amount: f32) -> f64 {
-    let mut node =
-        with_deterministic(1, || modules::build(spec.type_name, RATE, BLOCK)).expect("a module");
+    let build = || {
+        modules::build(spec.type_name, RATE, BLOCK)
+            .or_else(|| modules::build_insert(spec.type_name, RATE, BLOCK))
+    };
+    let mut node = with_deterministic(1, build).expect("a module");
     for setting in settings.split(',').filter(|s| !s.is_empty()) {
         let (key, value) = setting.split_once('=').expect("a setting is key=value");
         let index = spec.param_index(key).expect("a setting of the node");
@@ -88,7 +91,10 @@ fn cost(spec: &'static NodeSpec, settings: &str, amount: f32) -> f64 {
 fn main() {
     let names: Vec<String> = std::env::args().skip(1).collect();
     println!("| module | ns/frame | modulated | % of a core |\n|---|---|---|---|");
-    for module in VOICE_MODULES.iter().chain(EFFECT_MODULES) {
+    for module in (VOICE_MODULES.iter())
+        .chain(EFFECT_MODULES)
+        .chain(CHAIN_MODULES)
+    {
         let spec = &module.spec;
         let asked = names.iter().map(|n| n.split_once(':').unwrap_or((n, "")));
         let mut settings: Vec<&str> = (asked.filter(|(name, _)| *name == spec.type_name))
