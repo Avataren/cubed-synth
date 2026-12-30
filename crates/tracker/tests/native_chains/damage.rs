@@ -9,7 +9,7 @@ fn holds(chains: &Value) -> NativeDoc {
     let what = chains.to_string().chars().take(200).collect::<String>();
     faders_hold(&d, &what);
     let first = text(d.model());
-    let again = open(&json_of(d.model()));
+    let again = reopened(&d);
     assert_eq!(text(again.model()), first, "{what}");
     d.validate();
     d
@@ -292,7 +292,7 @@ fn a_song_plays_48_and_keeps_the_others() {
     );
     assert_eq!(played(&d), [8, 8, 8, 8, 8, 8, 0, 0]);
     assert_eq!(effects(&d, Some(5))[0]["key"], -1);
-    let again = open(&json_of(d.model()));
+    let again = reopened(&d);
     assert_eq!(again.model(), d.model());
     d.undo().unwrap();
     assert_eq!(written(&d), json!(chains));
@@ -434,7 +434,7 @@ fn whatever_is_damaged_costs_no_fader() {
             ] {
                 let _ = d.apply(&op);
                 let now = text(d.model());
-                let again = text(open(&json_of(d.model())).model());
+                let again = text(reopened(&d).model());
                 assert_eq!(again, now, "round {round}, {op}: {chains}");
             }
         }

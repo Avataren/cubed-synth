@@ -55,7 +55,7 @@ fn who_listened_to_a_track_that_is_gone_hears_nothing_from_then_on() {
     ok(&mut d, json!({"op": "set_channels", "count": 4}));
     ok(&mut d, json!({"op": "move_track", "channel": 3, "to": 0}));
     assert_eq!(effects(&d, Some(3))[1]["key"], -1);
-    let again = open(&json_of(d.model()));
+    let again = reopened(&d);
     assert_eq!(effects(&again, Some(3))[1]["key"], -1);
     for _ in 0..3 {
         d.undo().unwrap();
