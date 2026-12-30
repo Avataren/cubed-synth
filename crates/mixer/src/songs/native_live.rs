@@ -9,6 +9,7 @@ use cubed_tracker::native::{Meter, NativeProgram, Output, Returns, Strip};
 
 use super::native_audio::AudioPlay;
 use super::native_bank::CellEngine;
+use super::native_chain::{ChainBox, Place};
 use super::native_engine::TrackEngine;
 use super::native_play::{ClipPlay, LanesPlay, SongPlay};
 use super::native_strips::{CellPaths, SongSends};
@@ -21,8 +22,8 @@ use crate::midi::MidiSynth;
 /// Patterns are by their place in the program the player has at the time.
 #[derive(Default)]
 pub enum SongData {
-    /// Nothing. Delivered, it fetches an engine that has faded out, if there is one: the last
-    /// one replaced is fetched so, some 10 ms after it was.
+    /// Nothing. Delivered, it fetches an engine that has faded out, if there is one, or effects
+    /// that have: what was replaced last is fetched so, some 10 ms after it was.
     #[default]
     Nothing,
     /// The notes of a track in a pattern; `None`: it has none any more. (The engine for a new
@@ -46,6 +47,11 @@ pub enum SongData {
     Paths(Box<CellPaths>),
     /// The reverb and the chorus.
     Sends(Box<SongSends>),
+    /// The effects on a track or on the song, built with those of them the player has not got
+    /// ([`ChainsGiven::build`](super::ChainsGiven::build)). They fade in, and those that are gone
+    /// fade out: [`Nothing`](Self::Nothing) fetches them some 10 ms later. The way of the track's
+    /// cells to it comes before ([`Paths`](Self::Paths)).
+    Chain(Box<ChainBox>),
     /// The patterns' cells, the order list, the start tempo and the number of tracks.
     Program(Box<SongProgram>),
     /// The clips of recorded sound; `None`: the song has none any more. (The engine for a track
@@ -79,6 +85,7 @@ impl SongData {
             SongData::Cells(_) => "Cells",
             SongData::Paths(_) => "Paths",
             SongData::Sends(_) => "Sends",
+            SongData::Chain(_) => "Chain",
             SongData::Program(_) => "Program",
             SongData::Audio(_) => "Audio",
             SongData::Synth(_) => "Synth",
@@ -153,6 +160,23 @@ pub enum LiveControl {
     /// ([`Source::hear`](crate::source::Source::hear)) as well. It is heard on a muted track, too,
     /// as keys by hand are, and whether the song plays or not.
     Monitor { track: u8, mode: MonitorMode },
+    /// A number an effect of a chain is set to, by its place among
+    /// [`EffectKind::params`](crate::effects::EffectKind::params). It glides there.
+    Effect {
+        place: Place,
+        id: u32,
+        param: u8,
+        value: f32,
+    },
+    /// The switch of an effect.
+    EffectOff { place: Place, id: u32, off: bool },
+    /// What a chain lifts the sound by before its first effect and brings it down again behind the
+    /// last, in dB, and the switch for all of it.
+    ChainHead {
+        place: Place,
+        input_db: f32,
+        off: bool,
+    },
 }
 
 /// See [`LiveControl::Monitor`].

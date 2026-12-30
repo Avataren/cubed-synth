@@ -35,8 +35,9 @@ const NONE: u8 = 0xFF;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StripUse {
     pub volume: bool,
-    /// The pan, a send, the pitch, a macro or a parameter: what the voices of an engine that
-    /// others play as well cannot have for themselves.
+    /// The pan, a send, the pitch, a macro, a parameter or effects: what the voices of an engine
+    /// that others play as well cannot have for themselves. Also for a track that an effect of
+    /// another one listens to: it is to hear that track alone.
     pub rest: bool,
 }
 
@@ -442,6 +443,36 @@ impl TrackStrips {
                 continue;
             }
             for i in 0..BLOCK {
+                let amount = lane.at[i] * scale;
+                send.left[i] += left[i] * amount;
+                send.right[i] += right[i] * amount;
+            }
+        }
+    }
+
+    /// As [`place`](Self::place), with how much of the reverb and of the chorus is taken at the
+    /// start of the block and at its end.
+    pub(super) fn place_between(
+        &mut self,
+        track: usize,
+        [reverb, chorus]: [(f32, f32); 2],
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+    ) {
+        if reverb.0 == reverb.1 && chorus.0 == chorus.1 {
+            return self.place(track, (reverb.0, chorus.0), left, right);
+        }
+        let strip = &self.strips[track];
+        strip.place(left, right);
+        let Some(sends) = &mut self.sends else {
+            return;
+        };
+        for (send, lane, (from, to)) in [
+            (&mut sends.reverb, &strip.reverb, reverb),
+            (&mut sends.chorus, &strip.chorus, chorus),
+        ] {
+            for i in 0..BLOCK {
+                let scale = from + (to - from) * (i + 1) as f32 / BLOCK as f32;
                 let amount = lane.at[i] * scale;
                 send.left[i] += left[i] * amount;
                 send.right[i] += right[i] * amount;

@@ -31,6 +31,7 @@ pub(crate) mod midi_import;
 mod native;
 mod native_audio;
 mod native_bank;
+mod native_chain;
 mod native_click;
 mod native_deck;
 mod native_engine;
@@ -63,6 +64,10 @@ pub use native_bank::{
     gate_lead_frames, lead_frames, ramp_anchor_frames, slots_to_build, used_slots, Allocation,
     BankSink, BankSlot, CellEngine, LaneKind, NativeBuild, NoteRecord, Pool, VoiceBank,
     BLOCK as NATIVE_BLOCK, MAX_VOICES as NATIVE_MAX_VOICES,
+};
+pub use native_chain::{
+    chain_plans, ChainBox, ChainPlan, ChainWay, ChainsGiven, EffectMeter, EffectPlan, KeyOf, Place,
+    INPUT_DB, MAX_CHAIN, WATCHED_FRAMES,
 };
 pub use native_engine::{EngineNeed, ParamLane, TrackEngine};
 pub use native_follow::{
