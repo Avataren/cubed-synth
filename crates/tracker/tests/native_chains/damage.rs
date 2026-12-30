@@ -345,3 +345,102 @@ fn text_with_spaces_and_escapes_is_the_same_song() {
     faders_hold(&d, "deep");
     assert!(text(d.model()).contains(&deep));
 }
+
+/// All the values inside `v`, as pointers.
+fn inside(v: &Value, at: String, out: &mut Vec<String>) {
+    match v {
+        Value::Array(list) => {
+            for (i, v) in list.iter().enumerate() {
+                inside(v, format!("{at}/{i}"), out);
+            }
+        }
+        Value::Object(map) => map
+            .iter()
+            .for_each(|(k, v)| inside(v, format!("{at}/{k}"), out)),
+        _ => {}
+    }
+    out.push(at);
+}
+
+/// Values swapped, doubled, cut and replaced: the faders stay, what is written is read as the
+/// same song, and it can be edited and undone. `CHAIN_ROUNDS=5000` does it that often.
+#[test]
+fn whatever_is_damaged_costs_no_fader() {
+    let of = json_of(full().model())["data"]["studio"]["chains"].clone();
+    let junk = [
+        json!(null),
+        json!(true),
+        json!(false),
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!(31),
+        json!(32),
+        json!(1e300),
+        json!(4294967296u64),
+        json!(""),
+        json!("T01"),
+        json!("T04"),
+        json!("gate"),
+        json!("loudness"),
+        json!("shimmer"),
+        json!([]),
+        json!({}),
+        json!([[]]),
+        json!({"id": "T03"}),
+        json!({"track": 2}),
+        json!({"kind": "gate", "key": {"id": "T09"}}),
+    ];
+    let mut rng = steps::Rng(77);
+    let mut unread = 0;
+    let rounds = std::env::var("CHAIN_ROUNDS").map_or(300, |n| n.parse().unwrap());
+    for round in 0..rounds {
+        let mut chains = of.clone();
+        for _ in 0..1 + rng.below(4) {
+            let mut all = Vec::new();
+            inside(&chains, String::new(), &mut all);
+            let one = all[rng.below(all.len())].clone();
+            let other = chains.pointer(&all[rng.below(all.len())]).unwrap().clone();
+            let v = chains.pointer_mut(&one).unwrap();
+            match (rng.below(4), &mut *v) {
+                (0, _) => *v = other,
+                (1, Value::Array(list)) => {
+                    for _ in 0..rng.below(12) {
+                        list.push(other.clone());
+                    }
+                }
+                (1, Value::Object(map)) => {
+                    let key =
+                        ["key", "off", "track", "song", "id", "params", "later"][rng.below(7)];
+                    map.insert(key.to_owned(), other);
+                }
+                (2, Value::Object(map)) => {
+                    if let Some(key) = map.keys().nth(rng.below(map.len().max(1))).cloned() {
+                        map.remove(&key);
+                    }
+                }
+                _ => *v = junk[rng.below(junk.len())].clone(),
+            }
+        }
+        let mut d = holds(&chains);
+        let before = text(d.model());
+        for id in ids(&d, Some(3)).into_iter().chain(ids(&d, None)).take(4) {
+            for op in [
+                json!({"op": "set_effect", "id": id, "off": true}),
+                json!({"op": "move_effect", "id": id, "channel": 0, "copy": true}),
+                json!({"op": "move_effect", "id": id, "channel": 2}),
+                json!({"op": "move_track", "channel": 2, "to": 1}),
+                json!({"op": "remove_effect", "id": id}),
+            ] {
+                let _ = d.apply(&op);
+                let now = text(d.model());
+                let again = text(open(&json_of(d.model())).model());
+                assert_eq!(again, now, "round {round}, {op}: {chains}");
+            }
+        }
+        while d.undo().is_some() {}
+        assert_eq!(text(d.model()), before, "round {round}: {chains}");
+        unread += usize::from(!d.validate().is_empty());
+    }
+    assert!(unread > rounds / 6, "only {unread} had something to say");
+}
