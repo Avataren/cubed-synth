@@ -823,8 +823,12 @@ pub(super) mod probe {
     impl Take<'_> {
         /// The left and the right output.
         pub fn play(&self) -> [Vec<f32>; 2] {
-            let mut node = modules::build(self.module, self.rate, BLOCK).expect("a module");
-            let spec = modules::spec_of(self.module).expect("a module");
+            let mut node = modules::build(self.module, self.rate, BLOCK)
+                .or_else(|| modules::build_insert(self.module, self.rate, BLOCK))
+                .expect("a module");
+            let spec = modules::spec_of(self.module)
+                .or_else(|| modules::insert_spec_of(self.module))
+                .expect("a module");
             let index = |key: &str| spec.param_index(key).expect("a parameter");
             for (key, value) in self.set {
                 let module = node.as_module().expect("a module");

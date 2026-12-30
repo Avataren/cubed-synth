@@ -48,7 +48,9 @@ const PARAMS: usize = 24;
 const LOW_CUT_OFF: f64 = 10.0;
 const HIGH_CUT_OFF: f64 = 22_000.0;
 const MOST_DB: f64 = 18.0;
-/// The Q of a shelf that bends without a hump.
+/// The Q of a shelf that bends without a hump: the root of a half, to as many digits as a file
+/// and a screen have.
+#[allow(clippy::approx_constant)]
 const SHELF_Q: f64 = 0.7071;
 /// The choices of a cut's slope, in dB an octave.
 const SLOPE_NAMES: &[&str] = &["12", "24", "48"];
