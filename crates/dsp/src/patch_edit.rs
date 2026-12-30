@@ -419,8 +419,7 @@ impl PatchDoc {
     }
 
     fn insert_node(&mut self, type_name: &str, wire: bool) -> Res<String> {
-        let spec =
-            node_spec(type_name).ok_or_else(|| format!("unknown node type '{type_name}'"))?;
+        let spec = known_spec(type_name)?;
         if spec.singleton && self.nodes().iter().any(|n| n.type_name == type_name) {
             return Err(format!("{} exists once in a patch", spec.title));
         }
@@ -642,9 +641,9 @@ impl PatchDoc {
         for key in owned {
             self.put_asset(&key, None);
         }
-        // The chain.
-        if spec.is_some_and(|s| s.is_effect()) {
-            let mut chain = self.effect_chain();
+        // The chain (which may name an effect of an unknown type, too).
+        let mut chain = self.effect_chain();
+        if chain.iter().any(|c| c == id) {
             chain.retain(|c| c != id);
             self.set_chain(chain);
         }
@@ -744,7 +743,7 @@ impl PatchDoc {
         let type_name = self
             .node_type(id)
             .ok_or_else(|| format!("no such node '{id}'"))?;
-        let spec = node_spec(&type_name).expect("known type");
+        let spec = known_spec(&type_name)?;
         let param = spec.param(key).ok_or_else(|| no_param_message(spec, key))?;
         Ok(self
             .node_state(id)
@@ -763,7 +762,7 @@ impl PatchDoc {
         if self.node(id).is_none() && !self.effect_chain().iter().any(|e| e == id) {
             return Err(format!("no such node '{id}'"));
         }
-        let spec = node_spec(&type_name).expect("known type");
+        let spec = known_spec(&type_name)?;
         let param_index = spec
             .param_index(key)
             .ok_or_else(|| no_param_message(spec, key))?;
@@ -1112,7 +1111,9 @@ impl PatchDoc {
             *macros = json!({"values": [0, 0, 0, 0], "routes": []});
         }
         let macros = macros.as_object_mut().expect("an object");
-        macros.entry("routes").or_insert_with(|| json!([]));
+        if !macros.get("routes").is_some_and(Value::is_array) {
+            macros.insert("routes".into(), json!([]));
+        }
         macros
     }
 
@@ -1554,6 +1555,12 @@ const OPS: &[&str] = &[
 
 // ---------------------------------------------------------------------------
 // helpers
+
+/// The catalogue's entry of a type. (A document may hold others: of a newer program, or of a
+/// damaged file. They stay in it, and the engine leaves them out.)
+fn known_spec(type_name: &str) -> Res<&'static NodeSpec> {
+    node_spec(type_name).ok_or_else(|| format!("unknown node type '{type_name}'"))
+}
 
 fn no_param_message(spec: &NodeSpec, key: &str) -> String {
     let keys: Vec<_> = spec.params.iter().map(|p| p.key).collect();

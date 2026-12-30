@@ -6,6 +6,8 @@
 mod common;
 use common::*;
 use cubed_dsp::audio_engine::native::AudioEngine;
+use cubed_dsp::catalog::{all_specs, node_spec};
+use cubed_dsp::patch_edit::PatchDoc;
 use cubed_dsp::seed::with_deterministic;
 use cubed_dsp::AutomationFrame;
 use serde_json::{json, Value};
@@ -328,6 +330,125 @@ fn damaged_patches_are_refused_or_played() {
     println!("{played} of {runs} played; the slowest took {took:.2} s: {what}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
     assert!(played * 4 > runs, "most were refused: {played} of {runs}");
+}
+
+/// The nodes of a type get the name of one that there is not, or of another one.
+fn rename_a_type(patch: &mut Value, dice: &mut Dice) -> String {
+    let nodes = patch.pointer_mut("/synthState/layout/canonicalVoice/nodes");
+    let Some(nodes) = nodes.and_then(Value::as_object_mut) else {
+        return "no nodes".into();
+    };
+    let types: Vec<String> = nodes.keys().cloned().collect();
+    if types.is_empty() {
+        return "no nodes".into();
+    }
+    let from = dice.of(&types).clone();
+    let to = match dice.roll(4) {
+        0 => dice.of(&types).clone(),
+        1 => String::new(),
+        _ => "granulator".into(),
+    };
+    let list = nodes.remove(&from).unwrap();
+    nodes.insert(to.clone(), list);
+    format!("{from} named '{to}'")
+}
+
+/// Asks a document everything an editor asks, and tries `edits` operations on it.
+fn edit_at_random(patch: &Value, edits: usize, dice: &mut Dice) -> bool {
+    let Ok(mut doc) = PatchDoc::from_value(patch.clone()) else {
+        return false;
+    };
+    let mut ids: Vec<String> = doc.nodes().into_iter().map(|n| n.id).collect();
+    ids.extend(doc.effect_chain());
+    ids.push("nobody".into());
+    let types: Vec<&str> = all_specs().map(|s| s.type_name).collect();
+    if dice.roll(2) == 0 {
+        let _ = doc.apply(&json!({"op": "set_history", "steps": 8}));
+    }
+    for _ in 0..edits {
+        let id = dice.of(&ids).clone();
+        let spec = doc.node_type(&id).and_then(|t| node_spec(&t));
+        let keys: Vec<&str> = spec.iter().flat_map(|s| s.params).map(|p| p.key).collect();
+        let key = match keys.is_empty() {
+            true => "active",
+            false => *dice.of(&keys),
+        };
+        let (other, port, to_port) = (dice.of(&ids).clone(), dice.roll(34), dice.roll(34));
+        let value = json!(*dice.of(&NUMBERS));
+        let (index, more) = (dice.roll(5), dice.roll(5));
+        let wire = |op: &str| {
+            json!({"op": op, "from": id, "from_port": port, "to": other, "to_port": to_port,
+                   "amount": value})
+        };
+        let route = |op: &str| {
+            json!({"op": op, "macro": index, "target": id, "port": port, "amount": value,
+                   "key": key})
+        };
+        let op = match dice.roll(24) {
+            0..=4 => json!({"op": "set_param", "id": id, "key": key, "value": value}),
+            5 => json!({"op": "add_node", "type": dice.of(&types)}),
+            6 => json!({"op": "remove_node", "id": id}),
+            7 => json!({"op": "rename_node", "id": id, "name": "x"}),
+            8 | 9 => wire("connect"),
+            10 => wire("disconnect"),
+            11 => wire("set_amount"),
+            12 => json!({"op": "set_macro", "index": index, "value": value}),
+            13 => route("macro_route"),
+            14 => route("remove_macro_route"),
+            15 => route("macro_effect"),
+            16 => route("remove_macro_effect"),
+            17 => json!({"op": "set_instrument_gain", "value": value}),
+            18 => json!({"op": "set_dynamics", "value": value}),
+            19 => json!({"op": "set_voices", "count": more}),
+            20 => json!({"op": "move_effect", "from": index, "to": more}),
+            21 => json!({"op": "set_name", "name": "x"}),
+            22 => json!({"op": "undo"}),
+            _ => json!({"op": "redo"}),
+        };
+        let _ = doc.apply(&op);
+        let _ = (doc.get_param(&id, key), doc.get_param(&id, "active"));
+        let _ = (doc.node_state(&id), doc.connections(), doc.effects());
+    }
+    for query in ["sample_info", "wavetable_info", "wavetable", "history"] {
+        for id in &ids {
+            let _ = doc.query(&json!({"query": query, "node": id, "id": id}));
+        }
+    }
+    let _ = (doc.notes_follow_tempo(), doc.validate(), doc.name());
+    let _ = (doc.macro_values(), doc.macro_routes(), doc.macro_effects());
+    let _ = (doc.instrument_gain(), doc.oversampling(), doc.dynamics());
+    PatchDoc::from_json(&doc.to_json()).is_ok()
+}
+
+/// An editor asks more of a document than an engine that plays it. With `CUBED_FUZZ_RUNS`, too.
+#[test]
+fn damaged_patches_are_read_and_edited_without_a_panic() {
+    let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse::<u64>().ok());
+    let from = number("CUBED_FUZZ_FROM").unwrap_or(0);
+    let runs = number("CUBED_FUZZ_RUNS").unwrap_or(400);
+    let patches = patches();
+    let (mut opened, mut bad) = (0, Vec::new());
+    for seed in from..from + runs {
+        let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5eed);
+        dice.roll(2);
+        let mut patch = dice.of(&patches).clone();
+        let mut what = format!("seed {seed}, {}", patch["metadata"]["name"]);
+        for _ in 0..1 + dice.roll(3) {
+            what += "\n  ";
+            what += &match dice.roll(3) {
+                0 => rename_a_type(&mut patch, &mut dice),
+                _ => damage(&mut patch, &mut dice),
+            };
+        }
+        let edited = catch_unwind(AssertUnwindSafe(|| edit_at_random(&patch, 30, &mut dice)));
+        match edited {
+            Ok(fine) => opened += fine as u64,
+            Err(_) => bad.push(what),
+        }
+    }
+    println!("{opened} of {runs} opened");
+    assert!(bad.is_empty(), "{} panics:\n{}", bad.len(), bad.join("\n"));
+    assert!(opened * 2 > runs, "most were refused: {opened} of {runs}");
 }
 
 #[test]

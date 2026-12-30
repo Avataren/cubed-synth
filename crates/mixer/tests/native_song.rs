@@ -24,7 +24,7 @@ use cubed_mixer::{
 };
 use cubed_tracker::native::{
     pack, read_cmod, to_json, LiveCell, NativeEntry, NativeObserver, NativeOptions, NativePattern,
-    NativePlayer, NativeProgram, NativeSong, Number, WriteMode,
+    NativePlayer, NativeProgram, NativeSong, Number, Strip, Studio, WriteMode,
 };
 use serde_json::{json, Value};
 
@@ -363,6 +363,45 @@ fn a_song_opened_stopped_is_silent_until_played_and_keeps_its_voice() {
     assert_eq!(peak(&rig.run(0.3)), 0.0, "the releases have played out");
     assert!(rig.events().is_empty());
     assert!(rig.mixer.is_playing(VOICE), "the voice is kept");
+}
+
+/// An instrument of a newer program, or a damaged one, with a node and an effect of types that
+/// this program does not know: the song opens and plays with what it does know. (Two tracks
+/// share the instrument and one has a volume: its effects are asked whether they are on.)
+#[test]
+fn an_instrument_with_nodes_of_unknown_types_plays() {
+    let known = click_patch(4, 0.002);
+    let mut newer = known.clone();
+    let nodes = &mut newer["synthState"]["layout"]["canonicalVoice"]["nodes"];
+    nodes["granulator"] = json!([{"id": "00000000-0000-4000-8000-00000000abcd",
+        "type": "granulator", "name": "Grains"}]);
+    nodes["shimmer"] = json!([{"id": "12345", "type": "shimmer", "name": "Shimmer"}]);
+    let mut sounds = Vec::new();
+    for (mut instrument, chain) in [(known, json!([])), (newer, json!(["12345"]))] {
+        instrument["synthState"]["effectChain"] = chain;
+        let mut song = base_song_of(instrument, patch(2, 1));
+        put(
+            Arc::make_mut(&mut song.patterns[0]),
+            2,
+            0,
+            "G-4",
+            "01",
+            "80",
+        );
+        let quiet = Strip {
+            volume: 0.5,
+            ..Strip::default()
+        };
+        let tracks = vec![Some(quiet)];
+        song.studio = Some(Arc::new(Studio {
+            tracks,
+            ..Studio::default()
+        }));
+        sounds.push(rig(song, false).run(1.0));
+    }
+    assert!(energy(&sounds[0]) > 1.0);
+    let ratio = energy(&sounds[1]) / energy(&sounds[0]);
+    assert!((ratio - 1.0).abs() < 0.01, "{ratio}");
 }
 
 /// An instrument made with today's nodes: the init patch, with a node of this type in it too.

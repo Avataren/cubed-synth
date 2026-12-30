@@ -922,6 +922,46 @@ fn daw_patches_read_without_changes() {
     }
 }
 
+/// A patch of a newer program, or a damaged one: what this one does not know stays in the
+/// document as it is, says so when it is asked for a parameter, and the rest plays.
+#[test]
+fn a_node_of_an_unknown_type_answers_with_an_error_and_stays_in_the_document() {
+    let mut value = PatchDoc::new("newer").into_value();
+    let node = "00000000-0000-4000-8000-00000000abcd";
+    let nodes = &mut value["synthState"]["layout"]["canonicalVoice"]["nodes"];
+    nodes["granulator"] = json!([{"id": node, "type": "granulator", "name": "Grains"}]);
+    nodes["shimmer"] = json!([{"id": "12345", "type": "shimmer", "name": "Shimmer"}]);
+    value["synthState"]["granulators"] = json!({node: {"size": 0.3}});
+    let mut doc = PatchDoc::from_value(value).unwrap();
+    let mut chain = doc.effect_chain();
+    chain.push("12345".into());
+    let mut value = doc.into_value();
+    value["synthState"]["effectChain"] = json!(chain);
+    doc = PatchDoc::from_value(value.clone()).unwrap();
+
+    for (id, kind) in [(node, "granulator"), ("12345", "shimmer")] {
+        assert_eq!(doc.node_type(id).as_deref(), Some(kind));
+        let unknown = format!("unknown node type '{kind}'");
+        assert_eq!(doc.get_param(id, "active"), Err(unknown.clone()));
+        let refused = doc.set_param(id, "active", &json!(true));
+        assert_eq!(refused, Err(unknown.clone()));
+        let op = json!({"op": "set_param", "id": id, "key": "gain", "value": 1});
+        assert_eq!(doc.apply(&op), Err(unknown));
+        assert!(doc.node_state(id).is_none());
+        let named = |p: &String| p.contains("unknown type") && p.contains(kind);
+        assert!(doc.validate().iter().any(named), "{:?}", doc.validate());
+    }
+    assert!(!doc.notes_follow_tempo());
+    assert_eq!(doc.value(), &value, "nothing of it was changed");
+    let (peak, _, finite) = note_stats(&mut engine_with(doc.value()));
+    assert!(finite && peak > 0.0, "the rest of the patch plays");
+
+    // It can be taken out.
+    doc.remove_node(node).unwrap();
+    doc.remove_node("12345").unwrap();
+    assert!(doc.validate().is_empty(), "{:?}", doc.validate());
+}
+
 #[test]
 fn a_legacy_layout_with_voices_is_brought_up_to_date() {
     let text = std::fs::read_to_string(concat!(
