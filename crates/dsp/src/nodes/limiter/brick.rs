@@ -1,6 +1,6 @@
 //! The limiter that nothing gets past.
 
-use super::super::effect_kit::{Ramp, CHUNK};
+use super::super::effect_kit::{loudest, Ramp, CHUNK};
 use super::super::true_peak::{along, between};
 
 /// Taps of the filters that look between the samples, coarsely (a filter for each quarter of a
@@ -264,6 +264,12 @@ impl Brick {
     /// At most `CHUNK` samples.
     pub fn run(&mut self, left: &mut [f32], right: &mut [f32], ceiling: &mut Ramp) {
         let n = left.len();
+        if loudest(left, right) >= f32::INFINITY.to_bits() {
+            // What is no number would wait in the lines and come out in a later block.
+            for x in left.iter_mut().chain(right.iter_mut()) {
+                *x = if x.is_finite() { *x } else { 0.0 };
+            }
+        }
         let mut peaks = [0.0f32; CHUNK];
         let peaks = &mut peaks[..n];
         let lowest = ceiling.value().min(ceiling.target());
