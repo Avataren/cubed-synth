@@ -211,6 +211,8 @@ impl Level {
 }
 
 pub struct Equalizer {
+    /// What is louder behind the filters is held. Not a setting: it stays when the rest is reset.
+    loudest: f32,
     rate: f64,
     glide: f64,
     /// The settings by the module's numbers.
@@ -362,6 +364,7 @@ impl EffectModule for Equalizer {
     fn new(ctx: &Context) -> Self {
         let rate = ctx.sample_rate as f64;
         Equalizer {
+            loudest: CEILING,
             rate,
             glide: 1.0 - (-(TICK as f64) / (GLIDE_SECONDS * rate)).exp(),
             settings: std::array::from_fn(|i| Self::SPEC.params[i].default),
@@ -375,6 +378,10 @@ impl EffectModule for Equalizer {
             left: 0,
             fresh: true,
         }
+    }
+
+    fn lift(&mut self) {
+        self.loudest = CEILING * super::kit::LIFT;
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
@@ -449,9 +456,10 @@ impl EffectModule for Equalizer {
                 f.section.flush();
             }
         }
+        let loudest = self.loudest;
         for side in [left, right] {
             for x in side {
-                let held = x.max(-CEILING).min(CEILING);
+                let held = x.max(-loudest).min(loudest);
                 *x = if x.is_nan() { 0.0 } else { held };
             }
         }

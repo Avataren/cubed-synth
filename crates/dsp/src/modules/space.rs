@@ -400,6 +400,8 @@ const DEPTH: usize = 7;
 const SMOOTHED: usize = 8;
 
 pub struct Space {
+    /// What is louder in the input is an accident. Not a setting: it stays when the rest is reset.
+    loudest: f32,
     rate: f32,
     settings: [f32; PARAMS],
     /// The settings changed since the network last looked.
@@ -527,6 +529,7 @@ impl EffectModule for Space {
         let zero = [0.0; LINES];
         let absorb = Absorb::new(loss, &shape.lines.map(|d| d as f32), corners);
         Space {
+            loudest: lines::LOUDEST,
             rate,
             settings,
             changed: true,
@@ -577,6 +580,10 @@ impl EffectModule for Space {
             shimmer: Shimmer::new(rate),
             silence: 0,
         }
+    }
+
+    fn lift(&mut self) {
+        self.loudest = lines::LOUDEST * kit::LIFT;
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
@@ -760,7 +767,7 @@ impl Space {
     fn chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(CHUNK);
         let (left, right) = (&mut left[..n], &mut right[..n]);
-        if lines::clean(left, right) {
+        if lines::clean(left, right, self.loudest) {
             self.silence = 0;
         }
         let (dry, dry_step) = self.ramp(DRY);

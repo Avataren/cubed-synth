@@ -542,6 +542,8 @@ fn at_rest(bias: Ramp, still: bool, n: usize, stage: impl Fn(f32, usize) -> f32)
 }
 
 pub struct Amp {
+    /// What is louder in the input is an accident. Not a setting: it stays when the rest is reset.
+    loudest: f32,
     knobs: Knobs,
     target: Numbers,
     now: Numbers,
@@ -804,6 +806,7 @@ impl EffectModule for Amp {
             mix: 1.0,
         };
         let mut amp = Amp {
+            loudest: kit::GARBAGE,
             knobs,
             target: knobs.numbers(),
             now: knobs.numbers(),
@@ -819,6 +822,10 @@ impl EffectModule for Amp {
         };
         amp.rows = amp.design();
         amp
+    }
+
+    fn lift(&mut self) {
+        self.loudest = kit::GARBAGE * kit::LIFT;
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
@@ -866,7 +873,7 @@ impl EffectModule for Amp {
 
         for side in [&mut *left, &mut *right] {
             for x in side.iter_mut() {
-                *x = kit::sound(*x);
+                *x = kit::sound_under(*x, self.loudest);
             }
         }
         let mut at = 0;

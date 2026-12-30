@@ -13,7 +13,21 @@ pub use maths::*;
 /// nothing. (Held at a limit instead it would be a bang.)
 #[inline(always)]
 pub fn sound(x: f32) -> f32 {
-    if x.abs() < 100.0 {
+    sound_under(x, GARBAGE)
+}
+
+/// What is louder than this is no sound.
+pub const GARBAGE: f32 = 100.0;
+
+/// How much louder a sound may be in a chain than anywhere else, as a factor: the input of a
+/// chain lifts by up to 36 dB, and its end takes it back. See
+/// [`EffectModule::lift`](super::EffectModule::lift).
+pub const LIFT: f32 = 64.0;
+
+/// As [`sound`], with a limit of one's own.
+#[inline(always)]
+pub fn sound_under(x: f32, most: f32) -> f32 {
+    if x.abs() < most {
         x
     } else {
         0.0

@@ -142,6 +142,8 @@ struct Filter {
 }
 
 pub struct TapeDelay {
+    /// What is louder in the input is an accident. Not a setting: it stays when the rest is reset.
+    loudest: f32,
     rate: f32,
     settings: [f32; PARAMS],
     changed: bool,
@@ -224,6 +226,7 @@ impl EffectModule for TapeDelay {
         let longest = (MAX_MS * 0.001 * rate) as usize + (0.005 * rate) as usize;
         let ramp = Ramp::default();
         TapeDelay {
+            loudest: lines::LOUDEST,
             rate,
             settings: std::array::from_fn(|i| Self::SPEC.params[i].default as f32),
             changed: true,
@@ -253,6 +256,10 @@ impl EffectModule for TapeDelay {
             beat: Beat::untold(rate),
             bpm: DEFAULT_BPM,
         }
+    }
+
+    fn lift(&mut self) {
+        self.loudest = lines::LOUDEST * kit::LIFT;
     }
 
     fn beat(&mut self, beat: &Beat) {
@@ -493,7 +500,7 @@ impl TapeDelay {
     fn chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(CHUNK);
         let (left, right) = (&mut left[..n], &mut right[..n]);
-        if lines::clean(left, right) {
+        if lines::clean(left, right, self.loudest) {
             self.silence = 0;
             self.blank = false;
         }

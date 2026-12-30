@@ -217,7 +217,7 @@ impl EffectModule for BbdChorus {
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        lines::clean(left, right);
+        lines::clean(left, right, lines::LOUDEST);
         let step = self.turns();
         // (What a low-pass leaves of white noise, undone.)
         let hiss = self.hiss * HISS_LEVEL * 2.4;

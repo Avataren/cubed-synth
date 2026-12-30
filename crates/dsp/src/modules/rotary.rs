@@ -188,6 +188,8 @@ impl Path {
 }
 
 pub struct Rotary {
+    /// What is louder in the input is an accident. Not a setting: it stays when the rest is reset.
+    loudest: f32,
     rate: f32,
     dt: f32,
     part: f32,
@@ -506,6 +508,7 @@ impl EffectModule for Rotary {
         let longest = AWAY_SECONDS + REFLECTION_SECONDS + HORN_SECONDS;
         let line = DelayLine::new((longest * rate) as usize + TICK + 4);
         Rotary {
+            loudest: kit::GARBAGE,
             rate,
             dt,
             part: kit::time_coef(GLIDE_SECONDS, 1.0 / dt),
@@ -546,6 +549,10 @@ impl EffectModule for Rotary {
         }
     }
 
+    fn lift(&mut self) {
+        self.loudest = kit::GARBAGE * kit::LIFT;
+    }
+
     fn set_param(&mut self, index: usize, value: f32) {
         match index {
             SPEED => self.mode = value as usize,
@@ -569,7 +576,7 @@ impl EffectModule for Rotary {
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.fresh = false;
         for x in left.iter_mut().chain(right.iter_mut()) {
-            *x = kit::sound(*x);
+            *x = kit::sound_under(*x, self.loudest);
         }
         // Long after the last sound only the rotors go on.
         let silent = left.iter().chain(right.iter()).all(|x| x.abs() < 1e-9);

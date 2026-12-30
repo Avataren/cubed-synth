@@ -177,6 +177,10 @@ impl<T: EffectModule> ModuleNode for EffectNode<T> {
         let db = self.module.response(hz)?;
         Some(if self.active { db } else { 0.0 })
     }
+
+    fn lift(&mut self) {
+        self.module.lift();
+    }
 }
 
 impl<T: EffectModule> StereoEffect for EffectNode<T> {

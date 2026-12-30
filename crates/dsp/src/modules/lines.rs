@@ -32,17 +32,17 @@ pub const SILENCE: f32 = 1e-6;
 /// comes to rest there and not among the denormal numbers.
 pub const TRACE: f32 = 1e-18;
 /// More than any mix: what is beyond is an accident.
-const LOUDEST: f32 = 16.0;
+pub const LOUDEST: f32 = 16.0;
 
-/// Makes the input of an effect safe to keep: a NaN is no sound, and what is out
-/// of all proportion is held. Everything else stays as it is, bit for bit. The
+/// Makes the input of an effect safe to keep: a NaN is no sound, and what is over
+/// `loudest` is held. Everything else stays as it is, bit for bit. The
 /// result is whether there is anything to hear.
 #[inline(always)]
-pub fn clean(left: &mut [f32], right: &mut [f32]) -> bool {
+pub fn clean(left: &mut [f32], right: &mut [f32], loudest: f32) -> bool {
     for x in [&mut *left, &mut *right] {
         for x in x.iter_mut() {
             let v = if x.is_nan() { 0.0 } else { *x };
-            *x = v.max(-LOUDEST).min(LOUDEST);
+            *x = v.max(-loudest).min(loudest);
         }
     }
     audible(left) | audible(right)
@@ -610,8 +610,8 @@ mod tests {
     fn what_comes_in_is_made_safe_and_the_rest_is_untouched() {
         let mut left = [f32::NAN, 0.3, f32::INFINITY, -1.5];
         let mut right = [f32::NEG_INFINITY, 1e-30, 0.0, -0.0];
-        assert!(clean(&mut left, &mut right));
-        assert!(!clean(&mut [1e-7, 0.0], &mut [-1e-7, f32::NAN]));
+        assert!(clean(&mut left, &mut right, LOUDEST));
+        assert!(!clean(&mut [1e-7, 0.0], &mut [-1e-7, f32::NAN], LOUDEST));
         assert_eq!(left, [0.0, 0.3, LOUDEST, -1.5]);
         assert_eq!(right, [-LOUDEST, 1e-30, 0.0, 0.0]);
     }

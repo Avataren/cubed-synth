@@ -335,6 +335,11 @@ pub trait EffectModule: Send + 'static {
 
     fn new(ctx: &Context) -> Self;
 
+    /// It stands in a chain, whose input lifts a soft track by up to 36 dB: a limit that is there to
+    /// catch garbage goes up by [`kit::LIFT`]. Said once, before any sound. (Everywhere else the
+    /// limits stay where they always were, and with them the sound of every patch.)
+    fn lift(&mut self) {}
+
     /// As [`VoiceModule::set_param`].
     fn set_param(&mut self, index: usize, value: f32);
 
@@ -391,6 +396,9 @@ pub trait ModuleNode: AudioNode {
     fn response(&self, _hz: f64) -> Option<f64> {
         None
     }
+
+    /// As [`EffectModule::lift`].
+    fn lift(&mut self) {}
 }
 
 /// Zeros in every output.

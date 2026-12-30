@@ -107,7 +107,7 @@ struct Player {
 impl Player {
     fn new(effect: &Effect, rate: f32) -> Player {
         Player {
-            insert: effect.build(rate, BLOCK),
+            insert: effect.build_for_chain(rate, BLOCK),
             rate,
             frame: 0,
         }
@@ -186,6 +186,15 @@ fn none(wrong: Vec<String>) {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// `sound`, so many times louder.
+fn times(sound: &Sides, gain: f32) -> Sides {
+    [0, 1].map(|side| sound[side].iter().map(|x| gain * x).collect())
+}
+
+/// 36 dB, as far as the input of a chain lifts a sound, for a track that peaks 12 dB over full
+/// scale before that. (A power of two, so that a filter gives the same numbers, only larger.)
+const LIFT: f32 = 256.0;
+
 #[test]
 fn an_effect_that_does_nothing_leaves_the_sound_alone() {
     let mut wrong = Vec::new();
@@ -193,15 +202,52 @@ fn an_effect_that_does_nothing_leaves_the_sound_alone() {
         let (Same(settings) | Late(settings)) = &entry.neutral else {
             continue;
         };
+        // 12 dB down, so that no peak meets a ceiling; and as loud as a chain may make it,
+        // which these two are there to prevent.
+        let holds = matches!(entry.kind, EffectKind::Limiter | EffectKind::Loudness);
+        for gain in [0.25, LIFT].into_iter().take(2 - holds as usize) {
+            for (track, sound) in NAMES.iter().zip(tracks()) {
+                let sound = &times(sound, gain);
+                let mut player = Player::new(&entry.effect(settings), RATE);
+                let late = player.insert.latency();
+                let out = player.play(sound);
+                let same = late == 0 && out == *sound;
+                let off = beside(&out, sound, late);
+                if !(same || matches!(entry.neutral, Late(_)) && off < -120.0) {
+                    wrong.push(format!(
+                        "{} on the {track} x {gain}: {off:.1} dB",
+                        entry.name
+                    ));
+                }
+            }
+        }
+    }
+    none(wrong);
+}
+
+/// What only filters, moves or repeats a sound does the same to a loud one: nothing in it holds a
+/// sound that a chain has lifted.
+#[test]
+fn a_loud_sound_goes_through_like_a_soft_one() {
+    let mut wrong = Vec::new();
+    for entry in ENTRIES {
+        let plain = [
+            "Equaliser",
+            "Filter",
+            "Chorus",
+            "Flanger",
+            "Phaser",
+            "Tremolo",
+            "Reverb",
+            "Width",
+        ];
+        if !plain.contains(&entry.name) {
+            continue;
+        }
         for (track, sound) in NAMES.iter().zip(tracks()) {
-            // 12 dB down, so that no peak meets a ceiling.
-            let sound = &[0, 1].map(|side| sound[side].iter().map(|x| 0.25 * x).collect());
-            let mut player = Player::new(&entry.effect(settings), RATE);
-            let late = player.insert.latency();
-            let out = player.play(sound);
-            let same = late == 0 && out == *sound;
-            let off = beside(&out, sound, late);
-            if !(same || matches!(entry.neutral, Late(_)) && off < -120.0) {
+            let play = |sound: &Sides| Player::new(&entry.effect(&[]), RATE).play(sound);
+            let off = beside(&play(&times(sound, LIFT)), &times(&play(sound), LIFT), 0);
+            if off >= -120.0 {
                 wrong.push(format!("{} on the {track}: {off:.1} dB", entry.name));
             }
         }
