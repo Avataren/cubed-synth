@@ -5,6 +5,9 @@ use std::any::Any;
 use super::effect_kit::{ramp_frames, sane_level, Handover, Ramp, CHUNK};
 use crate::traits::{AudioNode, PortId, StereoEffect};
 
+mod brick;
+use brick::{Between, Brick};
+
 // --- Helper Functions ---
 #[inline(always)]
 fn db_to_linear(db: f32) -> f32 {
@@ -25,258 +28,6 @@ fn calculate_smooth_coeff(time_ms: f32, sample_rate: f32) -> f32 {
     (-1.0 / time_samples).exp()
 }
 
-/// Taps of the true-peak detector's filters, one for each quarter of a sample.
-const TAPS: usize = 12;
-/// How far behind its newest sample it looks, in samples.
-const BEHIND: usize = TAPS / 2;
-
-/// The brick wall: no sample of its output is over the ceiling, and with `true_peak`
-/// what a converter draws between the samples is not either.
-///
-/// The gain each sample needs is known when the sample comes in, `delay` samples
-/// before it goes out. The lowest of those gains over the wait, let go slowly and
-/// averaged twice, is at or below what the sample needs by the time it leaves, and it
-/// gets there without a corner. So nothing passes and nothing clicks, whatever comes.
-struct Brick {
-    delay: usize,
-    half: usize,
-    lines: [Vec<f32>; 2],
-    at: usize,
-    release: f32,
-    /// The interpolator's three filters, and the inputs it still needs.
-    taps: [[f32; TAPS]; 3],
-    recent: [[f32; TAPS - 1 + CHUNK]; 2],
-    /// No sum over the taps is more than this times the loudest input.
-    reach: f32,
-    /// The falling gains of the wait: the first is the lowest.
-    queue: Vec<(u32, f32)>,
-    first: usize,
-    queued: usize,
-    time: u32,
-    /// The lowest gain, let go twice.
-    held: [f32; 2],
-    /// The two averages, over `half` gains each.
-    windows: [Vec<f32>; 2],
-    sums: [f64; 2],
-    window_at: usize,
-    /// How long every gain has been 1.
-    rested: usize,
-}
-
-impl Brick {
-    /// `lookahead`: how long the sound waits, in samples; at least 12.
-    fn new(lookahead: usize) -> Self {
-        let delay = lookahead.max(BEHIND + 6);
-        let half = (delay + 2 - BEHIND) / 2;
-        let taps = Self::quarters();
-        let sums = taps.iter().map(|t| t.iter().map(|h| h.abs()).sum::<f32>());
-        Self {
-            delay,
-            half,
-            lines: [vec![0.0; delay], vec![0.0; delay]],
-            at: 0,
-            release: 0.0,
-            reach: sums.fold(1.0, f32::max),
-            taps,
-            recent: [[0.0; TAPS - 1 + CHUNK]; 2],
-            queue: vec![(0, 1.0); (delay + 2).next_power_of_two()],
-            first: 0,
-            queued: 0,
-            time: 0,
-            held: [1.0; 2],
-            windows: [vec![1.0; half], vec![1.0; half]],
-            sums: [half as f64; 2],
-            window_at: 0,
-            rested: usize::MAX,
-        }
-    }
-
-    /// A sinc in a Kaiser window (beta 6) at 1/4, 1/2 and 3/4 of a sample past the
-    /// middle.
-    fn quarters() -> [[f32; TAPS]; 3] {
-        let bessel = |x: f64| {
-            let (mut sum, mut term) = (1.0, 1.0);
-            for k in 1..30 {
-                term *= (x / 2.0 / k as f64).powi(2);
-                sum += term;
-            }
-            sum
-        };
-        [0.25, 0.5, 0.75].map(|quarter| {
-            let row: [f64; TAPS] = std::array::from_fn(|k| {
-                let x = k as f64 - (BEHIND as f64 - 1.0) - quarter;
-                let window = 1.0 - (x / BEHIND as f64).powi(2);
-                let window = bessel(6.0 * window.max(0.0).sqrt()) / bessel(6.0);
-                let x = std::f64::consts::PI * x;
-                window * x.sin() / x
-            });
-            let sum: f64 = row.iter().sum();
-            row.map(|h| (h / sum) as f32)
-        })
-    }
-
-    fn reset(&mut self) {
-        self.lines.iter_mut().for_each(|line| line.fill(0.0));
-        self.recent = [[0.0; TAPS - 1 + CHUNK]; 2];
-        self.rest();
-    }
-
-    /// Every gain 1.
-    fn rest(&mut self) {
-        self.queued = 0;
-        self.held = [1.0; 2];
-        self.windows.iter_mut().for_each(|w| w.fill(1.0));
-        self.sums = [self.half as f64; 2];
-        self.rested = usize::MAX;
-    }
-
-    /// Whether every gain is 1 and stays so without a louder sample.
-    fn resting(&self) -> bool {
-        self.rested > self.delay + 2 * self.half
-    }
-
-    /// Raises `peaks` to the magnitude `taps` see between the samples of `window`.
-    #[inline(always)]
-    fn between(window: &[f32], taps: &[f32; TAPS], peaks: &mut [f32]) {
-        let n = peaks.len();
-        let x: [&[f32]; TAPS] = std::array::from_fn(|k| &window[k..k + n]);
-        for (i, peak) in peaks.iter_mut().enumerate() {
-            let pair = |k: usize| x[k][i] * taps[k] + x[k + 1][i] * taps[k + 1];
-            let y = (pair(0) + pair(2)) + (pair(4) + pair(6)) + (pair(8) + pair(10));
-            let y = y.abs();
-            *peak = if y > *peak { y } else { *peak };
-        }
-    }
-
-    /// The peak of a chunk's samples, or a bound of it that is under the ceiling.
-    #[inline(always)]
-    fn peaks(&mut self, io: [&[f32]; 2], true_peak: bool, ceiling: f32, peaks: &mut [f32]) {
-        let n = peaks.len();
-        peaks.fill(0.0);
-        for (recent, x) in self.recent.iter_mut().zip(io) {
-            recent[TAPS - 1..TAPS - 1 + n].copy_from_slice(x);
-            for (peak, x) in peaks.iter_mut().zip(x) {
-                *peak = peak.max(x.abs());
-            }
-            let window = &recent[..TAPS - 1 + n];
-            let loudest = window.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-            // Far below the ceiling nothing between the samples can reach it.
-            if true_peak && loudest * self.reach > ceiling {
-                // A filter at a time over the whole run, which goes four abreast.
-                for taps in &self.taps {
-                    Self::between(window, taps, peaks);
-                }
-            }
-            recent.copy_within(n..n + TAPS - 1, 0);
-        }
-    }
-
-    /// The gain for the sample that leaves when one comes in that needs `gain`.
-    #[inline(always)]
-    fn gain(&mut self, gain: f32) -> f32 {
-        // The lowest gain of the last `delay + 1` samples: one that is not below a
-        // later one can never be it again.
-        let mask = self.queue.len() - 1;
-        while self.queued > 0 && self.queue[(self.first + self.queued - 1) & mask].1 >= gain {
-            self.queued -= 1;
-        }
-        let expired = |(since, _): (u32, f32)| self.time.wrapping_sub(since) > self.delay as u32;
-        if self.queued > 0 && expired(self.queue[self.first & mask]) {
-            self.first = (self.first + 1) & mask;
-            self.queued -= 1;
-        }
-        self.queue[(self.first + self.queued) & mask] = (self.time, gain);
-        self.queued += 1;
-        self.time = self.time.wrapping_add(1);
-        let mut next = self.queue[self.first & mask].1;
-
-        for held in &mut self.held {
-            *held = if next < *held {
-                next
-            } else {
-                next + (*held - next) * self.release
-            };
-            // It would never quite get there.
-            if *held > 1.0 - 1e-6 {
-                *held = 1.0;
-            }
-            next = *held;
-        }
-        self.rested = if next == 1.0 {
-            self.rested.saturating_add(1)
-        } else {
-            0
-        };
-        // Sums of single-precision numbers in double precision do not drift.
-        for (window, sum) in self.windows.iter_mut().zip(&mut self.sums) {
-            *sum += next as f64 - window[self.window_at] as f64;
-            window[self.window_at] = next;
-            next = (*sum / self.half as f64) as f32;
-        }
-        self.window_at += 1;
-        if self.window_at == self.half {
-            self.window_at = 0;
-        }
-        next.min(1.0)
-    }
-
-    /// At most `CHUNK` samples.
-    fn run(&mut self, left: &mut [f32], right: &mut [f32], true_peak: bool, ceiling: &mut Ramp) {
-        let n = left.len();
-        let mut peaks = [0.0f32; CHUNK];
-        let peaks = &mut peaks[..n];
-        let lowest = ceiling.value().min(ceiling.target());
-        self.peaks([&*left, &*right], true_peak, lowest, peaks);
-        let loudest = peaks.iter().fold(0.0f32, |m, p| m.max(*p));
-        if self.resting() && loudest <= lowest {
-            // Nothing to do but wait.
-            ceiling.skip(n as u32);
-            for (line, io) in self.lines.iter_mut().zip([left, right]) {
-                let mut at = self.at;
-                for x in io {
-                    std::mem::swap(x, &mut line[at]);
-                    at = if at + 1 == line.len() { 0 } else { at + 1 };
-                }
-            }
-            self.at = (self.at + n) % self.delay;
-            return;
-        }
-        if self.resting() {
-            self.rest();
-            self.rested = 0;
-        }
-        for i in 0..n {
-            let ceiling = ceiling.next();
-            let peak = peaks[i];
-            // A hair more than needed, for what the averages round.
-            let gain = self.gain(if peak > ceiling {
-                ceiling * 0.999_99 / peak
-            } else {
-                1.0
-            });
-            for (line, x) in self.lines.iter_mut().zip([&mut left[i], &mut right[i]]) {
-                let out = std::mem::replace(&mut line[self.at], *x);
-                *x = out * gain;
-            }
-            self.at = if self.at + 1 == self.delay {
-                0
-            } else {
-                self.at + 1
-            };
-        }
-    }
-
-    /// Time that passes in silence, the lines being empty.
-    fn skip(&mut self, samples: usize) {
-        self.at = (self.at + samples) % self.delay;
-        if !self.resting() {
-            for _ in 0..samples {
-                self.gain(1.0);
-            }
-        }
-    }
-}
-
 // --- Limiter Struct Definition ---
 
 /// What a [`Limiter`] promises.
@@ -289,6 +40,10 @@ pub enum LimiterMode {
     Brickwall,
     /// Nor anything between the samples, where a converter or an encoder would clip.
     TruePeak,
+    /// The same with a finer look between the samples: a true-peak meter reads at most a few
+    /// hundredths of a dB over the threshold, where `TruePeak` leaves up to 0.3 dB of a sound
+    /// with much right under half the sample rate. For the end of a mastered song.
+    Finest,
 }
 
 impl LimiterMode {
@@ -297,6 +52,7 @@ impl LimiterMode {
         match index {
             1 => LimiterMode::Brickwall,
             2 => LimiterMode::TruePeak,
+            3 => LimiterMode::Finest,
             _ => LimiterMode::Classic,
         }
     }
@@ -331,7 +87,6 @@ pub struct Limiter {
 
     // --- The other algorithm ---
     brick: Brick,
-    true_peak: bool,
     /// Whether the brick wall plays.
     mode: Handover,
     /// It has sounded since it was reset: a new setting may not jump.
@@ -388,7 +143,6 @@ impl Limiter {
             lookahead_write_index: 0,
             lookahead_read_delay,
             brick: Brick::new(lookahead_samples),
-            true_peak: false,
             mode: Handover::new(false, sample_rate, 0.02),
             running: false,
         };
@@ -430,8 +184,11 @@ impl Limiter {
     }
 
     pub fn set_mode(&mut self, mode: LimiterMode) {
-        if mode != LimiterMode::Classic {
-            self.true_peak = mode == LimiterMode::TruePeak;
+        match mode {
+            LimiterMode::Classic => {}
+            LimiterMode::Brickwall => self.brick.look(Between::Nowhere),
+            LimiterMode::TruePeak => self.brick.look(Between::Coarse),
+            LimiterMode::Finest => self.brick.look(Between::Fine),
         }
         self.mode.set(mode != LimiterMode::Classic, self.running);
     }
@@ -763,7 +520,7 @@ impl Limiter {
     /// Runs one of the two on at most `CHUNK` samples.
     fn play(&mut self, brick: bool, left: &mut [f32], right: &mut [f32], threshold: &mut Ramp) {
         if brick {
-            self.brick.run(left, right, self.true_peak, threshold);
+            self.brick.run(left, right, threshold);
         } else {
             self.classic(left, right, threshold);
         }
@@ -775,7 +532,16 @@ impl StereoEffect for Limiter {
         if self.mode.alone().is_none() || self.threshold.moving() {
             return Some(usize::MAX);
         }
-        Some(self.lookahead_read_delay.max(self.brick.delay) + TAPS)
+        Some(self.lookahead_read_delay.max(self.brick.memory()))
+    }
+
+    fn reduction_db(&self) -> f32 {
+        let gain = if self.mode.alone() == Some(false) {
+            self.gain_reduction_l.min(self.gain_reduction_r)
+        } else {
+            self.brick.lowest
+        };
+        -20.0 * gain.max(1e-6).log10() + 0.0
     }
 
     fn skip(&mut self, samples: usize) {
@@ -790,6 +556,7 @@ impl StereoEffect for Limiter {
         let n = left.len().min(right.len());
         let (left, right) = (&mut left[..n], &mut right[..n]);
         self.running = true;
+        self.brick.lowest = 1.0;
         let mut threshold = self.threshold;
         if self.mode.alone() == Some(false) {
             self.classic(left, right, &mut threshold);

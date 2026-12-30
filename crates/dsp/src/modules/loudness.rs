@@ -1,11 +1,31 @@
 //! The end of a mastered song: a gain and a limiter that nothing gets past.
 //!
-//! Not built yet: the sound goes through as it is.
+//! The gain is found beforehand by measuring the whole song (`cubed_mixer::loudness`) and is
+//! a setting like the others. So a song is the same every time it plays, and in its export.
 
+use super::kit::db_gain;
 use super::{Context, EffectModule};
 use crate::catalog::{Category, NodeSpec, ParamSpec};
+use crate::chain_effects::LOOK_AHEAD_MS;
+use crate::nodes::effect_kit::{Ramp, CHUNK};
+use crate::nodes::{Limiter, LimiterMode};
+use crate::traits::{AudioNode, StereoEffect};
 
-pub struct Loudness;
+const CEILING: usize = 2;
+const RELEASE: usize = 4;
+const GAIN: usize = 5;
+
+/// How long the gain takes to a new value: it may be 20 dB away.
+const GLIDE_SECONDS: f32 = 0.2;
+
+pub struct Loudness {
+    /// In dB.
+    gain: Ramp,
+    glide: u32,
+    limiter: Limiter,
+    /// It has sounded since it was reset: a new gain may not jump.
+    running: bool,
+}
 
 impl EffectModule for Loudness {
     const SPEC: NodeSpec = NodeSpec::module(
@@ -38,17 +58,68 @@ impl EffectModule for Loudness {
         ],
     );
 
-    fn new(_ctx: &Context) -> Self {
-        Loudness
+    fn new(ctx: &Context) -> Self {
+        let mut limiter = Limiter::new(ctx.sample_rate, -1.0, 0.1, 120.0, LOOK_AHEAD_MS, true);
+        limiter.set_mode(LimiterMode::Finest);
+        Loudness {
+            gain: Ramp::new(0.0),
+            glide: (GLIDE_SECONDS * ctx.sample_rate) as u32,
+            limiter,
+            running: false,
+        }
     }
 
-    fn set_param(&mut self, _index: usize, _value: f32) {}
+    fn set_param(&mut self, index: usize, value: f32) {
+        match index {
+            CEILING => self.limiter.set_threshold_db(value),
+            RELEASE => self.limiter.set_release_ms(value),
+            GAIN => {
+                let frames = if self.running { self.glide } else { 0 };
+                self.gain.set(value, frames);
+            }
+            _ => {}
+        }
+    }
 
-    fn render(&mut self, _left: &mut [f32], _right: &mut [f32]) {}
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.running = true;
+        if self.gain.moving() {
+            let mut gains = [0.0; CHUNK];
+            for (left, right) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
+                let gains = &mut gains[..left.len()];
+                self.gain.fill(gains);
+                for ((l, r), gain) in left.iter_mut().zip(right).zip(gains) {
+                    let gain = db_gain(*gain);
+                    (*l, *r) = (*l * gain, *r * gain);
+                }
+            }
+        } else if self.gain.value() != 0.0 {
+            let gain = db_gain(self.gain.value());
+            for x in left.iter_mut().chain(right.iter_mut()) {
+                *x *= gain;
+            }
+        }
+        self.limiter.process_stereo(left, right);
+    }
 
-    fn reset(&mut self) {}
+    fn reduction_db(&self) -> f32 {
+        self.limiter.reduction_db()
+    }
+
+    fn reset(&mut self) {
+        self.gain.snap();
+        self.limiter.reset();
+        self.running = false;
+    }
 
     fn memory_samples(&self) -> Option<usize> {
-        Some(1)
+        if self.gain.moving() {
+            return Some(usize::MAX);
+        }
+        self.limiter.memory_samples()
+    }
+
+    fn skip(&mut self, samples: usize) {
+        self.limiter.skip(samples);
     }
 }
