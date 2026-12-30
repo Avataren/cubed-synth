@@ -179,8 +179,10 @@ impl EffectModule for Filter {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.fresh = false;
-        for x in left.iter_mut().chain(right.iter_mut()) {
-            *x = kit::sound(*x);
+        for side in [&mut *left, &mut *right] {
+            for x in side {
+                *x = kit::sound(*x);
+            }
         }
         let mut at = 0;
         while at < left.len() {
@@ -213,7 +215,8 @@ impl EffectModule for Filter {
     }
 
     fn memory_samples(&self) -> Option<usize> {
-        Some(1)
+        // Half a wave of the lowest cutoff: so long it may pass through nothing.
+        Some((0.025 * self.rate) as usize)
     }
 
     fn response(&self, hz: f64) -> Option<f64> {
@@ -339,7 +342,7 @@ mod tests {
             ("cutoff", 20_000.0),
             ("resonance", 1.0),
         ] {
-            let there = corner(&play(48_000.0, &base, &[(9_600, key, value)], &x)[8_000..14_000]);
+            let there = corner(&play(48_000.0, &base, &[(9_700, key, value)], &x)[8_000..14_000]);
             // The tone's own corner is 2e-8; that of a step 60 dB under it would be 1.3e-3.
             assert!(there < 1e-3, "{key} to {value}: {there}");
         }
