@@ -112,7 +112,8 @@ fn nothing_grows_and_no_garbage_stays() {
                     before < allowed,
                     "{name} at {rate}, {settings:?}: {before} dB"
                 );
-                let after = &out[half + 1_024..];
+                // From the block after the last of it.
+                let after = &out[half + 768..];
                 assert!(after.iter().all(|x| x.is_finite()), "{name}, {settings:?}");
                 let after = db(level(&after[after.len() / 2..]));
                 assert!(
