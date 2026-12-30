@@ -643,6 +643,17 @@
           "max": 500,
           "min": 0,
           "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "spread",
+          "kind": "float",
+          "label": "Spread",
+          "macro": true,
+          "max": 1,
+          "min": 0
         }
       ],
       "singleton": false,
@@ -817,6 +828,124 @@
           "max": 18,
           "min": -18,
           "unit": "dB"
+        },
+        {
+          "automation": "step",
+          "default": 0,
+          "key": "low_cut_slope",
+          "kind": "enum",
+          "label": "Low cut slope",
+          "options": [
+            "12",
+            "24",
+            "48"
+          ],
+          "unit": "dB/oct"
+        },
+        {
+          "automation": "step",
+          "default": 0,
+          "key": "high_cut_slope",
+          "kind": "enum",
+          "label": "High cut slope",
+          "options": [
+            "12",
+            "24",
+            "48"
+          ],
+          "unit": "dB/oct"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.7071,
+          "key": "low_q",
+          "kind": "float",
+          "label": "Low Q",
+          "macro": true,
+          "max": 2,
+          "min": 0.3
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.7071,
+          "key": "high_q",
+          "kind": "float",
+          "label": "High Q",
+          "macro": true,
+          "max": 2,
+          "min": 0.3
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 1000,
+          "key": "mid3_freq",
+          "kind": "float",
+          "label": "Bell 3",
+          "macro": true,
+          "max": 16000,
+          "min": 40,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "mid3_gain",
+          "kind": "float",
+          "label": "Bell 3 gain",
+          "macro": true,
+          "max": 18,
+          "min": -18,
+          "unit": "dB"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.9,
+          "key": "mid3_q",
+          "kind": "float",
+          "label": "Bell 3 Q",
+          "macro": true,
+          "max": 12,
+          "min": 0.2
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 5000,
+          "key": "mid4_freq",
+          "kind": "float",
+          "label": "Bell 4",
+          "macro": true,
+          "max": 16000,
+          "min": 40,
+          "unit": "Hz"
+        },
+        {
+          "automation": "smooth",
+          "curve": "linear",
+          "default": 0,
+          "key": "mid4_gain",
+          "kind": "float",
+          "label": "Bell 4 gain",
+          "macro": true,
+          "max": 18,
+          "min": -18,
+          "unit": "dB"
+        },
+        {
+          "automation": "smooth",
+          "curve": "log",
+          "default": 0.9,
+          "key": "mid4_q",
+          "kind": "float",
+          "label": "Bell 4 Q",
+          "macro": true,
+          "max": 12,
+          "min": 0.2
         }
       ],
       "singleton": false,

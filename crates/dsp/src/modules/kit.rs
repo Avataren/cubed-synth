@@ -80,6 +80,11 @@ impl Glide {
         self.target
     }
 
+    /// Where it is on its way.
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+
     pub fn snap(&mut self) {
         self.value = self.target;
         self.primed = false;

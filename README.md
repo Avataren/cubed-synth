@@ -1191,6 +1191,12 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   tracks, through every pattern and with all that is theirs, `move_track`, `duplicate_track`, `remove_track` (`Changes::tracks` says where each was). A clip's
   `touch` (0 to 1) is how much of its velocities the patch is told; the rest of them moves the level alone. The reads
   are methods of `NativeDoc` (`edit/reads.rs`, `edit/overview.rs`): flat data with a revision each, so an editor asks only for what changed.
+* **Effects of a track and of the song.** `studio.chains` (`tracker::native::chain`) gives each track and the end of the song a chain of up to 8 effects, 48 in
+  a song: what there is, with names, ranges and defaults, is in `cubed_dsp::chain_effects`. A compressor or a gate may listen to another track (`key`). The
+  operations are `add_effect`, `set_effect`, `move_effect` (or a copy), `remove_effect`, `set_chain` (all of a chain at once) and `edit_chain` (its input and its
+  switch); an effect goes by an id that is unique in the song, and `mix` says what there is. A chain names its track by number and by id, so it finds it
+  again after an older version, which keeps `chains` as it is, has moved the tracks. Nothing in it can make the faders unreadable: an effect that is not
+  known passes the sound through and is written back, and `problem` says so.
 * **How a patch is played.** `playing` in a patch (`cubed_tracker::native::Playing`: gain, dynamics, polyphony, transpose, vibrato, sends) is read by cells,
   MIDI parts and `SynthSource` in the same way; a patch without it sounds as it always did. A track with a volume, pan or send in `studio.tracks` plays
   through a strip (`songs::native_strips`): on an instrument of its own that costs no engine more.

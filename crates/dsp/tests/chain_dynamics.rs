@@ -1,77 +1,11 @@
 //! The effects of a chain that follow the level: their curves, their times, and what they leave
 //! alone. Measured on tones, noise and three made-up tracks.
 
-use cubed_dsp::nodes::{Compressor, TruePeak};
-use cubed_dsp::{modules, AudioNode, StereoEffect};
+mod chain_kit;
 
-const RATE: f32 = 48_000.0;
-/// The uneven blocks everything is played in.
-const BLOCKS: [usize; 5] = [128, 97, 128, 31, 3];
-
-fn db(x: f32) -> f32 {
-    20.0 * x.log10()
-}
-
-fn amplitude(db: f32) -> f32 {
-    10f32.powf(db / 20.0)
-}
-
-fn sine(hz: f32, level_db: f32, seconds: f32, rate: f32) -> Vec<f32> {
-    let step = hz as f64 / rate as f64;
-    let at = |i: usize| (std::f64::consts::TAU * (step * i as f64).fract()).sin() as f32;
-    (0..(seconds * rate) as usize)
-        .map(|i| amplitude(level_db) * at(i))
-        .collect()
-}
-
-/// White noise with peaks at `level_db`.
-fn noise(level_db: f32, seconds: f32, rate: f32, seed: u32) -> Vec<f32> {
-    let mut seed = seed.wrapping_mul(0x9e37_79b9) | 1;
-    (0..(seconds * rate) as usize)
-        .map(|_| {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            amplitude(level_db) * (seed as i32 as f32 / 2_147_483_648.0)
-        })
-        .collect()
-}
-
-fn module(name: &str, rate: f32, settings: &[(&str, f32)]) -> Box<dyn AudioNode> {
-    let mut node = modules::build_insert(name, rate, 128).expect("a module");
-    for (key, value) in settings {
-        set(node.as_mut(), key, *value);
-    }
-    node
-}
-
-fn set(node: &mut dyn AudioNode, key: &str, value: f32) {
-    let module = node.as_module().expect("a module");
-    let index = module.spec().param_index(key).expect("a parameter");
-    module.set_param(index, value);
-}
-
-/// Plays both sides through `effect`; `each` sees the effect after every block.
-fn play(
-    effect: &mut dyn StereoEffect,
-    left: &[f32],
-    right: &[f32],
-    mut each: impl FnMut(&mut dyn StereoEffect, usize),
-) -> [Vec<f32>; 2] {
-    let mut out = [left.to_vec(), right.to_vec()];
-    let mut at = 0;
-    for size in BLOCKS.into_iter().cycle() {
-        if at >= left.len() {
-            break;
-        }
-        let end = (at + size).min(left.len());
-        let [l, r] = &mut out;
-        effect.process_stereo(&mut l[at..end], &mut r[at..end]);
-        each(effect, end);
-        at = end;
-    }
-    out
-}
+use chain_kit::*;
+use cubed_dsp::nodes::TruePeak;
+use cubed_dsp::StereoEffect;
 
 fn true_peak(sides: &[Vec<f32>; 2]) -> f32 {
     let peak = TruePeak::new().run(&sides[0], &sides[1], 0.0);
@@ -192,12 +126,6 @@ fn level_after(effect: &mut dyn StereoEffect, level_db: f32) -> f32 {
     let tone = sine(1_000.0, level_db, 2.0, RATE);
     let out = play(effect, &tone, &tone, |_, _| {});
     db(out[0][80_000..].iter().fold(0.0f32, |m, x| m.max(x.abs())))
-}
-
-fn smooth(threshold: f32, ratio: f32, attack: f32, release: f32, rate: f32) -> Compressor {
-    let mut node = Compressor::new(rate, threshold, ratio, attack, release, 0.0, 1.0);
-    node.set_smooth(true);
-    node
 }
 
 #[test]
@@ -361,4 +289,139 @@ fn the_filters_of_the_key_are_right_at_every_rate() {
         }
     }
     println!("off by at most {worst:.4} dB");
+}
+
+/// Up a stair of levels and down again: the gate opens at its threshold and closes 4 dB under it.
+#[test]
+fn the_gate_keeps_to_its_curve() {
+    let (threshold, ratio, range) = (-38.5, 3.0, 24.0);
+    let mut node = module(
+        "gate",
+        RATE,
+        &[
+            ("threshold_db", threshold),
+            ("ratio", ratio),
+            ("range_db", range),
+            ("release_ms", 50.0),
+        ],
+    );
+    let up: Vec<f32> = (-60..=0).step_by(3).map(|level| level as f32).collect();
+    let stair: Vec<f32> = up.iter().chain(up.iter().rev()).copied().collect();
+    let tone = sine(1_000.0, 0.0, stair.len() as f32, RATE);
+    let second = RATE as usize;
+    let x: Vec<f32> = (tone.iter().enumerate())
+        .map(|(i, x)| x * amplitude(stair[i / second]))
+        .collect();
+    let out = play(node.as_stereo_effect().unwrap(), &x, &x, |_, _| {});
+    let mut worst = 0.0f32;
+    for (i, level) in stair.iter().enumerate() {
+        let end = &out[0][i * second + 3 * second / 4..(i + 1) * second];
+        let taken = level - db(end.iter().fold(0.0f32, |m, x| m.max(x.abs())));
+        let falling = i >= up.len();
+        let open = *level > threshold - if falling { 4.0 } else { 0.0 };
+        let wanted = if open {
+            0.0
+        } else {
+            ((threshold - level) * (ratio - 1.0)).min(range)
+        };
+        worst = worst.max((taken - wanted).abs());
+        assert!((taken - wanted).abs() < 0.2, "{level}: {taken} {wanted}");
+    }
+    println!("off the curve by at most {worst:.3} dB");
+}
+
+#[test]
+fn the_gate_keeps_its_times() {
+    for rate in [22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        for (attack, hold, release) in [(1.0, 40.0, 120.0), (10.0, 0.0, 30.0), (30.0, 200.0, 200.0)]
+        {
+            let settings = [
+                ("attack_ms", attack),
+                ("hold_ms", hold),
+                ("release_ms", release),
+            ];
+            let mut node = module("gate", rate, &settings);
+            let effect = node.as_stereo_effect().unwrap();
+            let [open, close] = step_answer(effect, -60.0, -10.0, rate);
+            let measured = [time_of(&open, rate), time_of(&close, rate) - hold];
+            println!(
+                "{rate}: {attack} is {:.2} ms, {hold} and {release} are {hold} and {:.1} ms",
+                measured[0], measured[1]
+            );
+            assert!((measured[0] - attack).abs() < (0.1 * attack).max(0.4));
+            // The level itself is held for 5 to 10 ms.
+            let late = measured[1] - release;
+            assert!(late > -0.1 * release && late < 10.4 + 0.1 * release);
+        }
+    }
+}
+
+#[test]
+fn the_gate_opens_for_its_key() {
+    let pad = sine(300.0, -12.0, 1.0, RATE);
+    let mut key = sine(2_000.0, -10.0, 1.0, RATE);
+    key[24_000..].fill(0.0);
+    let mut node = module(
+        "gate",
+        RATE,
+        &[("release_ms", 30.0), ("key_low_hz", 1_000.0)],
+    );
+    let effect = node.as_stereo_effect().unwrap();
+    let mut taken = Vec::new();
+    for (pad, key) in pad.chunks(128).zip(key.chunks(128)) {
+        let (mut l, mut r) = (pad.to_vec(), pad.to_vec());
+        effect.process_keyed(&mut l, &mut r, (key, key));
+        taken.push(effect.reduction_db());
+    }
+    assert!(taken[100..180].iter().all(|db| *db == 0.0));
+    assert!((taken[370] - 24.0).abs() < 0.1, "{}", taken[370]);
+}
+
+#[test]
+fn the_de_esser_takes_the_s_and_leaves_the_vowel() {
+    let mut taken = Vec::new();
+    for level in [0.0, -20.0] {
+        let mut node = module("de_esser", RATE, &[]);
+        let (x, mut most) = (sung(level - 8.0), [0.0f32; 2]);
+        play(node.as_stereo_effect().unwrap(), &x, &x, |effect, at| {
+            let ess = (24_000..46_000).contains(&at);
+            most[ess as usize] = most[ess as usize].max(effect.reduction_db());
+        });
+        println!(
+            "at {level} dB: vowel {:.2} dB, s {:.2} dB",
+            most[0], most[1]
+        );
+        assert!(most[0] < 0.5, "vowel: {}", most[0]);
+        assert!(most[1] > 3.0, "s: {}", most[1]);
+        taken.push(most[1]);
+    }
+    assert!((taken[0] - taken[1]).abs() < 0.5, "{taken:?}");
+}
+
+/// What it does to a sound is a high shelf of the depth it says.
+#[test]
+fn the_de_esser_is_a_shelf() {
+    let mut worst = 0.0f32;
+    for rate in [22_050.0, 48_000.0, 192_000.0] {
+        for hz in [6_000.0, 7_000.0, 9_000.0, 10_500.0] {
+            let mut node = module(
+                "de_esser",
+                rate,
+                &[("range_db", 6.0), ("threshold_db", -30.0)],
+            );
+            let tone = sine(hz, -10.0, 0.5, rate);
+            let out = play(node.as_stereo_effect().unwrap(), &tone, &tone, |_, _| {});
+            let rms = |x: &[f32]| x.iter().map(|x| (x * x) as f64).sum::<f64>();
+            let half = tone.len() / 2;
+            let got = 10.0 * (rms(&out[0][half..]) / rms(&tone[half..])).log10();
+            let bent = |hz: f64| (std::f64::consts::PI * hz / rate as f64).tan();
+            let w2 = (bent(hz as f64) / bent(5_500.0)).powi(2);
+            let gain = 10f64.powf(-6.0 / 20.0);
+            let above = (1.0 - gain * w2).powi(2) + 2.0 * gain * w2;
+            let wanted = 10.0 * (above / ((1.0 - w2).powi(2) + 2.0 * w2)).log10();
+            worst = worst.max((got - wanted).abs() as f32);
+            assert!((got - wanted).abs() < 0.05, "{rate}, {hz}: {got} {wanted}");
+        }
+    }
+    println!("off the shelf by at most {worst:.4} dB");
 }

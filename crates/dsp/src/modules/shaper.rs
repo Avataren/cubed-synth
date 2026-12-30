@@ -564,7 +564,7 @@ pub struct Shaper {
 /// The tone control's coefficient at `hz`: a one-pole low-pass that is fully
 /// open at the top of its range.
 #[inline(always)]
-fn tone_coef(hz: f32, sample_rate: f32) -> f32 {
+pub(super) fn tone_coef(hz: f32, sample_rate: f32) -> f32 {
     const NATS: f32 = std::f32::consts::TAU * std::f32::consts::LOG2_E;
     let t = hz * (1.0 / 20_000.0);
     let t4 = t * t * t * t;
@@ -823,8 +823,12 @@ pub(super) mod probe {
     impl Take<'_> {
         /// The left and the right output.
         pub fn play(&self) -> [Vec<f32>; 2] {
-            let mut node = modules::build(self.module, self.rate, BLOCK).expect("a module");
-            let spec = modules::spec_of(self.module).expect("a module");
+            let mut node = modules::build(self.module, self.rate, BLOCK)
+                .or_else(|| modules::build_insert(self.module, self.rate, BLOCK))
+                .expect("a module");
+            let spec = modules::spec_of(self.module)
+                .or_else(|| modules::insert_spec_of(self.module))
+                .expect("a module");
             let index = |key: &str| spec.param_index(key).expect("a parameter");
             for (key, value) in self.set {
                 let module = node.as_module().expect("a module");

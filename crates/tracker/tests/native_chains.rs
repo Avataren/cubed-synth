@@ -82,6 +82,12 @@ fn open(v: &Value) -> NativeDoc {
     NativeDoc::from_song(song).unwrap_or_else(|e| panic!("does not open: {e}"))
 }
 
+/// The song as it is after it was saved and opened.
+fn reopened(d: &NativeDoc) -> NativeDoc {
+    let song = read_cmod(text(d.model()).as_bytes()).unwrap_or_else(|e| panic!("not read: {e}"));
+    NativeDoc::from_song(song).unwrap_or_else(|e| panic!("does not open: {e}"))
+}
+
 /// The song of [`full`] with these `chains` in its file.
 fn with_chains(chains: Value) -> NativeDoc {
     let mut v = json_of(full().model());

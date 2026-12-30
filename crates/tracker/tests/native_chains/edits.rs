@@ -480,3 +480,49 @@ fn a_player_is_sent_the_chains_that_changed() {
     );
     assert_eq!(d.last_changes().chains, 0);
 }
+
+/// The page shows these to a person: they say the same as long as it does.
+#[test]
+fn the_messages_a_page_shows() {
+    let mut d = full();
+    ok(
+        &mut d,
+        json!({"op": "set_channel", "channel": 0, "name": "Kick"}),
+    );
+    ok(
+        &mut d,
+        json!({"op": "set_channel", "channel": 3, "name": "Bass"}),
+    );
+    let gate = |t: usize, key: usize| json!({"op": "add_effect", "channel": t, "kind": "gate", "key": key});
+    let ring = "'Kick' and 'Bass' cannot listen to each other";
+    assert_eq!(err(&mut d, gate(0, 3)), ring);
+    let own = "an effect cannot listen to its own track, 'Kick'";
+    assert_eq!(err(&mut d, gate(0, 0)), own);
+    let none = "track 4 does not exist (the song has 4; tracks count from 0)";
+    assert_eq!(err(&mut d, gate(4, 0)), none);
+    assert_eq!(err(&mut d, gate(0, 4)), none);
+    assert_eq!(
+        err(&mut d, json!({"op": "remove_effect", "id": 77})),
+        "the song has no effect 77"
+    );
+
+    let eight = json!(vec![json!({"kind": "gate"}); 8]);
+    ok(&mut d, json!({"op": "set_channels", "count": 7}));
+    for t in 0..6 {
+        ok(
+            &mut d,
+            json!({"op": "set_chain", "channel": t, "effects": eight}),
+        );
+        if t == 0 {
+            assert_eq!(err(&mut d, gate(0, 1)), "a chain holds 8 effects");
+            ok(
+                &mut d,
+                json!({"op": "set_chain", "song": true, "effects": []}),
+            );
+        }
+    }
+    assert_eq!(
+        err(&mut d, gate(6, 1)),
+        "a song holds 48 effects (it has 48)"
+    );
+}

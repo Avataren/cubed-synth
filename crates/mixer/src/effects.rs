@@ -194,6 +194,20 @@ impl Effect {
         self.kind.param(name).map(|i| self.params[i])
     }
 
+    /// What an effect that is a filter (`equalizer`, `filter`) does to a sine of each of the
+    /// frequencies `hz`, in dB, once its settings have arrived: what a page draws, from the very
+    /// filters one hears. `None` for the other kinds. Not for the audio thread.
+    pub fn response(&self, sample_rate: f32, hz: &[f32]) -> Option<Vec<f32>> {
+        if !self.kind.chain().is_module() {
+            return None;
+        }
+        // The module's first parameter switches it on.
+        let values: Vec<f32> = std::iter::once(1.0)
+            .chain((0..self.kind.params().len()).map(|i| clamp_param(self.kind, i, self.params[i])))
+            .collect();
+        modules::response(self.kind.name(), &values, sample_rate, hz)
+    }
+
     /// Builds the effect as an insert, for blocks up to `max_block` frames.
     /// Build it off the audio thread.
     pub fn build(&self, sample_rate: f32, max_block: usize) -> Box<dyn Insert> {
@@ -689,6 +703,21 @@ mod tests {
         // All dry.
         space.set("mix", 0.0);
         assert_eq!(tail(&space), 0.0);
+    }
+
+    #[test]
+    fn a_filter_draws_its_curve_and_nothing_else_does() {
+        let mut eq = Effect::new(EffectKind::Equalizer);
+        assert!(eq.set("mid3_gain", -6.0) && eq.set("low_cut", 100.0));
+        let db = eq.response(48_000.0, &[100.0, 1_000.0, 20_000.0]).unwrap();
+        for (got, want) in db.iter().zip([-3.0, -6.0, 0.0]) {
+            assert!((got - want).abs() < 0.2, "{db:?}");
+        }
+        for kind in EffectKind::ALL {
+            let draws = Effect::new(kind).response(48_000.0, &[50.0]).is_some();
+            let filter = [EffectKind::Equalizer, EffectKind::Filter].contains(&kind);
+            assert_eq!(draws, filter, "{kind:?}");
+        }
     }
 
     #[test]

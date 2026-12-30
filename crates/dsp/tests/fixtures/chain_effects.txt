@@ -179,9 +179,20 @@
   high_gain -18..18 0 linear dB
   high_cut 1000..22000 22000 log Hz
   level -18..18 0 linear dB
+  low_cut_slope 0..2 0 step dB/oct
+  high_cut_slope 0..2 0 step dB/oct
+  low_q 0.3..2 0.7071 log -
+  high_q 0.3..2 0.7071 log -
+  mid3_freq 40..16000 1000 log Hz
+  mid3_gain -18..18 0 linear dB
+  mid3_q 0.2..12 0.9 log -
+  mid4_freq 40..16000 5000 log Hz
+  mid4_gain -18..18 0 linear dB
+  mid4_q 0.2..12 0.9 log -
 16 stereo_width both
   width 0..2 1 linear -
   bassMono 0..500 0 linear Hz
+  spread 0..1 0 linear -
 17 filter both
   kind 0..3 0 step -
   slope 0..1 1 step -
