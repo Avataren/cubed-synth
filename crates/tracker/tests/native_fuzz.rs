@@ -16,10 +16,13 @@ use std::sync::Arc;
 use cubed_dsp::patch_edit::PatchDoc;
 use cubed_tracker::native::edit::{NativeDoc, NewSong, SongEdit};
 use cubed_tracker::native::{
-    read_cmod, to_json, Meter, NativeSong, Note, Output, Recording, Returns, SongAudio, Strip,
-    WriteMode,
+    read_cmod, to_json, Chain, EffectWhat, Meter, NativeSong, Note, Output, Place, Recording,
+    Returns, SongAudio, Strip, WriteMode,
 };
 use serde_json::{json, Value};
+
+#[path = "native_fuzz/effects.rs"]
+mod effects;
 
 struct Rng(u64);
 
@@ -60,6 +63,16 @@ fn plain(song: &NativeSong) -> NativeSong {
     for slot in &mut song.slots {
         slot.extras = Default::default();
     }
+    // What is no effect at all has no place for its number either.
+    let studio = song.studio.iter_mut().map(Arc::make_mut);
+    let chains = studio.flat_map(|s| s.chains.tracks.iter_mut().chain([&mut s.chains.song]));
+    for chain in chains.flatten() {
+        for e in &mut Arc::make_mut(chain).effects {
+            if matches!(&e.what, EffectWhat::Kept(k) if !k.text().starts_with('{')) {
+                e.id = 0;
+            }
+        }
+    }
     if let Some(audio) = &song.audio {
         let recordings = audio.used().cloned().collect();
         let audio = SongAudio {
@@ -75,6 +88,10 @@ fn plain(song: &NativeSong) -> NativeSong {
 fn same(a: &NativeSong, b: &NativeSong, what: impl Fn() -> String) {
     if a == b {
         return;
+    }
+    let chains = |s: &NativeSong| s.studio.as_ref().map(|s| format!("{:?}", s.chains));
+    if chains(a) != chains(b) {
+        panic!("{}: chains\n{:?}\n{:?}", what(), chains(a), chains(b));
     }
     let (a, b) = (format!("{a:#?}"), format!("{b:#?}"));
     let lines: Vec<_> = a.lines().zip(b.lines()).collect();
@@ -157,6 +174,12 @@ struct Player {
     output: Option<Output>,
     meter: Meter,
     audio: Option<u64>,
+    chains: Vec<Option<Arc<Chain>>>,
+}
+
+/// Every place a chain can have.
+fn chain_places() -> impl Iterator<Item = Place> {
+    (0..32).map(Place::Track).chain([Place::Song])
 }
 
 impl Player {
@@ -180,6 +203,7 @@ impl Player {
             output: song.output(),
             meter: song.song_meter(),
             audio: song.audio.as_ref().map(|a| a.rev),
+            chains: chain_places().map(|p| song.chain(p).cloned()).collect(),
         }
     }
 
@@ -211,6 +235,10 @@ impl Player {
                     lanes.map(|l| l.rev),
                 ),
                 SongEdit::Strip { channel, strip } => self.strips[channel as usize] = strip,
+                SongEdit::Chain { place, chain } => {
+                    let at = chain_places().position(|p| p == place).unwrap();
+                    self.chains[at] = chain;
+                }
                 SongEdit::Returns(returns) => self.returns = returns,
                 SongEdit::Output(output) => self.output = output,
                 SongEdit::Meter(meter) => self.meter = meter,
@@ -314,6 +342,11 @@ fn base(tracks: usize) -> Value {
         json!({"op": "set_meter", "pattern": 0, "rows_per_beat": 4, "rows_per_bar": 12}),
         json!({"op": "set_strip", "channel": 1, "volume": 0.8, "reverb": 0.3}),
         json!({"op": "set_output", "level": 0.99}),
+        json!({"op": "set_chain", "channel": 1, "input_db": -3, "effects": [
+            {"kind": "equalizer", "params": {"mid1_gain": -3.5}}, {"kind": "compressor", "key": 0},
+            {"kind": "delay", "off": true}]}),
+        json!({"op": "add_effect", "channel": 0, "kind": "gate", "params": {"threshold_db": -30}}),
+        json!({"op": "set_chain", "song": true, "effects": [{"kind": "limiter"}, {"kind": "compressor", "key": 1}]}),
         json!({"op": "set_returns", "decay": 3, "style": "plate"}),
         json!({"op": "set_ui", "key": "roll", "value": {"zoom": 1.5}}),
         json!({"op": "set_pattern_rows", "pattern": 0, "rows": 24}),
@@ -709,7 +742,7 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
     let rows = d.pattern_rows(p).unwrap_or(1);
     let ticks = rows * 240;
     let target = rng.of(&known.targets);
-    let mut o = match rng.below(48) {
+    let mut o = match rng.below(56) {
         0..=3 => {
             json!({"op": "edit_notes", "instrument": 1 + rng.below(3), "add": (0..rng.below(7)).map(|_| a_note(rng, ticks)).collect::<Vec<_>>()})
         }
@@ -843,7 +876,8 @@ fn an_op(d: &NativeDoc, rng: &mut Rng, known: &Known) -> Value {
             o
         }
         44 | 45 => json!({"op": "suggest_strings", "all": rng.one(3)}),
-        46.. => {
+        48.. => return effects::an_effect_op(d, rng),
+        46 | 47 => {
             let mut o = json!({"op": "finger_note", "id": ids_of(d, p, t, rng).first().copied().unwrap_or(1)});
             o[rng.of(&["string", "fret"])] = num(rng, 13);
             o
