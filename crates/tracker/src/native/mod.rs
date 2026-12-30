@@ -21,7 +21,7 @@
 //! told to do ([`NativeCommand`], to a [`NativeObserver`]).
 //!
 //! Beside its cells a track may hold a clip of notes and automation lanes, and a song a studio
-//! (faders, sends, output, meter): [`clip`].
+//! (faders, sends, output, meter: [`clip`]; the effects of each track and of the song: [`chain`]).
 //!
 //! With the `native-edit` feature, `edit` adds `NativeDoc`: the song as a
 //! document to edit (operations as JSON, undo and redo, the edits a playing
@@ -30,6 +30,8 @@
 pub mod audio;
 mod audio_file;
 mod cell;
+pub mod chain;
+mod chain_file;
 pub mod clip;
 mod cmod;
 #[cfg(feature = "native-edit")]
@@ -49,6 +51,7 @@ pub use cell::{
     format_effect, format_instrument, format_note, format_volume, js_number, parse_effect,
     parse_instrument, parse_note, parse_volume, NativeCell, NativeNote, ParsedEffect,
 };
+pub use chain::{Chain, ChainEffect, Chains, EffectWhat, Key, Place};
 pub use clip::{
     Kept, Lane, Lanes, Meter, Note, NoteClip, Output, Point, Returns, Strip, Studio, Target,
     TICKS_PER_ROW,

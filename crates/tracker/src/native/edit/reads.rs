@@ -732,7 +732,8 @@ impl NativeDoc {
     /// The song's mix: every track's strip, the output stage and the meter: `{"tracks":
     /// [{"volume", "pan", "reverb", "chorus"}], "returns": {"reverb", "chorus", "style",
     /// "decay", "predelay", "tone"}, "output": null | {"level", "limiter"},
-    /// "rows_per_beat", "rows_per_bar", "problem"?}`.
+    /// "rows_per_beat", "rows_per_bar", "problem"?}`. A track with effects has its `chain` beside
+    /// its strip, and the song's own is `chain` at the top: see `chain_json`.
     pub fn mix(&self) -> Value {
         let strip = |s: Strip| {
             json!({
@@ -758,6 +759,7 @@ impl NativeDoc {
             "rows_per_beat": meter.rows_per_beat,
             "rows_per_bar": meter.rows_per_bar,
         });
+        self.put_chains(&mut v);
         if let Some(why) = self.song.kept_studio().and_then(|k| k.why()) {
             v["problem"] = json!(format!("the song's studio cannot be read ({why})"));
         }

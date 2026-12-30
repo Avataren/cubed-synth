@@ -1251,6 +1251,8 @@ impl NativeDoc {
             }
         }
         let ids = self.track_ids(count);
+        let gone = (count..self.tracks()).map(|t| self.gone_id(t, |t| t < count));
+        let gone: Vec<String> = gone.collect();
         let ((), changes) = self.edit(|d| {
             for i in 0..d.song.patterns.len() {
                 let len = d.song.patterns[i].tracks.len();
@@ -1269,7 +1271,8 @@ impl NativeDoc {
                     pattern: Arc::new(next),
                 });
             }
-            d.drop_strips(count);
+            d.drop_strips(count, &gone);
+            d.fit_chains()?;
             d.move_audio_tracks(|t| (t < count).then_some(t));
             d.move_fretboards(|t| (t < count).then_some(t));
             Ok(())

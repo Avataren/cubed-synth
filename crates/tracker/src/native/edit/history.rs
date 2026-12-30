@@ -28,6 +28,7 @@ use std::sync::Arc;
 use super::changes::Changes;
 use super::NativeDoc;
 use crate::native::audio_file::KeptAudio;
+use crate::native::chain::{self, Chain, Chains};
 use crate::native::clip::KeptKeys;
 use crate::native::{
     parse_instrument, AudioClip, Interpolation, Kept, Lanes, Meter, NativeEntry, NativePattern,
@@ -69,6 +70,10 @@ pub(crate) struct MixState {
     pub tracks: Vec<Option<Strip>>,
     pub returns: Option<Returns>,
     pub output: Option<Output>,
+    pub chains: Chains,
+    /// The bytes of the chains that are here and not in the song (set when this was taken out of
+    /// it): this keeps them.
+    pub alone: usize,
     /// The file's studio when it cannot be read: an edit of the studio replaces it.
     pub kept: Option<Kept>,
     /// The file has a studio though there is nothing in it (`{}`). No edit makes one.
@@ -83,6 +88,8 @@ impl MixState {
             tracks: studio.map_or_else(Vec::new, |s| s.tracks.clone()),
             returns: studio.and_then(|s| s.returns),
             output: studio.and_then(|s| s.output),
+            chains: studio.map_or_else(Chains::default, |s| s.chains.clone()),
+            alone: 0,
             kept: song.studio_kept.clone(),
             empty: studio.is_some_and(Studio::is_empty),
         }
@@ -90,12 +97,14 @@ impl MixState {
 
     /// Puts this into `song` and returns what was there.
     fn swap(self, song: &mut NativeSong) -> MixState {
-        let old = MixState::of(song);
+        let mut old = MixState::of(song);
+        old.alone = chains_only_in(&old.chains, &self.chains);
         let studio = Studio {
             meter: self.meter,
             tracks: self.tracks,
             returns: self.returns,
             output: self.output,
+            chains: self.chains,
             ui: song
                 .studio
                 .as_ref()
@@ -278,6 +287,30 @@ fn sound_only_in(a: Option<&SongAudio>, b: Option<&SongAudio>) -> usize {
     };
     let alone = a.iter().flat_map(|a| &a.recordings).filter(|r| !there(r));
     alone.map(|r| 2 * r.samples.len()).sum()
+}
+
+/// The bytes of the chains of `a` that `b` does not share.
+fn chains_only_in(a: &Chains, b: &Chains) -> usize {
+    let shared = |c: &Arc<Chain>| b.iter().any(|(_, o)| Arc::ptr_eq(c, o));
+    let alone = a.iter().filter(|(_, c)| !shared(c)).map(|(_, c)| c.bytes());
+    let kept = a.kept.iter().chain(&a.whole).map(|k| k.text().len());
+    alone.sum::<usize>()
+        + if a.kept == b.kept && a.whole == b.whole {
+            0
+        } else {
+            kept.sum()
+        }
+}
+
+/// The places whose chains differ.
+fn chains_between(a: &Chains, b: &Chains) -> Vec<chain::Place> {
+    let tracks = (0..a.tracks.len().max(b.tracks.len())).map(|t| chain::Place::Track(t as u8));
+    let same = |x: Option<&Arc<Chain>>, y: Option<&Arc<Chain>>| match (x, y) {
+        (Some(x), Some(y)) => Arc::ptr_eq(x, y) || x == y,
+        (x, y) => x.is_none() && y.is_none(),
+    };
+    let places = tracks.chain([chain::Place::Song]);
+    places.filter(|p| !same(a.get(*p), b.get(*p))).collect()
 }
 
 fn track_bytes(t: &NativeTrack) -> usize {
@@ -678,6 +711,8 @@ impl Change {
             Change::PatternMeter { kept, .. } => BASE + kept.as_ref().map_or(0, |k| k.text().len()),
             Change::Mix(m) => {
                 BASE + m.tracks.len() * size_of::<Option<Strip>>()
+                    + m.chains.tracks.len() * size_of::<Option<Arc<Chain>>>()
+                    + m.alone
                     + m.kept.as_ref().map_or(0, |k| k.text().len())
             }
             Change::Audio { audio, alone, .. } => {
@@ -791,6 +826,9 @@ impl Change {
                 let now = MixState::of(song);
                 for track in strips_between(was, &now) {
                     out.strip(track);
+                }
+                for place in chains_between(&was.chains, &now.chains) {
+                    out.chain(place);
                 }
                 out.mix |= was.meter != now.meter
                     || was.output != now.output
