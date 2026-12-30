@@ -1,80 +1,53 @@
-//! What a page sees of the one chain it shows: what each effect does, and the latest frames
-//! behind one of them.
+//! What a page sees of the one chain it shows: what each effect does, and the sound behind one of
+//! them.
 
 use super::unit::Sound;
-use super::Place;
+use super::{Place, MAX_CHAIN};
 use crate::midi::BLOCK;
+use crate::song_meters::{EffectMeter, MeterCells, SONG_CHAIN_EFFECTS};
 
-/// How many frames of the watched effect are kept.
-pub const WATCHED_FRAMES: usize = 2048;
+const _: () = assert!(MAX_CHAIN == SONG_CHAIN_EFFECTS);
 
+/// What was seen in a block.
 pub(super) struct Watched {
     pub place: Place,
     /// The effect whose sound is kept.
     id: u32,
-    /// A ring, mono.
-    ring: [f32; WATCHED_FRAMES],
-    /// Frames written since it was made.
-    written: u64,
-    /// The effect was run in this block.
-    heard: bool,
+    /// Silence, unless the effect was run.
+    sound: [f32; BLOCK],
+    effects: [EffectMeter; MAX_CHAIN],
+    count: usize,
 }
 
 impl Watched {
-    pub fn new() -> Watched {
+    pub fn new(place: Place, id: u32) -> Watched {
         Watched {
-            place: Place::Song,
-            id: 0,
-            ring: [0.0; WATCHED_FRAMES],
-            written: 0,
-            heard: false,
+            place,
+            id,
+            sound: [0.0; BLOCK],
+            effects: [EffectMeter::default(); MAX_CHAIN],
+            count: 0,
         }
     }
 
-    pub fn turn_to(&mut self, place: Place, id: u32) {
-        if (place, id) != (self.place, self.id) {
-            self.ring.fill(0.0);
+    /// What an effect did in the block, and the sound behind it: in their order.
+    pub fn see(&mut self, effect: EffectMeter, sound: &Sound) {
+        if effect.id == self.id {
+            for (mono, (left, right)) in self.sound.iter_mut().zip(sound.0.iter().zip(&sound.1)) {
+                *mono = 0.5 * (left + right);
+            }
         }
-        (self.place, self.id) = (place, id);
-    }
-
-    /// The sound behind an effect.
-    pub fn hear(&mut self, id: u32, sound: &Sound) {
-        if id != self.id {
-            return;
-        }
-        let mono = |i: usize| 0.5 * (sound.0[i] + sound.1[i]);
-        self.write(mono);
-        self.heard = true;
-    }
-
-    fn write(&mut self, sample: impl Fn(usize) -> f32) {
-        let at = self.written as usize % WATCHED_FRAMES;
-        for (i, x) in self.ring[at..at + BLOCK].iter_mut().enumerate() {
-            *x = sample(i);
-        }
-        self.written += BLOCK as u64;
-    }
-
-    /// The block is over: silence, if the effect was not run.
-    pub fn next_block(&mut self) {
-        if !std::mem::take(&mut self.heard) {
-            self.write(|_| 0.0);
+        if let Some(place) = self.effects.get_mut(self.count) {
+            *place = effect;
+            self.count += 1;
         }
     }
 
-    /// Frames written so far.
-    pub fn written(&self) -> u64 {
-        self.written
-    }
-
-    /// The latest frames, oldest first, as many as fit.
-    pub fn read(&self, out: &mut [f32]) -> usize {
-        let count = out.len().min(WATCHED_FRAMES);
-        let start = self.written as usize + WATCHED_FRAMES - count;
-        for (i, x) in out[..count].iter_mut().enumerate() {
-            *x = self.ring[(start + i) % WATCHED_FRAMES];
-        }
-        count
+    /// The block is over: shows it.
+    pub fn show(&mut self, cells: &MeterCells) {
+        cells.put_effects(&self.effects[..self.count]);
+        cells.write_watched(&self.sound);
+        self.count = 0;
+        self.sound = [0.0; BLOCK];
     }
 }

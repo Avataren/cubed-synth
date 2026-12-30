@@ -158,6 +158,7 @@ impl SongPlayer for A2mPlayer {
             // The adapter's, and other formats' (an Adlib order list edit is a new song).
             SongControl::Looped(_)
             | SongControl::Scopes(_)
+            | SongControl::Meters(_)
             | SongControl::SetOrder { .. }
             | SongControl::SetRestart(_)
             | SongControl::SetTableRow { .. }

@@ -16,19 +16,6 @@ const LONGEST_GAP_SECONDS: f32 = 2.5;
 /// The stereo block of a track, or of the song.
 pub(super) type Sound = ([f32; BLOCK], [f32; BLOCK]);
 
-/// What an effect did, for whoever looks at its chain: the most since somebody looked last.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EffectMeter {
-    pub id: u32,
-    /// The loudest sample of what it listens to (the track that is its key, else what comes in),
-    /// 1 being full scale.
-    pub input: f32,
-    /// The loudest sample of what comes out.
-    pub level: f32,
-    /// How far it turned the sound down, in dB, 0 or more.
-    pub reduction: f32,
-}
-
 pub(super) struct Unit {
     pub id: u32,
     /// Its kind, and what it is set to.
@@ -37,13 +24,14 @@ pub(super) struct Unit {
     slot: InsertSlot,
     /// Switched off by its own switch.
     off: bool,
+    /// What it listens to is heard in its place.
+    listens: bool,
     /// It is on its way out of the chain, or to another place in it.
     pub leaving: bool,
     /// Frames of silence in and out, and how many of them mean that nothing is left in an effect
     /// that does not say.
     quiet: usize,
     gap: usize,
-    meter: EffectMeter,
 }
 
 impl Unit {
@@ -57,13 +45,10 @@ impl Unit {
             key: plan.key,
             slot: InsertSlot::new(set.build(rate, BLOCK)),
             off: plan.off,
+            listens: false,
             leaving: false,
             quiet: usize::MAX,
             gap,
-            meter: EffectMeter {
-                id: plan.id,
-                ..EffectMeter::default()
-            },
         };
         unit.switch(false);
         unit
@@ -96,6 +81,13 @@ impl Unit {
         self.off = off;
     }
 
+    pub fn listen(&mut self, on: bool) {
+        if on != self.listens {
+            self.listens = on;
+            self.slot.insert.listen(on);
+        }
+    }
+
     /// Fades it in or out, as the switches are. `all_off`: that of the chain.
     pub fn switch(&mut self, all_off: bool) {
         self.slot.set_bypass(self.off || all_off || self.leaving);
@@ -122,7 +114,8 @@ impl Unit {
 
     /// Whether it is heard, or something is still in it.
     pub fn is_awake(&self) -> bool {
-        !self.is_out() && !self.holds_nothing()
+        // (Some hold nothing at all, and are heard all the same.)
+        !self.is_out() && (self.quiet == 0 || !self.holds_nothing())
     }
 
     /// Forgets all sound.
@@ -171,24 +164,12 @@ impl Unit {
         level
     }
 
-    /// Notes what it did in the block, for whoever looks.
-    pub fn note(&mut self, input: f32, level: f32) {
-        let reduction = match self.is_awake() {
+    /// How far it turns the sound down, in dB.
+    pub fn reduction_db(&self) -> f32 {
+        match self.is_awake() {
             true => self.slot.insert.reduction_db(),
             false => 0.0,
-        };
-        let meter = &mut self.meter;
-        meter.input = meter.input.max(input);
-        meter.level = meter.level.max(level);
-        meter.reduction = meter.reduction.max(reduction);
-    }
-
-    pub fn take_meter(&mut self) -> EffectMeter {
-        let empty = EffectMeter {
-            id: self.id,
-            ..EffectMeter::default()
-        };
-        std::mem::replace(&mut self.meter, empty)
+        }
     }
 }
 

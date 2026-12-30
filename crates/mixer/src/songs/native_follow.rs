@@ -13,10 +13,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use cubed_tracker::native::{read_cmod, NativeProgram, NativeSong, SongTimes, MAX_TRACKS};
+use cubed_tracker::native::{read_cmod, Chain, NativeProgram, NativeSong, SongTimes, MAX_TRACKS};
 
 use super::native_audio::AudioPlay;
 use super::native_bank::{BankSlot, CellEngine, NativeBuild};
+use super::native_chain::{chain_plans, ChainPlan, ChainStep, ChainsGiven, Place};
 use super::native_engine::EngineNeed;
 use super::native_live::{LiveControl, SongData, SongProgram};
 use super::native_play::{SongNeeds, SongPlay};
@@ -33,6 +34,7 @@ pub struct SongFollow {
     /// The song it was opened with, until its needs are asked for.
     opened: Option<NativeSong>,
     needs: Option<SongNeeds>,
+    chains: ChainsGiven,
 }
 
 /// An edited song, and what a host knows of it that is not in it.
@@ -64,6 +66,8 @@ pub enum SongStep {
     Engine(EngineNeed),
     /// To be built: the reverb and the chorus.
     Sends,
+    /// To be built: the effects of a track or of the song, one new one at most.
+    Chain(ChainStep),
     /// An engine that was replaced has faded out [`FETCH_AFTER_SECONDS`] after the last step
     /// before it: [`SongData::Nothing`] is to be delivered to get it back.
     Fetch,
@@ -75,7 +79,7 @@ impl SongStep {
         matches!(
             self,
             SongStep::Cells(..) | SongStep::Engine(_) | SongStep::Sends
-        )
+        ) || matches!(self, SongStep::Chain(step) if step.builds())
     }
 }
 
@@ -91,6 +95,7 @@ impl SongFollow {
         SongFollow {
             rate,
             build,
+            chains: ChainsGiven::of_song(&song),
             opened: Some(song),
             needs: None,
         }
@@ -170,8 +175,45 @@ impl SongFollow {
         }));
         steps.push_back(SongStep::Set(LiveControl::Returns(song.returns())));
         steps.push_back(SongStep::Set(LiveControl::Output(song.output())));
-        steps.extend((0..replaced).map(|_| SongStep::Fetch));
+        let mut fetches = replaced;
+        for (place, plan) in self.chains_for(&song) {
+            let chains = self.chains.steps(place, &plan);
+            fetches += chains.iter().filter(|step| step.leaves()).count();
+            steps.extend(chains.into_iter().map(SongStep::Chain));
+        }
+        steps.extend((0..fetches).map(|_| SongStep::Fetch));
         Ok(steps)
+    }
+
+    /// Every place that has effects, in the player or in the song, with what it is to have.
+    fn chains_for(&self, song: &NativeSong) -> Vec<(Place, ChainPlan)> {
+        let mut plans = chain_plans(song);
+        for place in self.chains.places() {
+            if plans.iter().all(|(there, _)| *there != place) {
+                plans.push((place, ChainPlan::default()));
+            }
+        }
+        plans
+    }
+
+    /// Brings the player to an edited chain (`None`: the place has none any more) where
+    /// [`SongReach::takes_chain`](super::SongReach::takes_chain) said that a block is enough, and
+    /// no update is under way: what to deliver, in this order. [`FETCH_AFTER_SECONDS`] later
+    /// [`SongData::Nothing`] fetches what has faded out, once for each. **Builds the new
+    /// effects.**
+    pub fn chain(&mut self, place: Place, chain: Option<&Chain>) -> Result<Vec<SongData>, String> {
+        let steps = self.chain_steps(place, chain);
+        Ok(steps
+            .iter()
+            .map(|step| SongData::Chain(step.build(self.rate)))
+            .collect())
+    }
+
+    /// The same, not built yet: blocks with one new effect each at most. Where an update is
+    /// under way, they come behind its steps.
+    pub fn chain_steps(&mut self, place: Place, chain: Option<&Chain>) -> Vec<ChainStep> {
+        let plan = chain.map(ChainPlan::from).unwrap_or_default();
+        self.chains.steps(place, &plan)
     }
 
     /// Takes a step. An engine that cannot be built (its patch says why) is an error, and the
@@ -186,6 +228,7 @@ impl SongFollow {
             }
             SongStep::Engine(need) => SongData::Engine(need.build(self.rate, self.build.seed)?),
             SongStep::Sends => SongData::Sends(Box::new(SongSends::of_the_bank(self.rate)?)),
+            SongStep::Chain(step) => SongData::Chain(step.build(self.rate)),
             SongStep::Fetch => SongData::Nothing,
         }))
     }

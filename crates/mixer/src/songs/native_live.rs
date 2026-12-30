@@ -48,7 +48,7 @@ pub enum SongData {
     /// The reverb and the chorus.
     Sends(Box<SongSends>),
     /// The effects on a track or on the song, built with those of them the player has not got
-    /// ([`ChainsGiven::build`](super::ChainsGiven::build)). They fade in, and those that are gone
+    /// ([`SongFollow::chain`](super::SongFollow::chain)). They fade in, and those that are gone
     /// fade out: [`Nothing`](Self::Nothing) fetches them some 10 ms later. The way of the track's
     /// cells to it comes before ([`Paths`](Self::Paths)).
     Chain(Box<ChainBox>),
@@ -177,6 +177,19 @@ pub enum LiveControl {
         input_db: f32,
         off: bool,
     },
+    /// The song's loudness and its true peak are measured from now on
+    /// ([`SongReader::meters`](crate::SongReader::meters)). A song that starts does this by itself.
+    MeterReset,
+    /// Shows what the effects of a place do, and keeps the sound behind the one with this number
+    /// ([`SongReader::watched`](crate::SongReader::watched)). `None`: nobody looks.
+    Watch(Option<(Place, u32)>),
+    /// To compare by ear. `true`: the song is heard without its effects, but with its level and
+    /// its soft limiter; `false`: with them. Each at so many dB, 0 at most: nothing is lifted.
+    /// `None`: as it is. It takes 20 ms from one to the other. The meters are not touched by it.
+    Compare(Option<(bool, f32)>),
+    /// What this effect listens to is heard in the place of what it makes, until the song is
+    /// stopped or another one is asked for.
+    Listen(Option<u32>),
 }
 
 /// See [`LiveControl::Monitor`].

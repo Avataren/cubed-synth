@@ -166,6 +166,7 @@ impl SongPlayer for AhxSongPlayer {
             // The adapter's, and other formats'.
             SongControl::Looped(_)
             | SongControl::Scopes(_)
+            | SongControl::Meters(_)
             | SongControl::SetInstrument(_)
             | SongControl::Timing { .. }
             | SongControl::SetTableRow { .. }

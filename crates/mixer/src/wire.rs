@@ -503,6 +503,7 @@ fn song_fields(control: &SongControl) -> (u8, u16, u16, u16, f32, u32) {
         }
         SongControl::SidChip { model, revision } => (20, model as u16, revision as u16, 0, 0.0, 0),
         SongControl::SendEffects(on) => (21, 0, on as u16, 0, 0.0, 0),
+        SongControl::Meters(on) => (22, 0, on as u16, 0, 0.0, 0),
         // Encoded with tags of their own.
         SongControl::SetCell(_)
         | SongControl::SetInstrument(_)
@@ -579,6 +580,7 @@ fn song_control(
             revision: b.min(255) as u8,
         },
         21 => SongControl::SendEffects(b != 0),
+        22 => SongControl::Meters(b != 0),
         // The tag is known; the kind is from a newer sender.
         _ => return Err(WireError::UnknownTag(tag::SONG_CONTROL)),
     })
@@ -1441,6 +1443,8 @@ mod tests {
             },
             SongControl::SendEffects(true),
             SongControl::SendEffects(false),
+            SongControl::Meters(true),
+            SongControl::Meters(false),
         ];
         let instrument = SongInstrument {
             number: 255,

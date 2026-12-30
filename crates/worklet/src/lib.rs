@@ -66,8 +66,9 @@ use cubed_dsp::beat::BEAT_WORDS;
 use cubed_mixer::effects::MAX_PARAMS;
 use cubed_mixer::{
     wire, BusId, Clip, ClipId, Command, Effect, EffectKind, HeldNote, Mixer, MixerConfig, Returned,
-    SongReader, SynthBuild, SynthSource, TapSet, VoiceId, SONG_LEVEL_SLOTS, SONG_SCOPE_FRAMES,
-    SONG_STATUS_WORDS, SONG_VOICE_WORDS, TAP_FRAMES,
+    SongMeters, SongReader, SynthBuild, SynthSource, TapSet, VoiceId, SONG_LEVEL_SLOTS,
+    SONG_METER_WORDS, SONG_SCOPE_FRAMES, SONG_STATUS_WORDS, SONG_VOICE_WORDS, SONG_WATCHED_FRAMES,
+    TAP_FRAMES,
 };
 
 /// The Web Audio render quantum.
@@ -154,6 +155,13 @@ struct State {
     scope_channels: Vec<u32>,
     scope_written: Vec<f64>,
     scope_data: Vec<f32>,
+    /// What `cw_song_meters_prepare` cut: the songs whose meters are on with their words, and
+    /// those with a watched effect with the frames behind it.
+    meter_sources: Vec<u32>,
+    meter_words: Vec<u32>,
+    watched_sources: Vec<u32>,
+    watched_written: Vec<f64>,
+    watched_data: Vec<f32>,
     /// The songs a worker plays ahead of the sound.
     ahead: ahead::Streams,
 }
@@ -251,6 +259,11 @@ pub extern "C" fn cw_init(
         scope_channels: Vec::with_capacity(sources),
         scope_written: Vec::new(),
         scope_data: Vec::new(),
+        meter_sources: Vec::with_capacity(METERED_SONGS),
+        meter_words: Vec::with_capacity(METERED_SONGS * SONG_METER_WORDS),
+        watched_sources: Vec::with_capacity(WATCHED_SONGS),
+        watched_written: Vec::with_capacity(WATCHED_SONGS),
+        watched_data: Vec::with_capacity(WATCHED_SONGS * SONG_WATCHED_FRAMES),
         ahead: ahead::Streams::default(),
     };
     // SAFETY: see `state`.
@@ -648,6 +661,47 @@ pub extern "C" fn cw_song_step(source: u32) -> u32 {
     0
 }
 
+/// Brings the native song in source slot `source`, playing on `voice`, to the edited effects of one of
+/// its tracks or of the song itself, written at `cw_file_buffer` as `cubed_mixer::songs::chain_bytes`
+/// has them. What sounds in the effects that stay goes on. An effect that is new is built here, which
+/// takes up to some milliseconds: better one in a message. For numbers and switches there are
+/// controls (wire tag 33). Returns 1, or 0 with the reason at `cw_error`: nothing has changed then.
+#[no_mangle]
+pub extern "C" fn cw_song_chain(source: u32, voice: f64) -> u32 {
+    let s = state();
+    s.released.clear();
+    s.error.clear();
+    #[cfg(feature = "songs")]
+    let done = match s.followed.get_mut(source as usize).and_then(Option::as_mut) {
+        Some(followed) => followed.chain(&s.file, VoiceId(voice as u64), &mut s.mixer),
+        None => Err(format!("no native song in source slot {source}")),
+    };
+    #[cfg(not(feature = "songs"))]
+    let done = {
+        let _ = (source, voice);
+        Err::<(), _>("this build of cubed-worklet plays no songs".to_owned())
+    };
+    if let Err(why) = &done {
+        say_error(s, why);
+    }
+    done.is_ok() as u32
+}
+
+/// Frees one effect at most that `cw_song_chain` has taken out of a song and that has faded out since:
+/// to be called now and then after it, until it returns 0.
+#[no_mangle]
+pub extern "C" fn cw_song_tidy() -> u32 {
+    let s = state();
+    s.released.clear();
+    #[cfg(feature = "songs")]
+    {
+        let songs = s.followed.iter_mut().flatten();
+        return songs.fold(0, |more, song| more | song.tidy(&mut s.mixer) as u32);
+    }
+    #[cfg(not(feature = "songs"))]
+    0
+}
+
 /// Whether the song in source slot `source` is as its last update has it: 1 with steps left means that
 /// those only fetch the engines that were replaced, some 50 ms later.
 #[no_mangle]
@@ -891,6 +945,102 @@ pub extern "C" fn cw_songs_prepare() -> u32 {
         }
     }
     song_sources.len() as u32
+}
+
+/// Cuts the meters of the songs that have theirs on (`SongControl::Meters`) into the buffers below, and
+/// returns how many songs that is. For each: its source slot (`cw_song_meter_sources`) and its words
+/// (`cw_song_meters`, `cw_song_meter_words()` `u32`s, see `cubed_mixer::SongMeters::to_words`). Of those with
+/// a watched effect (`LiveControl::Watch`) also: how many (`cw_song_watched_count`), their slots
+/// (`cw_song_watched_sources`), how many frames there have been behind the effect (`cw_song_watched_written`,
+/// `f64`s) and the latest `cw_song_watched_frames()` of them, mono (`cw_song_watched`). It allocates and frees
+/// nothing. What an effect did is the most since the last call.
+#[no_mangle]
+pub extern "C" fn cw_song_meters_prepare() -> u32 {
+    let s = state();
+    s.meter_sources.clear();
+    s.meter_words.clear();
+    s.watched_sources.clear();
+    s.watched_written.clear();
+    s.watched_data.clear();
+    let mut meters = SongMeters::default();
+    for (source, slot) in s.songs.iter().enumerate() {
+        let Some(slot) = slot.as_ref().filter(|slot| !slot.gone) else {
+            continue;
+        };
+        // (More songs than there is room for are left out.)
+        let room = s.meter_sources.len() < s.meter_sources.capacity()
+            && s.meter_words.capacity() - s.meter_words.len() >= SONG_METER_WORDS;
+        if room && slot.reader.meters(&mut meters) {
+            s.meter_sources.push(source as u32);
+            s.meter_words.extend_from_slice(&meters.to_words());
+        }
+        if s.watched_sources.len() < s.watched_sources.capacity()
+            && s.watched_data.capacity() - s.watched_data.len() >= SONG_WATCHED_FRAMES
+        {
+            let at = s.watched_data.len();
+            s.watched_data.resize(at + SONG_WATCHED_FRAMES, 0.0);
+            let (frames, written) = slot.reader.watched(&mut s.watched_data[at..]);
+            if frames == SONG_WATCHED_FRAMES {
+                s.watched_sources.push(source as u32);
+                s.watched_written.push(written as f64);
+            } else {
+                s.watched_data.truncate(at);
+            }
+        }
+    }
+    s.meter_sources.len().max(s.watched_sources.len()) as u32
+}
+
+/// Songs whose meters can be on at once, and songs with a watched effect.
+const METERED_SONGS: usize = 8;
+const WATCHED_SONGS: usize = 2;
+
+/// How many songs `cw_song_meters` has words of.
+#[no_mangle]
+pub extern "C" fn cw_song_meter_count() -> u32 {
+    state().meter_sources.len() as u32
+}
+
+/// `u32`s per song in `cw_song_meters`.
+#[no_mangle]
+pub extern "C" fn cw_song_meter_words() -> u32 {
+    SONG_METER_WORDS as u32
+}
+
+#[no_mangle]
+pub extern "C" fn cw_song_meter_sources() -> *const u32 {
+    state().meter_sources.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn cw_song_meters() -> *const u32 {
+    state().meter_words.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn cw_song_watched_count() -> u32 {
+    state().watched_sources.len() as u32
+}
+
+#[no_mangle]
+pub extern "C" fn cw_song_watched_sources() -> *const u32 {
+    state().watched_sources.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn cw_song_watched_written() -> *const f64 {
+    state().watched_written.as_ptr()
+}
+
+/// Frames per song in `cw_song_watched`.
+#[no_mangle]
+pub extern "C" fn cw_song_watched_frames() -> u32 {
+    SONG_WATCHED_FRAMES as u32
+}
+
+#[no_mangle]
+pub extern "C" fn cw_song_watched() -> *const f32 {
+    state().watched_data.as_ptr()
 }
 
 /// How many module songs are followed (and not yet reported gone).

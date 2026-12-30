@@ -35,29 +35,32 @@
 mod order;
 mod plan;
 mod rack;
+mod row;
 #[cfg(test)]
 mod tests;
 mod unit;
 mod watch;
 
 use cubed_dsp::Beat;
+use cubed_tracker::native::chain::MAX_CHAIN;
 use cubed_tracker::native::MAX_TRACKS;
 
-pub use plan::{chain_plans, ChainPlan, ChainWay, ChainsGiven, EffectPlan, KeyOf, INPUT_DB};
+pub use cubed_tracker::native::Place;
+pub(super) use plan::ChainsGiven;
+pub use plan::{
+    chain_bytes, chain_plans, read_chain, ChainPlan, ChainStep, ChainWay, EffectPlan, KeyOf,
+};
 pub use rack::ChainBox;
-pub use unit::EffectMeter;
-pub use watch::WATCHED_FRAMES;
+pub(super) use row::Row;
 
 use super::native_bank::VoiceBank;
 use super::native_strips::TrackStrips;
 use crate::midi::sends::peak;
 use crate::midi::BLOCK;
+use crate::song_meters::MeterCells;
 use rack::{Around, Keys};
 use unit::Sound;
 use watch::Watched;
-
-/// The most effects in one place.
-pub const MAX_CHAIN: usize = 8;
 
 /// Input below this is silence to an effect.
 const SILENT_IN: f32 = 1e-7;
@@ -65,15 +68,6 @@ const SILENT_IN: f32 = 1e-7;
 const SILENT_OUT: f32 = 1e-5;
 /// No sound is louder than this (+120 dBFS): what is comes from something broken.
 const ABSURD: f32 = 1e6;
-
-/// Where a chain is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Place {
-    /// On a track, from 0.
-    Track(u8),
-    /// At the end of the song.
-    Song,
-}
 
 /// What another track listens to: a track's sound before its fader.
 struct Tap {
@@ -115,7 +109,7 @@ pub(super) struct Chains {
     /// The tracks whose chains were heard in the last block, and those that are not asleep.
     heard: u32,
     awake: u32,
-    watched: Option<Box<Watched>>,
+    watched: Option<Watched>,
 }
 
 impl Chains {
@@ -208,10 +202,9 @@ impl Chains {
         let mut places = self.tracks.iter_mut().chain([&mut self.song]);
         let done = places.find_map(|place| {
             let chain = place.as_mut()?;
-            match chain.spent() {
-                Some(done) => Some(done),
-                None if chain.is_done() => place.take(),
-                None => None,
+            match chain.is_done() {
+                true => place.take(),
+                false => chain.spent(),
             }
         });
         drop(places);
@@ -237,6 +230,18 @@ impl Chains {
         if let Some(chain) = self.chain(place) {
             chain.rack.set_head(input_db, off);
         }
+    }
+
+    /// Whose effects are shown, and behind which of them the sound is kept.
+    pub fn watch(&mut self, what: Option<(Place, u32)>, cells: &MeterCells) {
+        self.watched = what.map(|(place, id)| Watched::new(place, id));
+        cells.watch(what.is_some());
+    }
+
+    /// Lets what an effect listens to be heard in its place; `None`: of none.
+    pub fn listen(&mut self, id: Option<u32>) {
+        let places = self.tracks.iter_mut().chain([&mut self.song]).flatten();
+        places.for_each(|chain| chain.rack.listen(id));
     }
 
     /// Works out who listens to whom, and the order the tracks are played in.
@@ -348,7 +353,7 @@ impl Chains {
                 lets_go: !now.running || now.audible >> track & 1 == 0,
             };
             let place = Place::Track(track as u8);
-            let watched = self.watched.as_deref_mut().filter(|w| w.place == place);
+            let watched = self.watched.as_mut().filter(|w| w.place == place);
             let level = rack.run(&mut bus.sound, input, &around, &self.taps, watched, |_| {});
             let sounds = fed || level > 0.0;
             if sounds && self.listened >> track & 1 == 1 {
@@ -379,9 +384,10 @@ impl Chains {
         }
     }
 
-    /// Sends the song through its chain. `behind` is its soft limiter.
-    pub fn run_song(&mut self, now: &Now, sound: &mut Sound, behind: impl FnMut(&mut Sound)) {
+    /// Sends the song through its chain, if it has one. `behind` is its soft limiter.
+    pub fn run_song(&mut self, now: &Now, sound: &mut Sound, mut behind: impl FnMut(&mut Sound)) {
         let Some(chain) = &mut self.song else {
+            behind(sound);
             return;
         };
         let input = cleaned(sound);
@@ -390,7 +396,7 @@ impl Chains {
             beat: now.beat,
             lets_go: !now.running,
         };
-        let watched = self.watched.as_deref_mut();
+        let watched = self.watched.as_mut();
         let watched = watched.filter(|w| w.place == Place::Song);
         chain
             .rack
@@ -401,7 +407,7 @@ impl Chains {
     }
 
     /// The block is over.
-    pub fn next_block(&mut self) {
+    pub fn next_block(&mut self, cells: &MeterCells) {
         for track in 0..MAX_TRACKS {
             if self.tapped >> track & 1 == 1 {
                 let tap = &mut self.taps.0[track];
@@ -410,7 +416,7 @@ impl Chains {
         }
         self.tapped = 0;
         if let Some(watched) = &mut self.watched {
-            watched.next_block();
+            watched.show(cells);
         }
     }
 }

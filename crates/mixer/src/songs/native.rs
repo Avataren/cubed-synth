@@ -119,8 +119,10 @@ use super::native_audio::AudioPlay;
 use super::native_bank::{set_macro, BankSink, NativeBuild, VoiceBank, BLOCK, SLOTS};
 use super::native_chain::{chain_plans, Chains, ChainsGiven, Now};
 use super::native_click::{Click, CountIn};
+use super::native_compare::Compare;
 use super::native_deck::{Block, Deck, KitCell};
 use super::native_live::{LiveControl, SongData, SongProgram};
+use super::native_meters::Meters;
 use super::native_play::{SongNeeds, SongPlay};
 use super::native_rows::{RowSpans, TICKS_PER_ROW};
 use super::native_strips::{SongSends, TrackStrips};
@@ -129,6 +131,7 @@ use super::SongOptions;
 use crate::ear::Ear;
 use crate::midi::master::Master;
 use crate::song::{SongControl, SongLoop, SongStatus, MAX_COUNT_IN, SONG_MAX_CHANNELS};
+use crate::song_meters::MeterCells;
 use crate::source::Source;
 
 /// Rows the position log remembers (the rows the sequencer started that are not yet
@@ -410,6 +413,9 @@ pub struct NativeSongPlayer {
     strips: TrackStrips,
     /// The effects on its tracks and on the song.
     chains: Chains,
+    meters: Meters,
+    /// The song without its effects beside the song with them, while somebody compares.
+    compare: Compare,
     /// The song has, or had, something for the deck or the strips: its sound goes through
     /// them. Until then the bank alone makes it.
     mixing: bool,
@@ -522,7 +528,8 @@ impl NativeSongPlayer {
         }
         let mut chains = Chains::new(sample_rate);
         for (place, plan) in chain_plans(&song) {
-            chains.open_with(ChainsGiven::default().build(place, &plan, sample_rate));
+            let step = ChainsGiven::default().step(place, &plan);
+            chains.open_with(step.build(sample_rate));
         }
         let mixing = !deck.is_empty() || !deck.is_at_rest() || chains.any_track();
         let output = song.output().map(|output| {
@@ -569,6 +576,8 @@ impl NativeSongPlayer {
             came: 0,
             strips,
             chains,
+            meters: Meters::new(sample_rate),
+            compare: Compare::new(sample_rate),
             mixing,
             output,
             kits,
@@ -741,6 +750,7 @@ impl NativeSongPlayer {
         self.spans.clear();
         self.wraps.clear();
         self.end = None;
+        self.meters.reset();
         // Cancels the look-ahead, releases what sounds and puts the macros and the song's
         // volume back to the start.
         self.bank.restart(self.head);
@@ -779,6 +789,7 @@ impl NativeSongPlayer {
     }
 
     fn stop(&mut self) {
+        self.chains.listen(None);
         if !self.running {
             return;
         }
@@ -963,15 +974,18 @@ impl NativeSongPlayer {
         } else {
             self.bank.render_block(self.head, left, right);
         }
-        if self.chains.has_song() {
+        if self.chains.has_song() || !self.compare.is_out() {
             self.master();
-        } else if let Some(stage) = &mut self.output {
-            stage.run(left, right);
+        } else {
+            if let Some(stage) = &mut self.output {
+                stage.run(left, right);
+            }
+            self.meters.hear(left, right, self.bank.bare_peaks());
         }
         if self.output.as_ref().is_some_and(Master::is_out) {
             self.output = None;
         }
-        self.chains.next_block();
+        self.chains.next_block(&self.meters.cells);
         for (peak, &now) in self.track_peaks.iter_mut().zip(self.bank.track_peaks()) {
             *peak = peak.max(now);
         }
@@ -991,12 +1005,13 @@ impl NativeSongPlayer {
         self.read = 0;
     }
 
-    /// The song's level, its chain, and its limiter inside that.
+    /// The song's level, its chain, and its limiter inside that; and what is compared with it.
     fn master(&mut self) {
         let mut sound = (self.out_l, self.out_r);
         let mut stage = self.output.as_mut();
         let stage_in = stage.as_mut();
         let limited = stage_in.map(|stage| stage.run_level(&mut sound.0, &mut sound.1));
+        let bare = sound;
         let now = Now {
             beat: &self.staged,
             running: self.running,
@@ -1008,6 +1023,9 @@ impl NativeSongPlayer {
             }
         });
         (self.out_l, self.out_r) = sound;
+        let (left, right) = (&mut self.out_l, &mut self.out_r);
+        self.meters.hear(left, right, self.bank.bare_peaks());
+        self.compare.run((left, right), bare, limited.as_ref());
     }
 
     /// The clicks of the block, over everything.
@@ -1219,6 +1237,7 @@ impl NativeSongPlayer {
                 return;
             }
             LiveControl::Hush { tracks } => {
+                self.meters.forget(tracks);
                 self.bank.hush(tracks);
                 self.deck.hush(tracks);
             }
@@ -1245,6 +1264,15 @@ impl NativeSongPlayer {
                 input_db,
                 off,
             } => return self.chains.set_head(place, input_db, off),
+            LiveControl::MeterReset => return self.meters.reset(),
+            LiveControl::Watch(what) => return self.chains.watch(what, &self.meters.cells),
+            LiveControl::Compare(to) => {
+                if !self.chains.has_song() && self.compare.is_out() {
+                    self.compare.begin_as(self.output.as_ref());
+                }
+                return self.compare.set(to, self.rate);
+            }
+            LiveControl::Listen(id) => return self.chains.listen(id),
         }
         self.mixing = true;
     }
@@ -1329,6 +1357,10 @@ impl SongPlayer for NativeSongPlayer {
 
     fn channels(&self) -> usize {
         self.channels
+    }
+
+    fn meters(&self) -> Option<Arc<MeterCells>> {
+        Some(self.meters.cells.clone())
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -1485,6 +1517,7 @@ impl SongPlayer for NativeSongPlayer {
                 let _ = self.bank.edit_param(self.head, instrument, edit);
                 self.deck.edit(self.head, instrument, edit);
             }
+            SongControl::Meters(on) => self.meters.switch(on),
             SongControl::Timing { tempo, speed } => {
                 self.seq.set_timing(tempo as f64, speed as u32);
             }

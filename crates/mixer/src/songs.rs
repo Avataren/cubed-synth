@@ -33,13 +33,16 @@ mod native_audio;
 mod native_bank;
 mod native_chain;
 mod native_click;
+mod native_compare;
 mod native_deck;
 mod native_engine;
 mod native_follow;
 mod native_lane;
 mod native_live;
+mod native_meters;
 mod native_play;
 mod native_reach;
+mod native_row;
 mod native_rows;
 mod native_strips;
 mod native_tape;
@@ -47,6 +50,7 @@ mod player;
 mod psid;
 mod sid;
 
+pub use crate::song_meters::EffectMeter;
 pub use a2m::A2mPlayer;
 pub use ahx::AhxSongPlayer;
 pub use audition::OplAuditionSource;
@@ -66,8 +70,8 @@ pub use native_bank::{
     BLOCK as NATIVE_BLOCK, MAX_VOICES as NATIVE_MAX_VOICES,
 };
 pub use native_chain::{
-    chain_plans, ChainBox, ChainPlan, ChainWay, ChainsGiven, EffectMeter, EffectPlan, KeyOf, Place,
-    INPUT_DB, MAX_CHAIN, WATCHED_FRAMES,
+    chain_bytes, chain_plans, read_chain, ChainBox, ChainPlan, ChainStep, ChainWay, EffectPlan,
+    KeyOf, Place,
 };
 pub use native_engine::{EngineNeed, ParamLane, TrackEngine};
 pub use native_follow::{
@@ -80,6 +84,7 @@ pub use native_play::{
     TrackPlay,
 };
 pub use native_reach::SongReach;
+pub use native_row::SongRow;
 pub use native_rows::{RowSpan, RowSpans, TICKS_PER_ROW};
 pub use native_strips::{CellPath, CellPaths, SongSends, StripUse, TrackStrips};
 pub use player::{PlayerSong, SongPlayer, CHUNK as PLAYER_CHUNK};
@@ -691,6 +696,7 @@ impl ModuleSong {
             | SongControl::VoiceLoop { .. }
             | SongControl::SidChip { .. }
             | SongControl::SendEffects(_)
+            | SongControl::Meters(_)
             | SongControl::SetPatchParam { .. } => {}
         }
     }

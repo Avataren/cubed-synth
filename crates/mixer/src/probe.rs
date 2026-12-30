@@ -20,6 +20,7 @@ use crate::song::{
     SongReader, SongStatus, VoicePos, SONG_LEVEL_SLOTS, SONG_MAX_CHANNELS, SONG_MAX_VOICES,
     SONG_SCOPE_FRAMES,
 };
+use crate::song_meters::{MeterCells, SongMeters};
 
 const POS_ORDER: u32 = 0;
 const POS_PATTERN: u32 = 12;
@@ -59,6 +60,8 @@ pub struct SongProbe {
     written: Box<[AtomicU64]>,
     scopes_on: AtomicBool,
     alive: AtomicBool,
+    /// Those of a song that has some.
+    meters: Option<Arc<MeterCells>>,
 }
 
 impl SongProbe {
@@ -71,6 +74,15 @@ impl SongProbe {
     /// A probe for a song that has `channels` channels now and may get up to `most`
     /// ([`set_channels`](Self::set_channels)).
     pub fn with_room(channels: usize, most: usize) -> Arc<SongProbe> {
+        SongProbe::with_meters(channels, most, None)
+    }
+
+    /// [`with_room`](Self::with_room), with the meters that the song's player writes.
+    pub fn with_meters(
+        channels: usize,
+        most: usize,
+        meters: Option<Arc<MeterCells>>,
+    ) -> Arc<SongProbe> {
         let channels = channels.min(SONG_MAX_CHANNELS);
         let most = most.clamp(channels, SONG_MAX_CHANNELS);
         let zeros32 = |n: usize| (0..n).map(|_| AtomicU32::new(0)).collect::<Box<[_]>>();
@@ -86,6 +98,7 @@ impl SongProbe {
             written: (0..most).map(|_| AtomicU64::new(0)).collect(),
             scopes_on: AtomicBool::new(false),
             alive: AtomicBool::new(true),
+            meters,
         })
     }
 
@@ -181,6 +194,15 @@ impl SongProbe {
 }
 
 impl SongReader for SongProbe {
+    fn meters(&self, out: &mut SongMeters) -> bool {
+        self.meters.as_ref().is_some_and(|cells| cells.read(out))
+    }
+
+    fn watched(&self, out: &mut [f32]) -> (usize, u64) {
+        let cells = self.meters.as_ref();
+        cells.map_or((0, 0), |cells| cells.watched(out))
+    }
+
     fn status(&self) -> SongStatus {
         let p = self.position.load(Ordering::Relaxed);
         let c = self.counters.load(Ordering::Relaxed);

@@ -7,11 +7,14 @@
 //! told to [`follow`](SongReach::follow) too. A no that was not necessary costs an update that
 //! builds nothing; a yes is never wrong.
 
+use std::collections::HashMap;
+
 use cubed_tracker::native::{
-    Lanes, NativeProgram, NativeSong, NoteClip, Strip, Target, MAX_TRACKS,
+    Chain, Lanes, NativeProgram, NativeSong, NoteClip, Strip, Target, MAX_TRACKS,
 };
 
 use super::native_bank::{NativeBuild, SLOTS};
+use super::native_chain::{chain_plans, ChainPlan, ChainWay, Place};
 use super::native_engine::kit_of;
 use super::native_play::{loose_notes, strings_of, LaneNodes, SongNeeds};
 use super::native_strips::{slot_users, StripUse};
@@ -33,6 +36,8 @@ pub struct SongReach {
     nodes: LaneNodes,
     /// The synth engines the player keeps and the song has no use for any more.
     unused: usize,
+    /// The effects it has.
+    chains: HashMap<Place, ChainPlan>,
 }
 
 impl SongReach {
@@ -53,6 +58,7 @@ impl SongReach {
             kits: slots.filter(kit).collect(),
             nodes: LaneNodes::of_song(song),
             unused: 0,
+            chains: chain_plans(song).into_iter().collect(),
         })
     }
 
@@ -198,6 +204,39 @@ impl SongReach {
         let mut used = StripUse::default();
         used.add(&StripValues::from(strip));
         self.takes_use(track, used)
+    }
+
+    /// How the player gets an edited chain (`None`: the place has none any more), which it is
+    /// taken to have from now on. No way: it is to be brought to the edited song by an update,
+    /// for a track that has effects, or that one of them listens to, shares an engine with
+    /// others.
+    pub fn takes_chain(&mut self, place: Place, chain: Option<&Chain>) -> Option<ChainWay> {
+        let plan = chain.map(ChainPlan::from).unwrap_or_default();
+        let ours = match place {
+            Place::Track(track) if !plan.is_empty() => 1u32.checked_shl(track as u32).unwrap_or(0),
+            _ => 0,
+        };
+        let through = StripUse {
+            rest: true,
+            ..StripUse::default()
+        };
+        for track in (0..MAX_TRACKS as u8).filter(|t| (ours | plan.keys()) >> t & 1 == 1) {
+            if !self.takes_use(track, through) {
+                return None;
+            }
+        }
+        let was = match plan.is_empty() {
+            true => self.chains.remove(&place),
+            false => self.chains.insert(place, plan.clone()),
+        };
+        Some(plan.way_from(&was.unwrap_or_default(), place))
+    }
+
+    /// The numbers of the effects the player has in a place.
+    pub fn effects(&self, place: Place) -> Vec<u32> {
+        let plan = self.chains.get(&place);
+        let effects = plan.map(|plan| plan.played().iter().map(|e| e.id));
+        effects.map_or_else(Vec::new, Iterator::collect)
     }
 
     /// Whether the track's sound reaches its strip already, if it asks for that now. What a clip

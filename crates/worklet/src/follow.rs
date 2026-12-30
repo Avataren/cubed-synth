@@ -10,8 +10,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use cubed_mixer::songs::{
-    open_native_with, AudioPlay, NativeBuild, PatchShelf, SongData, SongFollow, SongOptions,
-    SongStep, SongUpdate, StepDone, FETCH_AFTER_SECONDS,
+    open_native_with, read_chain, AudioPlay, NativeBuild, PatchShelf, SongData, SongFollow,
+    SongOptions, SongStep, SongUpdate, StepDone, FETCH_AFTER_SECONDS,
 };
 use cubed_mixer::{Command, Mixer, Source, VoiceId};
 use cubed_tracker::native::SongTimes;
@@ -54,6 +54,9 @@ pub struct Followed {
     voice: Option<VoiceId>,
     /// The frame from which a replaced engine can be fetched.
     fetch_at: u64,
+    /// How often effects that fade out are to be fetched, and from which frame on.
+    leaving: usize,
+    leaving_at: u64,
     /// The recorded clips the player has, while a sound of theirs is missing.
     waits: Option<Arc<AudioPlay>>,
     /// They have got a sound that the player has not: it had no voice then.
@@ -88,6 +91,8 @@ impl Followed {
             steps: VecDeque::new(),
             voice: None,
             fetch_at: 0,
+            leaving: 0,
+            leaving_at: 0,
             waits: waits.flatten().map(Arc::new).filter(|play| lacks(play)),
             late: false,
         };
@@ -167,6 +172,45 @@ impl Followed {
             }
         }
         (self.steps.len(), Ok(()))
+    }
+
+    /// Brings the player on `voice` to the edited effects of one place (`chain_bytes`). While an
+    /// update is under way they wait for their turn in it ([`step`](Self::step)).
+    pub fn chain(&mut self, bytes: &[u8], voice: VoiceId, mixer: &mut Mixer) -> Result<(), String> {
+        let (place, chain) = read_chain(bytes)?;
+        self.voice = Some(voice);
+        let steps = self.follow.chain_steps(place, chain.as_ref());
+        let leaves = steps.iter().filter(|step| step.leaves()).count();
+        if !self.is_done() {
+            let fetches = |step: &SongStep| matches!(step, SongStep::Fetch);
+            let last = self.steps.iter().rposition(|step| !fetches(step));
+            let mut later = self.steps.split_off(last.map_or(0, |last| last + 1));
+            self.steps.extend(steps.into_iter().map(SongStep::Chain));
+            self.steps.append(&mut later);
+            self.steps.extend((0..leaves).map(|_| SongStep::Fetch));
+            return Ok(());
+        }
+        let rate = mixer.config().sample_rate;
+        for step in steps {
+            let data = Box::new(SongData::Chain(step.build(rate)));
+            mixer.apply(Command::SongData { voice, data });
+        }
+        self.leaving += leaves;
+        self.leaving_at = mixer.frame() + (FETCH_AFTER_SECONDS * rate) as u64;
+        Ok(())
+    }
+
+    /// Fetches effects that have faded out. Whether there are more to be fetched.
+    pub fn tidy(&mut self, mixer: &mut Mixer) -> bool {
+        let Some(voice) = self.voice.filter(|_| self.leaving > 0) else {
+            return false;
+        };
+        if mixer.frame() >= self.leaving_at {
+            self.leaving -= 1;
+            let data = Box::new(SongData::Nothing);
+            mixer.apply(Command::SongData { voice, data });
+        }
+        self.leaving > 0
     }
 
     /// Whether `voice` plays it.

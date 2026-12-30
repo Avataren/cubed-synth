@@ -19,6 +19,7 @@ use super::{LiveControl, SongData};
 use crate::midi::SongSounds;
 use crate::probe::SongProbe;
 use crate::song::{SongControl, SongReader, SongStatus, SONG_LEVEL_SLOTS, SONG_MAX_CHANNELS};
+use crate::song_meters::MeterCells;
 use crate::source::{Source, SourceEvent};
 
 /// The most frames a player is asked for at once; longer blocks are split, so a player's
@@ -84,6 +85,11 @@ pub trait SongPlayer: Send + 'static {
     /// the block as it is. Must neither allocate nor free.
     fn deliver(&mut self, data: &mut SongData) {
         let _ = data;
+    }
+
+    /// The meters it writes, if it has any ([`SongReader::meters`]).
+    fn meters(&self) -> Option<Arc<MeterCells>> {
+        None
     }
 
     /// As [`Source::song_sounds`].
@@ -162,7 +168,7 @@ impl<P: SongPlayer> PlayerSong<P> {
         let channels = player.channels().min(SONG_MAX_CHANNELS);
         let song = PlayerSong {
             // (A block may bring more channels.)
-            probe: SongProbe::with_room(channels, player.most_channels()),
+            probe: SongProbe::with_meters(channels, player.most_channels(), player.meters()),
             beat: player.beat(),
             player,
             controlled,

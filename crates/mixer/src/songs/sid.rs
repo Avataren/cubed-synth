@@ -257,6 +257,7 @@ impl SongPlayer for SidPlayer {
             // The adapter's, and other formats'.
             SongControl::Looped(_)
             | SongControl::Scopes(_)
+            | SongControl::Meters(_)
             | SongControl::Timing { .. }
             | SongControl::SetOrder { .. }
             | SongControl::SetRestart(_)

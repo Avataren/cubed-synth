@@ -9,7 +9,7 @@
 //! |---|---|---|
 //! | untouched, no lanes | as ever ([`CellPath::Plain`]) | as ever |
 //! | volume only | the slot's engine through the strip ([`CellPath::Strip`]) | the volume goes into the track's voices ([`CellPath::Voices`]), or an engine of its own if an effect of the patch hears how loud it is played |
-//! | pan, sends, pitch, macros, parameters | the slot's engine through the strip | an engine of the track's own ([`CellPath::Own`]), through the strip |
+//! | pan, sends, pitch, macros, parameters, effects, or another track listens to it | the slot's engine through the strip | an engine of the track's own ([`CellPath::Own`]), through the strip |
 //!
 //! Only the last builds anything. A strip that is at rest changes no sample, so a song's
 //! tracks may be sent through theirs before anybody touches them.
@@ -24,6 +24,7 @@ use cubed_dsp::Beat;
 use cubed_tracker::native::{NativeProgram, NativeSong, Returns, Target, MAX_TRACKS};
 
 use super::native_bank::{BLOCK, SLOTS};
+use super::native_chain::{chain_plans, Place};
 use crate::midi::sends::Send;
 use crate::midi::strip::{level_keep, Lane, Strip, MACROS};
 use crate::midi::{MidiBank, SendSpec, StripValues};
@@ -64,6 +65,15 @@ impl StripUse {
                 }
             }
         }
+        for (place, plan) in chain_plans(song) {
+            let track = match place {
+                Place::Track(track) => 1 << track,
+                Place::Song => 0,
+            };
+            for t in tracks_of(track | plan.keys()) {
+                uses[t as usize].rest = true;
+            }
+        }
         uses
     }
 
@@ -80,6 +90,11 @@ impl StripUse {
     fn is_untouched(&self) -> bool {
         !self.volume && !self.rest
     }
+}
+
+/// The tracks of a mask with a bit each.
+fn tracks_of(mask: u32) -> impl Iterator<Item = u8> + Clone {
+    (0..MAX_TRACKS as u8).filter(move |t| mask >> t & 1 == 1)
 }
 
 /// How what a track's cells play on a slot reaches the mix.
@@ -129,7 +144,7 @@ impl CellPaths {
         mut follows_level: impl FnMut(u8) -> bool,
     ) -> CellPaths {
         let mut paths = CellPaths::default();
-        let tracks = |mask: u32| (0..MAX_TRACKS as u8).filter(move |t| mask >> t & 1 == 1);
+        let tracks = tracks_of;
         let asks = |t: u8| uses[t as usize];
         for (slot, users) in slot_users(program).into_iter().enumerate() {
             if tracks(users).all(|t| asks(t).is_untouched()) {

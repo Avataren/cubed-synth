@@ -22,6 +22,8 @@
 //! `'songpos'` and `'songscope'` messages, and [`WebSong`] holds the latest on the
 //! page and implements the same trait.
 
+use crate::song_meters::{SongMeters, SONG_METER_WORDS};
+
 /// Channels a module has at most.
 pub const SONG_MAX_CHANNELS: usize = 32;
 /// Level slots per song: every channel, then the note preview's.
@@ -168,6 +170,9 @@ pub enum SongControl {
     /// what General MIDI says where it does not) or is played without: from the next block on, in
     /// a short fade, and what rings in them rings out. Wire kind 21. Other formats ignore it.
     SendEffects(bool),
+    /// Switches the meters of a native song on or off ([`SongReader::meters`]): what its effects
+    /// do, and how loud it is, which begins anew. Wire kind 22. Other formats ignore it.
+    Meters(bool),
     /// Changes one parameter of the synth patch behind instrument `instrument` (1-based, as a
     /// cell names it) of a native (`.cmod`) song, now: a live edit that allocates nothing.
     /// `edit` is `cubed_dsp::live`'s [`ParamEdit`](cubed_dsp::live::ParamEdit): for the patch
@@ -428,6 +433,23 @@ pub trait SongReader: Send + Sync {
     /// Whether the scopes are on (see `SongControl::Scopes`).
     fn scopes_enabled(&self) -> bool;
 
+    /// What the meters of a song with effects show now, into `out`. False, and nothing written,
+    /// while they are off (see `SongControl::Meters`) and for a format that has none. What an
+    /// effect did is the most since the last call, natively: only one reader may ask.
+    fn meters(&self, out: &mut SongMeters) -> bool {
+        let _ = out;
+        false
+    }
+
+    /// The latest frames behind the effect that is watched (`LiveControl::Watch`), mono, oldest
+    /// first, as many as fit into `out` ([`SONG_WATCHED_FRAMES`](crate::SONG_WATCHED_FRAMES) at
+    /// most): how many those are, and how many there have been in all, by which one sees whether
+    /// there are new ones. (0, 0) while none is watched.
+    fn watched(&self, out: &mut [f32]) -> (usize, u64) {
+        let _ = out;
+        (0, 0)
+    }
+
     /// False once the song is gone.
     fn alive(&self) -> bool;
 }
@@ -448,6 +470,10 @@ pub struct WebSong {
     scopes: Vec<f32>,
     scope_frames: usize,
     written: Vec<u64>,
+    meters: Option<SongMeters>,
+    /// The latest frames behind the watched effect, and how many there have been.
+    watched: Vec<f32>,
+    watched_written: u64,
 }
 
 impl WebSong {
@@ -497,6 +523,24 @@ impl WebSong {
         self.scopes.extend_from_slice(&data[..channels * frames]);
         self.written.clear();
         self.written.extend(written.iter().map(|&w| w as u64));
+    }
+}
+
+impl WebSong {
+    /// Takes one song's entry of a `'songmeters'` message ([`SongMeters::to_words`]). It keeps the
+    /// latest, whether the meters are on or not. One that is malformed is ignored; returns
+    /// whether it was taken.
+    pub fn update_meters(&mut self, words: &[u32]) -> bool {
+        let meters = SongMeters::from_words(words);
+        self.meters = meters.or(self.meters);
+        meters.is_some()
+    }
+
+    /// Takes the sound behind the watched effect, of which there have been `written` frames.
+    pub fn update_watched(&mut self, written: f64, frames: &[f32]) {
+        self.watched.clear();
+        self.watched.extend_from_slice(frames);
+        self.watched_written = written as u64;
     }
 }
 
@@ -593,6 +637,32 @@ impl WebSongs {
         }
     }
 
+    /// Takes a `'songmeters'` message: the songs it reports with their words
+    /// ([`SONG_METER_WORDS`](crate::SONG_METER_WORDS) each), and those with a watched effect
+    /// with how many frames there have been behind it (`written`) and the latest of them
+    /// (`frames`, as many for each). Songs that no `'songpos'` spoke of are left out.
+    pub fn update_meters(
+        &mut self,
+        sources: &[u32],
+        words: &[u32],
+        watched: &[u32],
+        written: &[f64],
+        frames: &[f32],
+    ) {
+        for (source, words) in sources.iter().zip(words.chunks(SONG_METER_WORDS)) {
+            if let Some(Some(song)) = self.songs.get_mut(*source as usize) {
+                song.update_meters(words);
+            }
+        }
+        let each = frames.len().checked_div(watched.len()).unwrap_or(0);
+        let written = written.iter().zip(frames.chunks(each.max(1)));
+        for (source, (written, frames)) in watched.iter().zip(written) {
+            if let Some(Some(song)) = self.songs.get_mut(*source as usize) {
+                song.update_watched(*written, frames);
+            }
+        }
+    }
+
     /// The song in source slot `source`, if the worklet has reported one.
     pub fn get(&self, source: u32) -> Option<&WebSong> {
         self.songs.get(source as usize)?.as_ref()
@@ -641,6 +711,21 @@ impl SongReader for WebSong {
 
     fn scopes_enabled(&self) -> bool {
         self.scopes_on
+    }
+
+    fn meters(&self, out: &mut SongMeters) -> bool {
+        match self.meters {
+            Some(meters) => *out = meters,
+            None => return false,
+        }
+        true
+    }
+
+    fn watched(&self, out: &mut [f32]) -> (usize, u64) {
+        let count = out.len().min(self.watched.len());
+        let latest = &self.watched[self.watched.len() - count..];
+        out[..count].copy_from_slice(latest);
+        (count, if count > 0 { self.watched_written } else { 0 })
     }
 
     fn alive(&self) -> bool {

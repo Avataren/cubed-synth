@@ -33,6 +33,10 @@ fn plan(effects: &[EffectPlan]) -> ChainPlan {
     }
 }
 
+fn built(given: &mut ChainsGiven, plan: &ChainPlan) -> Box<ChainBox> {
+    given.step(Place::Song, plan).build(RATE)
+}
+
 /// A block of a sine that goes on from block to block.
 fn sine(block: usize) -> Sound {
     let left = std::array::from_fn(|i| 0.4 * ((block * BLOCK + i) as f32 * 0.03).sin());
@@ -84,8 +88,8 @@ fn whatever_order_comes_when_the_chain_ends_as_it_is_to_be_and_loses_nothing() {
     ];
     let mut dice = Dice(7);
     let mut given = ChainsGiven::default();
-    let mut chain = given.build(Place::Song, &plan(&[]), RATE);
-    let (mut built, mut freed, mut block) = (0, 0, 0);
+    let mut chain = built(&mut given, &plan(&[]));
+    let (mut made, mut freed, mut block) = (0, 0, 0);
     for round in 0..400 {
         // Eight effects of twelve, in any order.
         let mut list = Vec::new();
@@ -96,19 +100,19 @@ fn whatever_order_comes_when_the_chain_ends_as_it_is_to_be_and_loses_nothing() {
             }
         }
         let wanted = plan(&list);
-        let new = given.build(Place::Song, &wanted, RATE);
-        built += units_in(&new);
+        let new = built(&mut given, &wanted);
+        made += units_in(&new);
         let old = std::mem::replace(&mut chain, new);
         let done = chain.take_over(old);
         freed += done.map_or(0, |done| units_in(&done));
-        assert_eq!(units_in(&chain) + freed, built, "round {round}");
+        assert_eq!(units_in(&chain) + freed, made, "round {round}");
         // Now and then the next one comes before this one is done.
         let blocks = [1, 2, 3, 30][dice.roll(4)];
         for _ in 0..blocks {
             run(&mut chain, &mut sine(block));
             block += 1;
         }
-        assert_eq!(units_in(&chain) + freed, built, "round {round}");
+        assert_eq!(units_in(&chain) + freed, made, "round {round}");
         if blocks < 30 {
             continue;
         }
@@ -148,7 +152,7 @@ fn an_edit_makes_no_step_in_the_sound() {
         plan(&[]),
     ];
     let mut given = ChainsGiven::default();
-    let mut chain = given.build(Place::Song, &plans[0], RATE);
+    let mut chain = built(&mut given, &plans[0]);
     let mut before = [0.0f32; 2];
     let mut block = 0;
     let mut bend = |chain: &mut ChainBox, blocks: usize| {
@@ -168,7 +172,7 @@ fn an_edit_makes_no_step_in_the_sound() {
     bend(&mut chain, 4);
     let still = bend(&mut chain, 40);
     for (i, to) in plans.iter().enumerate() {
-        let next = given.build(Place::Song, to, RATE);
+        let next = built(&mut given, to);
         let old = std::mem::replace(&mut chain, next);
         chain.take_over(old);
         let most = bend(&mut chain, 60);
@@ -182,12 +186,12 @@ fn an_effect_that_stays_keeps_its_echo() {
     echo.set.set("time_ms", 100.0);
     let other = effect(2, EffectKind::Compressor);
     let mut given = ChainsGiven::default();
-    let mut chain = given.build(Place::Song, &plan(&[echo]), RATE);
+    let mut chain = built(&mut given, &plan(&[echo]));
     chain.rack.settle();
     run(&mut chain, &mut sine(0));
     for block in 0..60 {
         if block == 10 {
-            let next = given.build(Place::Song, &plan(&[other, echo]), RATE);
+            let next = built(&mut given, &plan(&[other, echo]));
             assert_eq!(next.rack.units().count(), 1, "one is built");
             let old = std::mem::replace(&mut chain, next);
             chain.take_over(old);
@@ -204,7 +208,7 @@ fn a_chain_that_is_off_is_not_there() {
     let mut given = ChainsGiven::default();
     let mut off = plan(&[effect(1, EffectKind::Space), effect(2, EffectKind::Amp)]);
     (off.input_db, off.off) = (9.0, true);
-    let mut chain = given.build(Place::Song, &off, RATE);
+    let mut chain = built(&mut given, &off);
     chain.rack.settle();
     for block in 0..20 {
         let mut sound = sine(block);
@@ -220,7 +224,7 @@ fn garbage_comes_to_nothing() {
         effect(1, EffectKind::Reverb),
         effect(2, EffectKind::Compressor),
     ];
-    let mut chain = given.build(Place::Song, &plan(&effects), RATE);
+    let mut chain = built(&mut given, &plan(&effects));
     chain.rack.settle();
     let mut bad = sine(0);
     bad.0[17] = f32::NAN;
@@ -254,7 +258,7 @@ fn a_sound_without_end_is_let_go_of_after_some_seconds_and_only_then() {
     let hall = effect(1, EffectKind::Space);
     let freeze = hall.set.kind.param("freeze").expect("it can be held");
     let mut given = ChainsGiven::default();
-    let mut chain = given.build(Place::Song, &plan(&[hall]), RATE);
+    let mut chain = built(&mut given, &plan(&[hall]));
     chain.rack.settle();
     for block in 0..200 {
         run(&mut chain, &mut sine(block));
@@ -317,17 +321,22 @@ fn numbers_and_switches_need_no_block() {
 fn new_effects_come_one_at_a_time() {
     let effects: Vec<_> = (1..=4).map(|id| effect(id, EffectKind::LowPass)).collect();
     let mut given = ChainsGiven::default();
-    given.note(Place::Song, &plan(&[effects[0], effects[2]]));
+    given.step(Place::Song, &plan(&[effects[0], effects[2]]));
     let to = plan(&[effects[3], effects[2], effects[1]]);
     let steps = given.steps(Place::Song, &to);
     let ids = |plan: &ChainPlan| plan.effects.iter().map(|e| e.id).collect::<Vec<_>>();
     assert_eq!(
-        steps.iter().map(ids).collect::<Vec<_>>(),
+        steps.iter().map(|step| ids(&step.plan)).collect::<Vec<_>>(),
         [vec![4, 3], vec![4, 3, 2]]
     );
-    assert_eq!(steps[1], to);
+    assert_eq!(steps[1].plan, to);
+    let leaves: Vec<_> = steps.iter().map(|step| step.leaves()).collect();
+    assert_eq!(leaves, [true, false], "the first one is gone");
     let gone = given.steps(Place::Song, &plan(&[]));
-    assert_eq!(gone, [plan(&[])]);
+    assert_eq!(
+        (gone.len(), gone[0].leaves(), gone[0].builds()),
+        (1, true, false)
+    );
 }
 
 #[test]
@@ -339,7 +348,7 @@ fn every_effect_fades_in_and_out_without_a_step() {
             new.set.set("mode", 1.0);
         }
         let mut given = ChainsGiven::default();
-        let mut chain = given.build(Place::Song, &plan(&[]), RATE);
+        let mut chain = built(&mut given, &plan(&[]));
         let mut sound = Vec::new();
         for block in 0..240 {
             let to = match block {
@@ -348,7 +357,7 @@ fn every_effect_fades_in_and_out_without_a_step() {
                 _ => ChainPlan::default(),
             };
             if block == 10 || block == 150 {
-                let next = given.build(Place::Song, &to, RATE);
+                let next = built(&mut given, &to);
                 let old = std::mem::replace(&mut chain, next);
                 chain.take_over(old);
             }

@@ -42,6 +42,7 @@ pub mod probe;
 pub mod sfx;
 mod smooth;
 mod song;
+mod song_meters;
 mod source;
 mod spatial;
 mod synth;
@@ -66,6 +67,7 @@ pub use command::{
 pub use effects::{Effect, EffectKind};
 pub use engine::{EngineControls, EngineSound, MAX_CYLINDERS};
 pub use insert::{DspInsert, Insert};
+pub use loudness::MasterMeter;
 pub use mixer::{BusMeter, Mixer, MixerConfig, Stats, MAX_INSERTS, MAX_SENDS};
 pub use probe::SongProbe;
 pub use sfx::{Sfx, SfxPreset, SfxWave};
@@ -75,6 +77,9 @@ pub use song::{
     VoicePos, WebSong, WebSongs, SID_CHIP_6581, SID_CHIP_8580, SID_CHIP_OWN, SID_REVISIONS,
     SONG_LEVEL_SLOTS, SONG_MAX_CHANNELS, SONG_MAX_VOICES, SONG_SCOPE_FRAMES, SONG_STATUS_WORDS,
     SONG_VOICE_WORDS, SONG_VOICE_WORD_STRIDE,
+};
+pub use song_meters::{
+    EffectMeter, MeterCells, SongMeters, SONG_CHAIN_EFFECTS, SONG_METER_WORDS, SONG_WATCHED_FRAMES,
 };
 pub use source::{Source, SourceEvent};
 pub use spatial::{Listener, Rolloff, Spatial, SpatialMode};

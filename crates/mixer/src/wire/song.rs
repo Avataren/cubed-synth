@@ -354,7 +354,11 @@ pub(super) fn encode_live(w: &mut Writer, voice: VoiceId, control: &LiveControl)
         }
         LiveControl::Effect { .. }
         | LiveControl::EffectOff { .. }
-        | LiveControl::ChainHead { .. } => chain::encode(w, control),
+        | LiveControl::ChainHead { .. }
+        | LiveControl::MeterReset
+        | LiveControl::Watch(_)
+        | LiveControl::Compare(_)
+        | LiveControl::Listen(_) => chain::encode(w, control),
     }
 }
 
@@ -440,7 +444,7 @@ pub(super) fn decode_live(r: &mut Reader) -> Result<Command, WireError> {
             len: r.u16()?,
             play: play::decode(r)?,
         },
-        kind @ 15..=17 => chain::decode(r, kind)?,
+        kind @ 15..=21 => chain::decode(r, kind)?,
         // The tag is known; the kind is from a newer sender.
         _ => return Err(WireError::UnknownTag(tag::SONG_LIVE)),
     };
@@ -822,6 +826,14 @@ mod tests {
                 input_db: -6.5,
                 off: false,
             },
+            LiveControl::MeterReset,
+            LiveControl::Watch(Some((Place::Track(4), 70_000))),
+            LiveControl::Watch(None),
+            LiveControl::Compare(Some((true, -3.5))),
+            LiveControl::Compare(Some((false, 0.0))),
+            LiveControl::Compare(None),
+            LiveControl::Listen(Some(9)),
+            LiveControl::Listen(None),
         ];
         let mut all = Vec::new();
         for control in controls {

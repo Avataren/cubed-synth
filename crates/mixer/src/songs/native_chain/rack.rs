@@ -3,7 +3,9 @@
 
 use cubed_dsp::Beat;
 
-use super::plan::{ChainPlan, EffectPlan, KeyOf, INPUT_DB};
+use cubed_tracker::native::chain::{MAX_INPUT_DB, MIN_INPUT_DB};
+
+use super::plan::{ChainPlan, EffectPlan, KeyOf};
 use super::unit::{Sound, Unit};
 use super::watch::Watched;
 use super::{Place, MAX_CHAIN, SILENT_IN, SILENT_OUT};
@@ -11,6 +13,7 @@ use crate::effects::EffectKind;
 use crate::midi::sends::peak;
 use crate::midi::BLOCK;
 use crate::smooth::{block_coeff, Smoothed};
+use crate::song_meters::EffectMeter;
 
 /// The effects a chain has room for: those it is to have, and those that are on their way out.
 pub(super) const PLACES: usize = 2 * MAX_CHAIN;
@@ -75,17 +78,14 @@ pub struct ChainBox {
 }
 
 impl ChainBox {
-    pub(super) fn build(
-        place: Place,
-        plan: &ChainPlan,
-        rate: f32,
-        builds: impl Fn(&EffectPlan) -> bool,
-    ) -> Box<ChainBox> {
+    pub(super) fn build(place: Place, plan: &ChainPlan, rate: f32, new: &[u32]) -> Box<ChainBox> {
         let mut entries = [const { None }; PLACES];
         for (entry, plan) in entries.iter_mut().zip(plan.played()) {
             *entry = Some(Entry {
                 plan: *plan,
-                unit: builds(plan).then(|| Box::new(Unit::build(plan, rate))),
+                unit: new
+                    .contains(&plan.id)
+                    .then(|| Box::new(Unit::build(plan, rate))),
             });
         }
         let mut rack = Rack {
@@ -140,9 +140,9 @@ impl ChainBox {
         self.bin.as_deref()
     }
 
-    /// Whether it has no effect, and nothing to give back.
+    /// Whether it has no effect any more, not even one that fades out.
     pub(super) fn is_done(&self) -> bool {
-        self.bin.is_none() && self.rack.entries[0].is_none()
+        self.rack.entries[0].is_none()
     }
 
     /// Puts away what has faded out in the block. Whether there was anything.
@@ -201,10 +201,15 @@ impl Rack {
         }
     }
 
+    pub fn listen(&mut self, id: Option<u32>) {
+        self.units_mut()
+            .for_each(|unit| unit.listen(id == Some(unit.id)));
+    }
+
     pub fn set_head(&mut self, input_db: f32, off: bool) {
         // (What comes over a wire may be no number.)
         let db = if input_db.is_finite() { input_db } else { 0.0 };
-        let gain = 10f32.powf(db.clamp(INPUT_DB.0, INPUT_DB.1) / 20.0);
+        let gain = 10f32.powf(db.clamp(MIN_INPUT_DB, MAX_INPUT_DB) / 20.0);
         self.gain.set(gain);
         self.off = off;
         self.units_mut().for_each(|unit| unit.switch(off));
@@ -232,12 +237,6 @@ impl Rack {
 
     fn is_moving(&self) -> bool {
         self.units().any(|unit| unit.leaving)
-    }
-
-    /// What the effects did since they were asked last, in their order.
-    pub fn take_meters(&mut self) -> impl Iterator<Item = super::EffectMeter> + '_ {
-        let units = self.units_mut().filter(|unit| !unit.leaving);
-        units.map(Unit::take_meter)
     }
 
     // ----- a block ----------------------------------------------------------
@@ -288,9 +287,15 @@ impl Rack {
             };
             let came = level;
             level = unit.run(sound, came, key, around.beat);
-            if let Some(watched) = &mut watched {
-                unit.note(key.map_or(came, |(_, level)| level), level);
-                watched.hear(unit.id, sound);
+            // (One that moves is seen where it is to be.)
+            if let Some(watched) = watched.as_mut().filter(|_| !unit.leaving) {
+                let effect = EffectMeter {
+                    id: unit.id,
+                    input: key.map_or(came, |(_, level)| level),
+                    level,
+                    reduction: unit.reduction_db(),
+                };
+                watched.see(effect, sound);
             }
         }
         if !(ends && count > 0) {

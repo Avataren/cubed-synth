@@ -66,6 +66,12 @@
 //   {type: 'songStep', source, all?}  which is to be sent, one at a time, until the answer says none is left.
 //    `all` builds everything at once: for a page that is about to seek to a place the update brings.
 //    (Notes, lanes, strips and keys are 'commands': wire tags 35 and 36.)
+//   {type: 'songChain', source, voice, bytes}  the native song that plays on `voice` gets other effects on one of
+//    its tracks or on itself: `bytes` (Uint8Array or ArrayBuffer) says where and which (`songs::chain_bytes`), all of
+//    them in their order. An effect it has already (the same id) keeps what sounds in it. A new one is built in
+//    this message, in one to three milliseconds the first time and less afterwards, so send several in as many
+//    messages, a frame apart. Answered by a 'songChain'. Numbers and switches of an effect are 'commands' (wire
+//    tag 33).
 //   {type: 'songSounds', source, voice, set}  the MIDI song in that slot, which plays on `voice`, goes on on other
 //    sounds (`MidiSet::code`): the keys that are down, the pedals, the volumes and the place in the song stay as they
 //    are. Not answered; an 'error' says why it stays as it was. It has them a moment later (half a second to two), and
@@ -130,6 +136,7 @@
 //    many steps are left at least. `done`: the song is as the update has it, and what is left only gets
 //    engines back that were replaced, 50 ms later. `ok` false with `left` 0: the song is as it was. An
 //    `error` with `ok` true: an engine could not be built, and its notes are silent; the rest is done.
+//   {type: 'songChain', source, ok, error?}  after each 'songChain'
 //   {type: 'telemetry', frame, voices, rejected, badBatches,
 //    load, dropouts,  the share of its time this thread was busy (1: all of it) in the last quarter
 //    of a second, and how often sound was lost since the start
@@ -161,6 +168,13 @@
 //    have their scopes on (SongControl 'Scopes'): per song its channel count, then in `data`
 //    each channel's latest 512 mono frames, oldest first (`written` is how many frames each
 //    channel's ring had seen, for each channel of each song in order)
+//   {type: 'songmeters', frame, sources: Uint32Array, meters: Uint32Array, watchedSources: Uint32Array,
+//    written: Float64Array, watched: Float32Array}
+//    as often as 'songpos', while a song's meters are on (SongControl 'Meters') or an effect of one is watched
+//    (LiveControl 'Watch'): the words of each song in `sources` (`cubed_mixer::SongMeters::to_words`: its loudness,
+//    what each effect of the watched chain did since the last message, how loud each track is); and for each
+//    song in `watchedSources` the latest 2048 frames behind the effect, mono, oldest first, and how many there
+//    have been (`written`). `WebSongs::update_meters` reads it.
 //   {type: 'error', message}  a message that could not be followed; a 'recording' that was refused is named by its key
 
 // Telemetry goes out every this many render quanta (about 21 ms at 48 kHz),
@@ -179,6 +193,8 @@ const LONG_BUILD_MS = 6;
 // An edited song that took this long to read (ms) has the first engine it needs built by the next message.
 const READ_MS = 2;
 const BUILDS = new Set(['song', 'synth', 'songUpdate', 'songStep']);
+// How often it is seen to effects that have faded out (quanta).
+const TIDY_BLOCKS = 16;
 // So long (seconds of sound) after a MIDI song got other sounds, the synth it was played on before is silent and is freed.
 const SOUNDS_GONE = 0.6;
 // After an engine of those sounds was built, so many times as long as that took goes by before the next one is.
@@ -277,6 +293,8 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     // What the last 'song' message said of MIDI files.
     this.kept = {};
     this.changes = new Map();
+    // Effects were taken out of a song, and are freed once they have faded out.
+    this.tidies = false;
     this.rested = 0;
     this.replaced = [];
     this.meter = new LoadMeter();
@@ -478,6 +496,19 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
           reply.error = String.fromCharCode(...why);
         }
         this.port.postMessage(reply);
+      } else if (message.type === 'songChain') {
+        const bytes = new Uint8Array(message.bytes);
+        const at = x.cw_file_buffer(bytes.length);
+        new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+        const ok = x.cw_song_chain(message.source >>> 0, message.voice) === 1;
+        const reply = { type: 'songChain', source: message.source, ok };
+        if (ok) {
+          this.tidies = true;
+        } else {
+          const why = new Uint8Array(x.memory.buffer, x.cw_error(), x.cw_error_len());
+          reply.error = String.fromCharCode(...why);
+        }
+        this.port.postMessage(reply);
       } else if (message.type === 'songSounds') {
         // (Of two in a hurry the last one is heard.)
         if (!this.ahead?.changeSounds(message)) this.changes.set(message.source, { ...message, begun: false });
@@ -651,6 +682,7 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     if (this.settling) this.settle();
     if (this.warming) this.warm(x, frames);
     if (this.changes.size > 0 && this.blocks >= this.rested) this.change();
+    if (this.tidies && this.blocks % TIDY_BLOCKS === 0) this.tidies = x.cw_song_tidy() === 1;
     if (this.replaced.length > 0 && this.blocks >= this.replaced[0].blocks) x.cw_song_sounds_free(this.replaced.shift().voice);
     // (No channels: nothing is connected. A wasm built before the input has no such exports.)
     if (input?.length > 0 && x.cw_listens?.() === 1) this.hear(x, input);
@@ -684,7 +716,10 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
     }
     if (this.quiet) return;
     if (this.tapsOn && this.blocks % this.tapEvery === 0) this.postTaps(x);
-    if (this.songsOn && this.blocks % this.songEvery === 0) this.postSongs(x);
+    if (this.songsOn && this.blocks % this.songEvery === 0) {
+      this.postSongs(x);
+      this.postMeters(x);
+    }
   }
 
   // What came in, one channel or two (of more, the first two), for the quantum that is rendered next.
@@ -764,6 +799,33 @@ class CubedMixerProcessor extends AudioWorkletProcessor {
         [scopeSources.buffer, channels.buffer, written.buffer, data.buffer],
       );
     }
+  }
+
+  // What the songs with effects measure, while their meters are on.
+  postMeters(x) {
+    if (x.cw_song_meters_prepare() === 0) return;
+    const count = x.cw_song_meter_count();
+    const words = count * x.cw_song_meter_words();
+    const watching = x.cw_song_watched_count();
+    const frames = watching * x.cw_song_watched_frames();
+    const at = {
+      sources: x.cw_song_meter_sources(),
+      meters: x.cw_song_meters(),
+      watchedSources: x.cw_song_watched_sources(),
+      written: x.cw_song_watched_written(),
+      watched: x.cw_song_watched(),
+    };
+    const frame = x.cw_frame();
+    const memory = x.memory.buffer;
+    const sources = new Uint32Array(memory, at.sources, count).slice();
+    const meters = new Uint32Array(memory, at.meters, words).slice();
+    const watchedSources = new Uint32Array(memory, at.watchedSources, watching).slice();
+    const written = new Float64Array(memory, at.written, watching).slice();
+    const watched = new Float32Array(memory, at.watched, frames).slice();
+    this.port.postMessage(
+      { type: 'songmeters', frame, sources, meters, watchedSources, written, watched },
+      [sources.buffer, meters.buffer, watchedSources.buffer, written.buffer, watched.buffer],
+    );
   }
 
   postTaps(x) {

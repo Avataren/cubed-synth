@@ -120,6 +120,32 @@ impl Master {
         }
     }
 
+    /// The limiter hears a sound that does not go through it, so that it is where it would be
+    /// when one does.
+    pub(crate) fn follow(&mut self, left: &[f32; BLOCK], right: &[f32; BLOCK]) {
+        for (left, right) in left.iter().zip(right) {
+            self.hear(left.abs().max(right.abs()));
+        }
+    }
+
+    /// Goes on where the limiter of `other` is.
+    pub(crate) fn begin_as(&mut self, other: &Master) {
+        self.envelope = other.envelope;
+    }
+
+    fn hear(&mut self, peak: f32) {
+        let speed = if peak > self.envelope {
+            self.attack
+        } else {
+            self.release
+        };
+        self.envelope += (peak - self.envelope) * speed;
+        // Silence would otherwise leave it at a denormal number, which is slow.
+        if self.envelope < 1e-9 {
+            self.envelope = 0.0;
+        }
+    }
+
     /// Whether the limiter is all in, and nothing is on its way.
     fn rides(&self) -> bool {
         (self.level, self.limited) == (self.level_to, 1.0) && self.limited_to == 1.0
@@ -162,17 +188,7 @@ impl Master {
     fn ride(&mut self, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
         for (left, right) in left.iter_mut().zip(right) {
             let (l, r) = (*left * self.level, *right * self.level);
-            let peak = l.abs().max(r.abs());
-            let speed = if peak > self.envelope {
-                self.attack
-            } else {
-                self.release
-            };
-            self.envelope += (peak - self.envelope) * speed;
-            // Silence would otherwise leave it at a denormal number, which is slow.
-            if self.envelope < 1e-9 {
-                self.envelope = 0.0;
-            }
+            self.hear(l.abs().max(r.abs()));
             let gain = if self.envelope > THRESHOLD {
                 (THRESHOLD / self.envelope).powf(REDUCTION)
             } else {

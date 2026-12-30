@@ -1,11 +1,12 @@
 //! What a chain is to be, as plain data, and what a player surely has of it: so a host knows
 //! which effects it has to build.
 
-use cubed_tracker::native::{NativeSong, MAX_TRACKS};
+use cubed_tracker::native::chain::{read_entry, write_entry};
+use cubed_tracker::native::{Chain, NativeSong, Place, MAX_TRACKS};
 
 use super::rack::ChainBox;
 use super::unit::as_in_a_chain;
-use super::{Place, MAX_CHAIN};
+use super::MAX_CHAIN;
 use crate::effects::{Effect, EffectKind};
 use crate::songs::LiveControl;
 
@@ -32,7 +33,7 @@ pub struct EffectPlan {
     pub key: KeyOf,
 }
 
-/// What a chain is to be. More than [`MAX_CHAIN`] effects are not played.
+/// What a chain is to be: that of a document without what is not played.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChainPlan {
     /// What the sound is lifted by before the first effect, in dB, and brought down again behind
@@ -40,11 +41,9 @@ pub struct ChainPlan {
     pub input_db: f32,
     /// The whole chain is switched off.
     pub off: bool,
+    /// Those over [`MAX_CHAIN`] are not played.
     pub effects: Vec<EffectPlan>,
 }
-
-/// How far a chain may lift or lower what comes in.
-pub const INPUT_DB: (f32, f32) = (-24.0, 36.0);
 
 /// How a player is brought from the chain it has to an edited one.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,8 +51,59 @@ pub enum ChainWay {
     /// Nothing is to be built: numbers and switches, each a control.
     Controls(Vec<LiveControl>),
     /// Effects come, go, change places or what they listen to: a block
-    /// ([`ChainsGiven::build`]).
+    /// ([`SongFollow::chain`](crate::songs::SongFollow::chain)).
     Chain,
+}
+
+impl From<&Chain> for ChainPlan {
+    fn from(chain: &Chain) -> ChainPlan {
+        let effects = chain.effects.iter().filter_map(|e| {
+            // (The sound goes past an effect that is not known here.)
+            let mut set = Effect::new(EffectKind::from(e.kind()?));
+            for (to, value) in set.params.iter_mut().zip(e.values()) {
+                *to = value;
+            }
+            let key = match e.key.as_ref().map(|key| key.track) {
+                None => KeyOf::Own,
+                Some(Some(track)) => KeyOf::Track(track),
+                Some(None) => KeyOf::Nothing,
+            };
+            Some(EffectPlan {
+                id: e.id,
+                set,
+                off: e.off,
+                key,
+            })
+        });
+        ChainPlan {
+            input_db: chain.input_db,
+            off: chain.off,
+            effects: effects.collect(),
+        }
+    }
+}
+
+/// The chains of a song that play something, in the order of its tracks, its own last.
+pub fn chain_plans(song: &NativeSong) -> Vec<(Place, ChainPlan)> {
+    let chains = song.studio.iter().flat_map(|studio| studio.chains.iter());
+    let plans = chains.map(|(place, chain)| (place, ChainPlan::from(&**chain)));
+    let plans = plans.filter(|(place, _)| match place {
+        Place::Track(track) => (*track as usize) < MAX_TRACKS,
+        Place::Song => true,
+    });
+    plans.filter(|(_, plan)| !plan.is_empty()).collect()
+}
+
+/// A chain by itself for a player in another thread, `None` for one that is gone: what a page
+/// sends its worklet (`songChain`).
+pub fn chain_bytes(place: Place, chain: Option<&Chain>) -> Vec<u8> {
+    write_entry(place, chain).into_bytes()
+}
+
+/// Reads what [`chain_bytes`] wrote.
+pub fn read_chain(bytes: &[u8]) -> Result<(Place, Option<Chain>), String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| format!("a chain is no text: {e}"))?;
+    read_entry(text)
 }
 
 impl ChainPlan {
@@ -116,13 +166,7 @@ impl ChainPlan {
     }
 }
 
-/// The chains of a song, in the order of its tracks, its own last.
-pub fn chain_plans(song: &NativeSong) -> Vec<(Place, ChainPlan)> {
-    let _ = song;
-    Vec::new()
-}
-
-/// Which effects a player has in one of its chains: their numbers and kinds.
+/// Which effects a player has in one of its chains, in their order: their numbers and kinds.
 type Has = Vec<(u32, EffectKind)>;
 
 /// What the chains of a player were given, kept by whoever edits its song.
@@ -132,7 +176,49 @@ pub struct ChainsGiven {
     song: Has,
 }
 
+/// A block that is to be built: a chain with the effects that the player has not got.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChainStep {
+    place: Place,
+    pub(super) plan: ChainPlan,
+    /// The numbers of those effects.
+    new: Vec<u32>,
+    /// Something of what the player has fades out with it.
+    leaves: bool,
+}
+
+impl ChainStep {
+    pub fn place(&self) -> Place {
+        self.place
+    }
+
+    /// Whether an effect is built for it.
+    pub fn builds(&self) -> bool {
+        !self.new.is_empty()
+    }
+
+    /// Whether something is to be fetched afterwards
+    /// ([`FETCH_AFTER_SECONDS`](crate::songs::FETCH_AFTER_SECONDS)).
+    pub fn leaves(&self) -> bool {
+        self.leaves
+    }
+
+    /// **Allocates, and takes up to some milliseconds for a new effect.**
+    pub fn build(&self, rate: f32) -> Box<ChainBox> {
+        ChainBox::build(self.place, &self.plan, rate, &self.new)
+    }
+}
+
 impl ChainsGiven {
+    /// For a player that is built of this song.
+    pub fn of_song(song: &NativeSong) -> ChainsGiven {
+        let mut given = ChainsGiven::default();
+        for (place, plan) in chain_plans(song) {
+            given.step(place, &plan);
+        }
+        given
+    }
+
     fn has(&mut self, place: Place) -> Option<&mut Has> {
         match place {
             Place::Track(track) => self.tracks.get_mut(track as usize),
@@ -140,32 +226,39 @@ impl ChainsGiven {
         }
     }
 
-    /// The player was built with this chain.
-    pub fn note(&mut self, place: Place, plan: &ChainPlan) {
-        if let Some(has) = self.has(place) {
-            *has = plan.played().iter().map(|e| (e.id, e.set.kind)).collect();
+    /// The places the player has effects in.
+    pub fn places(&self) -> impl Iterator<Item = Place> + '_ {
+        let tracks = self.tracks.iter().enumerate();
+        let tracks = tracks.filter(|(_, has)| !has.is_empty());
+        let song = (!self.song.is_empty()).then_some(Place::Song);
+        tracks.map(|(t, _)| Place::Track(t as u8)).chain(song)
+    }
+
+    /// The block that brings the player to `plan`, whatever it has; it is taken that it gets it.
+    pub fn step(&mut self, place: Place, plan: &ChainPlan) -> ChainStep {
+        let now: Has = plan.played().iter().map(|e| (e.id, e.set.kind)).collect();
+        let had = self
+            .has(place)
+            .map(|has| std::mem::replace(has, now.clone()));
+        let had = had.unwrap_or_default();
+        let new = now.iter().filter(|e| !had.contains(e)).map(|e| e.0);
+        // (Those that stay may only have others between them.)
+        let mut stay = now.iter().filter(|e| had.contains(e));
+        ChainStep {
+            place,
+            plan: plan.clone(),
+            new: new.collect(),
+            leaves: !had.iter().all(|e| stay.next() == Some(e)),
         }
     }
 
-    /// Whether the player has effects in this place.
-    pub fn any(&self, place: Place) -> bool {
-        match place {
-            Place::Track(track) => self
-                .tracks
-                .get(track as usize)
-                .is_some_and(|h| !h.is_empty()),
-            Place::Song => !self.song.is_empty(),
-        }
-    }
-
-    /// The way from the chain the player has to `plan`, in steps that ask for one new effect
-    /// each at most: where building runs on the audio thread, no block waits for two. The last
-    /// is `plan`. A chain that goes is one without effects.
-    pub fn steps(&mut self, place: Place, plan: &ChainPlan) -> Vec<ChainPlan> {
-        let has = self.has(place).map(|has| has.clone()).unwrap_or_default();
-        let is_new = |e: &EffectPlan| !has.contains(&(e.id, e.set.kind));
+    /// The same in blocks that have one new effect each at most: where building runs on the
+    /// audio thread, no render callback waits for two.
+    pub fn steps(&mut self, place: Place, plan: &ChainPlan) -> Vec<ChainStep> {
+        let had = self.has(place).cloned().unwrap_or_default();
+        let is_new = |e: &EffectPlan| !had.contains(&(e.id, e.set.kind));
         let news = plan.played().iter().filter(|e| is_new(e)).count();
-        let step = |most: usize| {
+        let part = |most: usize| {
             let mut room = most;
             let effects = plan.played().iter().filter(|e| {
                 let takes = !is_new(e) || room > 0;
@@ -177,15 +270,7 @@ impl ChainsGiven {
                 ..*plan
             }
         };
-        (1..=news.max(1)).map(step).collect()
-    }
-
-    /// Builds the block that brings the player to `plan`, with the effects in it that the player
-    /// has not got, and takes it that the block is delivered (`SongData::Chain`). **Allocates,
-    /// and takes up to some milliseconds for a new effect.**
-    pub fn build(&mut self, place: Place, plan: &ChainPlan, rate: f32) -> Box<ChainBox> {
-        let had = self.has(place).map(std::mem::take).unwrap_or_default();
-        self.note(place, plan);
-        ChainBox::build(place, plan, rate, |e| !had.contains(&(e.id, e.set.kind)))
+        let parts: Vec<_> = (1..=news.max(1)).map(part).collect();
+        parts.iter().map(|part| self.step(place, part)).collect()
     }
 }

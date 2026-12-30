@@ -51,6 +51,25 @@ pub(super) fn encode(w: &mut Writer, control: &LiveControl) {
             w.f32(input_db);
             w.u8(off as u8);
         }
+        LiveControl::MeterReset => w.u8(18),
+        LiveControl::Watch(what) => {
+            w.u8(19);
+            w.u8(what.is_some() as u8);
+            let (place, id) = what.unwrap_or((Place::Song, 0));
+            put(w, place);
+            w.u32(id);
+        }
+        LiveControl::Compare(to) => {
+            w.u8(20);
+            let (bare, db) = to.unwrap_or((false, 0.0));
+            w.u8(to.is_some() as u8 | (bare as u8) << 1);
+            w.f32(db);
+        }
+        LiveControl::Listen(id) => {
+            w.u8(21);
+            w.u8(id.is_some() as u8);
+            w.u32(id.unwrap_or(0));
+        }
         _ => {}
     }
 }
@@ -69,10 +88,25 @@ pub(super) fn decode(r: &mut Reader, kind: u8) -> Result<LiveControl, WireError>
             id: r.u32()?,
             off: r.bool()?,
         },
-        _ => LiveControl::ChainHead {
+        17 => LiveControl::ChainHead {
             place: place(r)?,
             input_db: r.f32()?,
             off: r.bool()?,
         },
+        18 => LiveControl::MeterReset,
+        19 => {
+            let on = r.bool()?;
+            let what = (place(r)?, r.u32()?);
+            LiveControl::Watch(on.then_some(what))
+        }
+        20 => {
+            let bits = r.u8()?;
+            let to = (bits & 2 != 0, r.f32()?);
+            LiveControl::Compare((bits & 1 != 0).then_some(to))
+        }
+        _ => {
+            let (on, id) = (r.bool()?, r.u32()?);
+            LiveControl::Listen(on.then_some(id))
+        }
     })
 }
