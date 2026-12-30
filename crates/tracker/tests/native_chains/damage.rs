@@ -1,0 +1,347 @@
+//! Chains that are damaged, too long, or from a later version: the faders stay, what is not
+//! understood is written back, and what is understood is played.
+
+use super::*;
+
+/// It opens with its faders, and writes and reads the same from then on.
+fn holds(chains: &Value) -> NativeDoc {
+    let d = with_chains(chains.clone());
+    let what = chains.to_string().chars().take(200).collect::<String>();
+    faders_hold(&d, &what);
+    let first = text(d.model());
+    let again = open(&json_of(d.model()));
+    assert_eq!(text(again.model()), first, "{what}");
+    d.validate();
+    d
+}
+
+#[test]
+fn what_is_no_list_is_kept_until_a_chain_is_edited() {
+    for chains in [
+        json!(null),
+        json!(7),
+        json!("x"),
+        json!({"track": 1}),
+        json!(true),
+    ] {
+        let mut d = holds(&chains);
+        assert_eq!(written(&d), chains);
+        let problem = d.mix()["problem"].as_str().map(str::to_owned);
+        assert_eq!(problem.is_some(), !chains.is_null(), "{problem:?}");
+        // A fader leaves it alone.
+        ok(
+            &mut d,
+            json!({"op": "set_strip", "channel": 0, "volume": 0.75}),
+        );
+        assert_eq!(written(&d), chains);
+        ok(
+            &mut d,
+            json!({"op": "add_effect", "channel": 0, "kind": "delay"}),
+        );
+        assert_eq!(kinds(&d, Some(0)), ["delay"]);
+        assert!(d.mix().get("problem").is_none());
+        d.undo().unwrap();
+        assert_eq!(written(&d), chains);
+    }
+}
+
+#[test]
+fn entries_that_are_no_chain_are_kept_beside_the_others() {
+    for bad in [
+        json!(7),
+        json!(null),
+        json!([]),
+        json!({}),
+        json!({"track": 1}),
+        json!({"track": 0, "effects": 3}),
+        json!({"bus": "drums", "effects": [{"kind": "delay"}]}),
+        json!({"track": -1, "effects": [{"kind": "delay"}]}),
+        json!({"track": 0.5, "effects": [{"kind": "delay"}]}),
+        json!({"track": 2, "id": "T03", "effects": [], "later": {"a": 1}}),
+    ] {
+        let good =
+            json!({"track": 0, "id": "T01", "effects": [{"id": 1, "kind": "delay", "params": {}}]});
+        let mut d = holds(&json!([bad, good]));
+        assert_eq!(kinds(&d, Some(0)), ["delay"], "{bad}");
+        assert_eq!(written(&d), json!([good, bad]));
+        // An edit of another chain leaves it there.
+        ok(
+            &mut d,
+            json!({"op": "add_effect", "channel": 1, "kind": "gate"}),
+        );
+        assert_eq!(written(&d)[2], bad);
+    }
+}
+
+#[test]
+fn an_effect_that_is_not_known_passes_and_can_be_moved() {
+    let odd = json!({"id": 7, "kind": "shimmer", "off": true, "params": {"a": [1, 2]}, "x": "y"});
+    let mut d = holds(&json!([{"track": 0, "id": "T01", "effects": [
+        {"id": 3, "kind": "delay", "params": {}}, odd]}]));
+    let of = &effects(&d, Some(0))[1];
+    assert_eq!(
+        (&of["id"], &of["kind"], &of["unknown"]),
+        (&json!(7), &json!("shimmer"), &json!(true))
+    );
+    let problem = chain(&d, Some(0))["problem"].as_str().unwrap().to_owned();
+    assert!(problem.contains("shimmer"), "{problem}");
+    assert!(d.validate().join("; ").contains("shimmer"));
+    let e = err(
+        &mut d,
+        json!({"op": "set_effect", "id": 7, "params": {"a": 1}}),
+    );
+    assert!(e.contains("shimmer"), "{e}");
+    err(&mut d, json!({"op": "set_effect", "id": 7, "off": false}));
+
+    ok(&mut d, json!({"op": "move_effect", "id": 7, "at": 0}));
+    assert_eq!(written(&d)[0]["effects"][0], odd);
+    ok(&mut d, json!({"op": "move_effect", "id": 7, "song": true}));
+    assert_eq!(written(&d)[1]["effects"], json!([odd]));
+    let copy = ok(
+        &mut d,
+        json!({"op": "move_effect", "id": 7, "channel": 2, "copy": true}),
+    )["id"]
+        .clone();
+    let mut other = odd.clone();
+    other["id"] = copy.clone();
+    assert_eq!(written(&d)[1]["effects"], json!([other]));
+    ok(&mut d, json!({"op": "remove_effect", "id": copy}));
+    ok(&mut d, json!({"op": "remove_effect", "id": 7}));
+    assert_eq!(kinds(&d, None), Vec::<String>::new());
+}
+
+#[test]
+fn effects_that_are_none_are_kept_in_their_place() {
+    for bad in [
+        json!(5),
+        json!(null),
+        json!([1]),
+        json!({"id": 9}),
+        json!({"id": 9, "kind": 4}),
+        json!({"id": 9, "kind": "delay", "params": 3}),
+        json!({"id": 9, "kind": "delay", "params": [1]}),
+        // It can only stand at the song's end.
+        json!({"id": 9, "kind": "loudness", "params": {"amount": 0.5}}),
+    ] {
+        let of = json!([{"track": 0, "id": "T01", "effects": [
+            {"id": 1, "kind": "delay", "params": {}}, bad, {"id": 2, "kind": "gate", "params": {}}]}]);
+        let d = holds(&of);
+        assert_eq!(written(&d), of);
+        assert_eq!(effects(&d, Some(0))[1]["unknown"], true);
+        assert!(!chain(&d, Some(0))["problem"].is_null());
+        assert_eq!(effects(&d, Some(0)).len(), 3);
+    }
+}
+
+/// One that stands in a wrong place is read when it is moved to a right one.
+#[test]
+fn a_misplaced_effect_is_itself_again_where_it_may_stand() {
+    let mut d =
+        holds(&json!([{"track": 0, "id": "T01", "effects": [{"id": 9, "kind": "loudness"}]}]));
+    ok(&mut d, json!({"op": "move_effect", "id": 9, "song": true}));
+    let e = &effects(&d, None)[0];
+    assert_eq!((&e["kind"], &e["id"]), (&json!("loudness"), &json!(9)));
+    assert!(e.get("unknown").is_none());
+}
+
+#[test]
+fn values_that_cannot_be_are_played_as_near_as_can_be_and_written_as_they_were() {
+    let of = json!([{"track": 0, "id": "T01", "effects": [{"id": 1, "kind": "delay", "params":
+        {"feedback": 99, "mix": "loud", "warmth": 3}}]}]);
+    let mut d = holds(&of);
+    assert_eq!(written(&d), of);
+    let e = &d.model().studio.as_ref().unwrap().chains.tracks[0]
+        .as_ref()
+        .unwrap()
+        .effects[0];
+    let kind = e.kind().unwrap();
+    let (feedback, mix) = (kind.param("feedback").unwrap(), kind.param("mix").unwrap());
+    assert_eq!(e.value(feedback), kind.params()[feedback].max);
+    assert_eq!(e.value(mix), kind.params()[mix].default);
+    let problem = chain(&d, Some(0))["problem"].as_str().unwrap().to_owned();
+    for word in ["feedback", "mix", "warmth"] {
+        assert!(problem.contains(word), "{word}: {problem}");
+    }
+    // Set by hand it is what was set; the others stay.
+    ok(
+        &mut d,
+        json!({"op": "set_effect", "id": 1, "params": {"feedback": 0.25}}),
+    );
+    let params = json!({"feedback": 0.25, "mix": "loud", "warmth": 3});
+    assert_eq!(written(&d)[0]["effects"][0]["params"], params);
+}
+
+#[test]
+fn a_damaged_head_is_a_plain_one_until_it_is_set() {
+    let of = json!([{"track": 0, "id": "T01", "input_db": 99, "off": "yes", "colour": "red",
+        "effects": [{"id": 1, "kind": "gate", "off": 1, "key": "kick", "params": {}, "note": [1]}]}]);
+    let mut d = holds(&of);
+    assert_eq!(written(&d), of);
+    let c = chain(&d, Some(0));
+    assert_eq!((&c["input_db"], &c["off"]), (&json!(36), &json!(false)));
+    // It hears silence: not itself, which would be another sound.
+    assert_eq!(
+        (&c["effects"][0]["key"], &c["effects"][0]["off"]),
+        (&json!(-1), &json!(false))
+    );
+    for word in ["input_db", "off", "key"] {
+        assert!(c["problem"].as_str().unwrap().contains(word), "{c}");
+    }
+    ok(
+        &mut d,
+        json!({"op": "edit_chain", "channel": 0, "input_db": 3, "off": false}),
+    );
+    ok(
+        &mut d,
+        json!({"op": "set_effect", "id": 1, "off": false, "key": false}),
+    );
+    let of = json!([{"track": 0, "id": "T01", "input_db": 3, "colour": "red",
+        "effects": [{"id": 1, "kind": "gate", "params": {}, "note": [1]}]}]);
+    assert_eq!(written(&d), of);
+    assert!(chain(&d, Some(0)).get("problem").is_none());
+}
+
+#[test]
+fn ids_that_are_doubled_or_missing_are_given_anew() {
+    let d = holds(&json!([
+        {"track": 0, "id": "T01", "effects": [{"id": 5, "kind": "delay"}, {"id": 5, "kind": "gate"}, {"kind": "chorus"}]},
+        {"song": true, "effects": [{"id": 5, "kind": "limiter"}, {"id": -1, "kind": "delay"},
+            {"id": 1.5, "kind": "delay"}, {"id": 1e12, "kind": "delay"}, {"id": 2, "kind": "later"}]}]));
+    let mut all = ids(&d, Some(0));
+    assert_eq!(all[0], 5, "the first keeps its own");
+    all.extend(ids(&d, None));
+    assert_eq!(*all.last().unwrap(), 2);
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 8);
+}
+
+#[test]
+fn a_second_chain_for_a_place_stands_behind_the_first() {
+    let d = holds(&json!([
+        {"track": 0, "id": "T01", "input_db": 1, "effects": [{"id": 1, "kind": "delay"}]},
+        {"track": 0, "id": "T01", "input_db": 2, "effects": [{"id": 2, "kind": "gate", "key": {"track": 1, "id": "T02"}}]},
+        {"song": true, "effects": [{"id": 3, "kind": "limiter"}]},
+        {"song": true, "effects": [{"id": 4, "kind": "loudness"}]}]));
+    assert_eq!(kinds(&d, Some(0)), ["delay", "gate"]);
+    assert_eq!(effects(&d, Some(0))[1]["key"], 1);
+    assert_eq!(chain(&d, Some(0))["input_db"], 1);
+    assert_eq!(kinds(&d, None), ["limiter", "loudness"]);
+}
+
+/// Nine and more at a place: eight are played, the others kept, and they come when there is room.
+#[test]
+fn what_is_over_the_limit_of_a_place_waits() {
+    let effect =
+        |id: usize| json!({"id": id, "kind": "delay", "params": {"feedback": id as f64 / 32.0}});
+    let list: Vec<Value> = (1..=10).map(effect).collect();
+    let of = json!([{"track": 0, "id": "T01", "effects": list}]);
+    let mut d = holds(&of);
+    assert_eq!(written(&d), of);
+    assert_eq!(ids(&d, Some(0)), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(!chain(&d, Some(0))["problem"].is_null());
+    err(
+        &mut d,
+        json!({"op": "add_effect", "channel": 0, "kind": "gate"}),
+    );
+    ok(&mut d, json!({"op": "move_effect", "id": 1, "at": 7}));
+    assert_eq!(ids(&d, Some(0)), [2, 3, 4, 5, 6, 7, 8, 1]);
+    ok(&mut d, json!({"op": "remove_effect", "id": 3}));
+    assert_eq!(ids(&d, Some(0))[..7], [2, 4, 5, 6, 7, 8, 1]);
+    let last = effects(&d, Some(0))[7].clone();
+    assert_eq!(last["params"]["feedback"], 9.0 / 32.0);
+    assert_eq!(written(&d)[0]["effects"].as_array().unwrap().len(), 9);
+    d.undo().unwrap();
+    d.undo().unwrap();
+    assert_eq!(written(&d), of);
+}
+
+#[test]
+fn a_song_plays_48_and_keeps_the_others() {
+    let mut chains = Vec::new();
+    for t in 0..8 {
+        let list: Vec<Value> = (0..8)
+            .map(|i| {
+                json!({"id": t * 8 + i + 1, "kind": "gate", "params": {},
+            "key": {"track": 0, "id": "T01"}})
+            })
+            .collect();
+        chains.push(json!({"track": t, "id": format!("T{:02}", t + 1), "effects": list}));
+    }
+    let mut eight = doc();
+    ok(&mut eight, json!({"op": "set_channels", "count": 8}));
+    let mut v = json_of(eight.model());
+    v["data"]["studio"] = json!({"chains": chains});
+    let mut d = open(&v);
+    let played = |d: &NativeDoc| {
+        (0..8)
+            .map(|t| effects(d, Some(t)).len())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(written(&d), json!(chains));
+    assert_eq!(played(&d), [8, 8, 8, 8, 8, 8, 0, 0]);
+    err(
+        &mut d,
+        json!({"op": "add_effect", "song": true, "kind": "gate"}),
+    );
+    err(&mut d, json!({"op": "duplicate_track", "channel": 1}));
+    // A track that goes makes room, and so it is when the song is read again.
+    ok(
+        &mut d,
+        json!({"op": "remove_track", "channel": 0, "force": true}),
+    );
+    assert_eq!(played(&d), [8, 8, 8, 8, 8, 8, 0, 0]);
+    assert_eq!(effects(&d, Some(5))[0]["key"], -1);
+    let again = open(&json_of(d.model()));
+    assert_eq!(again.model(), d.model());
+    d.undo().unwrap();
+    assert_eq!(written(&d), json!(chains));
+}
+
+#[test]
+fn chains_too_long_to_be_read_are_kept() {
+    let long = "x".repeat(300 * 1024);
+    let of = json!([{"track": 0, "id": "T01", "effects": [{"id": 1, "kind": "later", "x": long}]}]);
+    let d = holds(&of);
+    assert_eq!(written(&d), of);
+    assert!(d.mix()["problem"].as_str().unwrap().contains("effects"));
+    assert_eq!(kinds(&d, Some(0)), Vec::<String>::new());
+
+    // Edits cannot make a song that long.
+    let long = "x".repeat(100 * 1024);
+    let mut d = holds(
+        &json!([{"track": 0, "id": "T01", "effects": [{"id": 1, "kind": "later", "x": long}]}]),
+    );
+    ok(
+        &mut d,
+        json!({"op": "move_effect", "id": 1, "channel": 1, "copy": true}),
+    );
+    let e = err(
+        &mut d,
+        json!({"op": "move_effect", "id": 1, "channel": 1, "copy": true}),
+    );
+    assert!(e.contains("bytes"), "{e}");
+    err(&mut d, json!({"op": "duplicate_track", "channel": 1}));
+}
+
+/// Spaces, escapes and deep nesting do not matter.
+#[test]
+fn text_with_spaces_and_escapes_is_the_same_song() {
+    let of = json!([{"track": 0, "id": "T01", "effects": [
+        {"id": 1, "kind": "a \"b\\", "params": {"x y": "  \\\" , [ {"}}]}]);
+    let mut v = json_of(full().model());
+    v["data"]["studio"]["chains"] = of.clone();
+    let pretty = serde_json::to_string_pretty(&v).unwrap();
+    let d = NativeDoc::from_song(read_cmod(pretty.as_bytes()).unwrap()).unwrap();
+    assert_eq!(written(&d), of);
+    assert_eq!(text(d.model()), text(open(&v).model()));
+
+    let deep = format!("{}{}", "[".repeat(100), "]".repeat(100));
+    let effect =
+        format!(r#"[{{"track":0,"id":"T01","effects":[{{"id":1,"kind":"later","x":{deep}}}]}}]"#);
+    let file = v.to_string().replace(&of.to_string(), &effect);
+    assert!(file.contains(&deep));
+    let d = NativeDoc::from_song(read_cmod(file.as_bytes()).unwrap()).unwrap();
+    faders_hold(&d, "deep");
+    assert!(text(d.model()).contains(&deep));
+}

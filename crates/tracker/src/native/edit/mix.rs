@@ -121,7 +121,8 @@ impl NativeDoc {
         }
         // Nothing but the kept text would go: that is no edit.
         let same = (next.meter, &next.tracks, next.returns, next.output)
-            == (now.meter, &now.tracks, now.returns, now.output);
+            == (now.meter, &now.tracks, now.returns, now.output)
+            && next.chains == now.chains;
         let ((), changes) = self.edit(|d| {
             if !same {
                 d.change(Change::Mix(Box::new(next)));
@@ -131,15 +132,19 @@ impl NativeDoc {
         Ok(changes)
     }
 
-    /// Forgets the strips of the tracks from `count` on: those tracks are gone, and one that
-    /// is added later is a new one.
-    pub(super) fn drop_strips(&mut self, count: usize) {
-        let mut next = MixState::of(&self.song);
-        if next.tracks.len() > count {
-            next.tracks.truncate(count);
-            while next.tracks.last().is_some_and(Option::is_none) {
-                next.tracks.pop();
-            }
+    /// Forgets the strips and the effects of the tracks from `count` on: those tracks are gone
+    /// (`ids` name them), and one that is added later is a new one.
+    pub(super) fn drop_strips(&mut self, count: usize, ids: &[String]) {
+        let now = MixState::of(&self.song);
+        let mut next = now.clone();
+        next.tracks.truncate(count);
+        while next.tracks.last().is_some_and(Option::is_none) {
+            next.tracks.pop();
+        }
+        for (i, id) in ids.iter().enumerate().rev() {
+            next.chains.remove_track(count + i, id);
+        }
+        if (&next.tracks, &next.chains) != (&now.tracks, &now.chains) {
             self.change(Change::Mix(Box::new(next)));
         }
     }

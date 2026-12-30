@@ -136,6 +136,12 @@ fn default_label(name: &str, op: &Value) -> Option<&'static str> {
         "set_strip" => "Change mix",
         "set_returns" => "Change shared effects",
         "set_output" => "Change output",
+        "add_effect" => "Add effect",
+        "set_effect" => "Change effect",
+        "move_effect" if op.get("copy") == Some(&Value::Bool(true)) => "Copy effect",
+        "move_effect" => "Move effect",
+        "remove_effect" => "Remove effect",
+        "set_chain" | "edit_chain" => "Change effects",
         "set_meter" => "Change meter",
         "set_audio_track" => "Change audio track",
         "add_recording" => "Add recording",
@@ -367,6 +373,20 @@ impl NativeDoc {
     /// `set_returns`, `set_output`, `set_meter`. How an instrument is played: `set_playing`.
     /// `set_ui` (`key`, `value`) stores a view's state in the song: no undo
     /// step, no revision.
+    ///
+    /// Effects (names, ranges and defaults: [`cubed_dsp::chain_effects`]) stand in the chain of a
+    /// track (`channel`) or in the song's (`song: true`), and are named by their ids:
+    /// - `add_effect` (a place, `kind`, `at`: before which one, else last, `params`: numbers by
+    ///   their names, `off`, `key`: the track it listens to, `input_db`: with the first effect of
+    ///   a chain) -> `{"id"}`
+    /// - `set_effect` (`id`, `params`: only what changes; null, false: back to the default, `off`,
+    ///   `key`: a track or false)
+    /// - `move_effect` (`id`, `at`: which one it is to be, a place if it is another, `copy`) ->
+    ///   `{"id"}`; `remove_effect` (`id`)
+    /// - `set_chain` (a place, `effects: [{kind, params, off, key}, ..]`: all of them, none clears
+    ///   it, `input_db`, `off`) -> `{"ids"}`; `edit_chain` (a place, `input_db`, `off`)
+    ///
+    /// `mix` says what there is.
     ///
     /// Tabs: how a note is played goes with it, `play: {string, reach, bend, ..}` in `edit_notes`
     /// (see [`Play`](crate::native::Play)): in `set` only what is named there changes, null takes
@@ -714,6 +734,12 @@ impl NativeDoc {
             "set_returns" => self.op_set_returns(op),
             "set_output" => self.op_set_output(op),
             "set_meter" => self.op_set_meter(op),
+            "add_effect" => self.op_add_effect(op),
+            "set_effect" => self.op_set_effect(op),
+            "move_effect" => self.op_move_effect(op),
+            "remove_effect" => self.op_remove_effect(op),
+            "set_chain" => self.op_set_chain(op),
+            "edit_chain" => self.op_edit_chain(op),
             "set_playing" => self.op_set_playing(op),
             "set_ui" => self.op_set_ui(op),
             // ---- tabs
