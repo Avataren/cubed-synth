@@ -102,6 +102,11 @@ impl Hold {
         self.peaks[0].max(self.peaks[1])
     }
 
+    /// The steps of one half of the time.
+    pub fn steps(&self) -> u32 {
+        self.steps
+    }
+
     fn is_empty(&self) -> bool {
         self.peaks == [0.0; 2]
     }
@@ -137,6 +142,14 @@ impl GainLine {
     /// Whether the numbers in it are numbers.
     pub fn is_sound(&self) -> bool {
         self.gain.is_finite()
+    }
+
+    /// Stands at a gain of `db` at once, for a time when nothing sounds.
+    pub fn jump(&mut self, db: f32) {
+        (self.gain, self.slope) = (db_gain(db), 0.0);
+        if db == 0.0 {
+            self.gain = 1.0;
+        }
     }
 
     /// Ends the step: the next one goes to a gain of `db`. At 0 dB it comes to exactly 1.
