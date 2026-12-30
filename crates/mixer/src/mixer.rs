@@ -11,7 +11,7 @@ use crate::command::{
     Returned, SendSettings, SourceId, Start, VoiceId,
 };
 use crate::engine::EngineVoice;
-use crate::insert::Insert;
+use crate::insert::{Insert, InsertSlot};
 use crate::sfx::SfxVoice;
 use crate::smooth::{balance, block_coeff, db_to_gain, GainRamp, Smoothed};
 use crate::source::{Generator, Source, SourceVoice, Voice};
@@ -88,102 +88,6 @@ pub struct Stats {
     pub dropped_events: u64,
     /// Objects freed on the audio thread because the returned queue was full.
     pub freed_on_audio_thread: u64,
-}
-
-/// How many frames switching an insert on or off takes: a crossfade between the
-/// sound with it and the sound without.
-const INSERT_FADE: f32 = 512.0;
-/// Frames of a fade done at a time.
-const FADE_CHUNK: usize = 64;
-
-struct InsertSlot {
-    insert: Box<dyn Insert>,
-    bypass: bool,
-    /// Whether it has yet to process its first block.
-    fresh: bool,
-    /// How far it is in, 0 to 1: how much of the bus it is given, and how much of
-    /// what it makes is heard. What is missing goes past it.
-    given: f32,
-    heard: f32,
-}
-
-impl InsertSlot {
-    fn new(insert: Box<dyn Insert>) -> InsertSlot {
-        InsertSlot {
-            insert,
-            bypass: false,
-            fresh: true,
-            given: 1.0,
-            heard: 1.0,
-        }
-    }
-
-    /// Finishes a change nobody can hear: nothing is on the bus.
-    fn settle(&mut self) {
-        if self.bypass && self.heard > 0.0 {
-            self.insert.reset();
-        }
-        self.heard = if self.bypass { 0.0 } else { 1.0 };
-        self.given = self.heard;
-        self.fresh = false;
-    }
-
-    /// `playing`: the bus was heard in the block before.
-    fn process(&mut self, left: &mut [f32], right: &mut [f32], playing: bool) {
-        if std::mem::replace(&mut self.fresh, false) {
-            if playing && !self.bypass {
-                self.given = 0.0;
-            } else {
-                self.settle();
-            }
-        }
-        if self.bypass && self.heard == 0.0 {
-            return;
-        }
-        if !self.bypass && self.heard == 1.0 && self.given == 1.0 {
-            self.insert.process(left, right);
-            return;
-        }
-        for (left, right) in left
-            .chunks_mut(FADE_CHUNK)
-            .zip(right.chunks_mut(FADE_CHUNK))
-        {
-            self.cross(left, right);
-        }
-        if self.bypass && self.heard == 0.0 {
-            // Off and gone. It is switched on again from silence, and given the bus
-            // little by little: an echo would start with a click after the fade.
-            self.insert.reset();
-            self.given = 0.0;
-        }
-    }
-
-    fn cross(&mut self, left: &mut [f32], right: &mut [f32]) {
-        // No corners where the fade starts and ends.
-        let curve = |x: f32| x * x * (3.0 - 2.0 * x);
-        let step = 1.0 / INSERT_FADE;
-        let mut past = [[0.0f32; FADE_CHUNK]; 2];
-        let mut gain = [0.0f32; FADE_CHUNK];
-        for i in 0..left.len() {
-            self.given = (self.given + step).min(1.0);
-            self.heard = if self.bypass {
-                (self.heard - step).max(0.0)
-            } else {
-                (self.heard + step).min(1.0)
-            };
-            let given = curve(self.given);
-            gain[i] = curve(self.heard);
-            let missing = 1.0 - given * gain[i];
-            (past[0][i], past[1][i]) = (left[i] * missing, right[i] * missing);
-            left[i] *= given;
-            right[i] *= given;
-        }
-        self.insert.process(left, right);
-        for i in 0..left.len() {
-            left[i] = left[i] * gain[i] + past[0][i];
-            right[i] = right[i] * gain[i] + past[1][i];
-        }
-    }
 }
 
 struct BusSend {
@@ -416,14 +320,7 @@ impl Mixer {
                     .used_bus(bus)
                     .and_then(|b| self.buses[b].inserts.get_mut(slot as usize))
                 {
-                    Some(Some(insert)) => {
-                        if insert.bypass && !bypass && insert.heard == 0.0 {
-                            // It was off altogether: heard as it is given the bus.
-                            insert.heard = 1.0;
-                            insert.given = 0.0;
-                        }
-                        insert.bypass = bypass;
-                    }
+                    Some(Some(insert)) => insert.set_bypass(bypass),
                     _ => self.stats.rejected_commands += 1,
                 }
             }

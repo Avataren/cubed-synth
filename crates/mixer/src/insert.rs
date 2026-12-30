@@ -1,4 +1,4 @@
-//! Effects on a bus.
+//! Effects on a bus, and in the chains of a song's tracks and of the song.
 
 use cubed_dsp::{AudioNode, Beat};
 
@@ -14,6 +14,34 @@ pub trait Insert: Send {
     /// insert without parameters ignores it.
     fn set_param(&mut self, index: usize, value: f32) {
         let _ = (index, value);
+    }
+
+    /// As `process`, for an effect that follows the level of a sound: it listens to `key` (as long
+    /// as the block) and not to what it processes.
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        let _ = key;
+        self.process(left, right);
+    }
+
+    /// How far it turned the last block down, in dB: the most of it, 0 or more.
+    fn reduction_db(&self) -> f32 {
+        0.0
+    }
+
+    /// How many frames it can hold a sound back for: after so much silence in and out nothing is
+    /// left in it. `None` if it does not say.
+    fn memory(&self) -> Option<usize> {
+        None
+    }
+
+    /// Frames that passed while it was not run.
+    fn skip(&mut self, frames: usize) {
+        let _ = frames;
+    }
+
+    /// How many frames late its sound comes out: the same for good, whatever its settings are.
+    fn latency(&self) -> usize {
+        0
     }
 
     /// Where the song's beat is over the frames that are processed next (a block that comes in
@@ -54,6 +82,117 @@ impl Insert for DspInsert {
     fn beat(&mut self, beat: &Beat) {
         if let Some(effect) = self.0.as_stereo_effect() {
             effect.beat(beat);
+        }
+    }
+}
+
+/// How many frames switching an insert on or off takes: a crossfade between the
+/// sound with it and the sound without.
+const INSERT_FADE: f32 = 512.0;
+/// Frames of a fade done at a time.
+const FADE_CHUNK: usize = 64;
+
+/// An effect with its switch, on a bus or in a chain of a song.
+pub(crate) struct InsertSlot {
+    pub(crate) insert: Box<dyn Insert>,
+    bypass: bool,
+    /// Whether it has yet to process its first block.
+    fresh: bool,
+    /// How far it is in, 0 to 1: how much of the bus it is given, and how much of
+    /// what it makes is heard. What is missing goes past it.
+    given: f32,
+    heard: f32,
+}
+
+impl InsertSlot {
+    pub(crate) fn new(insert: Box<dyn Insert>) -> InsertSlot {
+        InsertSlot {
+            insert,
+            bypass: false,
+            fresh: true,
+            given: 1.0,
+            heard: 1.0,
+        }
+    }
+
+    pub(crate) fn set_bypass(&mut self, bypass: bool) {
+        if self.bypass && !bypass && self.heard == 0.0 {
+            // It was off altogether: heard as it is given the bus.
+            self.heard = 1.0;
+            self.given = 0.0;
+        }
+        self.bypass = bypass;
+    }
+
+    /// Whether it is off and has faded out: everything goes past it.
+    pub(crate) fn is_out(&self) -> bool {
+        self.bypass && self.heard == 0.0
+    }
+
+    /// Finishes a change nobody can hear: nothing is on the bus.
+    pub(crate) fn settle(&mut self) {
+        if self.bypass && self.heard > 0.0 {
+            self.insert.reset();
+        }
+        self.heard = if self.bypass { 0.0 } else { 1.0 };
+        self.given = self.heard;
+        self.fresh = false;
+    }
+
+    /// `playing`: the bus was heard in the block before.
+    pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], playing: bool) {
+        if std::mem::replace(&mut self.fresh, false) {
+            if playing && !self.bypass {
+                self.given = 0.0;
+            } else {
+                self.settle();
+            }
+        }
+        if self.is_out() {
+            return;
+        }
+        if !self.bypass && self.heard == 1.0 && self.given == 1.0 {
+            self.insert.process(left, right);
+            return;
+        }
+        for (left, right) in left
+            .chunks_mut(FADE_CHUNK)
+            .zip(right.chunks_mut(FADE_CHUNK))
+        {
+            self.cross(left, right);
+        }
+        if self.is_out() {
+            // Off and gone. It is switched on again from silence, and given the bus
+            // little by little: an echo would start with a click after the fade.
+            self.insert.reset();
+            self.given = 0.0;
+        }
+    }
+
+    fn cross(&mut self, left: &mut [f32], right: &mut [f32]) {
+        // No corners where the fade starts and ends.
+        let curve = |x: f32| x * x * (3.0 - 2.0 * x);
+        let step = 1.0 / INSERT_FADE;
+        let mut past = [[0.0f32; FADE_CHUNK]; 2];
+        let mut gain = [0.0f32; FADE_CHUNK];
+        for i in 0..left.len() {
+            self.given = (self.given + step).min(1.0);
+            self.heard = if self.bypass {
+                (self.heard - step).max(0.0)
+            } else {
+                (self.heard + step).min(1.0)
+            };
+            let given = curve(self.given);
+            gain[i] = curve(self.heard);
+            let missing = 1.0 - given * gain[i];
+            (past[0][i], past[1][i]) = (left[i] * missing, right[i] * missing);
+            left[i] *= given;
+            right[i] *= given;
+        }
+        self.insert.process(left, right);
+        for i in 0..left.len() {
+            left[i] = left[i] * gain[i] + past[0][i];
+            right[i] = right[i] * gain[i] + past[1][i];
         }
     }
 }
