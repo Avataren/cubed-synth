@@ -1810,7 +1810,8 @@ mod tests {
 
     #[test]
     fn modules_follow_the_rules() {
-        for module in VOICE_MODULES.iter().chain(EFFECT_MODULES) {
+        let chain = crate::modules::CHAIN_MODULES;
+        for module in VOICE_MODULES.iter().chain(EFFECT_MODULES).chain(chain) {
             let spec = &module.spec;
             let name = spec.type_name;
             assert_eq!(spec.state_map, Some(crate::modules::STATE_MAP), "{name}");
