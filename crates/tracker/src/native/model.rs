@@ -1334,7 +1334,9 @@ impl NativeSong {
     /// * a slot without `instrumentType`/`instrumentFormat` gets them inferred
     ///   (the DAW's `inferSlotTags`: a slot with a patch is `synth`/`native`);
     /// * clips and lanes over the limits of a whole song become text that is kept and not
-    ///   played, and every note, point, clip, set of lanes and fretboard gets its id or `rev`.
+    ///   played, and every note, point, clip, set of lanes and fretboard gets its id or `rev`;
+    /// * the chains of effects go to the tracks they belong to, each effect with an id of its
+    ///   own.
     pub fn normalize(&mut self) {
         self.initial_speed = self.initial_speed.clamp(1, MAX_INITIAL_SPEED);
         self.pattern_rows = self.pattern_rows.clamp(MIN_PATTERN_ROWS, MAX_PATTERN_ROWS);

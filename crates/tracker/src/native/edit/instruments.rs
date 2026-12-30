@@ -672,6 +672,10 @@ impl NativeDoc {
                 format!("the fretboards of the song's tracks cannot be read ({why}) and are kept but not used"),
             );
         }
+        let mut effects = 0;
+        for problem in self.effect_problems() {
+            add(&mut effects, problem);
+        }
         let mut audio = 0;
         for problem in self.audio_problems() {
             add(&mut audio, problem);

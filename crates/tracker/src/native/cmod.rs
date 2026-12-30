@@ -45,7 +45,7 @@ use serde_json::{Number, Value};
 
 use super::audio::SongAudio;
 use super::audio_file::{self, AudioOut, KeptAudio, Lines};
-use super::clip::{self, Kept, Raw, Studio};
+use super::clip::{self, Kept, Raw, Studio, StudioOut};
 use super::model::{
     clamp_pattern_rows, read_or_keep, Extras, LenientList, NativePattern, NativeSlot, NativeSong,
     SlotElement, DEFAULT_PATTERN_ROWS, DEFAULT_SPEED, FILE_VERSION, MAX_INITIAL_SPEED, SLOT_COUNT,
@@ -745,7 +745,7 @@ impl Serialize for DataOut<'_, '_> {
             if let Some(kept) = &song.studio_kept {
                 map.serialize_entry("studio", kept)?;
             } else if let Some(studio) = &song.studio {
-                map.serialize_entry("studio", &**studio)?;
+                map.serialize_entry("studio", &StudioOut(studio, song.track_ids()))?;
             }
             if let Some(kept) = &song.audio_kept {
                 map.serialize_entry("audio", &kept.json)?;

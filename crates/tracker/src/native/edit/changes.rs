@@ -8,7 +8,8 @@ use cubed_dsp::live::ParamEdit;
 use serde_json::{json, Value};
 
 use crate::native::{
-    Lanes, LiveCell, Meter, NativeSong, NoteClip, Output, Returns, SongAudio, Strip, MAX_TRACKS,
+    Chain, Lanes, LiveCell, Meter, NativeSong, NoteClip, Output, Place, Returns, SongAudio, Strip,
+    MAX_TRACKS,
 };
 
 /// How many changed cells a [`Changes`] lists.
@@ -65,6 +66,9 @@ pub struct Changes {
     pub lanes: Vec<(usize, usize, u64)>,
     /// Tracks whose strip (fader, pan, sends) changed.
     pub strips: Vec<usize>,
+    /// Places whose effects changed, a bit for each: 0 to 31 the tracks, [`SONG_CHAIN`] the song's
+    /// ([`chain_places`](Changes::chain_places) names them).
+    pub chains: u64,
     /// The output stage or a meter.
     pub mix: bool,
     /// The recorded sound: a recording, a clip of one, or which tracks play them. All of it is
@@ -77,6 +81,9 @@ pub struct Changes {
     /// goes with them.
     pub tracks: Option<Vec<Option<usize>>>,
 }
+
+/// The bit of the song's own effects in [`Changes::chains`].
+pub const SONG_CHAIN: u64 = 1 << MAX_TRACKS;
 
 /// Puts (pattern, track, rev) into a list that names each place once.
 fn place(list: &mut Vec<(usize, usize, u64)>, pattern: usize, track: usize, rev: u64) {
@@ -181,6 +188,21 @@ impl Changes {
         }
     }
 
+    pub(crate) fn chain(&mut self, place: Place) {
+        self.chains |= match place {
+            Place::Track(t) => 1 << t,
+            Place::Song => SONG_CHAIN,
+        };
+    }
+
+    /// The places whose effects changed: the tracks in their order, then the song.
+    pub fn chain_places(&self) -> impl Iterator<Item = Place> + use<> {
+        let chains = self.chains;
+        let tracks = (0..MAX_TRACKS as u8).filter(move |t| chains & 1 << t != 0);
+        let song = (chains & SONG_CHAIN != 0).then_some(Place::Song);
+        tracks.map(Place::Track).chain(song)
+    }
+
     /// Every track of every pattern may be another one than it was.
     pub(crate) fn all_tracks(&mut self, song: &NativeSong) {
         self.layout = true;
@@ -207,13 +229,14 @@ impl Changes {
         }
     }
 
-    /// Whether clips, lanes, strips, the output, a meter or the recorded sound changed.
+    /// Whether clips, lanes, strips, effects, the output, a meter or the recorded sound changed.
     pub fn touches_clips_or_mix(&self) -> bool {
         self.mix
             || self.audio
             || !self.clips.is_empty()
             || !self.lanes.is_empty()
             || !self.strips.is_empty()
+            || self.chains != 0
     }
 
     /// Folds `other` into this.
@@ -256,6 +279,7 @@ impl Changes {
         for &t in &other.strips {
             self.strip(t);
         }
+        self.chains |= other.chains;
         self.mix |= other.mix;
         self.audio |= other.audio;
         self.tab |= other.tab;
@@ -268,7 +292,7 @@ impl Changes {
     /// "header", "timing", "channels", "names", "instruments": [n],
     /// "instrument_list", "patches": [n], "volumes": [n], "interpolations":
     /// [{"pattern", "channel"}], "params": count, "clips": [{"pattern", "channel",
-    /// "rev"}], "lanes": [..] likewise, "strips": [channel], "mix", "audio", "tab", "tracks": [for each track
+    /// "rev"}], "lanes": [..] likewise, "strips": [channel], "chains": [channel or "song"], "mix", "audio", "tab", "tracks": [for each track
     /// now, the one it was before; -1 for a new one]}`; only what changed is present. The cells are not here (the host lists them with its own
     /// numbering).
     pub fn to_json(&self) -> Value {
@@ -323,6 +347,13 @@ impl Changes {
         if !self.strips.is_empty() {
             v["strips"] = json!(self.strips);
         }
+        if self.chains != 0 {
+            let place = |p| match p {
+                Place::Track(t) => json!(t),
+                Place::Song => json!("song"),
+            };
+            v["chains"] = self.chain_places().map(place).collect();
+        }
         if let Some(tracks) = &self.tracks {
             v["tracks"] = tracks
                 .iter()
@@ -375,6 +406,11 @@ pub enum SongEdit {
     Strip {
         channel: u8,
         strip: Strip,
+    },
+    /// The effects of a track or of the song, or none any more.
+    Chain {
+        place: Place,
+        chain: Option<Arc<Chain>>,
     },
     /// The effects all tracks send to.
     Returns(Returns),
