@@ -55,7 +55,7 @@ impl Unit {
             id: plan.id,
             set,
             key: plan.key,
-            slot: InsertSlot::new(set.build(rate, BLOCK)),
+            slot: InsertSlot::new(set.build_for_chain(rate, BLOCK)),
             off: plan.off,
             leaving: false,
             quiet: usize::MAX,

@@ -57,7 +57,7 @@ impl Smear {
     #[inline(always)]
     fn next(&mut self, mid: f32) -> f32 {
         self.fill += self.fill_coef * (1.0 - self.fill);
-        let mut x = self.fill * kit::sound(mid);
+        let mut x = self.fill * kit::sound_under(mid, kit::GARBAGE * kit::LIFT);
         for low in &mut self.low {
             *low += self.coef * (x - *low);
             x -= *low;

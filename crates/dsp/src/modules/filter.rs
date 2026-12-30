@@ -181,7 +181,7 @@ impl EffectModule for Filter {
         self.fresh = false;
         for side in [&mut *left, &mut *right] {
             for x in side {
-                *x = kit::sound(*x);
+                *x = kit::sound_under(*x, kit::GARBAGE * kit::LIFT);
             }
         }
         let mut at = 0;

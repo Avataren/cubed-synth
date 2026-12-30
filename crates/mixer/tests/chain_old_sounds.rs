@@ -288,3 +288,25 @@ fn the_synth_modules_sound_as_they_did() {
     );
     assert_eq!(keys("stereo_width", 3).join(" "), "active width bassMono");
 }
+
+/// Only in a chain may a sound be 36 dB louder than elsewhere. On a bus and in a patch the limits
+/// against garbage are where they always were, so nothing that ever ran into one sounds different.
+#[test]
+fn a_bus_keeps_its_limits() {
+    for (kind, held) in [
+        (EffectKind::Space, 16.0),
+        (EffectKind::Motion, 16.0),
+        (EffectKind::TapeDelay, 16.0),
+        (EffectKind::Rotary, 0.0),
+    ] {
+        let mut dry = Effect::new(kind);
+        assert!(dry.set("mix", 0.0));
+        let play = |mut insert: Box<dyn cubed_mixer::Insert>| {
+            let (mut left, mut right) = ([120.0; 128], [120.0; 128]);
+            insert.process(&mut left, &mut right);
+            left[64]
+        };
+        assert_eq!(play(dry.build(48_000.0, 128)), held, "{kind:?} on a bus");
+        assert_eq!(play(dry.build_for_chain(48_000.0, 128)), 120.0, "{kind:?}");
+    }
+}

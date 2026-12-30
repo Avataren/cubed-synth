@@ -211,6 +211,16 @@ impl Effect {
     /// Builds the effect as an insert, for blocks up to `max_block` frames.
     /// Build it off the audio thread.
     pub fn build(&self, sample_rate: f32, max_block: usize) -> Box<dyn Insert> {
+        self.build_in(sample_rate, max_block, false)
+    }
+
+    /// As [`build`](Effect::build), for a chain of a track or of a song: its input may lift the
+    /// sound by 36 dB, and no limit against garbage may be in the way.
+    pub fn build_for_chain(&self, sample_rate: f32, max_block: usize) -> Box<dyn Insert> {
+        self.build_in(sample_rate, max_block, true)
+    }
+
+    fn build_in(&self, sample_rate: f32, max_block: usize, chain: bool) -> Box<dyn Insert> {
         let p = |i: usize| clamp_param(self.kind, i, self.params[i]);
         let sr = sample_rate.max(1.0);
         let mut insert: Box<dyn Insert> = match self.kind {
@@ -353,6 +363,9 @@ impl Effect {
             | EffectKind::Loudness => {
                 let mut module = ModuleInsert::new(self.kind.name(), sr, max_block)
                     .expect("the kind is named after its module");
+                if chain {
+                    module.lift();
+                }
                 for i in 0..self.kind.params().len() {
                     module.set_param(i, p(i));
                 }
@@ -466,6 +479,13 @@ impl ModuleInsert {
             reduction_db: 0.0,
             memory: None,
         })
+    }
+
+    /// See `EffectModule::lift`.
+    fn lift(&mut self) {
+        if let Some(module) = self.node.as_module() {
+            module.lift();
+        }
     }
 
     fn run(&mut self, process: impl FnOnce(&mut dyn StereoEffect)) {
