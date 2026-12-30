@@ -7,7 +7,7 @@ mod chain_kit;
 use chain_kit::*;
 
 /// The modules this is asked of.
-const ALL: [&str; 3] = ["loudness", "gate", "de_esser"];
+const ALL: [&str; 4] = ["loudness", "gate", "de_esser", "bands"];
 
 /// With nothing to do each gives what it was given, bit for bit.
 #[test]
