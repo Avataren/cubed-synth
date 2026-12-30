@@ -489,3 +489,58 @@ fn each_band_follows_its_own_level() {
         }
     }
 }
+
+/// Strokes that die away, loud ones and soft ones, with a pause before each.
+#[test]
+fn transients_moves_the_attack_or_what_rings() {
+    let stroke = |level: f32| -> Vec<f32> {
+        let tone = sine(400.0, level, 1.0, RATE);
+        let shape = |i: usize| {
+            let t = i as f32 / RATE - 0.4;
+            if t < 0.0 {
+                0.0
+            } else {
+                (t / 0.002).min(1.0) * (-t / 0.12).exp()
+            }
+        };
+        tone.iter().enumerate().map(|(i, x)| x * shape(i)).collect()
+    };
+    // The change of the first 15 ms and of 150 to 250 ms after the start of the stroke, in dB.
+    let change = |level: f32, attack: f32, sustain: f32| {
+        let x = stroke(level);
+        let mut node = module(
+            "transients",
+            RATE,
+            &[("attack", attack), ("sustain", sustain)],
+        );
+        let out = play(node.as_stereo_effect().unwrap(), &x, &x, |_, _| {});
+        [19_200..19_920, 26_400..31_200].map(|part| {
+            let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
+            0.5 * db(power(&out[0][part.clone()]) / power(&x[part]))
+        })
+    };
+    for (attack, sustain) in [
+        (100.0, 0.0),
+        (-100.0, 0.0),
+        (0.0, 100.0),
+        (0.0, -100.0),
+        (40.0, 0.0),
+    ] {
+        let (loud, soft) = (
+            change(-6.0, attack, sustain),
+            change(-30.0, attack, sustain),
+        );
+        println!("attack {attack}, sustain {sustain}: loud {loud:.1?} dB, soft {soft:.1?} dB");
+        for (loud, soft) in loud.into_iter().zip(soft) {
+            assert!((loud - soft).abs() < 0.5, "{loud} {soft}");
+        }
+        let [begins, rings] = loud;
+        let (wanted, other) = if attack != 0.0 {
+            (begins / attack, rings)
+        } else {
+            (rings / sustain, begins)
+        };
+        assert!(wanted > 0.05, "{attack} {sustain}: {loud:?}");
+        assert!(other.abs() < 1.5, "{attack} {sustain}: {loud:?}");
+    }
+}
