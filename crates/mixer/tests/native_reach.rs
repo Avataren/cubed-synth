@@ -10,9 +10,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use clip_song::*;
+use cubed_dsp::chain_effects::ChainKind;
 use cubed_mixer::midi::MidiBank;
 use cubed_mixer::songs::{CellPath, NativeBuild, SongNeeds, SongReach, StripUse};
-use cubed_tracker::native::{Lanes, NativeProgram, NativeSong, Strip, Target};
+use cubed_tracker::native::{
+    Chain, ChainEffect, Key, Lanes, NativeProgram, NativeSong, Place, Strip, Target,
+};
 
 /// (A generator of its own, so that a failure comes again.)
 struct Dice(u64);
@@ -63,7 +66,7 @@ fn start() -> NativeSong {
 fn edit(song: &mut NativeSong, reach: &mut SongReach, dice: &mut Dice) -> (bool, String) {
     let (pattern, track) = (dice.roll(2) as usize, dice.roll(TRACKS as u32) as usize);
     let t = track as u8;
-    match dice.roll(8) {
+    match dice.roll(9) {
         // Notes, now and then on another instrument.
         0..=3 => {
             let had = song.patterns[pattern].tracks[track].clip.as_ref();
@@ -101,6 +104,25 @@ fn edit(song: &mut NativeSong, reach: &mut SongReach, dice: &mut Dice) -> (bool,
             let what = format!("strip {track}: {set:?}");
             strip(song, track, set);
             (takes, what)
+        }
+        // An effect on the track, which now and then listens to another; or none.
+        7 => {
+            let mut effect = ChainEffect::new(ChainKind::Compressor).numbered(1 + t as u32);
+            effect.key = (dice.roll(3) == 0).then(|| Key {
+                track: Some(dice.roll(TRACKS as u32) as u8),
+                ..Key::default()
+            });
+            let chain = (dice.roll(3) > 0).then(|| Chain {
+                effects: vec![effect],
+                ..Chain::default()
+            });
+            let takes = reach.takes_chain(Place::Track(t), chain.as_ref());
+            let what = format!("chain {track}: {chain:?}");
+            let studio = Arc::make_mut(song.studio.get_or_insert_with(Default::default));
+            let tracks = &mut studio.chains.tracks;
+            tracks.resize(tracks.len().max(track + 1), None);
+            tracks[track] = chain.map(Arc::new);
+            (takes.is_some(), what)
         }
         _ => {
             let slot = dice.roll(SLOTS + 1) as u8;

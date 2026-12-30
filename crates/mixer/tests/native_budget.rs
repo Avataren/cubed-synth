@@ -16,14 +16,18 @@
 
 #![cfg(feature = "songs")]
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use cubed_dsp::chain_effects::ChainKind;
 use cubed_mixer::songs::{NativeBuild, NativeSongPlayer, SongOptions, SongPlayer};
 use cubed_mixer::SongControl;
+use cubed_tracker::native::NativeSong;
 
 #[path = "common/native_songs.rs"]
 mod native_songs;
+#[path = "common/usual_effects.rs"]
+mod usual_effects;
 
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 128;
@@ -43,8 +47,18 @@ struct Measured {
 }
 
 fn measure(name: &str, seconds: f64, scopes: bool) -> Measured {
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let song = native_songs::synthetic(name).unwrap();
+    measure_song(name, song, seconds, scopes, false)
+}
+
+fn measure_song(
+    name: &str,
+    song: NativeSong,
+    seconds: f64,
+    scopes: bool,
+    meters: bool,
+) -> Measured {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let started = Instant::now();
     let mut player = NativeSongPlayer::new(
         song,
@@ -58,6 +72,7 @@ fn measure(name: &str, seconds: f64, scopes: bool) -> Measured {
     if scopes {
         player.set_scopes(true);
     }
+    player.control(SongControl::Meters(meters));
     player.control(SongControl::Play);
     let blocks = (seconds * RATE as f64) as usize / BLOCK;
     let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
@@ -136,5 +151,33 @@ fn the_scopes_cost_a_few_percent_of_a_song() {
             on.share * 100.0,
             off.share * 100.0
         );
+    }
+}
+
+/// The song of 16 tracks with these effects on its first tracks, and on the whole of it.
+fn with_effects(tracks: &[Vec<ChainKind>], song: &[ChainKind]) -> NativeSong {
+    let mut built = native_songs::synthetic("mixed16-6engines").unwrap();
+    let studio = built.studio.get_or_insert_with(Default::default);
+    Arc::make_mut(studio).chains = usual_effects::chains(tracks, song);
+    built
+}
+
+#[test]
+fn the_effects_of_a_usual_mix_cost_a_few_percent_and_forty_eight_fit() {
+    let run = |name, song, meters| measure_song(name, song, seconds(), false, meters);
+    let bare = run("no effects", with_effects(&[], &[]), false);
+    let each = vec![usual_effects::EACH.to_vec(); 12];
+    let mix = with_effects(&each, &usual_effects::SONG);
+    let with = run("a mix of 30 effects", mix.clone(), false);
+    let metered = run("the same with meters", mix, true);
+    let dear = with_effects(&vec![vec![ChainKind::Space; 8]; 6], &[]);
+    let most = run("48 of the dearest", dear, false);
+    if !cfg!(debug_assertions) {
+        let more = with.share - bare.share;
+        assert!(more < 0.15, "{:.1} % for a mix", more * 100.0);
+        let meters = metered.share - with.share;
+        assert!(meters < 0.03, "{:.1} % for the meters", meters * 100.0);
+        let more = most.share - bare.share;
+        assert!(more < 0.70, "{:.1} % for 48 effects", more * 100.0);
     }
 }
