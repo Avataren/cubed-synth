@@ -7,7 +7,7 @@ mod chain_kit;
 use chain_kit::*;
 
 /// The modules this is asked of.
-const ALL: [&str; 3] = ["loudness", "gate", "de_esser"];
+const ALL: [&str; 4] = ["loudness", "gate", "de_esser", "bands"];
 
 /// With nothing to do each gives what it was given, bit for bit.
 #[test]
@@ -112,7 +112,8 @@ fn nothing_grows_and_no_garbage_stays() {
                     before < allowed,
                     "{name} at {rate}, {settings:?}: {before} dB"
                 );
-                let after = &out[half + 1_024..];
+                // From the block after the last of it.
+                let after = &out[half + 768..];
                 assert!(after.iter().all(|x| x.is_finite()), "{name}, {settings:?}");
                 let after = db(level(&after[after.len() / 2..]));
                 assert!(
