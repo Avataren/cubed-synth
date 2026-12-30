@@ -5,7 +5,8 @@
 //! the catalogue an editor reads, the patch document (`synthState.modules`), the
 //! loader of both engines, live edits, undo. Adding a node type is a file with a
 //! [`VoiceModule`] or an [`EffectModule`] and a line in [`VOICE_MODULES`] or
-//! [`EFFECT_MODULES`].
+//! [`EFFECT_MODULES`]. An effect in [`CHAIN_MODULES`] is no node of a patch: it is for the chains
+//! of a song's tracks and of the song.
 //!
 //! Rules every module keeps:
 //!
@@ -33,6 +34,7 @@
 
 mod amp;
 mod audio_input;
+mod bands;
 mod blast;
 #[cfg(test)]
 mod blow_rig;
@@ -43,18 +45,23 @@ mod bowed;
 mod brass;
 mod combine;
 mod coupled;
+mod de_esser;
+mod drive;
 mod drum;
 mod engine;
 mod ensemble;
 mod equalizer;
+mod filter;
 mod flute;
 mod fm6;
 mod formant;
 mod fretted;
+mod gate;
 mod hand_drum;
 mod harmonic;
 pub mod kit;
 mod lines;
+mod loudness;
 mod metal;
 mod modal;
 mod motion;
@@ -83,6 +90,8 @@ mod sympathetic;
 mod tape_delay;
 mod throat;
 mod tines;
+mod transients;
+mod tremolo;
 mod va_oscillator;
 mod wood;
 mod zdf_filter;
@@ -203,6 +212,24 @@ pub const EFFECT_MODULES: &[Module] = &[
     Module::effect::<juno106_chorus::BbdChorus>(),
 ];
 
+/// The effects of a track's or a song's chain that are no nodes of a patch, each in the file of
+/// its name. What they are called and what they can be set to is for good, as for all of
+/// [`chain_effects`](crate::chain_effects).
+pub const CHAIN_MODULES: &[Module] = &[
+    Module::effect::<filter::Filter>(),
+    Module::effect::<gate::Gate>(),
+    Module::effect::<de_esser::DeEsser>(),
+    Module::effect::<transients::Transients>(),
+    Module::effect::<drive::Drive>(),
+    Module::effect::<tremolo::Tremolo>(),
+    Module::effect::<bands::Bands>(),
+    Module::effect::<loudness::Loudness>(),
+];
+
+/// How many frames late the amplifier and the saturation are, dry sound and all.
+pub const AMP_LATENCY: usize = amp::LATENCY;
+pub const DRIVE_LATENCY: usize = shaper::Halfband::DELAY;
+
 /// The node type that plays what comes in from outside.
 pub const HEARS: &str = "audio_input";
 
@@ -314,6 +341,17 @@ pub trait EffectModule: Send + 'static {
     /// Processes one block in place; both sides have the same length.
     fn render(&mut self, left: &mut [f32], right: &mut [f32]);
 
+    /// As [`StereoEffect::process_keyed`].
+    fn render_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        let _ = key;
+        self.render(left, right);
+    }
+
+    /// As [`StereoEffect::reduction_db`].
+    fn reduction_db(&self) -> f32 {
+        0.0
+    }
+
     fn reset(&mut self);
 
     /// How long the effect can hold a sound back, in samples: after that much
@@ -404,6 +442,29 @@ pub fn build(type_name: &str, sample_rate: f32, block_size: usize) -> Option<Box
 /// The spec of a module type.
 pub fn spec_of(type_name: &str) -> Option<&'static NodeSpec> {
     find(type_name).map(|m| &m.spec)
+}
+
+fn find_insert(type_name: &str) -> Option<&'static Module> {
+    CHAIN_MODULES
+        .iter()
+        .chain(EFFECT_MODULES)
+        .find(|m| m.spec.type_name == type_name)
+}
+
+/// An effect module to run by itself, in a chain or on a bus: one of [`CHAIN_MODULES`] or of
+/// [`EFFECT_MODULES`].
+pub fn build_insert(
+    type_name: &str,
+    sample_rate: f32,
+    block_size: usize,
+) -> Option<Box<dyn AudioNode>> {
+    let module = find_insert(type_name)?;
+    Some((module.build)(&Context::new(sample_rate, block_size)))
+}
+
+/// The spec of a module that [`build_insert`] knows.
+pub fn insert_spec_of(type_name: &str) -> Option<&'static NodeSpec> {
+    find_insert(type_name).map(|m| &m.spec)
 }
 
 /// A module's settings, one number per parameter of its spec, as a patch's state
@@ -594,6 +655,23 @@ impl<T: EffectModule> StereoEffect for EffectNode<T> {
         let frames = left.len().min(right.len());
         self.module
             .render(&mut left[..frames], &mut right[..frames]);
+    }
+
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        let frames = left
+            .len()
+            .min(right.len())
+            .min(key.0.len())
+            .min(key.1.len());
+        self.module.render_keyed(
+            &mut left[..frames],
+            &mut right[..frames],
+            (&key.0[..frames], &key.1[..frames]),
+        );
+    }
+
+    fn reduction_db(&self) -> f32 {
+        self.module.reduction_db()
     }
 
     fn memory_samples(&self) -> Option<usize> {

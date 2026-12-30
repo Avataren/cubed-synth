@@ -7,7 +7,7 @@ use std::cell::Cell;
 
 use cubed_dsp::catalog::{NodeSpec, ParamKind, ParamSpec, PortKind};
 use cubed_dsp::graph::{ModulationSource, ModulationTransformation, ModulationType};
-use cubed_dsp::modules::{self, EFFECT_MODULES, VOICE_MODULES};
+use cubed_dsp::modules::{self, CHAIN_MODULES, EFFECT_MODULES, VOICE_MODULES};
 use cubed_dsp::seed::with_deterministic;
 use cubed_dsp::{AudioNode, Inputs, Outputs, PortId};
 
@@ -62,8 +62,7 @@ struct Rig {
 
 impl Rig {
     fn new(spec: &'static NodeSpec, rate: f32) -> Rig {
-        let mut node = with_deterministic(11, || modules::build(spec.type_name, rate, BLOCK))
-            .expect("a module of the list");
+        let mut node = with_deterministic(11, || build(spec.type_name, rate));
         node.prepare();
         Rig {
             spec,
@@ -191,8 +190,19 @@ fn guard(spec: &NodeSpec, f: impl FnOnce()) {
     assert_eq!(calls, 0, "{} used the heap in a block", spec.type_name);
 }
 
+/// A node of a patch or an effect of a chain.
+fn build(type_name: &str, rate: f32) -> Box<dyn AudioNode> {
+    modules::build(type_name, rate, BLOCK)
+        .or_else(|| modules::build_insert(type_name, rate, BLOCK))
+        .expect("a module of that name")
+}
+
 fn specs() -> impl Iterator<Item = &'static NodeSpec> {
-    VOICE_MODULES.iter().chain(EFFECT_MODULES).map(|m| &m.spec)
+    VOICE_MODULES
+        .iter()
+        .chain(EFFECT_MODULES)
+        .chain(CHAIN_MODULES)
+        .map(|m| &m.spec)
 }
 
 fn values(p: &ParamSpec) -> Vec<f32> {
@@ -500,9 +510,9 @@ fn the_level_does_not_depend_on_the_sample_rate() {
 /// come out as if it had been running all along.
 #[test]
 fn an_effect_that_slept_wakes_as_if_it_had_not() {
-    for spec in EFFECT_MODULES.iter().map(|m| &m.spec) {
+    for spec in EFFECT_MODULES.iter().chain(CHAIN_MODULES).map(|m| &m.spec) {
         let mut rig = Rig::new(spec, RATE);
-        let node = with_deterministic(11, || modules::build(spec.type_name, RATE, BLOCK)).unwrap();
+        let node = with_deterministic(11, || build(spec.type_name, RATE));
         let mut stack = cubed_dsp::effect_stack::EffectStack::new(BLOCK);
         stack.add_effect(node);
         let mut largest = 0.0f32;
