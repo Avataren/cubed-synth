@@ -425,3 +425,122 @@ fn the_de_esser_is_a_shelf() {
     }
     println!("off the shelf by at most {worst:.4} dB");
 }
+
+#[test]
+fn the_bands_add_up_to_what_came_in() {
+    let mut worst = 0.0f32;
+    for rate in [22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        for (low, high) in [(60.0, 1_500.0), (160.0, 3_500.0), (500.0, 10_000.0)] {
+            for hz in [
+                30.0, 60.0, 110.0, 160.0, 300.0, 500.0, 1_000.0, 1_500.0, 3_500.0, 6_000.0,
+                10_000.0,
+            ] {
+                let settings = [("low_hz", low), ("high_hz", high), ("ratio", 1.0)];
+                let mut node = module("bands", rate, &settings);
+                let tone = sine(hz, -6.0, 0.6, rate);
+                let out = play(node.as_stereo_effect().unwrap(), &tone, &tone, |_, _| {});
+                // Whole waves of any of these: the last 0.1 s.
+                let end = tone.len() - (0.1 * rate) as usize;
+                let power = |x: &[f32]| x.iter().map(|x| (x * x) as f64).sum::<f64>();
+                let change = 10.0 * (power(&out[0][end..]) / power(&tone[end..])).log10() as f32;
+                worst = worst.max(change.abs());
+                assert!(change.abs() < 0.01, "{rate}, {low}, {high}, {hz}: {change}");
+            }
+        }
+    }
+    println!("off by at most {worst:.4} dB");
+}
+
+/// Each band has its curve and leaves the others alone.
+#[test]
+fn each_band_follows_its_own_level() {
+    // (Not a quarter of the rate: the samples of such a tone can miss its peaks.)
+    let loud = [(50.0, -16.0), (1_000.0, -18.0), (11_000.0, -28.0)];
+    for (i, (hz, threshold)) in loud.into_iter().enumerate() {
+        // The two others are there, but too soft for their bands.
+        let mut x = sine(hz, -6.0, 2.0, RATE);
+        for (other, (hz, _)) in loud.into_iter().enumerate() {
+            if other != i {
+                let soft = sine(hz, -40.0, 2.0, RATE);
+                x.iter_mut().zip(&soft).for_each(|(x, soft)| *x += soft);
+            }
+        }
+        let mut node = module("bands", RATE, &[("ratio", 2.0)]);
+        let out = play(node.as_stereo_effect().unwrap(), &x, &x, |_, _| {});
+        let gains = loud.map(|(hz, _)| {
+            let level = |x: &[f32]| {
+                let step = std::f64::consts::TAU * hz as f64 / RATE as f64;
+                let sum = |f: fn(f64) -> f64| -> f64 {
+                    let part = x[48_000..].iter().enumerate();
+                    part.map(|(i, x)| *x as f64 * f(step * i as f64)).sum()
+                };
+                sum(f64::sin).hypot(sum(f64::cos))
+            };
+            20.0 * (level(&out[0]) / level(&x)).log10() as f32
+        });
+        println!("{hz} Hz loud: {gains:.2?} dB");
+        for (band, gain) in gains.into_iter().enumerate() {
+            let wanted = if band == i {
+                (threshold + 6.0) / 2.0
+            } else {
+                0.0
+            };
+            assert!((gain - wanted).abs() < 0.3, "{hz}: {gains:?}, {wanted}");
+        }
+    }
+}
+
+/// Strokes that die away, loud ones and soft ones, with a pause before each.
+#[test]
+fn transients_moves_the_attack_or_what_rings() {
+    let stroke = |level: f32| -> Vec<f32> {
+        let tone = sine(400.0, level, 1.0, RATE);
+        let shape = |i: usize| {
+            let t = i as f32 / RATE - 0.4;
+            if t < 0.0 {
+                0.0
+            } else {
+                (t / 0.002).min(1.0) * (-t / 0.12).exp()
+            }
+        };
+        tone.iter().enumerate().map(|(i, x)| x * shape(i)).collect()
+    };
+    // The change of the first 15 ms and of 150 to 250 ms after the start of the stroke, in dB.
+    let change = |level: f32, attack: f32, sustain: f32| {
+        let x = stroke(level);
+        let mut node = module(
+            "transients",
+            RATE,
+            &[("attack", attack), ("sustain", sustain)],
+        );
+        let out = play(node.as_stereo_effect().unwrap(), &x, &x, |_, _| {});
+        [19_200..19_920, 26_400..31_200].map(|part| {
+            let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
+            0.5 * db(power(&out[0][part.clone()]) / power(&x[part]))
+        })
+    };
+    for (attack, sustain) in [
+        (100.0, 0.0),
+        (-100.0, 0.0),
+        (0.0, 100.0),
+        (0.0, -100.0),
+        (40.0, 0.0),
+    ] {
+        let (loud, soft) = (
+            change(-6.0, attack, sustain),
+            change(-30.0, attack, sustain),
+        );
+        println!("attack {attack}, sustain {sustain}: loud {loud:.1?} dB, soft {soft:.1?} dB");
+        for (loud, soft) in loud.into_iter().zip(soft) {
+            assert!((loud - soft).abs() < 0.5, "{loud} {soft}");
+        }
+        let [begins, rings] = loud;
+        let (wanted, other) = if attack != 0.0 {
+            (begins / attack, rings)
+        } else {
+            (rings / sustain, begins)
+        };
+        assert!(wanted > 0.05, "{attack} {sustain}: {loud:?}");
+        assert!(other.abs() < 1.5, "{attack} {sustain}: {loud:?}");
+    }
+}

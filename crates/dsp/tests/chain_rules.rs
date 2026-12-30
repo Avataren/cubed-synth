@@ -7,7 +7,7 @@ mod chain_kit;
 use chain_kit::*;
 
 /// The modules this is asked of.
-const ALL: [&str; 3] = ["loudness", "gate", "de_esser"];
+const ALL: [&str; 5] = ["loudness", "gate", "de_esser", "transients", "bands"];
 
 /// With nothing to do each gives what it was given, bit for bit.
 #[test]
@@ -18,6 +18,7 @@ fn at_rest_nothing_is_changed() {
         ("gate", &[("range_db", 0.0)][..]),
         ("gate", &[("ratio", 1.0)]),
         ("de_esser", &[("range_db", 0.0)]),
+        ("transients", &[]),
     ] {
         let mut node = module(name, RATE, settings);
         let out = play(node.as_stereo_effect().unwrap(), &left, right, |_, _| {});
@@ -112,7 +113,8 @@ fn nothing_grows_and_no_garbage_stays() {
                     before < allowed,
                     "{name} at {rate}, {settings:?}: {before} dB"
                 );
-                let after = &out[half + 1_024..];
+                // From the block after the last of it.
+                let after = &out[half + 768..];
                 assert!(after.iter().all(|x| x.is_finite()), "{name}, {settings:?}");
                 let after = db(level(&after[after.len() / 2..]));
                 assert!(
@@ -177,6 +179,6 @@ fn waking_is_never_having_slept() {
             .zip(&slept)
             .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
         println!("{name}: {:.1} dB apart", db(apart.max(1e-10)));
-        assert!(apart < 1e-3, "{name}: {apart}");
+        assert!(apart < 1e-4, "{name}: {apart}");
     }
 }

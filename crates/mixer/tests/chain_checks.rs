@@ -63,6 +63,9 @@ const ALL: &[&str] = &NAMES;
 const ENTRIES: &[Entry] = &[
     Entry { name: "Equaliser", kind: EffectKind::Equalizer, start: &[("low_cut", 30.0), ("low_cut_slope", 1.0), ("high_cut_slope", 1.0)], neutral: Same(&[("low_cut", 10.0)]), loud: Kept(1.0, ALL) },
     Entry { name: "Filter", kind: EffectKind::Filter, start: &[("cutoff", 1_200.0), ("resonance", 0.25)], neutral: Never, loud: Is([-2.2, 0.7, 0.2, -1.7]) },
+    Entry { name: "Compressor", kind: EffectKind::Compressor, start: &[("ratio", 3.0), ("auto_gain", 1.0), ("mode", 1.0)], neutral: Same(&[("ratio", 1.0)]), loud: Kept(1.0, ALL) },
+    Entry { name: "Gate", kind: EffectKind::Gate, start: &[], neutral: Same(&[("range_db", 0.0)]), loud: Is([0.0; 4]) },
+    Entry { name: "De-esser", kind: EffectKind::DeEsser, start: &[], neutral: Same(&[("range_db", 0.0)]), loud: Kept(1.0, &["voice"]) },
     Entry { name: "Limiter", kind: EffectKind::Limiter, start: &[("threshold_db", -6.0), ("release_ms", 80.0), ("mode", 1.0)], neutral: Late(&[("threshold_db", 0.0)]), loud: Kept(1.0, ALL) },
     Entry { name: "Saturation", kind: EffectKind::Drive, start: &[], neutral: Late(&[("mix", 0.0)]), loud: Kept(1.0, ALL) },
     Entry { name: "Amplifier", kind: EffectKind::Amp, start: &[("level", -10.7)], neutral: Late(&[("mix", 0.0), ("level", 0.0), ("mono", 0.0)]), loud: Kept(1.0, &["guitar"]) },
@@ -75,6 +78,8 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "Echo", kind: EffectKind::TapeDelay, start: &[("tempo_sync", 1.0), ("division", 13.0), ("feedback", 0.35), ("mix", 0.25)], neutral: Same(&[("mix", 0.0)]), loud: Is([-0.8, 0.1, -0.5, 0.0]) },
     Entry { name: "Reverb", kind: EffectKind::Space, start: &[("style", 2.0), ("decay", 1.4), ("predelay", 15.0), ("low_cut", 180.0), ("high_cut", 9_000.0), ("mix", 0.2)], neutral: Same(&[("mix", 0.0)]), loud: Is([-0.3, -0.1, 0.0, 0.0]) },
     Entry { name: "Width", kind: EffectKind::StereoWidth, start: &[("width", 1.3), ("bassMono", 120.0), ("spread", 0.35)], neutral: Late(&[("width", 1.0), ("bassMono", 0.0), ("spread", 0.0)]), loud: Kept(1.0, ALL) },
+    // In the song's chain only. (Its gain is found by measuring; here it is one that is heard.)
+    Entry { name: "Loudness", kind: EffectKind::Loudness, start: &[("gain_db", 3.0)], neutral: Late(&[("gain_db", 0.0), ("ceiling_db", 0.0)]), loud: Is([3.0; 4]) },
 ];
 
 impl Entry {
@@ -241,6 +246,54 @@ fn an_effect_is_as_loud_and_as_plain_to_hear_as_it_should_be() {
         }
     }
     none(wrong);
+}
+
+/// The numbers a card shows are what one gets: a click through the effects that keep time.
+#[test]
+fn an_echo_and_a_room_keep_the_time_they_are_set_to() {
+    let after_a_click = |name: &str| {
+        let entry = ENTRIES.iter().find(|e| e.name == name).unwrap();
+        let mut sides = silence(3 * RATE as usize);
+        (sides[0][0], sides[1][0]) = (0.5, 0.5);
+        Player::new(&entry.effect(&[]), RATE).play(&sides)[0].clone()
+    };
+    // Three quarters of a beat at 120 a minute, and once more, softer.
+    let echo = after_a_click("Echo");
+    let loudest = |from: f32, to: f32| {
+        let (from, to) = ((from * RATE) as usize, (to * RATE) as usize);
+        let most = |best: usize, i: usize| {
+            if echo[i].abs() > echo[best].abs() {
+                i
+            } else {
+                best
+            }
+        };
+        let at = (from..to).fold(from, most);
+        (at as f32 / RATE, echo[at].abs())
+    };
+    let ((first, loud), (second, soft)) = (loudest(0.1, 0.6), loudest(0.6, 0.9));
+    assert!((first - 0.375).abs() < 0.004, "the first echo at {first} s");
+    assert!(
+        (second - 0.75).abs() < 0.008 && soft < 0.6 * loud,
+        "{second} s, {soft} {loud}"
+    );
+    // From 5 to 35 dB down, twice: the time to 60 dB.
+    let room = after_a_click("Reverb");
+    let mut left = 0.0f64;
+    let mut rest: Vec<f64> = (room.iter().skip(480).rev())
+        .map(|x| {
+            left += (*x as f64).powi(2);
+            left
+        })
+        .collect();
+    rest.reverse();
+    let down = |db: f64| rest.iter().position(|e| over(*e, rest[0]) < -db).unwrap() as f32;
+    let decay = 2.0 * (down(35.0) - down(5.0)) / RATE;
+    println!("Echo {first} and {second} s, Reverb {decay} s");
+    assert!(
+        (decay / 1.4 - 1.0).abs() < 0.15,
+        "the room decays in {decay} s"
+    );
 }
 
 /// The sharpest bend: a step of `d` in a sound makes one of `d`.
