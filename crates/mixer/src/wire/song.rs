@@ -23,7 +23,7 @@ use std::sync::Arc;
 use cubed_tracker::native::clip::{MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS};
 use cubed_tracker::native::{Meter, Note, Output, Returns, Strip};
 
-use super::{audio, play, tag, Reader, WireError, Writer};
+use super::{audio, chain, play, tag, Reader, WireError, Writer};
 use crate::command::{Command, VoiceId};
 use crate::songs::{
     ClipPlay, LanePlay, LaneTarget, LanesPlay, LiveControl, MonitorMode, ParamLane, SongData, Spot,
@@ -352,6 +352,9 @@ pub(super) fn encode_live(w: &mut Writer, voice: VoiceId, control: &LiveControl)
             w.u8(track);
             w.u8(mode as u8);
         }
+        LiveControl::Effect { .. }
+        | LiveControl::EffectOff { .. }
+        | LiveControl::ChainHead { .. } => chain::encode(w, control),
     }
 }
 
@@ -437,6 +440,7 @@ pub(super) fn decode_live(r: &mut Reader) -> Result<Command, WireError> {
             len: r.u16()?,
             play: play::decode(r)?,
         },
+        kind @ 15..=17 => chain::decode(r, kind)?,
         // The tag is known; the kind is from a newer sender.
         _ => return Err(WireError::UnknownTag(tag::SONG_LIVE)),
     };
@@ -450,6 +454,7 @@ mod tests {
 
     use super::super::{decode, encode};
     use super::*;
+    use crate::songs::Place;
 
     const VOICE: VoiceId = VoiceId(0x0102_0304_0506_0708);
 
@@ -800,6 +805,22 @@ mod tests {
             LiveControl::Monitor {
                 track,
                 mode: MonitorMode::Only,
+            },
+            LiveControl::Effect {
+                place: Place::Track(track),
+                id: 0x0102_0304,
+                param: 51,
+                value: -0.75,
+            },
+            LiveControl::EffectOff {
+                place: Place::Song,
+                id: 7,
+                off: true,
+            },
+            LiveControl::ChainHead {
+                place: Place::Song,
+                input_db: -6.5,
+                off: false,
             },
         ];
         let mut all = Vec::new();

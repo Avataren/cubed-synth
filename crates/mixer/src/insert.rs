@@ -124,6 +124,11 @@ impl InsertSlot {
         self.bypass = bypass;
     }
 
+    #[cfg(feature = "songs")]
+    pub(crate) fn is_off(&self) -> bool {
+        self.bypass
+    }
+
     /// Whether it is off and has faded out: everything goes past it.
     pub(crate) fn is_out(&self) -> bool {
         self.bypass && self.heard == 0.0
@@ -139,8 +144,15 @@ impl InsertSlot {
         self.fresh = false;
     }
 
-    /// `playing`: the bus was heard in the block before.
-    pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], playing: bool) {
+    /// `playing`: the bus was heard in the block before. `key`: what an effect that follows a
+    /// level listens to in place of what it processes, as long as the block.
+    pub(crate) fn process(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key: Option<(&[f32], &[f32])>,
+        playing: bool,
+    ) {
         if std::mem::replace(&mut self.fresh, false) {
             if playing && !self.bypass {
                 self.given = 0.0;
@@ -152,14 +164,17 @@ impl InsertSlot {
             return;
         }
         if !self.bypass && self.heard == 1.0 && self.given == 1.0 {
-            self.insert.process(left, right);
+            self.run(left, right, key);
             return;
         }
-        for (left, right) in left
+        for (i, (left, right)) in left
             .chunks_mut(FADE_CHUNK)
             .zip(right.chunks_mut(FADE_CHUNK))
+            .enumerate()
         {
-            self.cross(left, right);
+            let at = i * FADE_CHUNK..i * FADE_CHUNK + left.len();
+            let key = key.map(|(l, r)| (&l[at.clone()], &r[at]));
+            self.cross(left, right, key);
         }
         if self.is_out() {
             // Off and gone. It is switched on again from silence, and given the bus
@@ -169,7 +184,14 @@ impl InsertSlot {
         }
     }
 
-    fn cross(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
+        match key {
+            Some(key) => self.insert.process_keyed(left, right, key),
+            None => self.insert.process(left, right),
+        }
+    }
+
+    fn cross(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         // No corners where the fade starts and ends.
         let curve = |x: f32| x * x * (3.0 - 2.0 * x);
         let step = 1.0 / INSERT_FADE;
@@ -189,7 +211,7 @@ impl InsertSlot {
             left[i] *= given;
             right[i] *= given;
         }
-        self.insert.process(left, right);
+        self.run(left, right, key);
         for i in 0..left.len() {
             left[i] = left[i] * gain[i] + past[0][i];
             right[i] = right[i] * gain[i] + past[1][i];

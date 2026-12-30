@@ -1225,7 +1225,7 @@ impl Mixer {
                 let playing = bus.heard;
                 for slot in bus.inserts.iter_mut().flatten() {
                     slot.insert.beat(&beat);
-                    slot.process(&mut bus.left[..n], &mut bus.right[..n], playing);
+                    slot.process(&mut bus.left[..n], &mut bus.right[..n], None, playing);
                 }
                 let heard = bus.left[..n]
                     .iter()

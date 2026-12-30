@@ -76,6 +76,7 @@ use cubed_tracker::native::{
     NativeSong, PatchInfo, PitchEnd, RowInfo, VolumeEnd, MAX_TRACKS,
 };
 
+use super::native_chain::Chains;
 use super::native_engine::{MovedParams, ParamLane};
 use super::native_lane::{Ev, Lane};
 use super::native_strips::{CellPaths, TrackStrips};
@@ -740,6 +741,41 @@ impl Instrument {
         self.loud || (0..self.voices.len()).any(|v| self.is_on(v))
     }
 
+    /// Notes how loud each track is before its strip; `sound` is the loudest sample of the
+    /// engine's block. Where tracks share the engine, it is told apart by how loud their voices
+    /// are, for the effects of the patch are on all of them.
+    fn note_bare_peaks(
+        &self,
+        sound: f32,
+        strips: Option<&TrackStrips>,
+        peaks: &mut [f32; MAX_TRACKS],
+    ) {
+        if let Some(peak) = peaks.get_mut(self.strip as usize) {
+            *peak = peak.max(sound);
+            return;
+        }
+        let voices = self.engine.voice_peaks();
+        let most = voices.iter().fold(0.0f32, |most, p| most.max(*p));
+        if most <= 0.0 {
+            return;
+        }
+        let by = sound / most;
+        for (voice, p) in self.voices.iter().zip(voices).take(self.n) {
+            let track = voice.track as usize;
+            let Some(peak) = peaks.get_mut(track).filter(|_| *p > 0.0) else {
+                continue;
+            };
+            // (With its fader in the voices, that is taken out again.)
+            let fader = (self.fader_tracks >> (track & 31) & 1 == 1)
+                .then(|| strips.and_then(|s| s.volume(track)))
+                .flatten()
+                .map_or(1.0, |lane| lane.at[BLOCK - 1]);
+            if fader > 0.01 {
+                *peak = peak.max(p * by / fader);
+            }
+        }
+    }
+
     fn wake(&mut self) {
         self.awake = true;
         self.quiet_blocks = 0;
@@ -1115,6 +1151,8 @@ pub struct VoiceBank {
     lead: u64,
     /// Per track, the loudest voice it played in the last block.
     peaks: [f32; MAX_TRACKS],
+    /// Per track, before its strip and its chain ([`VoiceBank::bare_peaks`]).
+    bare_peaks: [f32; MAX_TRACKS],
     preview_peak: f32,
     /// The instrument whose preview voice was started last.
     preview: Option<u16>,
@@ -1166,6 +1204,7 @@ impl VoiceBank {
             ramp_anchor: ramp_anchor_frames(rate),
             lead: lead_frames(rate),
             peaks: [0.0; MAX_TRACKS],
+            bare_peaks: [0.0; MAX_TRACKS],
             preview_peak: 0.0,
             preview: None,
             capture: false,
@@ -1340,6 +1379,18 @@ impl VoiceBank {
             for (i, x) in scope.iter_mut().enumerate() {
                 *x += 0.5 * (left[i] + right[i]);
             }
+        }
+    }
+
+    /// The loudest sample of each track in the last block, before its strip and its chain.
+    pub(super) fn bare_peaks(&self) -> &[f32; MAX_TRACKS] {
+        &self.bare_peaks
+    }
+
+    /// Adds what else sounds on a track to that.
+    pub(super) fn add_bare_peak(&mut self, track: usize, level: f32) {
+        if let Some(peak) = self.bare_peaks.get_mut(track) {
+            *peak = peak.max(level);
         }
     }
 
@@ -2100,7 +2151,7 @@ impl VoiceBank {
     /// into its frame, the engine, the mix, the global volume. A block of
     /// silence for a song with no engine. Allocates nothing.
     pub fn render_block(&mut self, head: u64, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
-        self.render_engines(head, left, right, None);
+        self.render_engines(head, left, right, None, None);
         self.apply_song_volume(head, left, right);
     }
 
@@ -2116,7 +2167,7 @@ impl VoiceBank {
         strips: &mut TrackStrips,
     ) {
         strips.fill_tracks(self.awake_tracks());
-        self.render_engines(head, left, right, Some(strips));
+        self.render_engines(head, left, right, Some(strips), None);
         strips.run_sends(&self.beat, left, right);
         self.apply_song_volume(head, left, right);
         strips.next_block(self.sounding_tracks());
@@ -2143,17 +2194,19 @@ impl VoiceBank {
         })
     }
 
-    /// Every awake engine's block, over silence.
-    pub(crate) fn render_engines(
+    /// Every awake engine's block, over silence; of a track that has a chain, into that.
+    pub(super) fn render_engines(
         &mut self,
         head: u64,
         left: &mut [f32; BLOCK],
         right: &mut [f32; BLOCK],
         mut strips: Option<&mut TrackStrips>,
+        mut chains: Option<&mut Chains>,
     ) {
         left.fill(0.0);
         right.fill(0.0);
         self.peaks = [0.0; MAX_TRACKS];
+        self.bare_peaks = [0.0; MAX_TRACKS];
         self.preview_peak = 0.0;
         if self.capture {
             self.scope.fill(0.0);
@@ -2186,25 +2239,29 @@ impl VoiceBank {
                 .filter(|_| (inst.strip as usize) < MAX_TRACKS)
                 .map(|strips| strips.strip(inst.strip as usize));
             let level = strip.map_or(1.0, |strip| strip.level_at(BLOCK - 1));
-            if self.capture {
+            let through = strip.is_some();
+            let track = inst.strip as usize;
+            // (Its level and its scope are those of what comes out of the chain.)
+            let chained = through && chains.as_ref().is_some_and(|c| c.has_track(track));
+            if self.capture && !chained {
                 add_to_scopes(&mut self.scope, inst, strip);
             }
             // (Whether the engine sounds is asked before the strip: a fader that is down
             // does not end a note.)
             let sound = largest(&inst.left).max(largest(&inst.right));
             inst.loud = sound >= SILENCE;
-            let through = strip.is_some();
-            if let Some(strips) = strips.as_deref_mut().filter(|_| through) {
-                strips.place(
-                    inst.strip as usize,
-                    inst.sends,
-                    &mut inst.left,
-                    &mut inst.right,
-                );
+            inst.note_bare_peaks(sound, strips.as_deref(), &mut self.bare_peaks);
+            if let Some(chains) = chains.as_deref_mut().filter(|_| through) {
+                chains.collect(track, inst.sends, &inst.left, &inst.right, sound);
             }
-            for i in 0..BLOCK {
-                left[i] += inst.left[i];
-                right[i] += inst.right[i];
+            if let Some(strips) = strips.as_deref_mut().filter(|_| through && !chained) {
+                strips.place(track, inst.sends, &mut inst.left, &mut inst.right);
+            }
+            if !chained {
+                for i in 0..BLOCK {
+                    left[i] += inst.left[i];
+                    right[i] += inst.right[i];
+                }
             }
             // Who made the sound: per track, by the voices' own peaks.
             for (v, &p) in inst
@@ -2216,6 +2273,8 @@ impl VoiceBank {
             {
                 if v == inst.n {
                     self.preview_peak = self.preview_peak.max(p * level);
+                } else if chained {
+                    continue;
                 } else if let Some(slot) = self.peaks.get_mut(inst.voices[v].track as usize) {
                     *slot = slot.max(p * level);
                 }

@@ -117,6 +117,7 @@ use cubed_tracker::Loop;
 
 use super::native_audio::AudioPlay;
 use super::native_bank::{set_macro, BankSink, NativeBuild, VoiceBank, BLOCK, SLOTS};
+use super::native_chain::{chain_plans, Chains, ChainsGiven, Now};
 use super::native_click::{Click, CountIn};
 use super::native_deck::{Block, Deck, KitCell};
 use super::native_live::{LiveControl, SongData, SongProgram};
@@ -139,6 +140,8 @@ const LEVEL_FALL_DB: f32 = 24.0;
 const LEVEL_FLOOR: f32 = 1e-3;
 /// An uncontrolled song rings its tails out for this long at most after its last row.
 const MAX_TAIL_SECONDS: f64 = 4.0;
+/// With effects of its own, for this long: an echo may be two seconds long.
+const CHAIN_TAIL_SECONDS: f64 = 12.0;
 /// Frames of each track's recent sound the player keeps for its scope: four blocks, so a
 /// chunk of up to 256 frames still has its start whatever part of the staged block was
 /// handed out. A power of two (a ring indexed by frame).
@@ -405,6 +408,8 @@ pub struct NativeSongPlayer {
     ear: Ear,
     came: usize,
     strips: TrackStrips,
+    /// The effects on its tracks and on the song.
+    chains: Chains,
     /// The song has, or had, something for the deck or the strips: its sound goes through
     /// them. Until then the bank alone makes it.
     mixing: bool,
@@ -515,7 +520,11 @@ impl NativeSongPlayer {
         for track in 0..MAX_TRACKS {
             deck.set_strip(track, &song.strip(track));
         }
-        let mixing = !deck.is_empty() || !deck.is_at_rest();
+        let mut chains = Chains::new(sample_rate);
+        for (place, plan) in chain_plans(&song) {
+            chains.open_with(ChainsGiven::default().build(place, &plan, sample_rate));
+        }
+        let mixing = !deck.is_empty() || !deck.is_at_rest() || chains.any_track();
         let output = song.output().map(|output| {
             let mut stage = Master::new(output.level, sample_rate);
             stage.set(output.level, output.limiter);
@@ -545,7 +554,9 @@ impl NativeSongPlayer {
         let most_tail = (MAX_TAIL_SECONDS * sample_rate as f64).ceil() as u64;
         // The hall of the sends rings longer than any instrument, and what the deck's do is not
         // known to the bank.
-        let tail_frames = if strips.has_sends() || deck.engines().next().is_some() {
+        let tail_frames = if chains.any() {
+            chain_tail(sample_rate)
+        } else if strips.has_sends() || deck.engines().next().is_some() {
             most_tail
         } else {
             longest_tail.min(most_tail)
@@ -557,6 +568,7 @@ impl NativeSongPlayer {
             ear: Ear::new(BLOCK, sample_rate),
             came: 0,
             strips,
+            chains,
             mixing,
             output,
             kits,
@@ -924,6 +936,7 @@ impl NativeSongPlayer {
         let (left, right) = (&mut self.out_l, &mut self.out_r);
         if self.mixing {
             let (deck, bank, strips) = (&mut self.deck, &mut self.bank, &mut self.strips);
+            let chains = &mut self.chains;
             deck.prepare(&mut Block {
                 head: self.head,
                 spans: &self.spans,
@@ -932,21 +945,33 @@ impl NativeSongPlayer {
                 strips,
                 bank,
             });
-            strips.fill_tracks(bank.awake_tracks() | deck.awake_tracks());
-            bank.render_engines(self.head, left, right, Some(strips));
-            deck.render(self.head, live, strips, bank, left, right);
+            strips.fill_tracks(bank.awake_tracks() | deck.awake_tracks() | chains.awake_tracks());
+            bank.render_engines(self.head, left, right, Some(strips), Some(chains));
+            deck.render(self.head, live, strips, bank, chains, left, right);
+            if chains.any_track() {
+                let now = Now {
+                    beat: &self.staged,
+                    running: self.running,
+                    audible: bank.audible() | deck.live_tracks(),
+                };
+                chains.run_tracks(&now, strips, bank, left, right);
+            }
             strips.run_sends(&self.staged, left, right);
             bank.apply_song_volume(self.head, left, right);
-            strips.next_block(bank.sounding_tracks() | deck.sounding_tracks());
+            let sounding = bank.sounding_tracks() | deck.sounding_tracks();
+            strips.next_block(sounding | chains.sounding_tracks());
         } else {
             self.bank.render_block(self.head, left, right);
         }
-        if let Some(stage) = &mut self.output {
+        if self.chains.has_song() {
+            self.master();
+        } else if let Some(stage) = &mut self.output {
             stage.run(left, right);
-            if stage.is_out() {
-                self.output = None;
-            }
         }
+        if self.output.as_ref().is_some_and(Master::is_out) {
+            self.output = None;
+        }
+        self.chains.next_block();
         for (peak, &now) in self.track_peaks.iter_mut().zip(self.bank.track_peaks()) {
             *peak = peak.max(now);
         }
@@ -964,6 +989,25 @@ impl NativeSongPlayer {
         self.tick(counted);
         self.head += BLOCK as u64;
         self.read = 0;
+    }
+
+    /// The song's level, its chain, and its limiter inside that.
+    fn master(&mut self) {
+        let mut sound = (self.out_l, self.out_r);
+        let mut stage = self.output.as_mut();
+        let stage_in = stage.as_mut();
+        let limited = stage_in.map(|stage| stage.run_level(&mut sound.0, &mut sound.1));
+        let now = Now {
+            beat: &self.staged,
+            running: self.running,
+            audible: u32::MAX,
+        };
+        self.chains.run_song(&now, &mut sound, |sound| {
+            if let Some((stage, limited)) = stage.as_mut().zip(limited.as_ref()) {
+                stage.run_limiter(&mut sound.0, &mut sound.1, limited);
+            }
+        });
+        (self.out_l, self.out_r) = sound;
     }
 
     /// The clicks of the block, over everything.
@@ -1050,7 +1094,17 @@ impl NativeSongPlayer {
                 if let Some(old) = self.strips.set_sends(Some(sends)) {
                     *data = SongData::Sends(old);
                 }
-                self.tail_frames = (MAX_TAIL_SECONDS * self.rate as f64).ceil() as u64;
+                let most = (MAX_TAIL_SECONDS * self.rate as f64).ceil() as u64;
+                self.tail_frames = self.tail_frames.max(most);
+            }
+            SongData::Chain(_) => {
+                let SongData::Chain(chain) = std::mem::take(data) else {
+                    return;
+                };
+                if let Some(old) = self.chains.deliver(chain) {
+                    *data = SongData::Chain(old);
+                }
+                self.tail_frames = self.tail_frames.max(chain_tail(self.rate));
             }
             SongData::Program(program) => self.swap_program(program),
             SongData::Audio(audio) => *audio = self.deck.swap_audio(audio.take(), self.head),
@@ -1060,6 +1114,8 @@ impl NativeSongPlayer {
         if matches!(data, SongData::Nothing) {
             if let Some(engine) = self.deck.spent() {
                 *data = SongData::Engine(engine);
+            } else if let Some(chain) = self.chains.spent() {
+                *data = SongData::Chain(chain);
             }
         }
         self.mixing = true;
@@ -1175,6 +1231,20 @@ impl NativeSongPlayer {
                 // (From the next `hear` on, not from the next block.)
                 self.ear.turn(self.deck.listens());
             }
+            LiveControl::Effect {
+                place,
+                id,
+                param,
+                value,
+            } => return self.chains.set_param(place, id, param, value),
+            LiveControl::EffectOff { place, id, off } => {
+                return self.chains.set_off(place, id, off)
+            }
+            LiveControl::ChainHead {
+                place,
+                input_db,
+                off,
+            } => return self.chains.set_head(place, input_db, off),
         }
         self.mixing = true;
     }
@@ -1214,8 +1284,9 @@ impl NativeSongPlayer {
                 *level = 0.0;
             }
         };
-        // (A key by hand is heard on a muted track.)
+        // (A key by hand is heard on a muted track, and what rings on in its chain.)
         let heard = self.bank.audible() | self.deck.live_tracks();
+        let heard = heard | self.chains.sounding_tracks();
         for (t, (level, peak)) in self
             .track_levels
             .iter_mut()
@@ -1232,6 +1303,10 @@ impl NativeSongPlayer {
         settle(&mut self.preview_level, self.preview_peak);
         self.preview_peak = 0.0;
     }
+}
+
+fn chain_tail(rate: f32) -> u64 {
+    (CHAIN_TAIL_SECONDS * rate as f64).ceil() as u64
 }
 
 fn bit(channel: u8) -> u32 {

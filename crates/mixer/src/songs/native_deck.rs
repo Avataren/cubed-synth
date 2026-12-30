@@ -32,6 +32,7 @@ use cubed_tracker::native::{NativePlayer, Note, Strip, MAX_TRACKS};
 use cubed_tracker::Loop;
 
 use super::native_bank::{VoiceBank, BLOCK, SLOTS};
+use super::native_chain::Chains;
 use super::native_engine::TrackEngine;
 use super::native_play::ways::Way;
 use super::native_play::{ClipPlay, LaneTarget, LanesPlay, SongPlay};
@@ -1711,14 +1712,15 @@ impl Deck {
         self.pace.beat = beat;
     }
 
-    /// Renders the block, each engine through its track's strip, over what is there. The
-    /// strips are written. `live`: the computer's input.
+    /// Renders the block, each engine through its track's strip, over what is there; those of a
+    /// track that has a chain into that. The strips are written. `live`: the computer's input.
     pub(super) fn render(
         &mut self,
         head: u64,
         live: Option<Sides>,
         strips: &mut TrackStrips,
         bank: &mut VoiceBank,
+        chains: &mut Chains,
         left: &mut [f32; BLOCK],
         right: &mut [f32; BLOCK],
     ) {
@@ -1750,6 +1752,11 @@ impl Deck {
                     }
                 }
                 let sends = (part.reverb, part.chorus);
+                let bare = peak(&part.left, &part.right);
+                bank.add_bare_peak(track, bare);
+                if chains.collect(track, sends, &part.left, &part.right, bare) {
+                    continue;
+                }
                 strips.place(track, sends, &mut part.left, &mut part.right);
                 for i in 0..BLOCK {
                     left[i] += part.left[i];
