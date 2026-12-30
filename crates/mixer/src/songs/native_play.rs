@@ -18,6 +18,7 @@ use cubed_tracker::native::{
 use super::native_audio::audio_slots;
 use super::native_bank::{slots_to_build, BankSlot, NativeBuild, SLOTS};
 use super::native_engine::{kit_of, EngineNeed, ParamLane};
+use super::native_moves::TrackMoves;
 use super::native_rows::TICKS_PER_ROW;
 use super::native_strips::{CellPaths, StripUse};
 
@@ -524,6 +525,15 @@ impl Needed {
     }
 }
 
+/// What went with tracks that are gone.
+#[derive(Debug, Default)]
+pub(super) struct LeftOver {
+    /// So many engines of clips.
+    pub engines: usize,
+    /// The slots whose engine played for such a track alone.
+    pub slots: Vec<u8>,
+}
+
 impl SongNeeds {
     pub fn of(song: &NativeSong, program: &NativeProgram, build: &NativeBuild) -> SongNeeds {
         let mut slots = slots_to_build(song, program, build);
@@ -645,6 +655,44 @@ impl SongNeeds {
             }
         }
         self.left_out = self.unmet.iter().map(at).collect();
+    }
+
+    /// These are the needs of a song that was edited, and `before` is what the player has: what
+    /// sounds is to stay with its track. With `moves` the tracks are at other places, and all
+    /// that was a track's alone goes when it does. `chained`: the tracks with effects, a bit
+    /// each; `users`: the tracks that play each slot. **Allocates.**
+    pub(super) fn go_on_from(
+        &mut self,
+        before: &mut SongNeeds,
+        moves: Option<&TrackMoves>,
+        chained: u32,
+        users: &[u32],
+    ) -> LeftOver {
+        let mut left = LeftOver::default();
+        if let Some(moves) = moves {
+            let count = before.engines.len();
+            before.engines.retain(|need| !moves.is_gone(need.track));
+            for need in before.engines.iter_mut().chain(&mut before.unmet) {
+                need.track = moves.to(need.track);
+            }
+            left.engines = count - before.engines.len();
+            let theirs = |slot: &u8| {
+                let track = before.paths.strip_of(*slot);
+                track.is_some_and(|track| moves.is_gone(track))
+            };
+            left.slots = (1..=SLOTS as u8).filter(theirs).collect();
+            before.slots.retain(|s| !left.slots.contains(&s.slot));
+            before.paths.move_tracks(moves);
+            for &slot in &left.slots {
+                before.paths.part(slot, 0);
+            }
+        }
+        // (Those that go on have had engines to themselves until now.)
+        for &slot in &left.slots {
+            self.paths.part(slot, users[slot as usize]);
+        }
+        self.paths.stay_with(&before.paths, chained, users);
+        left
     }
 
     /// What a player that has everything `before` asked for lacks. An engine whose patch, kit

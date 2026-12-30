@@ -67,6 +67,7 @@ fn program(song: &NativeSong, keep: bool) -> SongData {
         program: NativeProgram::build(song).unwrap(),
         play: SongPlay::of_song(song),
         keep,
+        moves: None,
     }))
 }
 

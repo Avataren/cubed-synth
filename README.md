@@ -1209,6 +1209,12 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   *While it plays.* A setting, a switch, and the input and switch of a chain are controls: `LiveControl::{Effect, EffectOff, ChainHead}`. For the rest,
   `SongFollow::chain(place, chain)` builds blocks with the effects that are new, one a block; those that stay keep what rings in them, and what comes, goes
   or changes its place fades. `SongReach::takes_chain` says which of the two an edit is, `SongFollow::update` brings the chains of a song edited in many ways.
+  *Tracks that move.* In a song with effects on a track, an update that takes tracks out, puts some in or moves them finds them by their ids, and the block of the
+  notes says where each went (`SongProgram::moves`): the player takes engines, notes that sound, effects with what rings in them, strip and loudness there at once
+  (`songs::native_moves`). A new track has its effects before its notes. What was a gone track's fades out in 5 to 10 ms through the effects it had. The engine of an
+  instrument that plays through a track's effects stays with that track, and others who play it get engines of their own. So no track is heard through the
+  effects of another, or without its own; `crates/mixer/tests/native_moves.rs` holds it to that. The one exception: with 32 tracks, one that comes in the same edit
+  as another goes has no free place to wait in. A song without effects on tracks is brought to an edit as it always was.
   An effect that is fed silence sleeps when nothing is left in it. What would ring for ever (a frozen `space`) is let go of from 4 s after the track falls
   silent, over 1 s.
   *What they do.* With `SongControl::Meters(true)` a `SongReader` (natively from the mixer's probe) and `WebSong` give `SongMeters`: loudness, true peak and
@@ -1312,6 +1318,20 @@ inside a seeded scope, so one song at one sample rate renders the same bits).
   | the demo of the worklet's tests (16 tracks, two wavetables) | 6 | 19 and 10 ms | 220 us, 8.3 % | 14 % | 41 % | 15 MiB |
   | `clip_song`: twelve tracks of notes, General MIDI sounds | 12 | 93 and 70 ms | 656 us, 24.6 % | 39 % | 52 to 78 % | 37 MiB |
   | two real songs of 4.3 and 7.5 MB, big wavetables | 6 and 5 | 218 and 363 ms | 7.8 and 6.4 % | 12 % | 30 % | 90 and 143 MiB |
+
+  *Effects* (measured 2026-12-30 in the same way, each block at its fastest of several rounds, on the wasm of that day; `clip_song --effects`):
+
+  | `clip_song` with | mean of a quantum |
+  |---|---:|
+  | no effects | 407 us, 15.3 % |
+  | a usual mix: 30 effects on tracks and song | 476 us, 17.9 % |
+  | 48 `equalizer` | 564 us, 21.2 % |
+  | 48 `rotary` | 752 us, 28.2 % |
+  | 48 `tape_delay` | 781 us, 29.3 % |
+  | 48 `space`, the dearest: as many as a song can have | 1064 us, 39.9 % |
+
+  The worst quantum was 28 % without effects and 57 % with 48 `space`. On a core half as fast the usual mix takes about 36 %, and 48 `space` about 80 % on average and more than there is at worst. The first effect of a kind takes
+  0.2 to 2.6 ms to build in the message that brings it, every later one less than 0.1 ms as a rule and 0.8 at most.
 
   The message is a stall of the render callback as long as it takes. The edit of `clip_song` as it plays (one engine) is 6.8 + 3.1 + 0.2 ms of messages, with no silent block.
   The render path allocates and frees nothing (`cubed-rt-check`: `native_voice_bank`, `native_voice_bank_plays_every_patch`
@@ -2660,6 +2680,7 @@ cargo test --release -p cubed-mixer --features songs --test native_chain        
 cargo test --release -p cubed-mixer --features songs --test midi_files                          # MIDI files in and out; MIDI_FOLDER=<dir> takes yours
 cargo test -p cubed-dsp --test automation           # what a lane may move, measured
 cargo test -p cubed-rt-check --test native_deck --test native_edit --test worklet_live          # playing and editing them allocates nothing (ten minutes)
+cargo test --release -p cubed-mixer --features songs --test native_moves                        # tracks that come, go and move while the song plays, with their effects
 cargo test -p cubed-rt-check --test native_chain    # its effects edited, set, watched, asleep and woken: nothing allocated or freed
 cargo test -p cubed-rt-check --test no_alloc native             # the voice bank and the song as a mixer voice, from the first block;
                                                      # WGPU_CUBE_LIBRARY=<asset library> also plays its 52 factory patches through the bank

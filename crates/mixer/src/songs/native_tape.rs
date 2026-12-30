@@ -29,6 +29,7 @@ use super::native_audio::{AudioPlay, Ready};
 use super::native_bank::BLOCK;
 use super::native_deck::{first_tick, Rows};
 use super::native_live::MonitorMode;
+use super::native_moves::TrackMoves;
 use super::native_rows::{RowSpan, RowSpans, TICKS_PER_ROW};
 
 const ROW: u32 = TICKS_PER_ROW;
@@ -189,6 +190,8 @@ pub(super) struct Tape {
     /// The song's patterns are others than those the clips were placed by: none is started.
     stale: bool,
     reels: Vec<Reel>,
+    /// The track of `play` that each reel is of: tracks may be at other places already.
+    of: [u8; MAX_TRACKS],
     reader: Reader,
     linger: usize,
     /// What the monitors open by in a block.
@@ -213,6 +216,7 @@ impl Tape {
         Tape {
             play: None,
             stale: false,
+            of: std::array::from_fn(|t| t as u8),
             reels: (0..MAX_TRACKS).map(reel).collect(),
             reader: Reader {
                 rate: rate as f64,
@@ -234,7 +238,8 @@ impl Tape {
 
     /// The instrument that hears the recordings of a track.
     pub(super) fn slot(&self, t: usize) -> Option<u8> {
-        self.play.as_ref()?.track(t).map(|(slot, _)| slot)
+        let track = self.of[t] as usize;
+        self.play.as_ref()?.track(track).map(|(slot, _)| slot)
     }
 
     /// Whether there is, or was a moment ago, something for the patch of a track to hear, or
@@ -265,6 +270,20 @@ impl Tape {
         }
     }
 
+    /// The tracks are at other places, and what sounds of their clips with them. Who monitors
+    /// the input is said by hand: that stays with the place.
+    pub(super) fn move_tracks(&mut self, moves: &TrackMoves) {
+        moves.sort(&mut self.reels);
+        moves.sort(&mut self.of);
+        let hands: [_; MAX_TRACKS] = std::array::from_fn(|t| {
+            let went = &self.reels[moves.to(t as u8) as usize];
+            (went.monitor, went.open)
+        });
+        for (reel, (monitor, open)) in self.reels.iter_mut().zip(hands) {
+            (reel.monitor, reel.open) = (monitor, open);
+        }
+    }
+
     /// The song has other patterns, or another order of them. The clips for it come next.
     pub(super) fn set_stale(&mut self) {
         self.stale = true;
@@ -279,7 +298,8 @@ impl Tape {
     ) -> Option<Arc<AudioPlay>> {
         let head = head as i64;
         for (t, reel) in self.reels.iter_mut().enumerate() {
-            let old = self.play.as_deref().and_then(|p| p.track(t));
+            let was = self.of[t] as usize;
+            let old = self.play.as_deref().and_then(|p| p.track(was));
             let new = play.as_deref().and_then(|p| p.track(t));
             let (old, new) = (old.map_or(&[][..], |o| o.1), new.map_or(&[][..], |n| n.1));
             let mut i = 0;
@@ -314,6 +334,7 @@ impl Tape {
             reel.late = !new.is_empty();
         }
         self.stale = false;
+        self.of = std::array::from_fn(|t| t as u8);
         std::mem::replace(&mut self.play, play)
     }
 
@@ -327,7 +348,11 @@ impl Tape {
         };
         reel.open = [reel.open[1], (reel.open[1] + toward).clamp(0.0, 1.0)];
         let mut coming = false;
-        let track = self.play.as_deref().and_then(|p| Some((p, p.track(t)?.1)));
+        let track = self.of[t] as usize;
+        let track = self
+            .play
+            .as_deref()
+            .and_then(|p| Some((p, p.track(track)?.1)));
         if let Some((play, clips)) = track {
             let rests = self.stale || reel.monitor == MonitorMode::Only;
             let mut work = Work {

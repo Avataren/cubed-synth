@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use cubed_tracker::native::MAX_TRACKS;
 
+use super::native_moves::TrackMoves;
 use crate::loudness::{HopSums, LoudnessMeter};
 use crate::midi::BLOCK;
 use crate::song_meters::MeterCells;
@@ -61,6 +62,16 @@ impl Meters {
         }
     }
 
+    /// The tracks are at other places, and what is known of how loud they are goes with them.
+    pub fn move_tracks(&mut self, moves: &TrackMoves) {
+        moves.sort(&mut self.loud.tracks[..]);
+        moves.sort(&mut self.loud.now);
+        for (t, track) in self.loud.tracks.iter().enumerate() {
+            self.cells.put_loud(t, track.level(self.loud.least));
+        }
+        self.forget(moves.left_over());
+    }
+
     /// A block of the song as it is heard, and the loudest sample of each track before its
     /// effects and its fader.
     pub fn hear(&mut self, left: &[f32; BLOCK], right: &[f32; BLOCK], tracks: &[f32; MAX_TRACKS]) {
@@ -106,8 +117,8 @@ impl Peaks {
 
     fn add(&mut self, peak: f32, most: u32) {
         let at = 20.0 * peak.log10() - LOWEST;
-        // (False for silence, and for what is no number.)
-        if !(at >= 0.0) {
+        // (Silence is minus infinity.)
+        if at.is_nan() || at < 0.0 {
             return;
         }
         if self.count >= most {

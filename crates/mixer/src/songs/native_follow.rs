@@ -20,7 +20,9 @@ use super::native_bank::{BankSlot, CellEngine, NativeBuild};
 use super::native_chain::{chain_plans, ChainPlan, ChainStep, ChainsGiven, Place};
 use super::native_engine::EngineNeed;
 use super::native_live::{LiveControl, SongData, SongProgram};
-use super::native_play::{SongNeeds, SongPlay};
+use super::native_moves::TrackNames;
+use super::native_play::{LeftOver, SongNeeds, SongPlay};
+use super::native_strips::slot_users;
 use super::native_strips::SongSends;
 
 /// How much longer an engine that was replaced takes to fade out than the player needs for it,
@@ -35,6 +37,7 @@ pub struct SongFollow {
     opened: Option<NativeSong>,
     needs: Option<SongNeeds>,
     chains: ChainsGiven,
+    tracks: TrackNames,
 }
 
 /// An edited song, and what a host knows of it that is not in it.
@@ -96,6 +99,7 @@ impl SongFollow {
             rate,
             build,
             chains: ChainsGiven::of_song(&song),
+            tracks: TrackNames::of(&song),
             opened: Some(song),
             needs: None,
         }
@@ -129,6 +133,16 @@ impl SongFollow {
             .needs
             .take()
             .expect("they were worked out above, if not before");
+        // From here on all is by the places the tracks have now.
+        let moves = self.tracks.follow(&song);
+        if let Some(moves) = &moves {
+            self.chains.move_tracks(moves);
+        }
+        let mut left = LeftOver::default();
+        if self.tracks.chained() != 0 || moves.is_some() {
+            let (chained, users) = (self.tracks.chained(), slot_users(&program));
+            left = needs.go_on_from(&mut before, moves.as_ref(), chained, &users);
+        }
         for slot in heard {
             before.take_as_heard(slot, &needs);
         }
@@ -148,26 +162,60 @@ impl SongFollow {
         needs.keep(&before, &song);
         self.needs = Some(needs);
 
+        // Engines and effects that come before the program are put where the player has their
+        // tracks until then, and go with them. The paths are those of the places after it.
+        let place = |track: u8| moves.map_or(track, |moves| moves.from(track));
         let mut steps = VecDeque::new();
-        if let Some(paths) = news.paths {
-            steps.push_back(SongStep::Give(SongData::Paths(Box::new(paths))));
-        }
+        let paths = news.paths.map(|paths| SongData::Paths(Box::new(paths)));
+        let (first, then) = match moves {
+            None => (paths, None),
+            Some(_) => (None, paths),
+        };
+        steps.extend(first.map(SongStep::Give));
         if news.sends {
             steps.push_back(SongStep::Sends);
         }
-        steps.extend(news.cells.into_iter().map(|(s, t)| SongStep::Cells(s, t)));
-        steps.extend(news.engines.into_iter().map(SongStep::Engine));
+        // (Nobody waits for the engine of a slot whose last one goes with its track.)
+        let (late, cells): (Vec<_>, Vec<_>) = (news.cells.into_iter())
+            .partition(|(slot, track)| track.is_none() && left.slots.contains(&slot.slot));
+        let cells = cells.into_iter();
+        steps.extend(cells.map(|(slot, track)| SongStep::Cells(slot, track.map(place))));
+        steps.extend(news.engines.into_iter().map(|mut need| {
+            need.track = place(need.track);
+            SongStep::Engine(need)
+        }));
+        // The effects of a track that is new are there before its notes: it is not to be heard
+        // without them.
+        let (first, last): (Vec<_>, Vec<_>) = self
+            .chains_for(&song)
+            .into_iter()
+            .partition(|(place, _)| matches!(place, Place::Track(t) if self.tracks.is_new(*t)));
+        let mut fetches = replaced + left.engines.min(MAX_TRACKS);
+        for (place, plan) in first {
+            let mut chains = self.chains.steps(place, &plan);
+            if let Some(moves) = &moves {
+                let back = moves.back();
+                chains.iter_mut().for_each(|step| step.move_tracks(&back));
+            }
+            fetches += chains.iter().filter(|step| step.leaves()).count();
+            steps.extend(chains.into_iter().map(SongStep::Chain));
+        }
         // Every block is given anew, whatever was said before: it leaves nothing to be wrong.
         steps.push_back(SongStep::Give(SongData::Program(Box::new(SongProgram {
             play: SongPlay::of_song(&song),
             program,
             keep: false,
+            moves,
         }))));
+        steps.extend(then.map(SongStep::Give));
         // (Nothing recorded starts between the two.)
         let audio = song.audio.is_some().then(|| SongTimes::new(&song));
         let audio = audio.and_then(|times| AudioPlay::new(&song, &times, self.rate));
         steps.push_back(SongStep::Give(SongData::Audio(audio.map(Arc::new))));
-        steps.extend((0..MAX_TRACKS).map(|track| {
+        // (What still rings of a track that is gone keeps the level it had.)
+        let over = moves.map_or(0, |moves| moves.left_over());
+        let tracks = (0..MAX_TRACKS).filter(|track| over >> track & 1 == 0);
+        steps.extend(tracks.map(|track| {
             SongStep::Set(LiveControl::Strip {
                 track: track as u8,
                 strip: song.strip(track),
@@ -175,12 +223,15 @@ impl SongFollow {
         }));
         steps.push_back(SongStep::Set(LiveControl::Returns(song.returns())));
         steps.push_back(SongStep::Set(LiveControl::Output(song.output())));
-        let mut fetches = replaced;
-        for (place, plan) in self.chains_for(&song) {
+        for (place, plan) in last {
             let chains = self.chains.steps(place, &plan);
             fetches += chains.iter().filter(|step| step.leaves()).count();
             steps.extend(chains.into_iter().map(SongStep::Chain));
         }
+        steps.extend(
+            late.into_iter()
+                .map(|(slot, _)| SongStep::Cells(slot, None)),
+        );
         steps.extend((0..fetches).map(|_| SongStep::Fetch));
         Ok(steps)
     }
@@ -213,6 +264,9 @@ impl SongFollow {
     /// under way, they come behind its steps.
     pub fn chain_steps(&mut self, place: Place, chain: Option<&Chain>) -> Vec<ChainStep> {
         let plan = chain.map(ChainPlan::from).unwrap_or_default();
+        if !plan.is_empty() {
+            self.tracks.note_effects(place);
+        }
         self.chains.steps(place, &plan)
     }
 

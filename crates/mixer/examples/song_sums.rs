@@ -86,7 +86,7 @@ fn phrase(sound: &str) -> Option<NativeSong> {
 
 /// What a hand does at the start of block `block`: one thing every 0.17 s, in turn.
 fn hand(player: &mut NativeSongPlayer, block: usize) {
-    if block % 64 != 0 {
+    if !block.is_multiple_of(64) {
         return;
     }
     let step = block / 64;

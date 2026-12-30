@@ -16,6 +16,7 @@ use cubed_tracker::native::{
 use super::native_bank::{NativeBuild, SLOTS};
 use super::native_chain::{chain_plans, ChainPlan, ChainWay, Place};
 use super::native_engine::kit_of;
+use super::native_moves::TrackNames;
 use super::native_play::{loose_notes, strings_of, LaneNodes, SongNeeds};
 use super::native_strips::{slot_users, StripUse};
 use crate::midi::StripValues;
@@ -38,6 +39,8 @@ pub struct SongReach {
     unused: usize,
     /// The effects it has.
     chains: HashMap<Place, ChainPlan>,
+    /// Its tracks, which take their engines along when they move.
+    tracks: TrackNames,
 }
 
 impl SongReach {
@@ -59,6 +62,7 @@ impl SongReach {
             nodes: LaneNodes::of_song(song),
             unused: 0,
             chains: chain_plans(song).into_iter().collect(),
+            tracks: TrackNames::of(song),
         })
     }
 
@@ -66,6 +70,14 @@ impl SongReach {
     /// it has what that asks for, and what it had.
     pub fn follow(&mut self, song: &NativeSong, build: &NativeBuild) -> Result<(), String> {
         let mut now = SongReach::of(song, build)?;
+        let moves = self.tracks.follow(song);
+        now.tracks = std::mem::take(&mut self.tracks);
+        let chained = now.tracks.chained();
+        if chained != 0 || moves.is_some() {
+            let before = &mut self.needs;
+            now.needs
+                .go_on_from(before, moves.as_ref(), chained, &now.users);
+        }
         now.needs.hold(&self.needs);
         let wanted = now.needs.count();
         now.needs.keep(&self.needs, song);
@@ -225,6 +237,9 @@ impl SongReach {
                 return None;
             }
         }
+        if !plan.is_empty() {
+            self.tracks.note_effects(place);
+        }
         let was = match plan.is_empty() {
             true => self.chains.remove(&place),
             false => self.chains.insert(place, plan.clone()),
@@ -293,6 +308,10 @@ impl SongReach {
         }
         if users & bit != 0 {
             return true;
+        }
+        if self.needs.paths.strip_of(slot).is_some() {
+            // (It goes through the effects of a track, which may not play it any more.)
+            return false;
         }
         // Another track on the slot's engine changes the way of its sound, if one of them has a
         // strip that is in use.

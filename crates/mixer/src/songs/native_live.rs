@@ -11,6 +11,7 @@ use super::native_audio::AudioPlay;
 use super::native_bank::CellEngine;
 use super::native_chain::{ChainBox, Place};
 use super::native_engine::TrackEngine;
+use super::native_moves::TrackMoves;
 use super::native_play::{ClipPlay, LanesPlay, SongPlay};
 use super::native_strips::{CellPaths, SongSends};
 use crate::midi::MidiSynth;
@@ -101,6 +102,9 @@ pub struct SongProgram {
     /// Patterns the song had before keep the clips and lanes they have, whatever `play` says
     /// of them: only new patterns need any in it.
     pub keep: bool,
+    /// Tracks are at other places than before, with all the player has of them: its engines and
+    /// effects, and what sounds. `None`: whatever is new at a place, the player has the same there.
+    pub moves: Option<TrackMoves>,
 }
 
 /// What is set on a playing song by hand, or by an edit that needs no block. Tracks count from 0.

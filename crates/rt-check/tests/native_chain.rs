@@ -8,12 +8,14 @@ use cubed_dsp::chain_effects::ChainKind;
 use cubed_mixer::midi::MidiBank;
 use cubed_mixer::songs::{
     LiveControl, NativeBuild, NativeSongPlayer, SongData, SongFollow, SongOptions, SongPlayer,
+    SongReach, SongUpdate, StepDone,
 };
 use cubed_mixer::{SongControl, SongMeters};
 use cubed_rt_check::{allocations_during, trace_allocations, CountingAllocator};
 use cubed_tracker::native::{
     clip::{Note, NoteClip},
-    Chain, ChainEffect, Key, NativePattern, NativeSong, Output, Place,
+    edit::NativeDoc,
+    Chain, ChainEffect, Key, NativeEntry, NativePattern, NativeSong, Output, Place,
 };
 
 #[global_allocator]
@@ -269,4 +271,102 @@ fn effects_go_to_sleep_and_wake_without_an_allocation() {
         run(&mut player, 20.0);
         assert_eq!(run(&mut player, 0.1), 0.0, "all of it sleeps");
     }
+}
+
+/// The same song with six tracks: two more play instruments of the others with cells.
+fn mixed_song(dice: &mut Dice) -> NativeSong {
+    let mut song = song();
+    let pattern = Arc::make_mut(&mut song.patterns[0]);
+    let more = NativePattern::new("p", "P", 32, TRACKS + 2).tracks;
+    pattern.tracks.extend(more.into_iter().skip(TRACKS));
+    for (t, instrument) in [(TRACKS, "02"), (TRACKS + 1, "03")] {
+        let entries = (0..32).step_by(3).map(|row| {
+            let mut entry = NativeEntry::new(row);
+            entry.note = Some("C-4".into());
+            entry.instrument = Some(instrument.into());
+            entry
+        });
+        pattern.tracks[t].entries = entries.collect();
+    }
+    let chains = (0..TRACKS as u8).map(|t| Some(Arc::new(chain(dice, Place::Track(t)))));
+    let chains = chains.collect();
+    Arc::make_mut(song.studio.as_mut().unwrap()).chains.tracks = chains;
+    song
+}
+
+#[test]
+fn tracks_move_with_all_that_is_theirs_without_an_allocation() {
+    trace_allocations(std::env::var_os("CUBED_RT_TRACE").is_some());
+    let mut dice = Dice(0xBADE);
+    let mut doc = NativeDoc::from_song(mixed_song(&mut dice)).unwrap();
+    let song = doc.song();
+    let build = NativeBuild::default();
+    let options = SongOptions::default();
+    let mut player = NativeSongPlayer::new(song.clone(), RATE, options, true, &build).unwrap();
+    let mut follow = SongFollow::new(song.clone(), build.clone(), RATE);
+    let mut reach = SongReach::of(&song, &build).unwrap();
+    let (mut left, mut right) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+    let (mut moved, mut most) = (0, 0.0f32);
+    player.control(SongControl::Play);
+    let rounds = if cfg!(debug_assertions) { 60 } else { 600 };
+    for round in 0..rounds {
+        let tracks = doc.song().patterns[0].tracks.len();
+        let (a, b) = (
+            dice.next(tracks as u64) as usize,
+            dice.next(tracks as u64) as usize,
+        );
+        // (An edit that has no room for what it asks is no edit.)
+        for _ in 0..=dice.next(2) {
+            match dice.next(5) {
+                0 if tracks > 2 => drop(doc.remove_track(a, true)),
+                1 if tracks < 12 => drop(doc.duplicate_track(a)),
+                2 => drop(doc.undo()),
+                _ => drop(doc.move_track(a, b)),
+            }
+        }
+        let song = doc.song();
+        let steps = follow.update(SongUpdate {
+            song: song.clone(),
+            armed: Vec::new(),
+            extra_slots: Vec::new(),
+            heard: Vec::new(),
+            turned: Vec::new(),
+        });
+        reach.follow(&song, &build).unwrap();
+        assert_eq!(reach.engines(), follow.engines(), "round {round}");
+        // A step at a time, or all of them at once.
+        let gap = [0, 1, 6][dice.next(3) as usize];
+        let mut ready = Vec::new();
+        for step in steps.unwrap() {
+            ready.push(follow.take(step).unwrap());
+        }
+        for step in &ready {
+            if let StepDone::Data(SongData::Program(program)) = step {
+                moved += program.moves.is_some() as usize;
+            }
+        }
+        let long = [1, 4, 40, 200][dice.next(4) as usize];
+        let mut render = |player: &mut NativeSongPlayer, blocks: usize| {
+            for _ in 0..blocks {
+                player.render(&mut left, &mut right);
+                let peak = left.iter().chain(&right).map(|x| x.abs());
+                most = peak.fold(most, |most, x| if x <= most { most } else { x });
+            }
+        };
+        let allocated = allocations_during(|| {
+            for step in &mut ready {
+                match step {
+                    StepDone::Data(data) => player.deliver(data),
+                    StepDone::Control(control) => player.live(*control),
+                }
+                render(&mut player, gap);
+            }
+            render(&mut player, long);
+        });
+        assert_eq!(allocated, 0, "round {round}");
+        assert!(most.is_finite(), "round {round}");
+    }
+    assert!(moved > rounds / 3, "{moved} times the tracks moved");
+    assert!(most > 0.01, "it sounds");
+    println!("{rounds} rounds, {moved} moves, the loudest sample {most}");
 }

@@ -25,6 +25,7 @@ use cubed_tracker::native::{NativeProgram, NativeSong, Returns, Target, MAX_TRAC
 
 use super::native_bank::{BLOCK, SLOTS};
 use super::native_chain::{chain_plans, Place};
+use super::native_moves::TrackMoves;
 use crate::midi::sends::Send;
 use crate::midi::strip::{level_keep, Lane, Strip, MACROS};
 use crate::midi::{MidiBank, SendSpec, StripValues};
@@ -203,6 +204,43 @@ impl CellPaths {
         *self == CellPaths::default()
     }
 
+    /// The tracks are at other places, with the engines they have to themselves. **Allocates.**
+    pub(super) fn move_tracks(&mut self, moves: &TrackMoves) {
+        for (strip, voices) in self.strip.iter_mut().zip(&mut self.voices) {
+            *strip = moves.to(*strip);
+            *voices = moves.mask(*voices);
+        }
+        self.own.retain(|(track, _)| !moves.is_gone(*track));
+        for (track, _) in &mut self.own {
+            *track = moves.to(*track);
+        }
+        self.own.sort_unstable();
+    }
+
+    /// Every track that plays the slot has an engine to itself, and the slot's plays for nobody.
+    pub(super) fn part(&mut self, slot: u8, users: u32) {
+        let at = slot as usize;
+        (self.strip[at], self.voices[at]) = (NONE, 0);
+        self.own.retain(|(_, own)| *own != slot);
+        self.own.extend(tracks_of(users).map(|track| (track, slot)));
+        self.own.sort_unstable();
+    }
+
+    /// A slot's engine that plays through the effects of a track (`chained`, a bit each) stays
+    /// with that track, whoever plays the slot now: what rings in it would be heard through the
+    /// effects of another track, or without any. The others get engines to themselves.
+    pub(super) fn stay_with(&mut self, before: &CellPaths, chained: u32, users: &[u32]) {
+        for slot in 1..=SLOTS as u8 {
+            let Some(track) = before.strip_of(slot).filter(|t| chained >> t & 1 == 1) else {
+                continue;
+            };
+            if self.strip_of(slot) != Some(track) {
+                self.part(slot, users[slot as usize] & !(1 << track));
+                self.strip[slot as usize] = track;
+            }
+        }
+    }
+
     /// The track whose strip a slot's engine goes through.
     pub(super) fn strip_of(&self, slot: u8) -> Option<u8> {
         let track = *self.strip.get(slot as usize)?;
@@ -359,6 +397,12 @@ impl TrackStrips {
         if let Some(sends) = &mut self.sends {
             sends.set(&self.returns);
         }
+    }
+
+    /// The tracks are at other places. (Or a track would come from the level of another.)
+    pub fn move_tracks(&mut self, moves: &TrackMoves) {
+        moves.sort(&mut self.strips);
+        moves.sort(&mut self.ruled);
     }
 
     /// Where a track's strip goes from the frame it is written to: in 4 ms, or at once while

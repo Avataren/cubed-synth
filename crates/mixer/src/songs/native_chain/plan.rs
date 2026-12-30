@@ -8,6 +8,7 @@ use super::rack::ChainBox;
 use super::unit::as_in_a_chain;
 use super::MAX_CHAIN;
 use crate::effects::{Effect, EffectKind};
+use crate::songs::native_moves::TrackMoves;
 use crate::songs::LiveControl;
 
 /// What an effect that follows the level of a sound listens to.
@@ -21,6 +22,18 @@ pub enum KeyOf {
     /// A track that is gone, or that hears this one. The effect does nothing then: a gate that
     /// heard silence would shut.
     Nothing,
+}
+
+impl KeyOf {
+    /// The tracks are at other places, or gone.
+    pub(super) fn move_track(&mut self, moves: &TrackMoves) {
+        if let KeyOf::Track(track) = *self {
+            *self = match moves.is_gone(track) {
+                true => KeyOf::Nothing,
+                false => KeyOf::Track(moves.to(track)),
+            };
+        }
+    }
 }
 
 /// One effect of a [`ChainPlan`].
@@ -204,6 +217,16 @@ impl ChainStep {
         self.leaves
     }
 
+    /// The same for tracks that are at other places.
+    pub(in crate::songs) fn move_tracks(&mut self, moves: &TrackMoves) {
+        if let Place::Track(track) = &mut self.place {
+            *track = moves.to(*track);
+        }
+        for effect in &mut self.plan.effects {
+            effect.key.move_track(moves);
+        }
+    }
+
     /// **Allocates, and takes up to some milliseconds for a new effect.**
     pub fn build(&self, rate: f32) -> Box<ChainBox> {
         ChainBox::build(self.place, &self.plan, rate, &self.new)
@@ -218,6 +241,11 @@ impl ChainsGiven {
             given.step(place, &plan);
         }
         given
+    }
+
+    /// The player took its effects to where the tracks went.
+    pub fn move_tracks(&mut self, moves: &TrackMoves) {
+        moves.sort(&mut self.tracks);
     }
 
     fn has(&mut self, place: Place) -> Option<&mut Has> {

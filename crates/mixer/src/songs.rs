@@ -40,6 +40,7 @@ mod native_follow;
 mod native_lane;
 mod native_live;
 mod native_meters;
+mod native_moves;
 mod native_play;
 mod native_reach;
 mod native_row;
@@ -79,6 +80,7 @@ pub use native_follow::{
 };
 pub use native_lane::{Ev, Lane, Seg};
 pub use native_live::{LiveControl, MonitorMode, SongData, SongProgram};
+pub use native_moves::TrackMoves;
 pub use native_play::{
     ClipPlay, LaneNodes, LanePlay, LaneTarget, LanesPlay, Needed, SongNeeds, SongPlay, Spot,
     TrackPlay,

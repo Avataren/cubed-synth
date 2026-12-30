@@ -342,6 +342,7 @@ fn blocks(songs: &[NativeSong; 2], needs: &SongNeeds, dice: &mut Dice) -> Vec<So
             program: NativeProgram::build(song).unwrap(),
             play: SongPlay::of_song(song),
             keep: dice.next(2) == 0,
+            moves: None,
         }))),
         4 => data.push(SongData::Clip {
             pattern: dice.next(4) as u16,

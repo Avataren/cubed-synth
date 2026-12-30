@@ -694,12 +694,13 @@ pub extern "C" fn cw_song_tidy() -> u32 {
     let s = state();
     s.released.clear();
     #[cfg(feature = "songs")]
-    {
+    let more = {
         let songs = s.followed.iter_mut().flatten();
-        return songs.fold(0, |more, song| more | song.tidy(&mut s.mixer) as u32);
-    }
+        songs.fold(0, |more, song| more | song.tidy(&mut s.mixer) as u32)
+    };
     #[cfg(not(feature = "songs"))]
-    0
+    let more = 0;
+    more
 }
 
 /// Whether the song in source slot `source` is as its last update has it: 1 with steps left means that

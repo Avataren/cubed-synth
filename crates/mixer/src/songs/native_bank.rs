@@ -79,6 +79,7 @@ use cubed_tracker::native::{
 use super::native_chain::Chains;
 use super::native_engine::{MovedParams, ParamLane};
 use super::native_lane::{Ev, Lane};
+use super::native_moves::TrackMoves;
 use super::native_strips::{CellPaths, TrackStrips};
 use crate::midi::strip::Strip;
 use crate::midi::voice::exp2;
@@ -2004,6 +2005,62 @@ impl VoiceBank {
                 }
             }
         }
+    }
+
+    /// The tracks are at other places, and with them the voices they play and the engines they
+    /// have to themselves. The engines that played for a track alone that is gone fade out where
+    /// it was; its notes on others do in the block from `head` on, and are let go of behind it.
+    /// Allocates nothing.
+    pub fn move_tracks(&mut self, head: u64, moves: &TrackMoves) {
+        self.own_map.fill(0);
+        let faded = head + BLOCK as u64;
+        for (i, inst) in self.instruments.iter_mut().enumerate() {
+            let alone = if inst.own == NONE {
+                inst.strip
+            } else {
+                inst.own
+            };
+            if inst.leaving.is_none() && moves.is_gone(alone) {
+                if inst.own == NONE {
+                    self.slot_map[inst.slot as usize] = 0;
+                }
+                inst.leaving = Some(inst.awake as u8 as f32);
+                inst.slot = 0;
+                for owner in &mut self.owner {
+                    *owner = owner.filter(|(at, _)| *at as usize != i);
+                }
+                self.preview = self.preview.filter(|at| *at as usize != i);
+            }
+            inst.own = moves.to(inst.own);
+            inst.strip = moves.to(inst.strip);
+            inst.fader_tracks = moves.mask(inst.fader_tracks);
+            moves.sort(&mut inst.last_voice);
+            for v in 0..inst.n {
+                // (The note it is about to start, if there is one, may be of another track.)
+                let voice = &mut inst.voices[v];
+                let waiting = voice.rebinds[..voice.rebind_len].last();
+                if moves.is_gone(waiting.map_or(voice.track, |note| note.track)) {
+                    voice.gate.cancel_from(faded);
+                    inst.release(v, faded);
+                }
+                let voice = &mut inst.voices[v];
+                voice.track = moves.to(voice.track);
+                for note in &mut voice.rebinds[..voice.rebind_len] {
+                    note.track = moves.to(note.track);
+                }
+                for track in &mut voice.seg_track[..voice.seg_len as usize] {
+                    *track = moves.to(*track);
+                }
+            }
+            if inst.own != NONE && inst.leaving.is_none() {
+                self.own_map[inst.own as usize * (SLOTS + 1) + inst.slot as usize] = i as u16 + 1;
+            }
+        }
+        for (strip, voices) in &mut self.ways {
+            (*strip, *voices) = (moves.to(*strip), moves.mask(*voices));
+        }
+        moves.sort(&mut self.owner);
+        self.hush(moves.left_over());
     }
 
     pub fn audible(&self) -> u32 {

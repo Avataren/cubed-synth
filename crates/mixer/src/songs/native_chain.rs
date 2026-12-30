@@ -54,6 +54,7 @@ pub use rack::ChainBox;
 pub(super) use row::Row;
 
 use super::native_bank::VoiceBank;
+use super::native_moves::TrackMoves;
 use super::native_strips::TrackStrips;
 use crate::midi::sends::peak;
 use crate::midi::BLOCK;
@@ -109,6 +110,10 @@ pub(super) struct Chains {
     /// The tracks whose chains were heard in the last block, and those that are not asleep.
     heard: u32,
     awake: u32,
+    /// The tracks whose engines made a sound in this block, and those of which it is known that
+    /// they made none in the last one.
+    fed: u32,
+    quiet: u32,
     watched: Option<Watched>,
 }
 
@@ -127,6 +132,8 @@ impl Chains {
             tapped: 0,
             order: [0; MAX_TRACKS],
             count: 0,
+            fed: 0,
+            quiet: 0,
             heard: 0,
             awake: 0,
             watched: None,
@@ -188,16 +195,49 @@ impl Chains {
 
     /// Takes a chain and gives back what can be freed. Neither allocates nor frees.
     pub fn deliver(&mut self, mut chain: Box<ChainBox>) -> Option<Box<ChainBox>> {
-        let Some(place) = self.at(chain.place) else {
+        let at = chain.place;
+        let quiet = matches!(at, Place::Track(t) if self.quiet.unbounded_shr(t as u32) & 1 == 1);
+        let Some(place) = self.at(at) else {
             return Some(chain);
         };
-        let done = match place.take() {
+        let old = place.take();
+        // Over silence it is there at once. The first note may come before the next block.
+        let settles = quiet && old.as_ref().is_none_or(|old| !old.rack.is_awake());
+        let done = match old {
             Some(old) => chain.take_over(old),
             None => None,
         };
         *place = Some(chain);
         self.sort();
+        if let Some(chain) = self.chain(at).filter(|_| settles) {
+            chain.rack.settle();
+        }
         done
+    }
+
+    /// The tracks are at other places, and their effects with them.
+    pub fn move_tracks(&mut self, moves: &TrackMoves) {
+        moves.sort(&mut self.tracks);
+        for (t, chain) in self.tracks.iter_mut().enumerate() {
+            if let Some(chain) = chain {
+                chain.place = Place::Track(t as u8);
+                chain.rack.move_keys(moves);
+                if moves.left_over() >> t & 1 == 1 {
+                    chain.rack.end();
+                }
+            }
+        }
+        if let Some(chain) = &mut self.song {
+            chain.rack.move_keys(moves);
+        }
+        if let Some(watched) = &mut self.watched {
+            if let Place::Track(track) = &mut watched.place {
+                *track = moves.to(*track);
+            }
+        }
+        (self.heard, self.awake) = (moves.mask(self.heard), moves.mask(self.awake));
+        self.quiet = moves.mask(self.quiet);
+        self.sort();
     }
 
     /// A chain that is not used any more, or what has faded out of one, to be freed elsewhere.
@@ -308,6 +348,7 @@ impl Chains {
         right: &[f32; BLOCK],
         level: f32,
     ) -> bool {
+        self.fed |= ((level > SILENT_IN) as u32) << (track & 31);
         if let Some(chain) = self.tracks.get_mut(track).and_then(Option::as_mut) {
             chain.bus.add(sends, left, right, level);
             return true;
@@ -409,8 +450,10 @@ impl Chains {
         }
     }
 
-    /// The block is over.
-    pub fn next_block(&mut self, cells: &MeterCells) {
+    /// The block is over. `told`: every track's sound was [collected](Self::collect) in it.
+    pub fn next_block(&mut self, cells: &MeterCells, told: bool) {
+        self.quiet = if told { !self.fed } else { 0 };
+        self.fed = 0;
         for track in 0..MAX_TRACKS {
             if self.tapped >> track & 1 == 1 {
                 let tap = &mut self.taps.0[track];

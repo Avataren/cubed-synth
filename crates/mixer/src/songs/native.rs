@@ -123,6 +123,7 @@ use super::native_compare::Compare;
 use super::native_deck::{Block, Deck, KitCell};
 use super::native_live::{LiveControl, SongData, SongProgram};
 use super::native_meters::Meters;
+use super::native_moves::TrackMoves;
 use super::native_play::{SongNeeds, SongPlay};
 use super::native_rows::{RowSpans, TICKS_PER_ROW};
 use super::native_strips::{SongSends, TrackStrips};
@@ -985,7 +986,7 @@ impl NativeSongPlayer {
         if self.output.as_ref().is_some_and(Master::is_out) {
             self.output = None;
         }
-        self.chains.next_block(&self.meters.cells);
+        self.chains.next_block(&self.meters.cells, self.mixing);
         for (peak, &now) in self.track_peaks.iter_mut().zip(self.bank.track_peaks()) {
             *peak = peak.max(now);
         }
@@ -1146,6 +1147,9 @@ impl NativeSongPlayer {
     }
 
     fn swap_program(&mut self, data: &mut SongProgram) {
+        if let Some(moves) = &data.moves {
+            self.move_tracks(moves);
+        }
         self.seq.swap_program(&mut data.program);
         let old = std::mem::take(&mut data.play);
         data.play = self.deck.swap_play(old, data.keep);
@@ -1174,6 +1178,18 @@ impl NativeSongPlayer {
         }
         self.live_cells = new.order_rows() <= LIVE_CELL_MAX_ORDER_ROWS;
         self.channels = new.tracks().min(SONG_MAX_CHANNELS);
+    }
+
+    /// The tracks are at other places in the program that is about to be taken, and all there is
+    /// of them goes there with them.
+    fn move_tracks(&mut self, moves: &TrackMoves) {
+        moves.swaps(|a, b| self.seq.swap_tracks(a, b));
+        moves.sort(&mut self.kit_levels);
+        self.bank.move_tracks(self.head, moves);
+        self.deck.move_tracks(moves);
+        self.strips.move_tracks(moves);
+        self.chains.move_tracks(moves);
+        self.meters.move_tracks(moves);
     }
 
     /// A control that is no [`SongControl`]. Allocates nothing.

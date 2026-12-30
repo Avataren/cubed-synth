@@ -14,6 +14,7 @@ use crate::midi::sends::peak;
 use crate::midi::BLOCK;
 use crate::smooth::{block_coeff, Smoothed};
 use crate::song_meters::EffectMeter;
+use crate::songs::native_moves::TrackMoves;
 
 /// The effects a chain has room for: those it is to have, and those that are on their way out.
 pub(super) const PLACES: usize = 2 * MAX_CHAIN;
@@ -22,6 +23,8 @@ pub(super) const PLACES: usize = 2 * MAX_CHAIN;
 /// long that takes. Else a mute and a stop would do nothing to it.
 const HELD_SECONDS: f32 = 4.0;
 const LET_GO_SECONDS: f32 = 1.0;
+/// How long what is left in the chain of a track that is gone takes to fade out.
+const OVER_SECONDS: f32 = 0.01;
 /// How many frames it takes to be back when something comes in after all.
 const BACK_FRAMES: f32 = 512.0;
 /// How long the share of a send takes most of the way to another one.
@@ -63,6 +66,8 @@ pub(super) struct Rack {
     pub unfed: f32,
     /// How much of the sound is left while it is let go of.
     pub held: f32,
+    /// Its track is gone, and what is left of it fades out.
+    pub over: bool,
 }
 
 /// The chain of one place, built off the audio thread, for `SongData::Chain`.
@@ -94,6 +99,7 @@ impl ChainBox {
             off: plan.off,
             unfed: 0.0,
             held: 1.0,
+            over: false,
         };
         rack.set_head(plan.input_db, plan.off);
         rack.gain.snap(rack.gain.target());
@@ -225,6 +231,19 @@ impl Rack {
         }
     }
 
+    /// The tracks that its effects listen to are at other places, or gone.
+    pub fn move_keys(&mut self, moves: &TrackMoves) {
+        for entry in self.entries.iter_mut().flatten() {
+            entry.plan.key.move_track(moves);
+        }
+    }
+
+    /// Its track is gone: all that is left fades out, with the effects it has.
+    pub fn end(&mut self) {
+        self.over = true;
+        self.units_mut().for_each(|unit| unit.over = true);
+    }
+
     /// All is as it is to be at once: nothing sounds yet.
     pub fn settle(&mut self) {
         self.units_mut().for_each(Unit::settle);
@@ -311,6 +330,7 @@ impl Rack {
         self.unfed = if fed { 0.0 } else { self.unfed + BLOCK as f32 };
         let ends = around.lets_go && self.unfed > HELD_SECONDS * around.rate && level > SILENT_OUT;
         let step = match ends {
+            _ if self.over => -(BLOCK as f32) / (OVER_SECONDS * around.rate),
             true => -(BLOCK as f32) / (LET_GO_SECONDS * around.rate),
             false => BLOCK as f32 / BACK_FRAMES,
         };
@@ -323,7 +343,17 @@ impl Rack {
         self.held = to;
         if to == 0.0 {
             self.units_mut().for_each(Unit::reset);
-            self.held = 1.0;
+            // (That of a track that is gone is silent until its effects are taken away.)
+            if !self.over || self.units().all(|unit| unit.leaving) {
+                self.held = 1.0;
+                self.over = false;
+                let off = self.off;
+                for unit in self.units_mut().filter(|unit| unit.over) {
+                    unit.over = false;
+                    unit.switch(off);
+                    unit.settle();
+                }
+            }
             return 0.0;
         }
         level * from.max(to).powi(2)

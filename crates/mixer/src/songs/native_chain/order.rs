@@ -52,6 +52,11 @@ impl Rack {
             mine[count] = Some(entry);
             count += 1;
         }
+        // (Another track may have come to this place.)
+        self.over = old.over && count == 0;
+        if !self.over {
+            old.units_mut().for_each(|unit| unit.over = false);
+        }
         let stays = longest_rising(&from);
         // A bit for each place in the old order.
         let bits = |which: &dyn Fn(usize) -> bool| {

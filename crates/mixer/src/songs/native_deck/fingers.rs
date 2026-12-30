@@ -777,6 +777,15 @@ impl Deck {
         }
     }
 
+    /// The notes that wait go where their tracks went; those of a track that is gone are not
+    /// struck.
+    pub(super) fn move_waiting(&mut self, moves: &TrackMoves) {
+        self.waiting.retain(|w| !moves.is_gone(w.track));
+        for w in &mut self.waiting {
+            w.track = moves.to(w.track);
+        }
+    }
+
     /// The notes of the track's clips that wait are not struck.
     pub(super) fn drop_waiting(&mut self, t: usize) {
         self.waiting.retain(|w| w.track as usize != t);

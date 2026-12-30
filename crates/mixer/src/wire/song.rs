@@ -678,6 +678,7 @@ mod tests {
             .unwrap(),
             play: Default::default(),
             keep: false,
+            moves: None,
         }));
         assert!(!encode(&data(song), &mut bytes));
         assert!(bytes.is_empty());

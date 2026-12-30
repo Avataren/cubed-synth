@@ -34,6 +34,7 @@ use cubed_tracker::Loop;
 use super::native_bank::{VoiceBank, BLOCK, SLOTS};
 use super::native_chain::Chains;
 use super::native_engine::TrackEngine;
+use super::native_moves::TrackMoves;
 use super::native_play::ways::Way;
 use super::native_play::{ClipPlay, LaneTarget, LanesPlay, SongPlay};
 use super::native_rows::{RowSpan, RowSpans, TICKS_PER_ROW};
@@ -666,6 +667,54 @@ impl Deck {
     pub(super) fn spent(&mut self) -> Option<Box<TrackEngine>> {
         let done = self.leaving.iter().position(|(_, left)| *left <= 0.0)?;
         Some(self.leaving.remove(done).0)
+    }
+
+    /// The tracks are at other places, and their engines, notes and levels with them. Those of a
+    /// track that is gone fade out. For a [`swap_play`](Self::swap_play) in the same block.
+    pub(super) fn move_tracks(&mut self, moves: &TrackMoves) {
+        for i in (0..self.sounding.len()).rev() {
+            match moves.is_gone(self.sounding[i].track) {
+                true => self.forget(i),
+                false => self.sounding[i].track = moves.to(self.sounding[i].track),
+            }
+        }
+        self.move_waiting(moves);
+        self.cells.retain(|c| !moves.is_gone(c.track));
+        for cell in &mut self.cells {
+            cell.track = moves.to(cell.track);
+        }
+        moves.sort(&mut self.cell_notes);
+        for t in (0..MAX_TRACKS).filter(|t| moves.left_over() >> t & 1 == 1) {
+            self.cell_notes[t] = None;
+        }
+        // (Wheels and pedals are in somebody's hands, who knows the places of now.)
+        let mut strips = self.hands.map(|hands| hands.strip);
+        moves.sort(&mut strips);
+        for (hands, strip) in self.hands.iter_mut().zip(strips) {
+            hands.strip = strip;
+        }
+        self.ruled = moves.mask(self.ruled);
+        self.tape.move_tracks(moves);
+        for (engine, _) in &mut self.leaving {
+            engine.track = moves.to(engine.track);
+        }
+        let mut e = 0;
+        while e < self.engines.len() {
+            let track = self.engines[e].track;
+            self.engines[e].track = moves.to(track);
+            if moves.is_gone(track) && self.leaving.len() < LEAVING {
+                self.leaving.push((self.engines.swap_remove(e), 1.0));
+            } else {
+                e += 1;
+            }
+        }
+        self.index.fill(0);
+        self.of_track.iter_mut().for_each(Vec::clear);
+        for (e, engine) in self.engines.iter().enumerate() {
+            let track = engine.track as usize;
+            self.index[track * (SLOTS + 1) + engine.slot as usize] = e as u16 + 1;
+            self.of_track[track].push(e as u16);
+        }
     }
 
     /// Replaces everything that is played by pattern; the old comes back. With `keep`, patterns

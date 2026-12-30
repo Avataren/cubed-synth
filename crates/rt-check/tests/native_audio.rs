@@ -200,6 +200,7 @@ fn storm(seed: u64, wild: bool, blocks: usize) {
                     play: SongPlay::of_song(&songs[now]),
                     program: NativeProgram::build(&songs[now]).unwrap(),
                     keep: false,
+                    moves: None,
                 }));
                 if dice.next(4) != 0 {
                     let play = AudioPlay::new(&songs[now], &SongTimes::new(&songs[now]), RATE);

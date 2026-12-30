@@ -28,6 +28,9 @@ pub(super) struct Unit {
     listens: bool,
     /// It is on its way out of the chain, or to another place in it.
     pub leaving: bool,
+    /// Its track is gone: it is not to go past it while what the track had fades out, or that
+    /// would be heard without it.
+    pub over: bool,
     /// Frames of silence in and out, and how many of them mean that nothing is left in an effect
     /// that does not say.
     quiet: usize,
@@ -47,6 +50,7 @@ impl Unit {
             off: plan.off,
             listens: false,
             leaving: false,
+            over: false,
             quiet: usize::MAX,
             gap,
         };
@@ -97,8 +101,8 @@ impl Unit {
     /// Fades it in or out, as the switches are. `all_off`: that of the chain.
     pub fn switch(&mut self, all_off: bool) {
         let deaf = self.key == KeyOf::Nothing;
-        self.slot
-            .set_bypass(self.off || all_off || self.leaving || deaf);
+        let leaves = self.leaving && !self.over;
+        self.slot.set_bypass(self.off || all_off || leaves || deaf);
     }
 
     /// Finishes what nobody hears.

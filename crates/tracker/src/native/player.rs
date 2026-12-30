@@ -525,6 +525,19 @@ impl NativePlayer {
         }
     }
 
+    /// Two tracks have each other's places in the program that comes next
+    /// ([`swap_program`](Self::swap_program)): what they remember of their notes and effects
+    /// goes with them. Allocates nothing.
+    pub fn swap_tracks(&mut self, a: usize, b: usize) {
+        if a.max(b) >= MAX_TRACKS {
+            return;
+        }
+        while self.tracks.len() <= a.max(b) {
+            self.tracks.push(Track::new(self.profile));
+        }
+        self.tracks.swap(a, b);
+    }
+
     pub fn options(&self) -> NativeOptions {
         self.options
     }
