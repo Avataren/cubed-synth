@@ -135,7 +135,7 @@ impl NativeDoc {
     fn track_name(&self, track: usize) -> String {
         let there = self.song.patterns.iter().find_map(|p| p.tracks.get(track));
         match there.map(|t| t.name.as_str()) {
-            Some(name) if !name.is_empty() => format!("'{name}' (track {track})"),
+            Some(name) if !name.is_empty() => format!("'{name}'"),
             _ => format!("track {track}"),
         }
     }

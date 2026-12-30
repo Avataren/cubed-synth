@@ -84,10 +84,10 @@ fn a_value_that_is_there_already_is_no_step() {
     }
 }
 
-struct Rng(u64);
+pub struct Rng(pub u64);
 
 impl Rng {
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -190,11 +190,7 @@ fn long_sessions_go_back_and_forth_to_the_same_bytes() {
                 continue;
             }
             let now = text(d.model());
-            assert_eq!(
-                text(open(&json_of(d.model())).model()),
-                now,
-                "seed {seed}, {i}: {op}"
-            );
+            assert_eq!(text(reopened(&d).model()), now, "seed {seed}, {i}: {op}");
             let problems = d.validate();
             assert!(problems.is_empty(), "seed {seed}, {i}: {op}: {problems:?}");
             states.push(now);

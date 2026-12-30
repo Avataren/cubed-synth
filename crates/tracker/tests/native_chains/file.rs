@@ -21,7 +21,7 @@ fn a_chain_is_a_line_with_what_is_not_as_usual() {
 #[test]
 fn a_song_with_effects_is_read_as_it_was_written() {
     let d = full();
-    let back = open(&json_of(d.model()));
+    let back = reopened(&d);
     assert_eq!(back.model(), d.model());
     assert_eq!(text(back.model()), text(d.model()));
     assert_eq!(back.mix(), d.mix());
@@ -56,7 +56,7 @@ fn every_kind_with_every_parameter_comes_back() {
             };
             let mut d = doc();
             ok(&mut d, op);
-            let back = open(&json_of(d.model()));
+            let back = reopened(&d);
             assert_eq!(back.model(), d.model(), "{} at {part}", kind.name());
         }
     }

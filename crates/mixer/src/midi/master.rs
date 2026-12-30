@@ -34,6 +34,13 @@ pub(crate) struct Master {
     glide: f32,
 }
 
+/// How much of the limiter is in over a block.
+pub(crate) struct Limited {
+    share: [f32; BLOCK],
+    /// All of it, and the level stands still.
+    rides: bool,
+}
+
 impl Master {
     pub(crate) fn new(level: f32, rate: f32) -> Master {
         let pole = |seconds: f32| 1.0 - (-1.0 / (seconds * rate)).exp();
@@ -73,12 +80,23 @@ impl Master {
     }
 
     pub(crate) fn run(&mut self, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
-        if (self.level, self.limited) == (self.level_to, 1.0) && self.limited_to == 1.0 {
+        if self.rides() {
             self.ride(left, right);
             return;
         }
         // The plain level beside the ridden one, and from one to the other.
-        let (mut plain_left, mut plain_right) = (*left, *right);
+        let limited = self.run_level(left, right);
+        self.run_limiter(left, right, &limited);
+    }
+
+    /// The level alone: the first half of [`run`](Self::run), for a song that has effects
+    /// between the two. How much of the limiter is in, frame by frame, for the second half.
+    pub(crate) fn run_level(
+        &mut self,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+    ) -> Limited {
+        let rides = self.rides();
         let mut limited = [0.0; BLOCK];
         for i in 0..BLOCK {
             if self.limited_to == 1.0 {
@@ -93,21 +111,42 @@ impl Master {
                 }
             }
             limited[i] = self.limited;
-            plain_left[i] *= self.level;
-            plain_right[i] *= self.level;
+            left[i] *= self.level;
+            right[i] *= self.level;
         }
-        if limited[0] == 0.0 && limited[BLOCK - 1] == 0.0 {
+        Limited {
+            share: limited,
+            rides,
+        }
+    }
+
+    /// Whether the limiter is all in, and nothing is on its way.
+    fn rides(&self) -> bool {
+        (self.level, self.limited) == (self.level_to, 1.0) && self.limited_to == 1.0
+    }
+
+    /// The limiter alone, with as much of it as [`run_level`](Self::run_level) said.
+    pub(crate) fn run_limiter(
+        &mut self,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+        limited: &Limited,
+    ) {
+        let share = &limited.share;
+        if share[0] == 0.0 && share[BLOCK - 1] == 0.0 {
             self.envelope = 0.0;
-            (*left, *right) = (plain_left, plain_right);
             return;
         }
-        (*left, *right) = (plain_left, plain_right);
+        let (plain_left, plain_right) = (*left, *right);
         let level = std::mem::replace(&mut self.level, 1.0);
         self.ride(left, right);
         self.level = level;
+        if limited.rides {
+            return;
+        }
         for i in 0..BLOCK {
-            left[i] = plain_left[i] + (left[i] - plain_left[i]) * limited[i];
-            right[i] = plain_right[i] + (right[i] - plain_right[i]) * limited[i];
+            left[i] = plain_left[i] + (left[i] - plain_left[i]) * share[i];
+            right[i] = plain_right[i] + (right[i] - plain_right[i]) * share[i];
         }
     }
 
@@ -174,6 +213,29 @@ mod tests {
             }
         }
         top
+    }
+
+    #[test]
+    fn the_two_halves_are_the_whole() {
+        let mut whole = Master::new(1.0, 48_000.0);
+        let mut halves = Master::new(1.0, 48_000.0);
+        for block in 0..600 {
+            for master in [&mut whole, &mut halves] {
+                match block {
+                    100 => master.set(1.7, true),
+                    200 => master.set(0.6, false),
+                    300 => master.set(2.5, true),
+                    _ => {}
+                }
+            }
+            let left = std::array::from_fn(|i| ((block * BLOCK + i) as f32 * 0.05).sin());
+            let right = left.map(|x: f32| 0.7 * x);
+            let (mut a, mut b) = ((left, right), (left, right));
+            whole.run(&mut a.0, &mut a.1);
+            let limited = halves.run_level(&mut b.0, &mut b.1);
+            halves.run_limiter(&mut b.0, &mut b.1, &limited);
+            assert_eq!(a, b, "block {block}");
+        }
     }
 
     #[test]

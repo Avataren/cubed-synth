@@ -24,6 +24,8 @@ use crate::spatial::{Listener, Rolloff, Spatial, SpatialMode};
 #[cfg(feature = "songs")]
 mod audio;
 #[cfg(feature = "songs")]
+mod chain;
+#[cfg(feature = "songs")]
 mod play;
 #[cfg(feature = "songs")]
 mod song;

@@ -203,6 +203,8 @@ impl LoudnessTable {
     /// The hops behind the limiter.
     fn limited(&self, behind: Behind) -> impl Iterator<Item = Limited> + '_ {
         let mut held = [1.0f64; 2];
+        // The hop before: its power, and the limiter's gain at its end.
+        let mut last = (0.0, 1.0f64);
         self.hops.iter().map(move |&[power, peak]| {
             let (power, peak) = (power as f64, peak as f64 * behind.gain);
             let mut next = if peak > behind.ceiling {
@@ -214,8 +216,13 @@ impl LoudnessTable {
                 *held = next.min(next + (*held - next) * behind.keep);
                 next = *held;
             }
+            // The gain changes somewhere within the hop, on average in its middle. Until then
+            // there was half of what the hop before had; out of silence that is nothing.
+            let before = 0.5 * power.min(last.0);
+            let limited = before * last.1.powi(2) + (power - before) * next.powi(2);
+            last = (power, next);
             Limited {
-                power: power * (behind.gain * next).powi(2),
+                power: limited * behind.gain.powi(2),
                 peak: peak * next,
                 reduction: next,
                 sounds: power > power_of(SILENCE),
