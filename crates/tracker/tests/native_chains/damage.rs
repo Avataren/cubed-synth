@@ -229,6 +229,101 @@ fn a_second_chain_for_a_place_stands_behind_the_first() {
     assert_eq!(kinds(&d, None), ["limiter", "loudness"]);
 }
 
+#[test]
+fn a_second_chain_without_the_id_of_its_track_is_not_lost() {
+    let d = holds(&json!([
+        {"track": 0, "effects": [{"id": 1, "kind": "delay"}]},
+        {"track": 0, "effects": [{"id": 2, "kind": "gate"}]}]));
+    assert_eq!(kinds(&d, Some(0)), ["delay", "gate"]);
+}
+
+/// A song of more tracks than open for editing is read and written all the same.
+#[test]
+fn chains_of_tracks_over_the_limit_are_kept() {
+    let mut v = json_of(doc().model());
+    let track = |t: usize| json!({"id": format!("T{:03}", t + 1), "entries": []});
+    v["data"]["patterns"][0]["tracks"] = (0..300).map(track).collect();
+    let chain = |t: usize, id: &str| {
+        json!({"track": t, "id": id, "effects": [
+        {"id": 1, "kind": "gate", "key": {"track": 31, "id": "T032"}, "params": {}}]})
+    };
+    // (The last says a wrong number: its id decides.)
+    let far = [chain(39, "T040"), chain(299, "T300"), chain(3, "T290")];
+    let mut chains = vec![chain(2, "T003")];
+    chains.extend(far.clone());
+    v["data"]["studio"] = json!({"chains": chains});
+    let song = read_cmod(v.to_string().as_bytes()).unwrap();
+    let held = &song.studio.as_ref().unwrap().chains;
+    assert_eq!((held.iter().count(), held.kept.len()), (1, 3));
+    let first = text(&song);
+    let written = &json_of(&song)["data"]["studio"]["chains"];
+    assert_eq!(written[0], chain(2, "T003"));
+    // (A number that no track can have is not repeated.)
+    assert_eq!(written[1]["id"], "T040");
+    assert_eq!(written[2]["id"], "T300");
+    assert_eq!(written[3], far[2]);
+    for i in 1..4 {
+        assert_eq!(written[i]["effects"], far[0]["effects"]);
+    }
+    assert_eq!(text(&read_cmod(first.as_bytes()).unwrap()), first);
+    assert!(NativeDoc::from_song(song).is_err());
+}
+
+/// Very many tracks, patterns and chains take the time of reading them, not of trying each with
+/// each.
+#[test]
+fn a_file_of_very_many_tracks_and_chains_is_read_at_once() {
+    let tracks = vec![r#"{"entries":[]}"#; 100_000].join(",");
+    let many = |entry: &str| vec![entry; 256 * 1024 / (entry.len() + 1) - 1].join(",");
+    let wide = format!(r#"{{"id":"p","rows":64,"tracks":[{tracks}]}}"#);
+    let narrow = (0..20_000).map(|i| format!(r#"{{"id":"q{i}","rows":1,"tracks":[]}}"#));
+    let patterns = narrow.chain([wide.clone()]).collect::<Vec<_>>().join(",");
+    let mut v = json_of(doc().model());
+    v["data"]["studio"] = json!({"chains": "CHAINS"});
+    v["data"]["patterns"] = json!("PATTERNS");
+    let frame = v.to_string();
+    let keys = r#"{"track":0,"effects":[{"kind":"gate","key":{"id":"x"}},{"kind":"gate","key":{"id":"y"}}]}"#;
+    for (patterns, entry) in [
+        (&wide, r#"{"id":"x","effects":[0]}"#),
+        (&wide, r#"{"id":"","effects":[0]}"#),
+        (&wide, r#"{"track":0,"effects":[0]}"#),
+        (&wide, keys),
+        (&patterns, r#"{"id":"x","effects":[0]}"#),
+        (&patterns, keys),
+    ] {
+        let file = frame
+            .replace("\"PATTERNS\"", &format!("[{patterns}]"))
+            .replace("\"CHAINS\"", &format!("[{}]", many(entry)));
+        let time = |work: &dyn Fn()| {
+            // (The best of three: the computer may be busy.)
+            let once = |_| {
+                let start = std::time::Instant::now();
+                work();
+                start.elapsed()
+            };
+            (0..3).map(once).min().unwrap()
+        };
+        let song = read_cmod(file.as_bytes()).unwrap();
+        assert_eq!(song.track_count(), 100_000);
+        let chains = song.studio.as_ref().map(|s| &s.chains);
+        assert!(
+            chains.is_none_or(|c| c.whole.is_none()),
+            "{entry}: too long"
+        );
+        let read = time(&|| drop(read_cmod(file.as_bytes())));
+        let written = time(&|| drop(text(&song)));
+        let refused = time(&|| assert!(NativeDoc::from_song(song.clone()).is_err()));
+        println!(
+            "{} bytes, {entry}: {read:?}, {written:?}, {refused:?}",
+            file.len()
+        );
+        let most = if cfg!(debug_assertions) { 5000 } else { 800 };
+        for took in [read, written, refused] {
+            assert!(took.as_millis() < most, "{entry}: {took:?}");
+        }
+    }
+}
+
 /// Nine and more at a place: eight are played, the others kept, and they come when there is room.
 #[test]
 fn what_is_over_the_limit_of_a_place_waits() {

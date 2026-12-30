@@ -245,6 +245,8 @@ impl Phaser {
 }
 
 pub struct Motion {
+    /// What is louder in the input is an accident. Not a setting: it stays when the rest is reset.
+    loudest: f32,
     rate: f32,
     settings: [f32; PARAMS],
     started: bool,
@@ -329,6 +331,7 @@ impl EffectModule for Motion {
         let longest = ((MAX_DELAY_MS + MAX_SWING_MS) * 0.001 * rate) as usize + 8;
         let ramp = Ramp::default();
         Motion {
+            loudest: lines::LOUDEST,
             rate,
             settings: std::array::from_fn(|i| Self::SPEC.params[i].default as f32),
             started: false,
@@ -365,6 +368,10 @@ impl EffectModule for Motion {
             bottom: 1.0 / (1.0 + (std::f32::consts::PI * 120.0 / rate).tan()),
             silence: 0,
         }
+    }
+
+    fn lift(&mut self) {
+        self.loudest = lines::LOUDEST * kit::LIFT;
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
@@ -571,7 +578,7 @@ impl Motion {
     fn chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(CHUNK);
         let (left, right) = (&mut left[..n], &mut right[..n]);
-        if lines::clean(left, right) {
+        if lines::clean(left, right, self.loudest) {
             self.silence = 0;
         }
         let (dry, dry_step) = self.dry.at(self.pos);

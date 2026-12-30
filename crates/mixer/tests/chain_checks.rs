@@ -66,6 +66,7 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "Compressor", kind: EffectKind::Compressor, start: &[("ratio", 3.0), ("auto_gain", 1.0), ("mode", 1.0)], neutral: Same(&[("ratio", 1.0)]), loud: Kept(1.0, ALL) },
     Entry { name: "Gate", kind: EffectKind::Gate, start: &[], neutral: Same(&[("range_db", 0.0)]), loud: Is([0.0; 4]) },
     Entry { name: "De-esser", kind: EffectKind::DeEsser, start: &[], neutral: Same(&[("range_db", 0.0)]), loud: Kept(1.0, &["voice"]) },
+    Entry { name: "Transients", kind: EffectKind::Transients, start: &[("attack", 40.0)], neutral: Same(&[("attack", 0.0)]), loud: Is([3.6, 0.6, 0.2, 0.7]) },
     Entry { name: "Limiter", kind: EffectKind::Limiter, start: &[("threshold_db", -6.0), ("release_ms", 80.0), ("mode", 1.0)], neutral: Late(&[("threshold_db", 0.0)]), loud: Kept(1.0, ALL) },
     Entry { name: "Saturation", kind: EffectKind::Drive, start: &[], neutral: Late(&[("mix", 0.0)]), loud: Kept(1.0, ALL) },
     Entry { name: "Amplifier", kind: EffectKind::Amp, start: &[("level", -10.7)], neutral: Late(&[("mix", 0.0), ("level", 0.0), ("mono", 0.0)]), loud: Kept(1.0, &["guitar"]) },
@@ -78,7 +79,10 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "Echo", kind: EffectKind::TapeDelay, start: &[("tempo_sync", 1.0), ("division", 13.0), ("feedback", 0.35), ("mix", 0.25)], neutral: Same(&[("mix", 0.0)]), loud: Is([-0.8, 0.1, -0.5, 0.0]) },
     Entry { name: "Reverb", kind: EffectKind::Space, start: &[("style", 2.0), ("decay", 1.4), ("predelay", 15.0), ("low_cut", 180.0), ("high_cut", 9_000.0), ("mix", 0.2)], neutral: Same(&[("mix", 0.0)]), loud: Is([-0.3, -0.1, 0.0, 0.0]) },
     Entry { name: "Width", kind: EffectKind::StereoWidth, start: &[("width", 1.3), ("bassMono", 120.0), ("spread", 0.35)], neutral: Late(&[("width", 1.0), ("bassMono", 0.0), ("spread", 0.0)]), loud: Kept(1.0, ALL) },
-    // In the song's chain only. (Its gain is found by measuring; here it is one that is heard.)
+    // The last two in the song's chain only. The crossovers turn the phase, so there is no setting
+    // at which the bands do nothing.
+    Entry { name: "Bands", kind: EffectKind::Bands, start: &[], neutral: Never, loud: Is([-2.5, -4.0, -3.3, -3.0]) },
+    // (Its gain is found by measuring; here it is one that is heard.)
     Entry { name: "Loudness", kind: EffectKind::Loudness, start: &[("gain_db", 3.0)], neutral: Late(&[("gain_db", 0.0), ("ceiling_db", 0.0)]), loud: Is([3.0; 4]) },
 ];
 
@@ -103,7 +107,7 @@ struct Player {
 impl Player {
     fn new(effect: &Effect, rate: f32) -> Player {
         Player {
-            insert: effect.build(rate, BLOCK),
+            insert: effect.build_for_chain(rate, BLOCK),
             rate,
             frame: 0,
         }
@@ -182,6 +186,15 @@ fn none(wrong: Vec<String>) {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// `sound`, so many times louder.
+fn times(sound: &Sides, gain: f32) -> Sides {
+    [0, 1].map(|side| sound[side].iter().map(|x| gain * x).collect())
+}
+
+/// 36 dB, as far as the input of a chain lifts a sound, for a track that peaks 12 dB over full
+/// scale before that. (A power of two, so that a filter gives the same numbers, only larger.)
+const LIFT: f32 = 256.0;
+
 #[test]
 fn an_effect_that_does_nothing_leaves_the_sound_alone() {
     let mut wrong = Vec::new();
@@ -189,15 +202,52 @@ fn an_effect_that_does_nothing_leaves_the_sound_alone() {
         let (Same(settings) | Late(settings)) = &entry.neutral else {
             continue;
         };
+        // 12 dB down, so that no peak meets a ceiling; and as loud as a chain may make it,
+        // which these two are there to prevent.
+        let holds = matches!(entry.kind, EffectKind::Limiter | EffectKind::Loudness);
+        for gain in [0.25, LIFT].into_iter().take(2 - holds as usize) {
+            for (track, sound) in NAMES.iter().zip(tracks()) {
+                let sound = &times(sound, gain);
+                let mut player = Player::new(&entry.effect(settings), RATE);
+                let late = player.insert.latency();
+                let out = player.play(sound);
+                let same = late == 0 && out == *sound;
+                let off = beside(&out, sound, late);
+                if !(same || matches!(entry.neutral, Late(_)) && off < -120.0) {
+                    wrong.push(format!(
+                        "{} on the {track} x {gain}: {off:.1} dB",
+                        entry.name
+                    ));
+                }
+            }
+        }
+    }
+    none(wrong);
+}
+
+/// What only filters, moves or repeats a sound does the same to a loud one: nothing in it holds a
+/// sound that a chain has lifted.
+#[test]
+fn a_loud_sound_goes_through_like_a_soft_one() {
+    let mut wrong = Vec::new();
+    for entry in ENTRIES {
+        let plain = [
+            "Equaliser",
+            "Filter",
+            "Chorus",
+            "Flanger",
+            "Phaser",
+            "Tremolo",
+            "Reverb",
+            "Width",
+        ];
+        if !plain.contains(&entry.name) {
+            continue;
+        }
         for (track, sound) in NAMES.iter().zip(tracks()) {
-            // 12 dB down, so that no peak meets a ceiling.
-            let sound = &[0, 1].map(|side| sound[side].iter().map(|x| 0.25 * x).collect());
-            let mut player = Player::new(&entry.effect(settings), RATE);
-            let late = player.insert.latency();
-            let out = player.play(sound);
-            let same = late == 0 && out == *sound;
-            let off = beside(&out, sound, late);
-            if !(same || matches!(entry.neutral, Late(_)) && off < -120.0) {
+            let play = |sound: &Sides| Player::new(&entry.effect(&[]), RATE).play(sound);
+            let off = beside(&play(&times(sound, LIFT)), &times(&play(sound), LIFT), 0);
+            if off >= -120.0 {
                 wrong.push(format!("{} on the {track}: {off:.1} dB", entry.name));
             }
         }
@@ -235,7 +285,7 @@ fn an_effect_is_as_loud_and_as_plain_to_hear_as_it_should_be() {
                 Kept(..) => continue,
                 Is(written) => (louder - written[i]).abs() - 0.3,
             };
-            if !(off <= 0.0) {
+            if off > 0.0 || off.is_nan() {
                 wrong.push(format!("{} on the {}: {louder} LU", entry.name, NAMES[i]));
             }
         }
@@ -426,7 +476,8 @@ fn silence_costs_no_more_than_sound() {
             ns(sound),
             ns(rest)
         );
-        if rest > 1.2 * sound + 60e-9 || tiny > 0 {
+        // (Two more a frame are fine: a gate has its work to do just then.)
+        if ns(rest) > 1.2 * ns(sound) + 2.0 || tiny > 0 {
             wrong.push(format!(
                 "{}: {rest} s against {sound}, {tiny} tiny",
                 entry.name
@@ -480,7 +531,7 @@ fn it_stays_in_bounds_at_every_rate_and_every_end() {
                 let mut player = Player::new(&effect, rate);
                 player.play(&sound);
                 let louder = over(power(&player.play(&sound)), level);
-                if !(louder < 24.0) {
+                if louder >= 24.0 || louder.is_nan() {
                     wrong.push(format!(
                         "{rate} {} {name} {value}: {louder:.1} dB",
                         entry.name
