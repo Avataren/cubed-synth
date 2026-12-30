@@ -674,15 +674,19 @@ fn settings(type_name: &str) -> Vec<(&'static str, Vec<(&'static str, Value)>)> 
         "limiter" => vec![set("pressed", &[("ceilingDb", -18.0)])],
         "compressor" => vec![set("pressed", &[("thresholdDb", -30.0), ("mix", 1.0)])],
         "saturation" => vec![set("all", &[("mix", 1.0), ("drive", 5.0)])],
-        "equalizer" => vec![set(
-            "raised",
-            &[
-                ("low_gain", 9.0),
-                ("mid1_gain", 9.0),
-                ("mid2_gain", 9.0),
-                ("high_gain", 9.0),
-            ],
-        )],
+        "equalizer" => vec![
+            set(
+                "raised",
+                &[
+                    ("low_gain", 9.0),
+                    ("mid1_gain", 9.0),
+                    ("mid2_gain", 9.0),
+                    ("high_gain", 9.0),
+                ],
+            ),
+            set("two more bells", &[("mid3_gain", 9.0), ("mid4_gain", 9.0)]),
+            set("cut", &[("low_cut", 250.0), ("high_cut", 3_000.0)]),
+        ],
         "amp" => vec![set(
             "clean",
             &[("character", 0.0), ("drive", 0.1), ("bass", 6.0)],
