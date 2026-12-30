@@ -86,6 +86,7 @@ mod stages;
 pub(crate) mod steps;
 mod stereo_width;
 mod string;
+mod svf;
 mod sympathetic;
 mod tape_delay;
 mod throat;
@@ -368,6 +369,13 @@ pub trait EffectModule: Send + 'static {
 
     /// Time that passed while it was not run, for an LFO to stay in step.
     fn skip(&mut self, _samples: usize) {}
+
+    /// The gain in dB of a sine of `hz` where the settings are now, for an effect that
+    /// is a filter and nothing else: from the numbers the sound goes through, not from a
+    /// second copy of the maths. `None` for all the others.
+    fn response(&self, _hz: f64) -> Option<f64> {
+        None
+    }
 }
 
 /// A node whose parameters are set by number.
@@ -376,6 +384,11 @@ pub trait ModuleNode: AudioNode {
 
     /// Sets parameter `index` of the spec. `value` must be one the spec allows.
     fn set_param(&mut self, index: usize, value: f32);
+
+    /// As [`EffectModule::response`].
+    fn response(&self, _hz: f64) -> Option<f64> {
+        None
+    }
 }
 
 /// Zeros in every output.
@@ -437,6 +450,21 @@ fn find(type_name: &str) -> Option<&'static Module> {
 pub fn build(type_name: &str, sample_rate: f32, block_size: usize) -> Option<Box<dyn AudioNode>> {
     let module = find(type_name)?;
     Some((module.build)(&Context::new(sample_rate, block_size)))
+}
+
+/// What an effect of a chain that is a filter does to a sine of each of the frequencies `hz`, in dB,
+/// at the settings `values` (one per parameter of its spec, as [`values_from_state`] gives
+/// them; what is missing is at its default). `None` for any other type. It builds the
+/// effect: not for the audio thread.
+pub fn response(type_name: &str, values: &[f32], sample_rate: f32, hz: &[f32]) -> Option<Vec<f32>> {
+    let mut node = build_insert(type_name, sample_rate.max(1.0), 1)?;
+    let module = node.as_module()?;
+    let params = module.spec().params.iter().zip(values);
+    for (index, (param, value)) in params.enumerate() {
+        module.set_param(index, param.sanitize(*value));
+    }
+    let at = |hz: &f32| module.response(*hz as f64).map(|db| db as f32);
+    hz.iter().map(at).collect()
 }
 
 /// The spec of a module type.
@@ -647,6 +675,11 @@ impl<T: EffectModule> ModuleNode for EffectNode<T> {
         } else {
             self.module.set_param(index, value);
         }
+    }
+
+    fn response(&self, hz: f64) -> Option<f64> {
+        let db = self.module.response(hz)?;
+        Some(if self.active { db } else { 0.0 })
     }
 }
 
