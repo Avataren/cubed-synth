@@ -3,6 +3,8 @@
 
 #![cfg(feature = "songs")]
 
+#[path = "common/chains.rs"]
+mod chains;
 #[path = "common/clip_song.rs"]
 mod clip_song;
 #[path = "common/midi_bank.rs"]
@@ -10,6 +12,7 @@ mod common;
 
 use std::sync::Arc;
 
+use chains::*;
 use clip_song::*;
 use common::Patch;
 use cubed_dsp::chain_effects::ChainKind;
@@ -19,25 +22,7 @@ use cubed_mixer::songs::{
 };
 use cubed_mixer::{SongControl, SongMeters};
 use cubed_tracker::native::edit::NativeDoc;
-use cubed_tracker::native::{Chain, ChainEffect, Key, NativeSong, Place, Strip};
-
-fn effect(id: u32, kind: ChainKind, set: &[(&str, f32)]) -> ChainEffect {
-    let mut effect = ChainEffect::new(kind).numbered(id);
-    for (key, value) in set {
-        effect.set(kind.param(key).expect(key), *value);
-    }
-    effect
-}
-
-fn put_chain(song: &mut NativeSong, track: usize, effects: Vec<ChainEffect>) {
-    let studio = Arc::make_mut(song.studio.get_or_insert_with(Default::default));
-    let tracks = &mut studio.chains.tracks;
-    tracks.resize(tracks.len().max(track + 1), None);
-    tracks[track] = Some(Arc::new(Chain {
-        effects,
-        ..Chain::default()
-    }));
-}
+use cubed_tracker::native::{Key, NativeSong, Place, Strip};
 
 /// Five tracks: a loud one through a hard clipping, an echo of short notes, a held tone without
 /// effects, one that makes room for the echo's notes, and one far too loud but for its effects.
@@ -57,18 +42,30 @@ fn band(cells_too: bool) -> NativeSong {
         put(&mut song, 0, 4, clip(2, &[(0, 15_360, 81, 127)]));
     }
     let hard = [("drive", 10.0), ("mix", 1.0)];
-    put_chain(&mut song, 0, vec![effect(1, ChainKind::Saturation, &hard)]);
+    put_chain(
+        &mut song,
+        Place::Track(0),
+        chain(&[effect(1, ChainKind::Saturation, &hard)]),
+    );
     let echo = [("time_ms", 170.0), ("mix", 0.5), ("feedback", 0.6)];
-    put_chain(&mut song, 1, vec![effect(2, ChainKind::Delay, &echo)]);
+    put_chain(
+        &mut song,
+        Place::Track(1),
+        chain(&[effect(2, ChainKind::Delay, &echo)]),
+    );
     let room = [("threshold_db", -30.0), ("ratio", 8.0), ("mode", 1.0)];
     let mut room = effect(3, ChainKind::Compressor, &room);
     room.key = Some(Key {
         track: Some(1),
         ..Key::default()
     });
-    put_chain(&mut song, 3, vec![room]);
+    put_chain(&mut song, Place::Track(3), chain(&[room]));
     let quiet = [("threshold_db", -50.0), ("ratio", 20.0), ("mode", 1.0)];
-    put_chain(&mut song, 4, vec![effect(4, ChainKind::Compressor, &quiet)]);
+    put_chain(
+        &mut song,
+        Place::Track(4),
+        chain(&[effect(4, ChainKind::Compressor, &quiet)]),
+    );
     // (As a document has it: every note with a number of its own.)
     NativeDoc::from_song(song).unwrap().song()
 }
@@ -250,7 +247,11 @@ fn a_song_without_effects_goes_the_way_it_always_went() {
     // But one that got some while it plays.
     let mut desk = Desk::new(&song);
     desk.rig.run_to(EDIT_AT);
-    put_chain(&mut song, 1, vec![effect(1, ChainKind::Delay, &[])]);
+    put_chain(
+        &mut song,
+        Place::Track(1),
+        chain(&[effect(1, ChainKind::Delay, &[])]),
+    );
     let place = Place::Track(1);
     let chain = song.chain(place).cloned();
     assert!(desk.reach.takes_chain(place, chain.as_deref()).is_some());
@@ -285,7 +286,7 @@ fn no_track_is_heard_without_its_effects_when_it_comes_or_goes() {
         }
         let quiet = [("threshold_db", 0.0), ("range_db", 20.0)];
         let quiet = |id| effect(id, ChainKind::Gate, &quiet);
-        put_chain(&mut song, 4, vec![quiet(4), quiet(5)]);
+        put_chain(&mut song, Place::Track(4), chain(&[quiet(4), quiet(5)]));
         let mut doc = NativeDoc::from_song(song).unwrap();
         let whole = doc.song();
         doc.remove_track(4, true).unwrap();
@@ -332,7 +333,11 @@ fn an_engine_stays_with_the_track_whose_effects_it_plays_through() {
     }
     cells(&mut song, 0, 1, &[(0, "A-4", 3, "", "")]);
     let quiet = [("threshold_db", 0.0), ("range_db", 20.0)];
-    put_chain(&mut song, 1, vec![effect(1, ChainKind::Gate, &quiet)]);
+    put_chain(
+        &mut song,
+        Place::Track(1),
+        chain(&[effect(1, ChainKind::Gate, &quiet)]),
+    );
     silent(&mut song, 0);
     silent(&mut song, 2);
     let doc = |song: &NativeSong| NativeDoc::from_song(song.clone()).unwrap();

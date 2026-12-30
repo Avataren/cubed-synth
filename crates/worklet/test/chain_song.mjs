@@ -15,19 +15,23 @@ const QUANTUM = 128;
 const LONG = 3 * RATE;
 const SOUND = Int16Array.from({ length: LONG }, (_, i) => 9000 * Math.sin((2 * Math.PI * 220 * i) / RATE));
 
-/** A song whose first track plays one recorded sound from its start on. */
-function song() {
+/** A song whose first track plays one recorded sound from its start on: `ids` are the tracks', that one's first. With `effects`
+ *  on it, it stands behind the others. */
+function song(ids = ['T01', 'T02'], effects = undefined) {
+  const at = effects ? ids.length - 1 : 0;
+  const order = effects ? [...ids.slice(1), ids[0]] : ids;
   const slot = (i) => (i === 4 ? { slot: 5, bankName: 'Song', patchId: 'clean', patchName: 'Clean', instrumentName: 'Clean', source: 'song', instrumentType: 'synth', instrumentFormat: 'native' } : { slot: i + 1 });
   const data = {
     currentSong: { title: 'effects', author: 'test', bpm: 120 }, moduleFormat: 'native', initialSpeed: 6, linearFrequency: true, patternRows: 64, stepSize: 1,
-    patterns: [{ id: 'p0', name: 'P', rows: 64, tracks: [0, 1].map((t) => ({ id: `T0${t + 1}`, name: `Track ${t + 1}`, entries: [], interpolations: [] })) }],
+    patterns: [{ id: 'p0', name: 'P', rows: 64, tracks: order.map((id) => ({ id, name: id, entries: [], interpolations: [] })) }],
     sequence: ['p0'], currentPatternId: 'p0',
     instrumentSlots: Array.from({ length: 130 }, (_, i) => slot(i)), activeInstrumentId: '01', currentInstrumentPage: 0,
     songPatches: { clean: patch },
+    ...(effects && { studio: { chains: [{ track: at, id: ids[0], effects }] } }),
     audio: {
-      tracks: [[0, 5]],
+      tracks: [[at, 5]],
       recordings: [{ id: 'r1', name: 'r1', rate: RATE, channels: 1, frames: LONG, gain: 1, key: '0000000000000001' }],
-      clips: [{ id: 1, track: 0, order: 0, tick: 0, seconds: 3, takes: [['r1', 0]] }],
+      clips: [{ id: 1, track: at, order: 0, tick: 0, seconds: 3, takes: [['r1', 0]] }],
     },
   };
   return new TextEncoder().encode(JSON.stringify({ version: 5, data }));
@@ -91,6 +95,24 @@ assert.equal(p.sent.filter((m) => m.type === 'songmeters').length, count, 'they 
 
 const wrong = give({ track: 'x' }, [louder]);
 assert.ok(!wrong.ok && wrong.error, 'what cannot be read changes nothing');
+// The track goes behind another one, and then that one goes: its sound and its effect with it, without a step.
+for (const ids of [['T01', 'T02'], ['T01']]) {
+  receive({ type: 'songUpdate', source: 0, voice: 1, bytes: new Uint8Array(song(ids, [louder])).buffer });
+  const moving = [];
+  for (;;) {
+    const reply = last('songUpdate');
+    assert.ok(reply.ok, reply.error);
+    if (reply.done) break;
+    moving.push(...run(QUANTUM));
+    receive({ type: 'songStep', source: 0 });
+  }
+  moving.push(...run(9600));
+  assert.ok(Math.abs(peak(moving) / level - 2) < 0.02, `6 dB more all the time: ${peak(moving) / level}`);
+  for (let i = 0; i + 480 <= moving.length; i += 480) {
+    assert.ok(peak(moving.slice(i, i + 480)) / level > 1.95, `and never less, from ${i} on`);
+  }
+  assert.ok(bend(moving) < 2.1 * bend(bare.slice(4800)), 'without a step');
+}
 assert.ok(give({ track: 0 }, []).ok);
 run(9600);
 assert.equal(p.tidies, false, 'the effect is freed');
