@@ -44,7 +44,7 @@ impl EffectModule for Loudness {
                 .unit("dB")
                 .glides(),
             // The most the limiter may take when the gain is looked for; not used by the sound.
-            ParamSpec::float("most_db", "At most", 0.0, 12.0, 6.0)
+            ParamSpec::float("most_db", "Limiter max", 0.0, 12.0, 6.0)
                 .unit("dB")
                 .glides(),
             ParamSpec::float("release_ms", "Release", 20.0, 500.0, 120.0)

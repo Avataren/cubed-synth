@@ -28,6 +28,11 @@ pub trait Insert: Send {
         0.0
     }
 
+    /// Lets what it listens to be heard instead of what it makes, for one that follows a level.
+    fn listen(&mut self, on: bool) {
+        let _ = on;
+    }
+
     /// How many frames it can hold a sound back for: after so much silence in and out nothing is
     /// left in it. `None` if it does not say.
     fn memory(&self) -> Option<usize> {

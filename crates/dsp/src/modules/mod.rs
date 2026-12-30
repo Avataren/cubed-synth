@@ -353,6 +353,9 @@ pub trait EffectModule: Send + 'static {
         0.0
     }
 
+    /// As [`StereoEffect::listen`].
+    fn listen(&mut self, _on: bool) {}
+
     fn reset(&mut self);
 
     /// How long the effect can hold a sound back, in samples: after that much
@@ -705,6 +708,10 @@ impl<T: EffectModule> StereoEffect for EffectNode<T> {
 
     fn reduction_db(&self) -> f32 {
         self.module.reduction_db()
+    }
+
+    fn listen(&mut self, on: bool) {
+        self.module.listen(on);
     }
 
     fn memory_samples(&self) -> Option<usize> {

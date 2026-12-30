@@ -1,7 +1,7 @@
 //! The effects of a chain that follow the level: their curves, their times, and what they leave
 //! alone. Measured on tones, noise and three made-up tracks.
 
-use cubed_dsp::nodes::TruePeak;
+use cubed_dsp::nodes::{Compressor, TruePeak};
 use cubed_dsp::{modules, AudioNode, StereoEffect};
 
 const RATE: f32 = 48_000.0;
@@ -184,4 +184,181 @@ fn the_loudness_stage_is_only_a_gain_under_its_ceiling() {
     };
     let (glide, rest) = (kink(&out[47_000..60_000]), kink(&out[70_000..]));
     assert!(glide < 1.2 * rest, "{glide} against {rest}");
+}
+
+/// What the curve of a compressor or a gate is compared with: the level that comes out for a
+/// tone of `level_db` after two seconds.
+fn level_after(effect: &mut dyn StereoEffect, level_db: f32) -> f32 {
+    let tone = sine(1_000.0, level_db, 2.0, RATE);
+    let out = play(effect, &tone, &tone, |_, _| {});
+    db(out[0][80_000..].iter().fold(0.0f32, |m, x| m.max(x.abs())))
+}
+
+fn smooth(threshold: f32, ratio: f32, attack: f32, release: f32, rate: f32) -> Compressor {
+    let mut node = Compressor::new(rate, threshold, ratio, attack, release, 0.0, 1.0);
+    node.set_smooth(true);
+    node
+}
+
+#[test]
+fn the_compressor_keeps_to_its_curve() {
+    let mut worst = 0.0f32;
+    for (threshold, ratio, knee) in [
+        (-18.0, 4.0, 6.0),
+        (-30.0, 2.0, 0.0),
+        (-24.0, 20.0, 24.0),
+        (-12.0, 1.5, 12.0),
+    ] {
+        for level in (-60..=0).step_by(3).map(|level| level as f32) {
+            let mut node = smooth(threshold, ratio, 10.0, 120.0, RATE);
+            node.set_knee_db(knee);
+            let over = level - threshold;
+            let bent = match () {
+                _ if 2.0 * over <= -knee => 0.0,
+                _ if 2.0 * over >= knee => over,
+                _ => (over + knee / 2.0).powi(2) / (2.0 * knee),
+            };
+            let wanted = bent * (1.0 - 1.0 / ratio);
+            let taken = level - level_after(&mut node, level);
+            worst = worst.max((taken - wanted).abs());
+            assert!(
+                (taken - wanted).abs() < 0.2,
+                "{level}: {taken}, not {wanted}"
+            );
+            assert!((node.reduction_db() - wanted).abs() < 0.2);
+        }
+    }
+    println!("off the curve by at most {worst:.3} dB");
+}
+
+/// The gain, in dB, a constant sound is given that jumps to `high` and back to `low` (dB).
+fn step_answer(effect: &mut dyn StereoEffect, low: f32, high: f32, rate: f32) -> [Vec<f32>; 2] {
+    let half = rate as usize;
+    let mut x = vec![amplitude(low); 3 * half];
+    x[half..2 * half].fill(amplitude(high));
+    let out = play(effect, &x, &x, |_, _| {});
+    let gain: Vec<f32> = out[0].iter().zip(&x).map(|(y, x)| db(y / x)).collect();
+    [gain[half..2 * half].to_vec(), gain[2 * half..].to_vec()]
+}
+
+/// The milliseconds until `gain` has gone 63 % of its way.
+fn time_of(gain: &[f32], rate: f32) -> f32 {
+    let (from, to) = (gain[0], gain[gain.len() - 1]);
+    let part = 1.0 - (-1.0f32).exp();
+    let there = |g: &&f32| (**g - from) / (to - from) >= part;
+    let frames = gain.iter().take_while(|g| !there(g)).count();
+    frames as f32 * 1e3 / rate
+}
+
+#[test]
+fn the_compressor_keeps_its_times() {
+    for rate in [22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        for (attack, release) in [(1.0, 60.0), (10.0, 120.0), (50.0, 200.0)] {
+            let mut node = smooth(-24.0, 4.0, attack, release, rate);
+            let [down, up] = step_answer(&mut node, -34.0, -4.0, rate);
+            // A level is held for 5 to 10 ms before it is let go, and the attack is behind the
+            // release: it takes its time on the way back, too.
+            let measured = (time_of(&down, rate), time_of(&up, rate) - attack);
+            println!(
+                "{rate}: {attack} is {:.2} ms, {release} is {:.1} ms",
+                measured.0, measured.1
+            );
+            assert!((measured.0 - attack).abs() < (0.1 * attack).max(0.4));
+            let late = measured.1 - release;
+            assert!(late > -0.1 * release && late < 10.4 + 0.1 * release);
+        }
+    }
+}
+
+/// It hears the key and not itself; the key's filters let through what they say, down to 60 Hz
+/// at 192 kHz.
+#[test]
+fn the_compressor_listens_to_its_key() {
+    let pad = sine(300.0, -12.0, 1.0, RATE);
+    let mut kick = sine(60.0, -4.0, 1.0, RATE);
+    kick[24_000..].fill(0.0);
+    let hiss = noise(-6.0, 1.0, RATE, 9);
+    let kit: Vec<f32> = kick.iter().zip(&hiss).map(|(a, b)| a + b).collect();
+    let ducked = |key: &[f32], low: f32, high: f32| -> [f32; 2] {
+        let mut node = smooth(-24.0, 4.0, 5.0, 80.0, RATE);
+        node.set_key_low_hz(low);
+        node.set_key_high_hz(high);
+        let mut most = [0.0f32; 2];
+        for (block, (pad, key)) in pad.chunks(128).zip(key.chunks(128)).enumerate() {
+            let (mut l, mut r) = (pad.to_vec(), pad.to_vec());
+            node.process_keyed(&mut l, &mut r, (key, key));
+            // The last quarter of either half.
+            match block * 128 {
+                18_000..24_000 => most[0] = most[0].max(node.reduction_db()),
+                42_000.. => most[1] = most[1].max(node.reduction_db()),
+                _ => {}
+            }
+        }
+        most
+    };
+    let silent = ducked(&vec![0.0; pad.len()], 20.0, 20_000.0);
+    assert_eq!(silent, [0.0; 2], "it hears its own sound");
+    // 16 dB over the threshold at a ratio of 4 is 15 dB.
+    let [with, without] = ducked(&kick, 20.0, 20_000.0);
+    assert!(
+        (with - 15.0).abs() < 0.2 && without < 0.2,
+        "{with} {without}"
+    );
+    // Under 100 Hz there is the kick and next to nothing of the hiss.
+    let [with, without] = ducked(&kit, 20.0, 100.0);
+    println!("kick {with:.1} dB, hiss alone {without:.1} dB");
+    assert!(with > 12.0 && without < 2.0, "{with} {without}");
+    let [with, without] = ducked(&kit, 1_000.0, 20_000.0);
+    assert!(
+        (with - without).abs() < 0.5 && without > 8.0,
+        "{with} {without}"
+    );
+}
+
+#[test]
+fn the_filters_of_the_key_are_right_at_every_rate() {
+    let mut worst = 0.0f32;
+    for rate in [22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        for (low, high) in [
+            (20.0, 60.0),
+            (20.0, 150.0),
+            (60.0, 20_000.0),
+            (1_000.0, 20_000.0),
+        ] {
+            for hz in [15.0, 30.0, 60.0, 120.0, 240.0, 1_000.0, 2_000.0] {
+                let mut node = smooth(0.0, 1.0, 10.0, 100.0, rate);
+                node.set_key_low_hz(low);
+                node.set_key_high_hz(high);
+                node.listen(true);
+                let tone = sine(hz, -6.0, 1.0, rate);
+                let silence = vec![0.0; tone.len()];
+                let (mut l, mut r) = (silence.clone(), silence);
+                for ((l, r), key) in l
+                    .chunks_mut(128)
+                    .zip(r.chunks_mut(128))
+                    .zip(tone.chunks(128))
+                {
+                    node.process_keyed(l, r, (key, key));
+                }
+                let half = tone.len() / 2;
+                let power = |x: &[f32]| x.iter().map(|x| (x * x) as f64).sum::<f64>();
+                let got = 10.0 * (power(&l[half..]) / power(&tone[half..])).log10();
+                // Butterworth, with the bend of the bilinear transform.
+                let bent = |hz: f32| (std::f64::consts::PI * hz as f64 / rate as f64).tan();
+                let mut wanted = 0.0;
+                if low > 20.0 {
+                    wanted -= 10.0 * (1.0 + (bent(low) / bent(hz)).powi(4)).log10();
+                }
+                if high < 20_000.0 {
+                    wanted -= 10.0 * (1.0 + (bent(hz) / bent(high)).powi(4)).log10();
+                }
+                worst = worst.max((got - wanted).abs() as f32);
+                assert!(
+                    (got - wanted).abs() < 0.1,
+                    "{rate}, {low}..{high}, {hz}: {got} {wanted}"
+                );
+            }
+        }
+    }
+    println!("off by at most {worst:.4} dB");
 }
