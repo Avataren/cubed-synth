@@ -42,7 +42,8 @@
 //!
 //! A track of a pattern may hold a clip of notes beside its cells and automation
 //! lanes (see [`crate::native::clip`]), and the song a studio: a strip per track, an
-//! output, a meter and the editor's state. Time is 240 ticks a row; notes and points
+//! output, a meter, chains of effects for the tracks and the song
+//! ([`crate::native::chain`], `chains.rs`) and the editor's state. Time is 240 ticks a row; notes and points
 //! are named by their ids. Clips and lanes are replaced whole by every edit and are
 //! `Arc`s: [`NativeDoc::song_edits_of`] hands a player the very block that is in the
 //! song. A view reads [`NativeDoc::revs`] and only what differs there.
@@ -76,6 +77,7 @@ mod audio_clips;
 mod audio_ops;
 mod audio_reads;
 mod block;
+mod chains;
 mod changes;
 mod clips;
 mod convert;
@@ -105,6 +107,7 @@ use crate::native::audio::{
     MAX_AUDIO_CLIPS, MAX_CLIP_GAIN, MAX_RECORDINGS, MAX_RECORDING_SECONDS, MAX_SONG_SAMPLES,
     MAX_TAKES, MIN_CLIP_SECONDS,
 };
+use crate::native::chain::{MAX_CHAIN, MAX_SONG_EFFECTS};
 use crate::native::clip::{
     Counters, MAX_CLIP_NOTES, MAX_LANES, MAX_LANE_POINTS, MAX_SONG_NOTES, MAX_SONG_POINTS,
 };
@@ -117,7 +120,8 @@ use crate::native::{
 
 pub use audio::{AudioEdit, AudioSet};
 pub use block::{Block, BlockLane, BlockNotes};
-pub use changes::{Changes, LiveEdit, SongEdit, MAX_CELLS};
+pub use chains::EffectSet;
+pub use changes::{Changes, LiveEdit, SongEdit, MAX_CELLS, SONG_CHAIN};
 pub use clips::{NotesEdit, NotesEdited};
 pub use convert::{Chords, ConvertReport, Lost};
 pub use doc::WouldCut;
@@ -415,7 +419,7 @@ impl NativeDoc {
     /// cell began to name; the host checks those against what it built and
     /// opens the edited song when one is missing.
     ///
-    /// A change of a clip, a lane, a strip, the output, a meter or the recorded sound is no
+    /// A change of a clip, a lane, a strip, an effect, the output, a meter or the recorded sound is no
     /// [`LiveEdit`]: `None`.
     /// A player that takes those asks [`song_edits_of`](Self::song_edits_of).
     pub fn live_edits_of(&self, c: &Changes) -> Option<Vec<LiveEdit>> {
@@ -426,7 +430,7 @@ impl NativeDoc {
     }
 
     /// [`live_edits_of`](Self::live_edits_of) for a player that also takes clips, lanes,
-    /// strips, the output, the song's meter and its recorded sound live: those come after the cells, each
+    /// strips, chains of effects, the output, the song's meter and its recorded sound live: those come after the cells, each
     /// place once and as it is now. `None`: build the song again.
     pub fn song_edits_of(&self, c: &Changes) -> Option<Vec<SongEdit>> {
         let mut out: Vec<SongEdit> = self
@@ -459,6 +463,10 @@ impl NativeDoc {
                 channel: u8::try_from(t).ok()?,
                 strip: self.song.strip(t),
             });
+        }
+        for place in c.chain_places() {
+            let chain = self.song.chain(place).cloned();
+            out.push(SongEdit::Chain { place, chain });
         }
         if c.mix {
             out.push(SongEdit::Returns(self.song.returns()));
@@ -589,6 +597,7 @@ impl NativeDoc {
             "notes": {"clip": MAX_CLIP_NOTES, "song": MAX_SONG_NOTES},
             "points": {"lane": MAX_LANE_POINTS, "song": MAX_SONG_POINTS},
             "lanes": MAX_LANES,
+            "effects": {"chain": MAX_CHAIN, "song": MAX_SONG_EFFECTS},
             "audio": {
                 "clips": MAX_AUDIO_CLIPS,
                 "recordings": MAX_RECORDINGS,
