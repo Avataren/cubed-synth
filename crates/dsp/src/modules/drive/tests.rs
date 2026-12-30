@@ -17,9 +17,9 @@ fn play(rate: f32, set: &[(&str, f32)], turn: &[(usize, &str, f32)], x: &[f32]) 
     left
 }
 
-/// The RMS of the sine whose level stays.
+/// The RMS of a sine that peaks at -8 dBFS, where a chain brings the peaks of a track.
 fn nominal() -> f32 {
-    NOMINAL * std::f32::consts::FRAC_1_SQRT_2
+    0.398_107_17 * std::f32::consts::FRAC_1_SQRT_2
 }
 
 /// What of a sine at `hz` comes back at frequencies that are not its harmonics, against the
@@ -84,11 +84,12 @@ fn the_level_stays_whatever_the_drive() {
         for drive in [0.0, 4.5, 9.0, 20.0, 30.0] {
             for hz in [110.0, 440.0] {
                 let set = [("kind", kind as f32), ("drive", drive)];
-                let x = sine((hz / RATE) as f64, nominal(), 28_800);
+                let rest = MEASURE * std::f32::consts::FRAC_1_SQRT_2;
+                let x = sine((hz / RATE) as f64, rest, 28_800);
                 let y = play(RATE, &set, &[], &x);
-                let level = db(rms(&y[9_600..]) / nominal());
+                let level = db(rms(&y[9_600..]) / rest);
                 assert!(level.abs() < 0.2, "{name} {drive} dB, {hz} Hz: {level} dB");
-                assert!(peak(&y) < 0.6, "{name} {drive} dB: a peak of {}", peak(&y));
+                assert!(peak(&y) < 0.35, "{name} {drive} dB: a peak of {}", peak(&y));
             }
         }
     }
@@ -155,6 +156,7 @@ fn the_dry_sound_is_the_input_a_little_later() {
 #[test]
 fn turning_anything_makes_no_click() {
     let x = sine(110.0 / RATE as f64, 0.3, 19_200);
+    // (Not where the sine goes through nothing: a step would not be seen.)
     for (key, value) in [
         ("kind", 1.0),
         ("kind", 2.0),
@@ -164,7 +166,7 @@ fn turning_anything_makes_no_click() {
         ("mix", 0.0),
         ("level", -18.0),
     ] {
-        let turned = corner(&play(RATE, &[], &[(9_600, key, value)], &x)[8_000..12_800]);
+        let turned = corner(&play(RATE, &[], &[(9_700, key, value)], &x)[8_000..12_800]);
         // As sharp as the sound is by itself then. (The small number: where a smoothed setting
         // sets off, its slope jumps. A step 60 dB under the tone would be 1.3e-3.)
         let after = corner(&play(RATE, &[(key, value)], &[], &x)[8_000..12_800]);

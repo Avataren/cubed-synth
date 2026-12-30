@@ -449,9 +449,11 @@ impl EffectModule for Equalizer {
                 f.section.flush();
             }
         }
-        for x in left.iter_mut().chain(right) {
-            let held = x.max(-CEILING).min(CEILING);
-            *x = if x.is_nan() { 0.0 } else { held };
+        for side in [left, right] {
+            for x in side {
+                let held = x.max(-CEILING).min(CEILING);
+                *x = if x.is_nan() { 0.0 } else { held };
+            }
         }
     }
 

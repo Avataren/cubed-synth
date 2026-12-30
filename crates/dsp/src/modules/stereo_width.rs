@@ -242,12 +242,12 @@ mod tests {
     fn spread_comes_and_goes_without_a_click() {
         let x = sine(110.0 / 48_000.0, 0.3, 24_000);
         for (from, to) in [(0.0, 1.0), (1.0, 0.0), (0.35, 0.0)] {
-            let [left, _] = play(&[("spread", from)], &[(9_600, "spread", to)], [&x, &x]);
+            let [left, _] = play(&[("spread", from)], &[(9_700, "spread", to)], [&x, &x]);
             let there = corner(&left[8_000..16_000]);
             assert!(there < 1e-3, "{from} to {to}: {there}");
         }
         // Switched off it is gone altogether.
-        let turn = [(9_600, "spread", 0.0)];
+        let turn = [(9_700, "spread", 0.0)];
         let [left, right] = play(&[("spread", 0.5)], &turn, [&x, &x]);
         assert_eq!(left[19_200..], right[19_200..]);
     }

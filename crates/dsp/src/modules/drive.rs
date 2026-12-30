@@ -9,7 +9,7 @@
 //!   for the offset that makes.
 //! - Clip: a straight line that ends, for drums and for a master.
 //!
-//! The level stays put: a sine that peaks at -8 dBFS, the level a chain brings a track to,
+//! The level stays put: a sine that peaks at -13 dBFS,
 //! comes out as loud as it went in, whatever the drive. The dry sound waits for the shaped
 //! one, so the two add up without a hole.
 
@@ -26,8 +26,13 @@ const MIX: usize = 4;
 const LEVEL: usize = 5;
 
 const MOST_DRIVE: f32 = 30.0;
-/// The peak of the sine that keeps its level: -8 dBFS.
-const NOMINAL: f32 = 0.398_107_17;
+/// How long the half-band filters remember, up and down.
+const FILTERS: usize = 3 * LATENCY;
+/// The peak of the sine that keeps its level: -13 dBFS. A chain brings the peaks of a track to
+/// -8, but most of a track is softer than its peaks: with a sine of -8 as the measure, voices,
+/// chords and guitars got up to 1.8 LU louder at 9 dB of drive and up to 7 at 20. With this one
+/// it is 1 at the most and 2.5.
+const MEASURE: f32 = 0.223_872_11;
 /// Where on its curve the tube rests.
 const BIAS: f32 = 0.35;
 /// The tape's highs in front of the curve: +8 dB from the first of these on.
@@ -59,13 +64,13 @@ const KINDS: [Kind; 3] = [Kind::Tape, Kind::Tube, Kind::Clip];
 const STEPS: usize = MOST_DRIVE as usize + 1;
 type Levels = [[f32; STEPS]; KINDS.len()];
 
-/// The gains that give the nominal sine its level back.
+/// The gains that give the sine its level back.
 fn levels() -> &'static Levels {
     static LEVELS: OnceLock<Levels> = OnceLock::new();
     LEVELS.get_or_init(|| {
         const POINTS: usize = 256;
         let sine: [f32; POINTS] =
-            std::array::from_fn(|i| NOMINAL * kit::sin_cycle((i as f32 + 0.5) / POINTS as f32));
+            std::array::from_fn(|i| MEASURE * kit::sin_cycle((i as f32 + 0.5) / POINTS as f32));
         let level = |x: &[f32; POINTS]| {
             let mean = x.iter().sum::<f32>() / POINTS as f32;
             let power = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>();
@@ -363,7 +368,7 @@ impl Drive {
             voice.sides[side].run(voice.kind, &self.shelf, x, gain, old);
             let step = 1.0 / self.fade_frames as f32;
             for i in 0..n {
-                let part = (self.fading - i) as f32 * step;
+                let part = ((self.fading - i) as f32 * step).min(1.0);
                 wet[i] += part * (old[i] * voice.makeup.frame(i) - wet[i]);
             }
         }
@@ -451,8 +456,10 @@ impl EffectModule for Drive {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.fresh = false;
-        for x in left.iter_mut().chain(right.iter_mut()) {
-            *x = kit::sound(*x);
+        for side in [&mut *left, &mut *right] {
+            for x in side {
+                *x = kit::sound(*x);
+            }
         }
         // A change of the kind waits for the one before it.
         if self.fading == 0 && self.voices[self.playing].kind != self.kind {
@@ -462,7 +469,8 @@ impl EffectModule for Drive {
             voice.kind = self.kind;
             voice.makeup.hold(makeup);
             voice.sides.iter_mut().for_each(Side::silence);
-            self.fading = self.fade_frames;
+            // It comes in once its filters are full: they begin with silence.
+            self.fading = self.fade_frames + FILTERS;
         }
         let mut at = 0;
         while at < left.len() {
@@ -508,8 +516,7 @@ impl EffectModule for Drive {
     }
 
     fn memory_samples(&self) -> Option<usize> {
-        // The half-band filters' history, up and down.
-        Some(3 * LATENCY)
+        Some(FILTERS)
     }
 }
 
