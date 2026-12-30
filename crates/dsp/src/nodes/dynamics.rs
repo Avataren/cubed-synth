@@ -107,6 +107,20 @@ impl Hold {
         self.steps
     }
 
+    /// So many steps of silence.
+    pub fn skip(&mut self, steps: usize) {
+        let first = steps.min(2 * self.steps as usize);
+        for _ in 0..first {
+            self.step(0.0);
+        }
+        // Nothing is left in it: only its place in the time moves on.
+        self.pass((steps - first) as u32 % self.steps);
+    }
+
+    fn pass(&mut self, steps: u32) {
+        self.left = (self.left + self.steps - steps) % self.steps;
+    }
+
     fn is_empty(&self) -> bool {
         self.peaks == [0.0; 2]
     }
@@ -142,6 +156,14 @@ impl GainLine {
     /// Whether the numbers in it are numbers.
     pub fn is_sound(&self) -> bool {
         self.gain.is_finite()
+    }
+
+    /// The steps that end within so many samples of silence (at least one sample).
+    pub fn skip(&mut self, samples: usize) -> usize {
+        self.peak = 0.0;
+        let at = self.count + samples - 1;
+        self.count = at % STEP + 1;
+        at / STEP
     }
 
     /// Stands at a gain of `db` at once, for a time when nothing sounds.
@@ -319,10 +341,8 @@ impl SmoothGain {
             return;
         }
         // Only the places in the step and in the hold move on.
-        let at = self.line.count + samples - 1;
-        self.line.count = at % STEP + 1;
-        let steps = (at / STEP) as u32 % self.hold.steps;
-        self.hold.left = (self.hold.left + self.hold.steps - steps) % self.hold.steps;
+        let steps = self.line.skip(samples);
+        self.hold.pass(steps as u32 % self.hold.steps);
     }
 }
 
