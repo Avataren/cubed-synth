@@ -155,6 +155,14 @@ fn a_setting_that_changes_does_not_click() {
         });
         check("compressor mix", compressor(), |n| n.set_mix(0.0));
         check("compressor mode", compressor(), |n| n.set_smooth(!smooth));
+        check("compressor knee", compressor(), |n| n.set_knee_db(24.0));
+        check("compressor auto", compressor(), |n| n.set_auto_gain(true));
+        check("compressor from", compressor(), |n| n.set_key_low_hz(500.0));
+        check("compressor to", compressor(), |n| n.set_key_high_hz(60.0));
+        check("compressor heard", compressor(), |n| {
+            n.set_key_low_hz(200.0);
+            n.listen(true);
+        });
     }
 
     let modes = [

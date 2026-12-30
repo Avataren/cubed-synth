@@ -3,21 +3,12 @@ use rustc_hash::FxHashMap;
 use std::any::Any;
 
 use super::copy_input;
+use super::dynamics::{level_db, step_coef, Curve, Heard, SmoothGain};
 use super::effect_kit::{ramp_frames, sane_level, Handover, Ramp, CHUNK};
-use crate::modules::kit::db_gain;
 use crate::traits::{AudioNode, PortId, StereoEffect};
 
-/// How often the smooth compressor looks at the level, in samples. Its gain moves in
-/// straight lines between.
-const STEP: usize = 8;
-/// How long the smooth one's level stays up after a peak: the half wave of 50 Hz.
-/// Letting go sooner would turn a bass note's own wave into gain wobble, which is
-/// distortion.
-const HOLD_SECONDS: f32 = 0.010;
-/// The bend at the threshold is this wide.
+/// The smooth one's knee unless somebody sets it.
 const KNEE_DB: f32 = 6.0;
-/// The detector's floor.
-const FLOOR_DB: f32 = -120.0;
 
 /// Stereo compressor with peak detection and wet/dry mix; one gain for both sides, so
 /// the image stands still.
@@ -27,15 +18,27 @@ const FLOOR_DB: f32 = -120.0;
 /// attack is short of its time at high ratios, and on a bass note the gain moves with
 /// the wave. The smooth one works out the gain in dB first and gives that its attack
 /// and release, from a level that is held between the peaks, round a soft knee.
+///
+/// Either can listen to another sound than the one it turns down
+/// ([`process_keyed`](StereoEffect::process_keyed)), and to a part of it only.
 pub struct Compressor {
     active: bool,
     threshold_db: Ramp,
     ratio: Ramp,
+    knee_db: Ramp,
     attack_coeff: f32,
     release_coeff: f32,
+    /// The gain behind it: what is asked for, in dB, and with it what the curve takes from the
+    /// loudness if `auto_gain` is on.
+    makeup_db: f32,
+    auto_gain: bool,
     makeup_gain: Ramp,
     mix: Ramp,
+    /// What it listens to.
+    heard: Heard,
     envelope: f32,
+    /// The highest envelope of the block.
+    highest: f32,
     /// No level below this can be over the threshold.
     skip_level: f32,
     sample_rate: f32,
@@ -44,164 +47,6 @@ pub struct Compressor {
     mode: Handover,
     /// It has sounded since it was reset: a new setting may not jump.
     running: bool,
-}
-
-/// The smooth compressor's gain.
-struct SmoothGain {
-    /// The coefficients of one step.
-    attack: f32,
-    release: f32,
-    /// The peak of the step under way, and the samples it has.
-    peak: f32,
-    count: usize,
-    /// The peaks of this half of the hold and of the last one.
-    hold: [f32; 2],
-    hold_left: u32,
-    hold_steps: u32,
-    /// The reduction in dB: let go slowly, then followed by the attack.
-    release_db: f32,
-    db: f32,
-    /// The gain at the start of the step under way, and what each sample adds.
-    gain: f32,
-    slope: f32,
-}
-
-impl SmoothGain {
-    fn new(sample_rate: f32) -> Self {
-        Self {
-            attack: 0.0,
-            release: 0.0,
-            peak: 0.0,
-            count: 0,
-            hold: [0.0; 2],
-            hold_left: 0,
-            hold_steps: ((HOLD_SECONDS * 0.5 * sample_rate / STEP as f32).ceil() as u32).max(1),
-            release_db: 0.0,
-            db: 0.0,
-            gain: 1.0,
-            slope: 0.0,
-        }
-    }
-
-    fn reset(&mut self) {
-        *self = Self {
-            attack: self.attack,
-            release: self.release,
-            hold_steps: self.hold_steps,
-            ..Self::new(1.0)
-        };
-    }
-
-    /// The next step's gain, from the peak of the last one.
-    #[inline]
-    fn step(&mut self, threshold_db: f32, ratio: f32) {
-        if self.hold_left == 0 {
-            self.hold = [0.0, self.hold[0]];
-            self.hold_left = self.hold_steps;
-        }
-        self.hold_left -= 1;
-        self.hold[0] = self.hold[0].max(self.peak);
-        self.peak = 0.0;
-        self.count = 0;
-        let level = self.hold[0].max(self.hold[1]);
-
-        let over = level_db(level) - threshold_db;
-        let bend = (over + KNEE_DB * 0.5).clamp(0.0, KNEE_DB);
-        let over = bend * bend / (2.0 * KNEE_DB) + (over - KNEE_DB * 0.5).max(0.0);
-        let wanted = over * (1.0 - 1.0 / ratio);
-
-        let released = wanted + self.release * (self.release_db - wanted);
-        self.release_db = released.max(wanted);
-        self.db = self.release_db + self.attack * (self.db - self.release_db);
-        if !(self.db > 1e-6 || self.release_db > 1e-6) {
-            // At rest (or no number): exactly no reduction.
-            (self.db, self.release_db) = (0.0, 0.0);
-        }
-        self.gain += self.slope * STEP as f32;
-        self.slope = (db_gain(-self.db) - self.gain) / STEP as f32;
-        if self.db == 0.0 && self.slope.abs() < 1e-7 {
-            (self.gain, self.slope) = (1.0, 0.0);
-        }
-    }
-
-    /// The gain for a sample of this level.
-    #[inline(always)]
-    fn next(&mut self, level: f32, threshold_db: f32, ratio: f32) -> f32 {
-        if self.count == STEP {
-            self.step(threshold_db, ratio);
-        }
-        self.count += 1;
-        if level > self.peak {
-            self.peak = level;
-        }
-        self.gain + self.slope * self.count as f32
-    }
-
-    /// The gains for a run of samples: what [`next`](Self::next) gives, faster.
-    fn run(
-        &mut self,
-        left: &[f32],
-        right: &[f32],
-        threshold_db: f32,
-        ratio: f32,
-        gains: &mut [f32],
-    ) {
-        let mut at = 0;
-        while at < gains.len() {
-            if self.count == STEP {
-                self.step(threshold_db, ratio);
-            }
-            let n = (gains.len() - at).min(STEP - self.count);
-            let sides = left[at..at + n].iter().zip(&right[at..at + n]);
-            for (l, r) in sides {
-                let level = l.abs().max(r.abs());
-                if level > self.peak {
-                    self.peak = level;
-                }
-            }
-            for (i, gain) in gains[at..at + n].iter_mut().enumerate() {
-                *gain = self.gain + self.slope * (self.count + i + 1) as i32 as f32;
-            }
-            self.count += n;
-            at += n;
-        }
-    }
-
-    /// Time that passes in silence.
-    fn skip(&mut self, samples: usize, threshold_db: f32, ratio: f32) {
-        let resting = self.gain == 1.0
-            && self.slope == 0.0
-            && self.peak == 0.0
-            && self.hold == [0.0; 2]
-            && samples > 0;
-        if !resting {
-            for _ in 0..samples {
-                self.next(0.0, threshold_db, ratio);
-            }
-            return;
-        }
-        // Only the places in the step and in the hold move on.
-        let at = self.count + samples - 1;
-        self.count = at % STEP + 1;
-        let steps = (at / STEP) as u32 % self.hold_steps;
-        self.hold_left = (self.hold_left + self.hold_steps - steps) % self.hold_steps;
-    }
-}
-
-/// `20 log10(level)`, error under 1e-4 dB; `FLOOR_DB` for silence.
-#[inline]
-fn level_db(level: f32) -> f32 {
-    if level.is_nan() || level <= 1e-6 {
-        return FLOOR_DB;
-    }
-    let bits = level.min(1e30).to_bits() as i32;
-    // The mantissa from sqrt(1/2) to sqrt(2), and the odd series of the logarithm.
-    let exponent = (bits - 0x3f35_04f3) >> 23;
-    let mantissa = f32::from_bits((bits - (exponent << 23)) as u32);
-    let t = (mantissa - 1.0) / (mantissa + 1.0);
-    let t2 = t * t;
-    let series = t * (2.0 + t2 * (2.0 / 3.0 + t2 * (2.0 / 5.0 + t2 * (2.0 / 7.0))));
-    20.0 * std::f32::consts::LOG10_2 * exponent as f32 + 20.0 * std::f32::consts::LOG10_E * series
 }
 
 impl Compressor {
@@ -218,11 +63,16 @@ impl Compressor {
             active: true,
             threshold_db: Ramp::new(threshold_db),
             ratio: Ramp::new(ratio.max(1.0)),
+            knee_db: Ramp::new(KNEE_DB),
             attack_coeff: 0.0,
             release_coeff: 0.0,
+            makeup_db: makeup_gain_db,
+            auto_gain: false,
             makeup_gain: Ramp::new(Self::db_to_linear(makeup_gain_db)),
             mix: Ramp::new(mix.clamp(0.0, 1.0)),
+            heard: Heard::new(sample_rate),
             envelope: 0.0,
+            highest: 0.0,
             skip_level: 0.0,
             sample_rate,
             smooth: SmoothGain::new(sample_rate),
@@ -257,6 +107,7 @@ impl Compressor {
     pub fn set_threshold_db(&mut self, threshold_db: f32) {
         self.threshold_db.set(threshold_db, self.ramp());
         self.update_skip_level();
+        self.update_makeup();
     }
 
     /// A little below the threshold, so that rounding cannot put a level on the other
@@ -268,25 +119,69 @@ impl Compressor {
 
     pub fn set_ratio(&mut self, ratio: f32) {
         self.ratio.set(ratio.max(1.0), self.ramp());
+        self.update_makeup();
+    }
+
+    /// How wide the smooth one's bend at the threshold is.
+    pub fn set_knee_db(&mut self, knee_db: f32) {
+        self.knee_db.set(knee_db.max(0.0), self.ramp());
+        self.update_makeup();
     }
 
     pub fn set_attack_ms(&mut self, attack_ms: f32) {
         if attack_ms.is_finite() {
             self.attack_coeff = Self::time_to_coeff(attack_ms, self.sample_rate);
-            self.smooth.attack = Self::time_to_coeff(attack_ms, self.sample_rate / STEP as f32);
+            self.smooth.attack = step_coef(attack_ms, self.sample_rate);
         }
     }
 
     pub fn set_release_ms(&mut self, release_ms: f32) {
         if release_ms.is_finite() {
             self.release_coeff = Self::time_to_coeff(release_ms, self.sample_rate);
-            self.smooth.release = Self::time_to_coeff(release_ms, self.sample_rate / STEP as f32);
+            self.smooth.release = step_coef(release_ms, self.sample_rate);
         }
     }
 
     pub fn set_makeup_gain_db(&mut self, makeup_gain_db: f32) {
-        self.makeup_gain
-            .set(Self::db_to_linear(makeup_gain_db), self.ramp());
+        if makeup_gain_db.is_finite() {
+            self.makeup_db = makeup_gain_db;
+            self.update_makeup();
+        }
+    }
+
+    /// Adds to the make up what the curve takes from a track at the level a chain is made for
+    /// (see [`Curve::make_up`]).
+    pub fn set_auto_gain(&mut self, auto_gain: bool) {
+        self.auto_gain = auto_gain;
+        self.update_makeup();
+    }
+
+    fn update_makeup(&mut self) {
+        let mut db = self.makeup_db;
+        if self.auto_gain {
+            let curve = Curve {
+                threshold_db: self.threshold_db.target(),
+                ratio: self.ratio.target(),
+                // The classic one has a corner there.
+                knee_db: if self.mode.wanted() {
+                    self.knee_db.target()
+                } else {
+                    0.0
+                },
+            };
+            db += curve.make_up();
+        }
+        self.makeup_gain.set(Self::db_to_linear(db), self.ramp());
+    }
+
+    /// It hears nothing under this; 20 Hz is off.
+    pub fn set_key_low_hz(&mut self, hz: f32) {
+        self.heard.filter.set_low_hz(hz);
+    }
+
+    /// It hears nothing over this; 20 kHz is off.
+    pub fn set_key_high_hz(&mut self, hz: f32) {
+        self.heard.filter.set_high_hz(hz);
     }
 
     pub fn set_mix(&mut self, mix: f32) {
@@ -296,6 +191,7 @@ impl Compressor {
     /// Chooses the smooth compressor: see [`Compressor`].
     pub fn set_smooth(&mut self, smooth: bool) {
         self.mode.set(smooth, self.running);
+        self.update_makeup();
     }
 
     #[inline(always)]
@@ -333,25 +229,32 @@ impl Compressor {
     }
 
     /// Runs one of the two on a stretch over which `set` gives the settings:
-    /// threshold, ratio, makeup and mix.
+    /// threshold, ratio, knee, makeup and mix. It listens to `heard`.
     #[inline(always)]
     fn stretch(
         &mut self,
         smooth: bool,
-        left: &mut [f32],
-        right: &mut [f32],
-        mut set: impl FnMut() -> [f32; 4],
+        [left, right]: [&mut [f32]; 2],
+        heard: [&[f32]; 2],
+        mut set: impl FnMut() -> [f32; 5],
     ) {
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let [threshold_db, ratio, makeup_gain, mix] = set();
+        let heard = heard[0].iter().zip(heard[1]);
+        for ((l, r), (heard_l, heard_r)) in left.iter_mut().zip(right.iter_mut()).zip(heard) {
+            let [threshold_db, ratio, knee_db, makeup_gain, mix] = set();
             let dry_mix = 1.0 - mix;
             let dry_l = *l;
             let dry_r = *r;
-            let detector = dry_l.abs().max(dry_r.abs());
+            let detector = heard_l.abs().max(heard_r.abs());
             let gain = if smooth {
-                self.smooth.next(detector, threshold_db, ratio) * makeup_gain
+                let curve = Curve {
+                    threshold_db,
+                    ratio,
+                    knee_db,
+                };
+                self.smooth.next(detector, &curve) * makeup_gain
             } else {
                 self.envelope = self.update_envelope(self.envelope, detector);
+                self.highest = self.highest.max(self.envelope);
                 let skip = self.skip_level;
                 Self::compute_gain(self.envelope, skip, threshold_db, ratio, makeup_gain)
             };
@@ -364,50 +267,137 @@ impl Compressor {
         }
     }
 
-    /// Runs one of the two; `ramps` are the settings, in `stretch`'s order.
-    fn play(&mut self, smooth: bool, ramps: &mut [Ramp; 4], left: &mut [f32], right: &mut [f32]) {
+    /// Runs one of the two on at most [`CHUNK`] samples; `ramps` are the settings, in
+    /// `stretch`'s order.
+    fn play(
+        &mut self,
+        smooth: bool,
+        ramps: &mut [Ramp; 5],
+        left: &mut [f32],
+        right: &mut [f32],
+        heard: [&[f32]; 2],
+    ) {
         match (ramps.iter().any(Ramp::moving), smooth) {
-            (true, _) => self.stretch(smooth, left, right, || ramps.each_mut().map(Ramp::next)),
+            (true, _) => self.stretch(smooth, [left, right], heard, || {
+                ramps.each_mut().map(Ramp::next)
+            }),
             (false, true) => {
-                let [threshold_db, ratio, makeup_gain, mix] = ramps.map(|r| r.value());
+                let [threshold_db, ratio, knee_db, makeup_gain, mix] = ramps.map(|r| r.value());
+                let curve = Curve {
+                    threshold_db,
+                    ratio,
+                    knee_db,
+                };
                 let mut gains = [0.0; CHUNK];
-                for (left, right) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
-                    let gains = &mut gains[..left.len()];
-                    self.smooth.run(left, right, threshold_db, ratio, gains);
-                    for ((l, r), gain) in left.iter_mut().zip(right).zip(gains) {
-                        // As much of the sound as is not taken by the mix.
-                        let gain = (1.0 - mix) + *gain * makeup_gain * mix;
-                        (*l, *r) = (*l * gain, *r * gain);
-                    }
+                let gains = &mut gains[..left.len()];
+                self.smooth.run(heard[0], heard[1], &curve, gains);
+                for ((l, r), gain) in left.iter_mut().zip(right).zip(gains) {
+                    // As much of the sound as is not taken by the mix.
+                    let gain = (1.0 - mix) + *gain * makeup_gain * mix;
+                    (*l, *r) = (*l * gain, *r * gain);
                 }
             }
             (false, false) => {
                 let still = ramps.map(|r| r.value());
-                self.stretch(false, left, right, || still);
+                self.stretch(false, [left, right], heard, || still);
             }
         }
     }
 
-    fn ramps(&self) -> [Ramp; 4] {
-        [self.threshold_db, self.ratio, self.makeup_gain, self.mix]
+    fn ramps(&self) -> [Ramp; 5] {
+        [
+            self.threshold_db,
+            self.ratio,
+            self.knee_db,
+            self.makeup_gain,
+            self.mix,
+        ]
     }
 
-    fn set_ramps(&mut self, ramps: [Ramp; 4]) {
-        [self.threshold_db, self.ratio, self.makeup_gain, self.mix] = ramps;
+    fn set_ramps(&mut self, ramps: [Ramp; 5]) {
+        [
+            self.threshold_db,
+            self.ratio,
+            self.knee_db,
+            self.makeup_gain,
+            self.mix,
+        ] = ramps;
+    }
+
+    /// The settings that stand now, for time that passes in silence.
+    fn curve(&self) -> Curve {
+        Curve {
+            threshold_db: self.threshold_db.value(),
+            ratio: self.ratio.value(),
+            knee_db: self.knee_db.value(),
+        }
+    }
+
+    /// One block; without a `key` it listens to the block itself.
+    fn block(&mut self, left: &mut [f32], right: &mut [f32], key: Option<[&[f32]; 2]>) {
+        self.running = true;
+        self.smooth.start_block();
+        self.highest = self.envelope;
+        let mut ramps = self.ramps();
+        if self.mode.starts() {
+            if self.mode.wanted() {
+                self.smooth.reset();
+            } else {
+                self.envelope = 0.0;
+            }
+        }
+        let mut mode = self.mode;
+        let mut at = 0;
+        while at < left.len() {
+            let to = (at + CHUNK).min(left.len());
+            let (left, right) = (&mut left[at..to], &mut right[at..to]);
+            let mut heard = [[0.0; CHUNK]; 2];
+            let key = key.map(|key| key.map(|side| &side[at..to]));
+            let heard = self
+                .heard
+                .take(key.unwrap_or([&*left, &*right]), &mut heard);
+            if let Some(smooth) = mode.alone() {
+                self.play(smooth, &mut ramps, left, right, heard);
+            } else {
+                let from = ramps;
+                mode.run(left, right, |smooth, left, right| {
+                    ramps = from;
+                    self.play(smooth, &mut ramps, left, right, heard);
+                });
+            }
+            self.heard.monitor.sound(left, right, heard);
+            at = to;
+        }
+        self.mode = mode;
+        let moved = self.threshold_db.moving();
+        self.set_ramps(ramps);
+        if moved {
+            self.update_skip_level();
+        }
+        // A number that is none must not stay, nor one too small to matter.
+        self.envelope = sane_level(self.envelope);
+        if self.envelope < 1e-30 {
+            self.envelope = 0.0;
+        }
+        if !self.smooth.is_sound() {
+            self.smooth.reset();
+        }
     }
 }
 
 impl StereoEffect for Compressor {
     fn memory_samples(&self) -> Option<usize> {
         // Silence in is silence out at once; only the gain goes on, in `skip`.
-        let busy = self.mode.alone().is_none() || self.ramps().iter().any(Ramp::moving);
+        let moving = self.ramps().iter().any(Ramp::moving) || self.heard.monitor.changing();
+        let busy = self.mode.alone().is_none() || moving;
         Some(if busy { usize::MAX } else { 0 })
     }
 
     fn skip(&mut self, samples: usize) {
+        self.heard.filter.reset();
         if self.mode.alone() == Some(true) {
-            self.smooth
-                .skip(samples, self.threshold_db.value(), self.ratio.value());
+            let curve = self.curve();
+            self.smooth.skip(samples, &curve);
         } else if self.envelope != 0.0 {
             for _ in 0..samples {
                 self.envelope *= self.release_coeff;
@@ -420,42 +410,29 @@ impl StereoEffect for Compressor {
 
     fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
-        let (left, right) = (&mut left[..n], &mut right[..n]);
-        self.running = true;
-        let mut ramps = self.ramps();
-        if let Some(smooth) = self.mode.alone() {
-            self.play(smooth, &mut ramps, left, right);
-        } else {
-            if self.mode.starts() {
-                if self.mode.wanted() {
-                    self.smooth.reset();
-                } else {
-                    self.envelope = 0.0;
-                }
-            }
-            let mut mode = self.mode;
-            for (left, right) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
-                let from = ramps;
-                mode.run(left, right, |smooth, left, right| {
-                    ramps = from;
-                    self.play(smooth, &mut ramps, left, right);
-                });
-            }
-            self.mode = mode;
+        self.block(&mut left[..n], &mut right[..n], None);
+    }
+
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        let n = left.len().min(right.len());
+        let n = n.min(key.0.len()).min(key.1.len());
+        let key = [&key.0[..n], &key.1[..n]];
+        self.block(&mut left[..n], &mut right[..n], Some(key));
+    }
+
+    fn reduction_db(&self) -> f32 {
+        if self.mode.wanted() {
+            return self.smooth.most;
         }
-        let moved = self.threshold_db.moving();
-        self.set_ramps(ramps);
-        if moved {
-            self.update_skip_level();
-        }
-        // A number that is none must not stay, nor one too small to matter.
-        self.envelope = sane_level(self.envelope);
-        if self.envelope < 1e-30 {
-            self.envelope = 0.0;
-        }
-        if !self.smooth.gain.is_finite() {
-            self.smooth.reset();
-        }
+        let curve = Curve {
+            knee_db: 0.0,
+            ..self.curve()
+        };
+        curve.reduction(level_db(self.highest))
+    }
+
+    fn listen(&mut self, on: bool) {
+        self.heard.monitor.listen(on, self.running);
     }
 }
 
@@ -515,7 +492,9 @@ impl AudioNode for Compressor {
 
     fn reset(&mut self) {
         self.envelope = 0.0;
+        self.highest = 0.0;
         self.smooth.reset();
+        self.heard.reset();
         self.mode.snap();
         self.running = false;
         let mut ramps = self.ramps();

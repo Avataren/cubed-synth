@@ -243,6 +243,10 @@ impl Effect {
                 {
                     let mut comp = Compressor::new(sr, p(0), p(1), p(2), p(3), p(4), p(5));
                     comp.set_smooth(p(6) >= 0.5);
+                    comp.set_knee_db(p(7));
+                    comp.set_auto_gain(p(8) >= 0.5);
+                    comp.set_key_low_hz(p(9));
+                    comp.set_key_high_hz(p(10));
                     comp
                 },
                 |n, i, v| match i {
@@ -253,8 +257,10 @@ impl Effect {
                     4 => n.set_makeup_gain_db(v),
                     5 => n.set_mix(v),
                     6 => n.set_smooth(v >= 0.5),
-                    // The knee, the automatic make up and what it hears: not built yet.
-                    _ => {}
+                    7 => n.set_knee_db(v),
+                    8 => n.set_auto_gain(v >= 0.5),
+                    9 => n.set_key_low_hz(v),
+                    _ => n.set_key_high_hz(v),
                 },
             ),
             EffectKind::Limiter => node(
@@ -390,6 +396,10 @@ impl<N: AudioNode + StereoEffect + Send> Insert for NodeInsert<N> {
         self.node.reduction_db()
     }
 
+    fn listen(&mut self, on: bool) {
+        self.node.listen(on);
+    }
+
     fn memory(&self) -> Option<usize> {
         self.node.memory_samples()
     }
@@ -464,6 +474,12 @@ impl Insert for ModuleInsert {
 
     fn reduction_db(&self) -> f32 {
         self.reduction_db
+    }
+
+    fn listen(&mut self, on: bool) {
+        if let Some(effect) = self.node.as_stereo_effect() {
+            effect.listen(on);
+        }
     }
 
     fn memory(&self) -> Option<usize> {
