@@ -3,9 +3,8 @@
 //! a message port, and change their parameters while they run
 //! (`Command::SetInsertParam`).
 
-use cubed_dsp::beat::{DOTTED_EIGHTH, NOTE_VALUES};
 use cubed_dsp::biquad::{Biquad, Filter, FilterType};
-use cubed_dsp::catalog::{NodeSpec, ParamKind};
+use cubed_dsp::chain_effects::{ChainKind, ChainParam, LOOK_AHEAD_MS, MAX_CHORUS_MS, MAX_DELAY_MS};
 use cubed_dsp::nodes::{
     Bitcrusher, Chorus, Compressor, Delay, Freeverb, Limiter, LimiterMode, Saturation,
 };
@@ -14,18 +13,15 @@ use cubed_dsp::{modules, AudioNode, Beat, StereoEffect};
 use crate::eq::EqInsert;
 use crate::insert::Insert;
 
-/// The most parameters an effect has (the equaliser's: two switches and five
+/// The most parameters an effect has (the ten-band equaliser's: two switches and five
 /// for each of its bands).
 pub const MAX_PARAMS: usize = crate::eq::PARAM_COUNT;
 
-/// The longest delay the delay effect is built for.
-const MAX_DELAY_MS: f32 = 2000.0;
-/// The longest base delay the chorus is built for.
-const MAX_CHORUS_MS: f32 = 40.0;
 /// How fast a filter's cutoff glides to a new value.
 const FILTER_GLIDE_SECONDS: f32 = 0.03;
 
-/// A built-in effect.
+/// A built-in effect. Names, numbers and parameters are those of its [`ChainKind`], where all of
+/// it is written down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EffectKind {
     Reverb,
@@ -50,6 +46,21 @@ pub enum EffectKind {
     Rotary,
     /// A guitar amplifier with its cabinet.
     Amp,
+    /// Cuts, shelves and bells.
+    Equalizer,
+    StereoWidth,
+    /// One filter with a resonance.
+    Filter,
+    Gate,
+    DeEsser,
+    Transients,
+    /// Tape, tube and clipping at twice the rate.
+    Drive,
+    Tremolo,
+    /// A compressor for the lows, one for the middle and one for the highs.
+    Bands,
+    /// The gain and the limiter at a song's end.
+    Loudness,
 }
 
 /// One of an effect's parameters.
@@ -64,215 +75,89 @@ pub struct ParamInfo {
     pub unit: &'static str,
 }
 
-pub(crate) const fn param(
-    name: &'static str,
-    min: f32,
-    max: f32,
-    default: f32,
-    unit: &'static str,
-) -> ParamInfo {
-    ParamInfo {
-        name,
-        min,
-        max,
-        default,
-        unit,
-    }
-}
-
-const REVERB: [ParamInfo; 6] = [
-    param("room_size", 0.0, 1.0, 0.8, ""),
-    param("damping", 0.0, 1.0, 0.5, ""),
-    param("wet", 0.0, 1.0, 0.3, ""),
-    param("dry", 0.0, 1.0, 1.0, ""),
-    param("width", 0.0, 1.0, 1.0, ""),
-    // 1: the decay is that of 48 kHz whatever the sample rate.
-    param("mode", 0.0, 1.0, 0.0, ""),
-];
-/// The parameters of an effect module, from its own description. All but the first,
-/// which switches it on: an insert has its bypass for that. A switch goes from 0 to 1,
-/// a choice from 0 to the last.
-const fn of_module<const N: usize>(spec: &NodeSpec) -> [ParamInfo; N] {
-    assert!(spec.params.len() == N + 1);
-    let mut params = [param("", 0.0, 0.0, 0.0, ""); N];
+const fn infos<const N: usize>(from: &[ChainParam]) -> [ParamInfo; N] {
+    assert!(N <= MAX_PARAMS);
+    let mut infos = [ParamInfo {
+        name: "",
+        min: 0.0,
+        max: 0.0,
+        default: 0.0,
+        unit: "",
+    }; N];
     let mut i = 0;
     while i < N {
-        let from = &spec.params[i + 1];
-        let (min, max) = match from.kind {
-            ParamKind::Bool => (0.0, 1.0),
-            ParamKind::Enum => (0.0, from.options.len() as f32 - 1.0),
-            ParamKind::Int | ParamKind::Float => (from.min as f32, from.max as f32),
+        infos[i] = ParamInfo {
+            name: from[i].key,
+            min: from[i].min,
+            max: from[i].max,
+            default: from[i].default,
+            unit: from[i].unit,
         };
-        params[i] = param(from.key, min, max, from.default as f32, from.unit);
         i += 1;
     }
-    params
+    infos
 }
 
-const fn module_spec(name: &str) -> &'static NodeSpec {
-    const fn same(a: &[u8], b: &[u8]) -> bool {
-        let mut i = 0;
-        while i < a.len() && i < b.len() && a[i] == b[i] {
-            i += 1;
+/// Every kind once: `ALL`, its [`ChainKind`] and its parameters.
+macro_rules! kinds {
+    ($($kind:ident)*) => {
+        impl EffectKind {
+            pub const ALL: [EffectKind; ChainKind::ALL.len()] = [$(EffectKind::$kind),*];
+
+            /// What the catalogue says about it.
+            pub const fn chain(self) -> ChainKind {
+                match self {
+                    $(EffectKind::$kind => ChainKind::$kind,)*
+                }
+            }
+
+            pub fn params(self) -> &'static [ParamInfo] {
+                match self {
+                    $(EffectKind::$kind => {
+                        const FROM: &[ChainParam] = ChainKind::$kind.params();
+                        const INFOS: [ParamInfo; FROM.len()] = infos(FROM);
+                        &INFOS
+                    })*
+                }
+            }
         }
-        i == a.len() && i == b.len()
-    }
-    let mut i = 0;
-    while !same(
-        modules::EFFECT_MODULES[i].spec.type_name.as_bytes(),
-        name.as_bytes(),
-    ) {
-        i += 1;
-    }
-    &modules::EFFECT_MODULES[i].spec
+    };
 }
 
-const SPACE: [ParamInfo; 15] = of_module(module_spec("space"));
-const MOTION: [ParamInfo; 10] = of_module(module_spec("motion"));
-const TAPE_DELAY: [ParamInfo; 12] = of_module(module_spec("tape_delay"));
-const ROTARY: [ParamInfo; 11] = of_module(module_spec("rotary"));
-const AMP: [ParamInfo; 10] = of_module(module_spec("amp"));
+kinds! {
+    Reverb Delay LowPass HighPass Compressor Limiter Chorus Saturation Bitcrusher Eq
+    Space Motion TapeDelay Rotary Amp
+    Equalizer StereoWidth Filter Gate DeEsser Transients Drive Tremolo Bands Loudness
+}
 
-const DELAY: [ParamInfo; 5] = [
-    param("time_ms", 1.0, MAX_DELAY_MS, 350.0, "ms"),
-    param("feedback", 0.0, 0.95, 0.35, ""),
-    param("mix", 0.0, 1.0, 0.3, ""),
-    // 1: the time is a note value at the song's tempo, one of `cubed_dsp::NOTE_VALUES`.
-    param("tempo_sync", 0.0, 1.0, 0.0, ""),
-    param(
-        "division",
-        0.0,
-        NOTE_VALUES.len() as f32 - 1.0,
-        DOTTED_EIGHTH as f32,
-        "",
-    ),
-];
-const LOW_PASS: [ParamInfo; 2] = [
-    param("cutoff_hz", 20.0, 20_000.0, 1_000.0, "Hz"),
-    param("q", 0.1, 10.0, 0.707, ""),
-];
-const HIGH_PASS: [ParamInfo; 2] = [
-    param("cutoff_hz", 20.0, 20_000.0, 200.0, "Hz"),
-    param("q", 0.1, 10.0, 0.707, ""),
-];
-const COMPRESSOR: [ParamInfo; 7] = [
-    param("threshold_db", -60.0, 0.0, -18.0, "dB"),
-    param("ratio", 1.0, 20.0, 4.0, ""),
-    param("attack_ms", 0.1, 200.0, 10.0, "ms"),
-    param("release_ms", 5.0, 2000.0, 120.0, "ms"),
-    param("makeup_db", 0.0, 24.0, 0.0, "dB"),
-    param("mix", 0.0, 1.0, 1.0, ""),
-    // 0: classic, 1: smooth.
-    param("mode", 0.0, 1.0, 0.0, ""),
-];
-const LIMITER: [ParamInfo; 3] = [
-    param("threshold_db", -24.0, 0.0, -1.0, "dB"),
-    param("release_ms", 5.0, 1000.0, 50.0, "ms"),
-    // 0: classic, 1: no sample over the threshold, 2: nor anything between them.
-    param("mode", 0.0, 2.0, 0.0, ""),
-];
-const CHORUS: [ParamInfo; 6] = [
-    param("delay_ms", 1.0, MAX_CHORUS_MS, 15.0, "ms"),
-    param("depth_ms", 0.0, 20.0, 5.0, "ms"),
-    param("rate_hz", 0.01, 10.0, 0.5, "Hz"),
-    param("feedback", 0.0, 0.9, 0.2, ""),
-    param("mix", 0.0, 1.0, 0.4, ""),
-    // 0: classic, 1: clean.
-    param("mode", 0.0, 1.0, 0.0, ""),
-];
-const SATURATION: [ParamInfo; 3] = [
-    param("drive", 0.1, 10.0, 2.0, ""),
-    param("mix", 0.0, 1.0, 0.5, ""),
-    // 1: at twice the rate, so that bright sounds do not fold back harshly.
-    param("mode", 0.0, 1.0, 0.0, ""),
-];
-const BITCRUSHER: [ParamInfo; 4] = [
-    param("bits", 1.0, 16.0, 8.0, ""),
-    param("downsample", 1.0, 32.0, 4.0, ""),
-    param("mix", 0.0, 1.0, 1.0, ""),
-    // 1: a step at zero, so that silence stays silent.
-    param("mode", 0.0, 1.0, 0.0, ""),
-];
+impl From<ChainKind> for EffectKind {
+    fn from(kind: ChainKind) -> EffectKind {
+        EffectKind::ALL[kind.number() as usize]
+    }
+}
 
 impl EffectKind {
-    pub const ALL: [EffectKind; 15] = [
-        EffectKind::Reverb,
-        EffectKind::Delay,
-        EffectKind::LowPass,
-        EffectKind::HighPass,
-        EffectKind::Compressor,
-        EffectKind::Limiter,
-        EffectKind::Chorus,
-        EffectKind::Saturation,
-        EffectKind::Bitcrusher,
-        EffectKind::Eq,
-        EffectKind::Space,
-        EffectKind::Motion,
-        EffectKind::TapeDelay,
-        EffectKind::Rotary,
-        EffectKind::Amp,
-    ];
-
     /// snake_case, as saved in layouts.
     pub fn name(self) -> &'static str {
-        match self {
-            EffectKind::Reverb => "reverb",
-            EffectKind::Delay => "delay",
-            EffectKind::LowPass => "low_pass",
-            EffectKind::HighPass => "high_pass",
-            EffectKind::Compressor => "compressor",
-            EffectKind::Limiter => "limiter",
-            EffectKind::Chorus => "chorus",
-            EffectKind::Saturation => "saturation",
-            EffectKind::Bitcrusher => "bitcrusher",
-            EffectKind::Eq => "eq",
-            EffectKind::Space => "space",
-            EffectKind::Motion => "motion",
-            EffectKind::TapeDelay => "tape_delay",
-            EffectKind::Rotary => "rotary",
-            EffectKind::Amp => "amp",
-        }
+        self.chain().name()
     }
 
     pub fn from_name(name: &str) -> Option<EffectKind> {
-        EffectKind::ALL.into_iter().find(|k| k.name() == name)
+        ChainKind::from_name(name).map(EffectKind::from)
     }
 
     /// The kind's number in the byte protocol.
     pub fn index(self) -> u8 {
-        EffectKind::ALL
-            .iter()
-            .position(|&k| k == self)
-            .expect("listed") as u8
+        self.chain().number()
     }
 
     pub fn from_index(index: u8) -> Option<EffectKind> {
-        EffectKind::ALL.get(index as usize).copied()
-    }
-
-    pub fn params(self) -> &'static [ParamInfo] {
-        match self {
-            EffectKind::Reverb => &REVERB,
-            EffectKind::Delay => &DELAY,
-            EffectKind::LowPass => &LOW_PASS,
-            EffectKind::HighPass => &HIGH_PASS,
-            EffectKind::Compressor => &COMPRESSOR,
-            EffectKind::Limiter => &LIMITER,
-            EffectKind::Chorus => &CHORUS,
-            EffectKind::Saturation => &SATURATION,
-            EffectKind::Bitcrusher => &BITCRUSHER,
-            EffectKind::Eq => &crate::eq::PARAMS,
-            EffectKind::Space => &SPACE,
-            EffectKind::Motion => &MOTION,
-            EffectKind::TapeDelay => &TAPE_DELAY,
-            EffectKind::Rotary => &ROTARY,
-            EffectKind::Amp => &AMP,
-        }
+        ChainKind::from_number(index).map(EffectKind::from)
     }
 
     /// The index of the named parameter.
     pub fn param(self, name: &str) -> Option<usize> {
-        self.params().iter().position(|p| p.name == name)
+        self.chain().param(name)
     }
 }
 
@@ -317,6 +202,7 @@ impl Effect {
         let mut insert: Box<dyn Insert> = match self.kind {
             EffectKind::Reverb => node(
                 self.kind,
+                sr,
                 {
                     let mut reverb = Freeverb::new(sr, p(0), p(1), p(2), p(3), p(4));
                     reverb.set_rate_free(p(5) >= 0.5);
@@ -333,6 +219,7 @@ impl Effect {
             ),
             EffectKind::Delay => node(
                 self.kind,
+                sr,
                 {
                     let mut delay = Delay::new(sr, MAX_DELAY_MS, p(0), p(1), p(2));
                     delay.set_tempo_sync(p(3) >= 0.5);
@@ -352,6 +239,7 @@ impl Effect {
             }
             EffectKind::Compressor => node(
                 self.kind,
+                sr,
                 {
                     let mut comp = Compressor::new(sr, p(0), p(1), p(2), p(3), p(4), p(5));
                     comp.set_smooth(p(6) >= 0.5);
@@ -364,13 +252,16 @@ impl Effect {
                     3 => n.set_release_ms(v),
                     4 => n.set_makeup_gain_db(v),
                     5 => n.set_mix(v),
-                    _ => n.set_smooth(v >= 0.5),
+                    6 => n.set_smooth(v >= 0.5),
+                    // The knee, the automatic make up and what it hears: not built yet.
+                    _ => {}
                 },
             ),
             EffectKind::Limiter => node(
                 self.kind,
+                sr,
                 {
-                    let mut limiter = Limiter::new(sr, p(0), 0.1, p(1), 1.5, true);
+                    let mut limiter = Limiter::new(sr, p(0), 0.1, p(1), LOOK_AHEAD_MS, true);
                     limiter.set_mode(LimiterMode::from_index(p(2).round() as i32));
                     limiter
                 },
@@ -382,6 +273,7 @@ impl Effect {
             ),
             EffectKind::Chorus => node(
                 self.kind,
+                sr,
                 {
                     let mut chorus =
                         Chorus::new(sr, MAX_CHORUS_MS, p(0), p(1), p(2), p(3), p(4), 90.0);
@@ -400,7 +292,7 @@ impl Effect {
             EffectKind::Saturation => {
                 let mut saturation = Saturation::new(p(0), p(1));
                 saturation.set_oversampling(p(2).round() as u32 + 1);
-                node(self.kind, saturation, |n, i, v| match i {
+                node(self.kind, sr, saturation, |n, i, v| match i {
                     0 => n.set_drive(v),
                     1 => n.set_mix(v),
                     _ => n.set_oversampling(v.round() as u32 + 1),
@@ -408,6 +300,7 @@ impl Effect {
             }
             EffectKind::Bitcrusher => node(
                 self.kind,
+                sr,
                 {
                     let mut crusher =
                         Bitcrusher::new(p(0).round() as u8, p(1).round() as usize, p(2));
@@ -422,11 +315,22 @@ impl Effect {
                 },
             ),
             EffectKind::Eq => Box::new(EqInsert::new(sr, &self.params)),
+            // The modules, each in its file of `cubed_dsp::modules`.
             EffectKind::Space
             | EffectKind::Motion
             | EffectKind::TapeDelay
             | EffectKind::Rotary
-            | EffectKind::Amp => {
+            | EffectKind::Amp
+            | EffectKind::Equalizer
+            | EffectKind::StereoWidth
+            | EffectKind::Filter
+            | EffectKind::Gate
+            | EffectKind::DeEsser
+            | EffectKind::Transients
+            | EffectKind::Drive
+            | EffectKind::Tremolo
+            | EffectKind::Bands
+            | EffectKind::Loudness => {
                 let mut module = ModuleInsert::new(self.kind.name(), sr, max_block)
                     .expect("the kind is named after its module");
                 for i in 0..self.kind.params().len() {
@@ -454,21 +358,48 @@ pub(crate) fn clamp_param(kind: EffectKind, index: usize, value: f32) -> f32 {
 /// A `cubed-dsp` node as an insert, with its parameter setters.
 struct NodeInsert<N> {
     kind: EffectKind,
+    latency: usize,
     node: N,
     set: fn(&mut N, usize, f32),
 }
 
 fn node<N: AudioNode + StereoEffect + Send + 'static>(
     kind: EffectKind,
+    sample_rate: f32,
     node: N,
     set: fn(&mut N, usize, f32),
 ) -> Box<dyn Insert> {
-    Box::new(NodeInsert { kind, node, set })
+    Box::new(NodeInsert {
+        kind,
+        latency: kind.chain().latency(sample_rate),
+        node,
+        set,
+    })
 }
 
 impl<N: AudioNode + StereoEffect + Send> Insert for NodeInsert<N> {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.node.process_stereo(left, right);
+    }
+
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        self.node.process_keyed(left, right, key);
+    }
+
+    fn reduction_db(&self) -> f32 {
+        self.node.reduction_db()
+    }
+
+    fn memory(&self) -> Option<usize> {
+        self.node.memory_samples()
+    }
+
+    fn skip(&mut self, frames: usize) {
+        self.node.skip(frames);
+    }
+
+    fn latency(&self) -> usize {
+        self.latency
     }
 
     fn reset(&mut self) {
@@ -488,7 +419,13 @@ impl<N: AudioNode + StereoEffect + Send> Insert for NodeInsert<N> {
 
 /// An effect module of `cubed-dsp`. Parameter `i` is the module's `i + 1`: its
 /// first switches it on, and it stays on here.
-pub(crate) struct ModuleInsert(Box<dyn AudioNode>);
+pub(crate) struct ModuleInsert {
+    node: Box<dyn AudioNode>,
+    latency: usize,
+    /// What the module said after its last block (it can only be asked when it can be changed).
+    reduction_db: f32,
+    memory: Option<usize>,
+}
 
 // SAFETY: what is boxed is always an effect module, and those are `Send`
 // (`cubed_dsp::modules::EffectModule` asks for it); the registry's type forgets.
@@ -497,30 +434,64 @@ unsafe impl Send for ModuleInsert {}
 impl ModuleInsert {
     /// `None` if there is no effect module of that name.
     pub(crate) fn new(name: &str, sample_rate: f32, max_block: usize) -> Option<ModuleInsert> {
-        modules::spec_of(name).filter(|spec| spec.is_effect())?;
-        modules::build(name, sample_rate, max_block).map(ModuleInsert)
+        let node = modules::build_insert(name, sample_rate, max_block)?;
+        let latency = ChainKind::from_name(name).map_or(0, |kind| kind.latency(sample_rate));
+        Some(ModuleInsert {
+            node,
+            latency,
+            reduction_db: 0.0,
+            memory: None,
+        })
+    }
+
+    fn run(&mut self, process: impl FnOnce(&mut dyn StereoEffect)) {
+        if let Some(effect) = self.node.as_stereo_effect() {
+            process(effect);
+            self.reduction_db = effect.reduction_db();
+            self.memory = effect.memory_samples();
+        }
     }
 }
 
 impl Insert for ModuleInsert {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        if let Some(effect) = self.0.as_stereo_effect() {
-            effect.process_stereo(left, right);
+        self.run(|effect| effect.process_stereo(left, right));
+    }
+
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        self.run(|effect| effect.process_keyed(left, right, key));
+    }
+
+    fn reduction_db(&self) -> f32 {
+        self.reduction_db
+    }
+
+    fn memory(&self) -> Option<usize> {
+        self.memory
+    }
+
+    fn skip(&mut self, frames: usize) {
+        if let Some(effect) = self.node.as_stereo_effect() {
+            effect.skip(frames);
         }
     }
 
+    fn latency(&self) -> usize {
+        self.latency
+    }
+
     fn reset(&mut self) {
-        self.0.reset();
+        self.node.reset();
     }
 
     fn beat(&mut self, beat: &Beat) {
-        if let Some(effect) = self.0.as_stereo_effect() {
+        if let Some(effect) = self.node.as_stereo_effect() {
             effect.beat(beat);
         }
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
-        if let Some(module) = self.0.as_module() {
+        if let Some(module) = self.node.as_module() {
             if let Some(spec) = module.spec().params.get(index + 1) {
                 module.set_param(index + 1, spec.sanitize(value));
             }
@@ -635,7 +606,8 @@ mod tests {
         assert_eq!(
             names.join(" "),
             "reverb delay low_pass high_pass compressor limiter chorus saturation bitcrusher \
-             eq space motion tape_delay rotary amp"
+             eq space motion tape_delay rotary amp equalizer stereo_width filter gate \
+             de_esser transients drive tremolo bands loudness"
         );
         let params = |kind: EffectKind| {
             let names: Vec<&str> = kind.params().iter().map(|p| p.name).collect();

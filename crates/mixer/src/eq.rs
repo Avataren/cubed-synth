@@ -34,13 +34,16 @@
 
 use std::f64::consts::PI;
 
-use crate::effects::{clamp_param, param, EffectKind, ParamInfo};
+use cubed_dsp::chain_effects::{EQ_BANDS, EQ_FIELDS};
+
+use crate::effects::{clamp_param, EffectKind};
 use crate::insert::Insert;
 
 /// How many bands the equaliser has.
-pub const BANDS: usize = 10;
-/// Parameters per band: `freq_hz`, `gain_db`, `q`, `enabled`, `type`.
-const FIELDS: usize = 5;
+pub const BANDS: usize = EQ_BANDS;
+/// Parameters per band: `freq_hz`, `gain_db`, `q`, `enabled`, `type` (0 low shelf, 1 peaking, 2
+/// high shelf).
+const FIELDS: usize = EQ_FIELDS;
 /// The equaliser's parameter count (`bypass`, `graphic` and the bands').
 pub const PARAM_COUNT: usize = 2 + FIELDS * BANDS;
 
@@ -56,45 +59,6 @@ const TYPE: usize = 4;
 const fn index(band: usize, field: usize) -> usize {
     2 + band * FIELDS + field
 }
-
-/// A band's `type` parameter: 0 low shelf, 1 peaking, 2 high shelf.
-const TYPE_LOW_SHELF: f32 = 0.0;
-const TYPE_PEAKING: f32 = 1.0;
-const TYPE_HIGH_SHELF: f32 = 2.0;
-/// Q of the DAW's peaking bands.
-const PEAKING_Q: f32 = 0.7;
-/// Q at which a shelf has Web Audio's slope (S = 1).
-const SHELF_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
-
-macro_rules! eq_params {
-    ($(($n:literal, $freq:expr, $q:expr, $kind:expr)),* $(,)?) => {
-        [
-            param("bypass", 0.0, 1.0, 0.0, ""),
-            param("graphic", 0.0, 1.0, 0.0, ""),
-            $(
-                param(concat!("band", $n, "_freq_hz"), 20.0, 20_000.0, $freq, "Hz"),
-                param(concat!("band", $n, "_gain_db"), -24.0, 24.0, 0.0, "dB"),
-                param(concat!("band", $n, "_q"), 0.1, 10.0, $q, ""),
-                param(concat!("band", $n, "_enabled"), 0.0, 1.0, 1.0, ""),
-                param(concat!("band", $n, "_type"), 0.0, 2.0, $kind, ""),
-            )*
-        ]
-    };
-}
-
-/// The equaliser's parameters, as `EffectKind::Eq.params()` lists them.
-pub(crate) const PARAMS: [ParamInfo; PARAM_COUNT] = eq_params![
-    (1, 31.0, SHELF_Q, TYPE_LOW_SHELF),
-    (2, 62.0, PEAKING_Q, TYPE_PEAKING),
-    (3, 125.0, PEAKING_Q, TYPE_PEAKING),
-    (4, 250.0, PEAKING_Q, TYPE_PEAKING),
-    (5, 500.0, PEAKING_Q, TYPE_PEAKING),
-    (6, 1_000.0, PEAKING_Q, TYPE_PEAKING),
-    (7, 2_000.0, PEAKING_Q, TYPE_PEAKING),
-    (8, 4_000.0, PEAKING_Q, TYPE_PEAKING),
-    (9, 8_000.0, PEAKING_Q, TYPE_PEAKING),
-    (10, 16_000.0, SHELF_Q, TYPE_HIGH_SHELF),
-];
 
 /// Frames between coefficient refreshes while a band moves.
 const SUB: usize = 32;
@@ -624,7 +588,7 @@ impl EqInsert {
         for (i, value) in values.iter_mut().enumerate() {
             *value = match params.get(i) {
                 Some(&v) => clamp_param(EffectKind::Eq, i, v),
-                None => PARAMS[i].default,
+                None => EffectKind::Eq.params()[i].default,
             };
         }
         let mut eq = EqInsert {
@@ -849,10 +813,22 @@ mod tests {
         let rate = 48_000.0;
         let peak = design(Kind::Peaking, 1_000.0, 2.0, 9.0, rate);
         assert!((peak.response_db(Probe::at(1_000.0, rate)) - 9.0).abs() < 1e-9);
-        let low = design(Kind::LowShelf, 200.0, SHELF_Q as f64, -7.0, rate);
+        let low = design(
+            Kind::LowShelf,
+            200.0,
+            std::f64::consts::FRAC_1_SQRT_2,
+            -7.0,
+            rate,
+        );
         assert!((low.response_db(Probe::at(1.0, rate)) + 7.0).abs() < 0.01);
         assert!(low.response_db(Probe::at(10_000.0, rate)).abs() < 0.01);
-        let high = design(Kind::HighShelf, 4_000.0, SHELF_Q as f64, 5.0, rate);
+        let high = design(
+            Kind::HighShelf,
+            4_000.0,
+            std::f64::consts::FRAC_1_SQRT_2,
+            5.0,
+            rate,
+        );
         assert!((high.response_db(Probe::at(23_000.0, rate)) - 5.0).abs() < 0.05);
         // The gain's sign is symmetric: +g and -g cancel.
         let up = design(Kind::Peaking, 800.0, 1.3, 6.0, rate);

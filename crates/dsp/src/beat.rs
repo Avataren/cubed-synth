@@ -46,6 +46,8 @@ pub const NOTE_VALUES: &[&str] = &[
 
 /// The index of `1/16` in [`NOTE_VALUES`].
 pub const SIXTEENTH: usize = 15;
+/// The index of `1/8`.
+pub const EIGHTH: usize = 12;
 /// The index of `1/8 dotted`.
 pub const DOTTED_EIGHTH: usize = 13;
 /// The index of `1/1`: a bar.
